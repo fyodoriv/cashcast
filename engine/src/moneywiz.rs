@@ -1557,8 +1557,18 @@ pub fn plan(store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) -> Result<Plan
         // A newer download with no balance (Wealthsimple's all-accounts
         // export) can hold rows after that day: carry the balance forward by
         // them, so the gate still checks the sync against the bank.
+        let invested = cfg.is_some_and(|c| c.investments.contains_key(&account.name));
+        // A plan whose export has no trade legs (Sun Life) spends each
+        // contribution on funds the same day: its later rows move no cash,
+        // so its balance is not carried forward by them.
+        let no_legs = invested
+            && !inbox
+                .txns
+                .iter()
+                .any(|t| &t.account == export_account && is_trade_leg(&t.text));
         if let Some(b) = ap.bank_balance.as_mut()
             && let Some(day) = b.as_of
+            && !no_legs
         {
             let later: Vec<&crate::export::Txn> = inbox
                 .txns
@@ -1571,7 +1581,6 @@ pub fn plan(store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) -> Result<Plan
                 b.as_of = Some(last);
             }
         }
-        let invested = cfg.is_some_and(|c| c.investments.contains_key(&account.name));
         // Around a month the bank never issued, MoneyWiz's rows stand in.
         let sts = crate::moneywiz_diagnose::statements(inbox, export_account);
         let spans = crate::moneywiz_diagnose::stand_in_spans(&sts, |d| store.balance_on(mw, d));

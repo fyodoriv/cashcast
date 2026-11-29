@@ -4242,6 +4242,63 @@ fn a_deposit_spent_on_a_buy_the_edit_adds_is_not_held() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// A plan with no cash legs (Sun Life): each contribution buys funds the
+/// same day, so a balance read on the site is not carried forward by later
+/// contributions (found 2026-11-29: the sync wanted a 400.96 "balance fix"
+/// although the statements and MoneyWiz both showed no cash).
+#[test]
+fn a_plan_with_no_cash_legs_keeps_its_site_balance() {
+    let home = scratch("sunlife-no-cash");
+    let db = home.join("ipadMoneyWiz.sqlite");
+    make_db(&db);
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch(
+        "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZSYMBOL VARCHAR;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZNUMBEROFSHARES FLOAT;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZPRICEPERSHARE FLOAT;
+         INSERT INTO Z_PRIMARYKEY VALUES (16,'InvestmentAccount',10,0),(60,'InvestmentBuyTransaction',37,0);
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME,ZCURRENCYNAME,ZOPENINGBALANCE) VALUES
+           (13,16,'RRSP CANARYMW13','CAD',0.0);",
+    )
+    .unwrap();
+    // MoneyWiz holds the contribution and the buy it paid for: no cash.
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (130,38,13,250.0,?1,'CANARY-SL01 payroll')",
+        rusqlite::params![ts("2026-11-13")],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2,ZSYMBOL,ZNUMBEROFSHARES,ZPRICEPERSHARE) VALUES (131,60,13,-250.0,?1,'Target Date 2055 Fund','CANARY-TD55',20.0,12.5)",
+        rusqlite::params![ts("2026-11-13")],
+    )
+    .unwrap();
+    drop(c);
+    std::fs::write(
+        home.join("inbox").join("sunlife-transactions.csv"),
+        "Transaction history,CANARY Member Name
+Certificate,####CANARY-SL00
+
+Date,Transaction type,Fund name,Units,Unit price,Amount,Contribution source,Plan,Description
+\"Nov 13, 2026\",Employee contribution,Target Date 2055 Fund,20.0000,12.5000,$250.00,Member,CANARY-SLP1 Group RRSP,CANARY-SL01 payroll
+",
+    )
+    .unwrap();
+    let cfg = config::parse(&format!(
+        "[moneywiz]\ndb = \"{}\"\nmatch = \"loose\"\n[moneywiz.accounts]\n\"RRSP CANARYMW13\" = \"Sun Life RRSP\"\n[moneywiz.balances]\n\"RRSP CANARYMW13\" = \"0.00@2026-11-06\"\n[moneywiz.investments]\n\"RRSP CANARYMW13\" = \"sunlife-transactions-csv:RRSP\"\n",
+        db.display()
+    ))
+    .unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
+    let report = moneywiz::sync(&db, &exports, &cfg, &home, today, false, false)
+        .unwrap()
+        .report;
+    assert!(!report.contains("balance corrections"), "{report}");
+    assert!(!report.contains("vs bank"), "{report}");
+    assert!(report.contains("matches the bank (0.00)"), "{report}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
 #[test]
 fn a_same_day_charge_and_its_reversal_are_not_bank_rows() {
     let (home, _, cfg) = setup("reversal");
