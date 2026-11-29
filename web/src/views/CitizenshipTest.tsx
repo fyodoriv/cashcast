@@ -58,14 +58,17 @@ export const topicQuestions = (t: Topic) => QUESTIONS.flatMap((q, i) => (q[0] ==
 export const scoreOf = (items: Item[]) => items.filter((x) => x.pick === x.right).length;
 export const passed = (right: number) => right >= EXAM.pass;
 
-function load<T>(key: string, fallback: T): T {
+/** A saved list, or [] when storage is blocked or holds something else. */
+function load(key: string): unknown[] {
   try {
-    const v = localStorage.getItem(key);
-    return v ? (JSON.parse(v) as T) : fallback;
+    const v: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return Array.isArray(v) ? v : [];
   } catch {
-    return fallback;
+    return [];
   }
 }
+const isScore = (x: unknown): x is Score =>
+  typeof x === "object" && x !== null && typeof (x as Score).right === "number" && typeof (x as Score).of === "number";
 function save(key: string, value: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
@@ -83,9 +86,11 @@ export function CitizenshipTest({ now = () => Date.now() }: { now?: () => number
   const [run, setRun] = useState<Run | null>(null);
   const [done, setDone] = useState<Run | null>(null);
   const [missed, setMissed] = useState<number[]>(() =>
-    load<number[]>(MISSED_KEY, []).filter((i) => i >= 0 && i < QUESTIONS.length),
+    load(MISSED_KEY).filter(
+      (i): i is number => Number.isInteger(i) && (i as number) >= 0 && (i as number) < QUESTIONS.length,
+    ),
   );
-  const [history, setHistory] = useState<Score[]>(() => load<Score[]>(HISTORY_KEY, []));
+  const [history, setHistory] = useState<Score[]>(() => load(HISTORY_KEY).filter(isScore));
   const [left, setLeft] = useState(0);
 
   const remember = useCallback((items: Item[]) => {
