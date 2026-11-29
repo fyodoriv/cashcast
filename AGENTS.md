@@ -188,6 +188,7 @@ Run from the repo root.
 | 2026-11-22 | a stub test of `install-tools.sh` reinstalled a real Homebrew formula (sqlite) | the script also looks for `brew` in `/opt/homebrew/bin` (a fresh Homebrew is not on PATH yet); a test must set `CASHCAST_BREW_DIRS` to an empty folder |
 | 2026-11-22 | a Bash call that appends Rust tests with a heredoc is refused ("starts a detached process with no watch"), and a `cd` to another repo in one call resets the shell to the main checkout | the hook reads an `&` in the heredoc (`&u`) as a background start when the call also runs a command it does not know (`rg`, `python3`): write such text with the Edit tool. Use `git -C <path>` and absolute paths, not `cd`, for other checkouts |
 | 2026-11-22 | `rustfmt` on `engine/tests/citizenship.rs` rewraps old long lines | format only the source files you changed; restore unrelated test lines before the commit |
+| 2026-11-29 | `check.sh` e2e failed `us13_happy_web_app_serves_the_plan`: "no start line printed: … Building the web app" | a commit during the gate made `web/src` newer than `web/dist`, so `bin/cashcast web` rebuilt first; `web_start` in `tests/e2e/lib.sh` now skips "…" progress lines and waits up to 3 min |
 | 2026-10-02 | the pre-push privacy gate flags a word | do not add accounting-file formats that match it; see memory |
 
 ## Cloud sessions

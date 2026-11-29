@@ -286,8 +286,10 @@ web_start() {
   local log="$T/web-start.log" i line url
   "$CLI" web --port 0 < /dev/null > "$log" 2>&1 &
   WEB_PID=$!; E2E_PIDS+=("$WEB_PID")
-  for i in $(seq 1 600); do [ -s "$log" ] && grep -q . "$log" && break; sleep 0.1; done
-  line="$(head -n1 "$log")"
+  # Skip progress lines ("… Building the web app" when web/src is newer than its
+  # build, and the build-failed warning): the start line comes after them.
+  for i in $(seq 1 1800); do grep -qv -e '^…' -e '^✗ The web app' "$log" 2>/dev/null && break; sleep 0.1; done
+  line="$(grep -v -e '^…' -e '^✗ The web app' "$log" | head -n1)"
   if [[ "$line" != *"running on port"* ]]; then
     stop_pid "$WEB_PID"
     if [[ "$line" == *"no permission"* || "$line" == *"Operation not permitted"* ]]; then return 2; fi
