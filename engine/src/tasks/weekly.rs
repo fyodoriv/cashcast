@@ -58,7 +58,11 @@ pub fn fold(open: Vec<Task>, today: NaiveDate, day: Weekday, done: &[String]) ->
     }
     let when = session_day(today, day, done);
     folded.sort_by(|a, b| (a.due, &a.id).cmp(&(b.due, &b.id)));
-    let monthly = last_of_month(when);
+    // A month-end session left unticked passes the full-month sync on to the
+    // next session, so a missed month still gets closed.
+    let before = when - Duration::days(7);
+    let missed_month_end = last_of_month(before) && !done.contains(&format!("{PREFIX}{before}"));
+    let monthly = last_of_month(when) || missed_month_end;
     let ask = if monthly {
         "Ask Claude `/cashcast-monthly`: the last Sunday of the month does the full-month \
          sync. It runs the weekly, then brings every MoneyWiz account and investment to \
@@ -466,6 +470,36 @@ mod tests {
         let s = out.last().unwrap();
         assert_eq!(s.id, "weekly-session-2026-11-22");
         assert!(s.notes.contains("Recurring tasks (1):"), "{}", s.notes);
+    }
+
+    #[test]
+    fn a_missed_month_end_session_makes_the_next_one_monthly() {
+        // Mon 2026-11-30: the month-end Sunday (Nov 29) was not ticked, so the
+        // next session (Dec 6) still does the full-month sync.
+        let out = fold(sample(), d("2026-11-30"), Weekday::Sun, &[]);
+        let s = out.last().unwrap();
+        assert_eq!(s.id, "weekly-session-2026-12-06");
+        assert!(
+            s.title.starts_with("Monthly cashcast session (full month)"),
+            "{}",
+            s.title
+        );
+        // Ticked on Nov 29: the month is closed, so Dec 6 is the weekly.
+        let mut open = sample();
+        open.push(task("chexy-prepay-2026-12-10", "2026-12-10", "month"));
+        let out = fold(
+            open,
+            d("2026-11-30"),
+            Weekday::Sun,
+            &["weekly-session-2026-11-29".to_string()],
+        );
+        let s = out.last().unwrap();
+        assert_eq!(s.id, "weekly-session-2026-12-06");
+        assert!(
+            s.title.starts_with("Weekly cashcast session"),
+            "{}",
+            s.title
+        );
     }
 
     #[test]
