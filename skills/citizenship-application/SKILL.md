@@ -249,7 +249,10 @@ Walk the "After you apply" step in the facts (`paperwork show citizenship`):
 - Fingerprints only if asked: police service, RCMP or an accredited company, never Service
   Canada.
 - Test (ages 18 to 54): 30 days from the invitation, 3 tries, 15 of 20 to pass; study
-  Discover Canada.
+  Discover Canada. Practice in the web app's **Citizenship test** view (`bin/cashcast web`):
+  a timed 20-question mock test, practice by topic with reasons, and missed questions to
+  repeat. Its questions are in `web/src/citizenship/questions.ts`. Before the owner's test,
+  re-read the "Who holds office now" answers on the official sites and update their read date.
 - Ceremony: invitation, PR card (even expired) or Confirmation of PR, 2 IDs (one with photo
   and signature). The PR card is collected.
 - After: check the certificate; apply for a passport before any trip abroad.

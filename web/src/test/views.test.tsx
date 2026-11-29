@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it } from "vitest";
 import { Shell, VIEWS } from "../App";
 import { ticks } from "../Chart";
+import { EXAM, OFFICE_CHECKED, QUESTIONS, TOPICS, type Topic, changes } from "../citizenship/questions";
 import { friendlyDates } from "../format";
 import { Markdown } from "../markdown";
 import type { Plan, UserSummary } from "../types";
@@ -10,6 +11,7 @@ import type { ActionResult, BankSync as BankSyncData, Groceries as GroceriesData
 import { Actions, type ActionsApi } from "../views/Actions";
 import { BankSync, type BankSyncApi, accountState } from "../views/BankSync";
 import { Categories, type CategoriesApi, buildOps } from "../views/Categories";
+import { CitizenshipTest, examQuestions, makeItem, passed, topicQuestions } from "../views/CitizenshipTest";
 import { type DocsApi, Documents } from "../views/Documents";
 import { Groceries, type GroceriesApi, belowPriciest, parseItems } from "../views/Groceries";
 import { applyWhatIf } from "../views/PlanAhead";
@@ -49,12 +51,13 @@ const EXPECT: Record<string, RegExp> = {
   categories: /Categories/,
   banksync: /Bank sync/,
   groceries: /Groceries/,
+  citizenship: /Citizenship test[\s\S]*112 questions[\s\S]*Mock test/,
   actions: /bin\/cashcast actions/,
 };
 
 describe("every view renders the synthetic plan", () => {
-  it("has 21 views, each with an expectation", () => {
-    expect(VIEWS).toHaveLength(21);
+  it("has 22 views, each with an expectation", () => {
+    expect(VIEWS).toHaveLength(22);
     expect(Object.keys(EXPECT).sort()).toEqual(VIEWS.map((v) => v.id).sort());
   });
 
@@ -572,5 +575,202 @@ describe("groceries", () => {
   it("says how to start when there are no prices", async () => {
     render(<Groceries user="alex" api={{ load: async () => ({ ...data, items: [], months: [], orders: [] }) }} />);
     expect(await screen.findByText(/grocery import --from OLD\.sqlite/)).toBeTruthy();
+  });
+});
+
+describe("citizenship test practice", () => {
+  it("has 112 questions, each with one right answer, distinct choices and a reason", () => {
+    expect(QUESTIONS).toHaveLength(112);
+    for (const [topic, question, answers, why] of QUESTIONS) {
+      expect(Object.keys(TOPICS)).toContain(topic);
+      expect(question.length).toBeGreaterThan(10);
+      expect(answers.length === 2 || answers.length === 4).toBe(true);
+      expect(new Set(answers).size).toBe(answers.length);
+      expect(why.length).toBeGreaterThan(10);
+    }
+    expect(new Set(QUESTIONS.map((q) => q[1])).size).toBe(112);
+  });
+
+  it("every topic has questions; every changing fact names its source and read date", () => {
+    for (const t of Object.keys(TOPICS) as Topic[]) expect(topicQuestions(t).length).toBeGreaterThan(0);
+    const changing = QUESTIONS.filter(changes);
+    // The 9 office-holder answers plus the seat count (the 2012 guide still says 308).
+    expect(changing).toHaveLength(10);
+    // Every changing fact was read on the one day the view shows.
+    const day = OFFICE_CHECKED.slice(4);
+    for (const q of changing)
+      expect(q[3]).toMatch(
+        new RegExp(`\\b[a-z.]+\\.(ca|org)\\b.*\\bread ${day}|\\bRead on [a-z.]+\\.(ca|org) on ${day}`),
+      );
+    expect(topicQuestions("C").length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("a changing fact, such as the seat count, tells the learner to check it again", () => {
+    localStorage.clear();
+    const seats = QUESTIONS.findIndex((q) => /electoral districts/.test(q[1]));
+    const capital = QUESTIONS.findIndex((q) => q[1] === "What is the capital of Canada?");
+    localStorage.setItem("cashcast-citizenship-missed", JSON.stringify([seats]));
+    render(<CitizenshipTest />);
+    fireEvent.click(screen.getByRole("button", { name: "Repeat missed questions" }));
+    expect(
+      screen.getByText(
+        `This fact changes. It was checked on ${OFFICE_CHECKED}. Check it again in the week of your test.`,
+      ),
+    ).toBeTruthy();
+    cleanup();
+    localStorage.setItem("cashcast-citizenship-missed", JSON.stringify([capital]));
+    render(<CitizenshipTest />);
+    fireEvent.click(screen.getByRole("button", { name: "Repeat missed questions" }));
+    expect(screen.queryByText(/This fact changes/)).toBeNull();
+  });
+
+  it("a mock test takes 20 different questions; 15 right is a pass, 14 is not", () => {
+    const ids = examQuestions();
+    expect(ids).toHaveLength(EXAM.questions);
+    expect(new Set(ids).size).toBe(EXAM.questions);
+    expect(passed(15)).toBe(true);
+    expect(passed(14)).toBe(false);
+  });
+
+  it("keeps the right answer among the shuffled choices, and true or false in order", () => {
+    for (let i = 0; i < QUESTIONS.length; i++) {
+      const item = makeItem(i);
+      expect([...item.options].sort()).toEqual([...QUESTIONS[i][2]].sort());
+      expect(item.right).toBe(QUESTIONS[i][2][0]);
+    }
+    const tf = QUESTIONS.findIndex((q) => q[2].includes("True"));
+    expect(makeItem(tf).options).toEqual(["True", "False"]);
+  });
+
+  it("practices a topic: shows the reason, and a wrong answer joins the missed list", () => {
+    localStorage.clear();
+    render(<CitizenshipTest />);
+    fireEvent.click(screen.getByRole("button", { name: /^Justice/ }));
+    const first = screen.getByRole("heading", { level: 3 }).textContent ?? "";
+    const q = QUESTIONS.find((x) => x[1] === first);
+    expect(q).toBeTruthy();
+    const wrong = q?.[2][1] ?? "";
+    fireEvent.click(screen.getByRole("button", { name: wrong }));
+    expect(screen.getByText("Not right.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: `${q?.[2][0]} ✓` })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back to start" }));
+    expect(screen.getByText(/1 to repeat/)).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("cashcast-citizenship-missed") ?? "[]")).toHaveLength(1);
+  });
+
+  /** Starts a mock test and answers `right` questions right and the rest wrong. */
+  function runMock(right: number) {
+    fireEvent.click(screen.getByRole("button", { name: "Start a mock test" }));
+    expect(screen.getByRole("timer").textContent).toBe("45:00 left");
+    for (let i = 0; i < EXAM.questions; i++) {
+      const first = screen.getByRole("heading", { level: 3 }).textContent ?? "";
+      const q = QUESTIONS.find((x) => x[1] === first);
+      fireEvent.click(screen.getByRole("button", { name: i < right ? q?.[2][0] : q?.[2][1] }));
+      expect(screen.queryByText(/Right\.|Not right\./)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: i === 19 ? "Finish and see the score" : "Next" }));
+    }
+  }
+
+  it("scores a mock test of 15 right as a pass", () => {
+    localStorage.clear();
+    render(<CitizenshipTest now={() => 1_000_000} />);
+    runMock(15);
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("You passed this mock test");
+    expect(screen.getByText("15 of 20")).toBeTruthy();
+    expect(screen.getByText("Review (5)")).toBeTruthy();
+    expect(screen.queryByText(/Time is up/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to start" }));
+    expect(screen.getByText(/15 of 20, pass/)).toBeTruthy();
+    expect(screen.getByText(/5 to repeat/)).toBeTruthy();
+  });
+
+  it("scores a mock test of 14 right as not a pass", () => {
+    localStorage.clear();
+    render(<CitizenshipTest now={() => 1_000_000} />);
+    runMock(14);
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Not a pass yet");
+    expect(screen.getByText("14 of 20")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back to start" }));
+    expect(screen.getByText(/14 of 20, not yet/)).toBeTruthy();
+  });
+
+  it("keeps the last 20 mock scores and shows the last 5", () => {
+    const old = Array.from({ length: 20 }, (_, i) => ({ right: i, of: 20, day: `Day ${i}` }));
+    localStorage.clear();
+    localStorage.setItem("cashcast-citizenship-history", JSON.stringify(old));
+    render(<CitizenshipTest now={() => 1_000_000} />);
+    runMock(20);
+    fireEvent.click(screen.getByRole("button", { name: "Back to start" }));
+    const saved = JSON.parse(localStorage.getItem("cashcast-citizenship-history") ?? "[]");
+    expect(saved).toHaveLength(20);
+    expect(saved[0].day).toBe("Day 1");
+    expect(saved[19].right).toBe(20);
+    const list = screen.getByRole("heading", { name: "Your last mock tests" }).parentElement;
+    expect(within(list as HTMLElement).getAllByRole("listitem")).toHaveLength(5);
+    expect(list?.textContent).toMatch(/^Your last mock tests20 of 20, pass/);
+  });
+
+  it("a missed question leaves the list when it is answered right", () => {
+    localStorage.clear();
+    const i = topicQuestions("C")[0];
+    localStorage.setItem("cashcast-citizenship-missed", JSON.stringify([i]));
+    render(<CitizenshipTest />);
+    expect(screen.getByText(/1 to repeat/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Repeat missed questions" }));
+    expect(screen.getByRole("heading", { level: 3 }).textContent).toBe(QUESTIONS[i][1]);
+    fireEvent.click(screen.getByRole("button", { name: QUESTIONS[i][2][0] }));
+    expect(screen.getByText("Right.")).toBeTruthy();
+    // The options turn disabled, so focus moves to the next control instead of the page.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Finish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to start" }));
+    expect(screen.getByText(/None yet/)).toBeTruthy();
+    expect(localStorage.getItem("cashcast-citizenship-missed")).toBe("[]");
+  });
+
+  it("ends the mock test when the time runs out; unanswered questions count as missed", async () => {
+    localStorage.clear();
+    let t = 0;
+    render(<CitizenshipTest now={() => t} />);
+    fireEvent.click(screen.getByRole("button", { name: "Start a mock test" }));
+    const first = screen.getByRole("heading", { level: 3 }).textContent ?? "";
+    const q = QUESTIONS.find((x) => x[1] === first);
+    fireEvent.click(screen.getByRole("button", { name: q?.[2][0] }));
+    t = EXAM.minutes * 60_000 - 1;
+    await waitFor(() => expect(screen.getByRole("timer").textContent).toBe("0:01 left"), { timeout: 2500 });
+    t = EXAM.minutes * 60_000;
+    expect(await screen.findByText("1 of 20", {}, { timeout: 2500 })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Not a pass yet");
+    expect(screen.getByRole("status").textContent).toMatch(/Time is up/);
+    expect(screen.getByText("Review (19)")).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("cashcast-citizenship-missed") ?? "[]")).toHaveLength(19);
+  });
+
+  it("still works when the browser blocks storage, and drops saved numbers past the list", () => {
+    localStorage.setItem("cashcast-citizenship-missed", JSON.stringify([0, 9999, -1]));
+    render(<CitizenshipTest />);
+    expect(screen.getByText(/1 to repeat/)).toBeTruthy();
+    cleanup();
+    const get = Storage.prototype.getItem;
+    const set = Storage.prototype.setItem;
+    Storage.prototype.getItem = () => {
+      throw new Error("blocked");
+    };
+    Storage.prototype.setItem = () => {
+      throw new Error("blocked");
+    };
+    try {
+      render(<CitizenshipTest />);
+      expect(screen.getByText(/None yet/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /^Economy/ }));
+      const first = screen.getByRole("heading", { level: 3 }).textContent ?? "";
+      const q = QUESTIONS.find((x) => x[1] === first);
+      fireEvent.click(screen.getByRole("button", { name: q?.[2][1] }));
+      expect(screen.getByText("Not right.")).toBeTruthy();
+    } finally {
+      Storage.prototype.getItem = get;
+      Storage.prototype.setItem = set;
+      localStorage.clear();
+    }
   });
 });
