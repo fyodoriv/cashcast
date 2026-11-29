@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { EXAM, GUIDE_URL, OFFICE_CHECKED, QUESTIONS, TOPICS, type Topic } from "../citizenship/questions";
 
 /**
@@ -21,6 +21,8 @@ interface Run {
   items: Item[];
   at: number;
   ends: number;
+  /** Set when the timer ended the mock test. */
+  timedOut?: boolean;
 }
 interface Score {
   right: number;
@@ -123,7 +125,7 @@ export function CitizenshipTest({ now = () => Date.now() }: { now?: () => number
     const tick = () => {
       const ms = run.ends - now();
       setLeft(ms);
-      if (ms <= 0) finish(run);
+      if (ms <= 0) finish({ ...run, timedOut: true });
     };
     tick();
     const id = setInterval(tick, 1000);
@@ -132,6 +134,7 @@ export function CitizenshipTest({ now = () => Date.now() }: { now?: () => number
 
   const start = (mode: Run["mode"], ids: number[]) => {
     setDone(null);
+    setLeft(EXAM.minutes * 60_000);
     setRun({
       mode,
       items: ids.map((q) => makeItem(q)),
@@ -260,6 +263,14 @@ function Asking({
   const shown = !exam && it.pick !== null;
   const lastOne = run.at + 1 === run.items.length;
   const answered = run.items.filter((x) => x.pick !== null).length;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  // A new question moves focus to it; a shown answer moves focus to Next (the options turn disabled).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: run.at is the trigger
+  useEffect(() => heading.current?.focus(), [run.at]);
+  useEffect(() => {
+    if (shown) next.current?.focus();
+  }, [shown]);
 
   const pick = (o: string) => {
     if (shown) return;
@@ -285,7 +296,9 @@ function Asking({
       <progress className="cz-bar" aria-label="Answered" max={run.items.length} value={answered} />
 
       <div className="panel">
-        <h3>{q[1]}</h3>
+        <h3 ref={heading} tabIndex={-1}>
+          {q[1]}
+        </h3>
         <div className="cz-options">
           {it.options.map((o) => {
             const state = shown
@@ -333,6 +346,7 @@ function Asking({
           </button>
         )}
         <button
+          ref={next}
           type="button"
           className="cat-btn primary cz-btn"
           disabled={it.pick === null}
@@ -353,6 +367,7 @@ function Result({ run, home }: { run: Run; home: () => void }) {
   return (
     <section className="cz">
       <h2>{exam ? (ok ? "You passed this mock test" : "Not a pass yet") : "Topic done"}</h2>
+      {run.timedOut && <output className="banner">Time is up. Questions you did not answer count as wrong.</output>}
       <div className="panel">
         <p className={`cz-score num ${ok ? "pos" : "neg"}`}>
           {right} of {run.items.length}

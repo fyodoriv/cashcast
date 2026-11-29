@@ -36,6 +36,9 @@ export const GUIDE_URL =
 
 const TF = ["True", "False"] as const;
 
+/** Facts that change after the 2012 guide: they must name their source and read date. */
+export const changes = (q: Question) => q[0] === "N" || /electoral districts/.test(q[1]);
+
 export const QUESTIONS: readonly Question[] = [
   [
     "R",
@@ -611,7 +614,7 @@ export const QUESTIONS: readonly Question[] = [
     "E",
     "How many electoral districts (seats in the House of Commons) are there now?",
     ["343", "308", "105", "124"],
-    "The guide from 2012 says 308. The number has been 343 since the 2025 election.",
+    "The guide from 2012 says 308. The number has been 343 since the 2025 election (ourcommons.ca, read Nov 29, 2026).",
   ],
   [
     "E",
@@ -678,7 +681,7 @@ export const QUESTIONS: readonly Question[] = [
   ],
   [
     "S",
-    "What is the highest honour a Canadian can receive?",
+    "Which is the highest honour available to Canadians, awarded for the most conspicuous bravery?",
     ["The Victoria Cross", "The Order of Canada", "The Stanley Cup", "The Medal of Bravery"],
     "It is given for the most conspicuous bravery in the face of the enemy.",
   ],
@@ -854,7 +857,7 @@ export const QUESTIONS: readonly Question[] = [
     "N",
     "Who is Canada's Sovereign?",
     ["King Charles III", "Queen Elizabeth II", "King William V", "King George VI"],
-    "The 2012 guide still shows Queen Elizabeth II. Answer with today's fact (read Nov 26, 2026).",
+    "The 2012 guide still shows Queen Elizabeth II. Answer with today's fact (gg.ca, read Nov 29, 2026).",
   ],
   [
     "N",
