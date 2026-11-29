@@ -188,6 +188,9 @@ pub struct Coverage {
     /// What the "Open MoneyWiz rows" list shows of a row from `since` on
     /// that no bank file matched, by row: never its payee or text.
     pub open_rows: BTreeMap<i64, OpenRow>,
+    /// `[moneywiz.accepted_net_zero]` accounts whose accepted days no longer
+    /// sum to 0.00, with the sum in cents: their rows are open again.
+    pub net_zero_broken: Vec<(String, i64)>,
 }
 
 /// One MoneyWiz row with no bank row: enough for the owner to decide it.
@@ -275,6 +278,22 @@ pub fn coverage(
             .is_some_and(|day| t.date <= *day)
         {
             covered.insert(t.pk);
+        }
+    }
+    // Rows the owner accepts only while they cancel out.
+    let mut net_zero_broken = Vec::new();
+    for (name, days) in accepted_net_zero_days(cfg)? {
+        let rows: Vec<&moneywiz::MwTxn> = store
+            .txns
+            .iter()
+            .filter(|t| !covered.contains(&t.pk) && days.contains(&t.date))
+            .filter(|t| store.account(t.account).is_some_and(|a| a.name == name))
+            .collect();
+        let net: i64 = rows.iter().map(|t| t.cents).sum();
+        if net == 0 {
+            covered.extend(rows.iter().map(|t| t.pk));
+        } else {
+            net_zero_broken.push((name, net));
         }
     }
 
@@ -579,6 +598,7 @@ pub fn coverage(
         matches,
         since,
         open_rows: open_rows(store, since, &covered),
+        net_zero_broken,
     };
     since_gaps(&mut c, today);
     Ok(c)
@@ -923,6 +943,21 @@ pub fn render(c: &Coverage, today: NaiveDate) -> String {
         share(covered, rows),
         share(covered_recent, recent)
     ));
+    if !c.net_zero_broken.is_empty() {
+        let names: Vec<String> = c
+            .net_zero_broken
+            .iter()
+            .map(|(name, cents)| {
+                let sign = if *cents < 0 { "-" } else { "" };
+                let a = cents.abs();
+                format!("{name} ({sign}{}.{:02})", a / 100, a % 100)
+            })
+            .collect();
+        out.push_str(&format!(
+            "Warning: rows accepted in [moneywiz.accepted_net_zero] no longer sum to 0.00: {}. They are open again: check what changed in MoneyWiz.\n\n",
+            names.join(", ")
+        ));
+    }
     if let Some(day) = c.since {
         out.push_str(&render_since(c, day));
     }
@@ -1045,6 +1080,29 @@ fn accepted_days(cfg: Option<&MoneyWiz>) -> Result<BTreeMap<String, NaiveDate>, 
                 format!("[moneywiz.accepted] \"{name}\": write \"YYYY-MM-DD: reason\"")
             })?;
         out.insert(name.clone(), day);
+    }
+    Ok(out)
+}
+
+/// `[moneywiz.accepted_net_zero]`: account name to its accepted days.
+fn accepted_net_zero_days(
+    cfg: Option<&MoneyWiz>,
+) -> Result<Vec<(String, HashSet<NaiveDate>)>, String> {
+    let mut out = Vec::new();
+    for (name, value) in cfg.map(|c| &c.accepted_net_zero).into_iter().flatten() {
+        let days: Option<HashSet<NaiveDate>> = value
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .split(',')
+            .map(|d| NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d").ok())
+            .collect();
+        let days = days.ok_or_else(|| {
+            format!(
+                "[moneywiz.accepted_net_zero] \"{name}\": write \"YYYY-MM-DD,YYYY-MM-DD: reason\""
+            )
+        })?;
+        out.push((name.clone(), days));
     }
     Ok(out)
 }
