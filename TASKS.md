@@ -7,6 +7,69 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] `moneywiz edit --fixes` moves two investment accounts off the bank that matched before it
+  - **ID**: fixes-regress-investment-cash
+  - **Tags**: moneywiz, bug, investments
+  - **Details**: Found 2026-11-29 (month-end session). Before `edit --fixes`, `moneywiz diagnose`
+    read "Last day off: none" for 19 of 19 accounts. After it (602 of 602 changes verified),
+    two investment accounts read off: a Wealthsimple non-registered account (the fixes added a
+    new broker buy dated after the last cash row of the export; the deposit that paid for it is
+    not in the export yet, so "MoneyWiz before" goes below zero) and the Sun Life RRSP (MoneyWiz
+    cash is now 0.00, which the statements and `[moneywiz.balances]` agree with, but the sync
+    still compares it with an older bank cash figure). The fixes plan also skipped the
+    `[moneywiz.balances]` line of the non-registered account ("another fix already sets this
+    account's opening balance").
+  - **Files**: `engine/src/moneywiz_edit.rs` (`fold_edits`, `balance_edits`, trades),
+    `engine/src/moneywiz.rs` (`bank_balance`, `trades_upto`), `engine/tests/moneywiz_edit.rs`
+  - **Acceptance**: a failing synthetic test first: an account matching its bank, a broker buy
+    after the export's last cash row; after `edit --fixes` the dry run and `diagnose` still read
+    it as matching (the trade waits for its cash leg, as the sync gate already does).
+  - **Hypothesis**: accounts that `edit --fixes` moves off the bank fall from 2 (2026-11-29) to 0.
+  - **Measurement**: `bin/cashcast moneywiz diagnose` before and after `moneywiz edit --fixes`
+    ("Last day off" count), and `cargo test --manifest-path engine/Cargo.toml --test moneywiz_edit`
+  - **Success**: the same "none" count before and after the fixes on the owner's data
+  - **Pivot**: if a broker trade must be written before its cash leg, add a "waits for cash"
+    correction the sync removes once the deposit arrives
+  - **Anchor**: Kleppmann 2017, *Designing Data-Intensive Applications*, ch. 7 (keep invariants
+    across multi-step writes)
+
+- [ ] The weekly lists exports as stale that were downloaded and collected that day
+  - **ID**: weekly-fetch-plan-before-import
+  - **Tags**: weekly, bug
+  - **Details**: Found 2026-11-29. `bin/cashcast weekly` runs `fetch plan` before the forecast
+    imports the inbox, so files `fetch collect` moved in minutes earlier still read "stale"
+    (7 of 10 services), and "Not up to date" lists them. A `fetch plan` after the weekly read all
+    but PayPal as fresh.
+  - **Files**: `engine/src/core/cli.rs` (weekly steps), `tests/e2e/us-35-weekly.sh`
+  - **Acceptance**: a failing e2e first: a fresh export in the inbox, not yet imported; `weekly`
+    does not list it under "Not up to date".
+  - **Hypothesis**: false "Export stale" lines on a run right after `fetch collect` fall from 7 to 0.
+  - **Measurement**: `scripts/e2e.sh us35` and the "Not up to date" count of the next weekly
+  - **Success**: 0 false stale lines
+  - **Pivot**: if the import must stay after the forecast, have `fetch plan` read file dates in
+    the inbox, not only imported rows
+  - **Anchor**: Basili, Caldiera, Rombach 1994 (GQM: measure the state the report claims)
+
+- [ ] A card QFX with today's balance hides a newer CSV row of the same card
+  - **ID**: scotia-qfx-hides-csv-row
+  - **Tags**: moneywiz, export, scotiabank
+  - **Details**: Found 2026-11-29. The Scotia card CSV held a row on the statement's last day.
+    After a QFX of the same card (balance as of today, no rows in its range) went into the
+    inbox, the sync period ended 3 days earlier, that row left the bank side, `coverage` asked to
+    "download 2026-11-24 to 2026-11-29", and `diagnose` read the card off by that row every day.
+    The QFX was needed: the card's old QFX balance (2026-11-07) carried forward by CSV rows was
+    far from the live site, and the fresh QFX brought the card to the live balance. A replaced
+    card and a credit with no row on the site also sit in this month.
+  - **Files**: `engine/src/export.rs` / `engine/src/ofx.rs` (which file owns which days),
+    `engine/tests/` (new synthetic QFX + CSV test)
+  - **Acceptance**: a failing synthetic test first: a CSV row on day D and a QFX whose range
+    starts after D (or holds no rows): the row stays on the bank side.
+  - **Hypothesis**: bank rows lost when a QFX joins a CSV fall from 1 to 0.
+  - **Measurement**: `bin/cashcast moneywiz coverage` "History gaps" for the Scotia card
+  - **Success**: no Scotia card gap after the next sync
+  - **Pivot**: if QFX ranges cannot be trusted, let a file own only the days it holds rows for
+  - **Anchor**: OFX 2.2 spec, §11.4 (DTSTART/DTEND bound the statement, not every day in it)
+
 - [ ] A sent link MoneyWiz never saved is sent again, even after the plan changed in between
   - **ID**: moneywiz-sent-marked-saved
   - **Tags**: moneywiz, bug, sync

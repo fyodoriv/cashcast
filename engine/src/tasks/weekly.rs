@@ -36,6 +36,12 @@ fn session_day(today: NaiveDate, day: Weekday, done: &[String]) -> NaiveDate {
     d
 }
 
+/// The last session day of its month: a week later is in the next month.
+/// That session does the full-month sync (`/cashcast-monthly`).
+pub fn last_of_month(day: NaiveDate) -> bool {
+    (day + Duration::days(7)).month() != day.month()
+}
+
 /// `open`: the open tasks. `done`: ids of ticked tasks.
 pub fn fold(open: Vec<Task>, today: NaiveDate, day: Weekday, done: &[String]) -> Vec<Task> {
     let (mut folded, mut kept): (Vec<Task>, Vec<Task>) = open.into_iter().partition(folds);
@@ -52,12 +58,21 @@ pub fn fold(open: Vec<Task>, today: NaiveDate, day: Weekday, done: &[String]) ->
     }
     let when = session_day(today, day, done);
     folded.sort_by(|a, b| (a.due, &a.id).cmp(&(b.due, &b.id)));
-    let mut lines = vec![
+    let monthly = last_of_month(when);
+    let ask = if monthly {
+        "Ask Claude `/cashcast-monthly`: the last Sunday of the month does the full-month \
+         sync. It runs the weekly, then brings every MoneyWiz account and investment to \
+         100 % for the month: statements, history gaps, holdings and live balances. \
+         Nothing goes to Reminders or Calendar until you confirm. (In a terminal: \
+         `bin/cashcast weekly`.)"
+    } else {
         "Ask Claude `/cashcast-weekly`: it downloads every bank, writes MoneyWiz to match \
          them, plans the fewest transfers, flags charges on the wrong card, updates the \
          forecast with suggestions, and shows one results page. Nothing goes to Reminders \
          or Calendar until you confirm. (In a terminal: `bin/cashcast weekly`.)"
-            .to_string(),
+    };
+    let mut lines = vec![
+        ask.to_string(),
         String::new(),
         format!("Recurring tasks ({}):", folded.len()),
     ];
@@ -77,9 +92,14 @@ pub fn fold(open: Vec<Task>, today: NaiveDate, day: Weekday, done: &[String]) ->
         .iter()
         .filter(|t| t.due.is_some_and(|d| d < today))
         .count();
+    let name = if monthly {
+        "Monthly cashcast session (full month)"
+    } else {
+        "Weekly cashcast session"
+    };
     let title = match overdue {
-        0 => "Weekly cashcast session".to_string(),
-        n => format!("Weekly cashcast session ({n} overdue)"),
+        0 => name.to_string(),
+        n => format!("{name} ({n} overdue)"),
     };
     let session = Task::new(format!("{PREFIX}{when}"), title)
         .due(when)
@@ -446,6 +466,41 @@ mod tests {
         let s = out.last().unwrap();
         assert_eq!(s.id, "weekly-session-2026-11-22");
         assert!(s.notes.contains("Recurring tasks (1):"), "{}", s.notes);
+    }
+
+    #[test]
+    fn the_last_sunday_of_a_month_is_the_monthly_full_month_session() {
+        // Sun 2026-11-29: the next Sunday (Dec 6) is in another month.
+        let out = fold(sample(), d("2026-11-27"), Weekday::Sun, &[]);
+        let s = out.last().unwrap();
+        assert_eq!(s.id, "weekly-session-2026-11-29");
+        assert!(
+            s.title.starts_with("Monthly cashcast session (full month)"),
+            "{}",
+            s.title
+        );
+        assert!(
+            s.notes.starts_with("Ask Claude `/cashcast-monthly`"),
+            "{}",
+            s.notes
+        );
+        // Any other Sunday stays the weekly.
+        let out = fold(sample(), d("2026-11-20"), Weekday::Sun, &[]);
+        let s = out.last().unwrap();
+        assert_eq!(s.id, "weekly-session-2026-11-22");
+        assert!(
+            s.title.starts_with("Weekly cashcast session"),
+            "{}",
+            s.title
+        );
+        assert!(
+            s.notes.starts_with("Ask Claude `/cashcast-weekly`"),
+            "{}",
+            s.notes
+        );
+        // A 31-day month's last Sunday on the 31st.
+        assert!(last_of_month(d("2027-01-31")));
+        assert!(!last_of_month(d("2027-01-24")));
     }
 
     #[test]

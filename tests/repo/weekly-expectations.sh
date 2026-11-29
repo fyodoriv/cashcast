@@ -48,3 +48,19 @@ grep -qF '/cashcast-weekly' engine/src/tasks/weekly.rs \
 grep -qF 'fn weekly_sync_step' engine/src/core/cli.rs \
   || fail "weekly has no read-only task sync step"
 echo "ok the Sunday reminder points at /cashcast-weekly and weekly reads the task sync only"
+
+# The last Sunday of each month is the full-month session (owner, 2026-11-29).
+month="$(cat commands/cashcast-monthly.md)"
+has "$month" "last Sunday of each month" "commands/cashcast-monthly.md"
+has "$month" 'follow `commands/cashcast-weekly.md`' "commands/cashcast-monthly.md"
+has "$month" '"History gaps since …: none"' "commands/cashcast-monthly.md"
+has "$month" '"Last day off: none" for every' "commands/cashcast-monthly.md"
+has "$month" "equals its live site balance read today" "commands/cashcast-monthly.md"
+has "$month" "two or more accounts stay off" "commands/cashcast-monthly.md"
+has "$month" "Put nothing into Reminders or
+Calendar until the owner confirms" "commands/cashcast-monthly.md"
+grep -qF '/cashcast-monthly' engine/src/tasks/weekly.rs \
+  || fail "the last-Sunday reminder does not point at /cashcast-monthly"
+has "$skill" '`commands/cashcast-monthly.md`' "skill Weekly session"
+grep -qF '/cashcast-monthly' commands/cashcast.md || fail "commands/cashcast.md does not route the month-end session"
+echo "ok the last Sunday of the month points at /cashcast-monthly, the full-month sync"

@@ -388,7 +388,7 @@ story and its tests in the same commit.
 |---|---|---|
 | happy | `tests/e2e/us-35-weekly.sh` (every step under its own heading; two pay-downs of one card are one overlap; a refresh task is the weekly's own work; moves by day with the overdue one; notes; `weekly.html` saved at mode 600) and the tests in `engine/src/tasks/weekly.rs` (overlaps, the floor line, the moves list) | `weekly` |
 | error | `tests/e2e/us-35-weekly.sh` (without `agent:strategy` the steps run but the moves are withheld) | `report_withheld` |
-| agent | `tests/repo/weekly-expectations.sh` (`/cashcast-weekly` lists the owner's 7 results in order; MoneyWiz is written without asking; nothing goes to Reminders or Calendar before the owner confirms; the results page comes before improvements) and `engine/src/core/cli.rs` `weekly_writes_reminders_only_after_the_owner_confirms` | none |
+| agent | `tests/repo/weekly-expectations.sh` (`/cashcast-weekly` lists the owner's 7 results in order; MoneyWiz is written without asking; nothing goes to Reminders or Calendar before the owner confirms; the results page comes before improvements; the last Sunday of a month points at `/cashcast-monthly`, the full-month sync) and `engine/src/core/cli.rs` `weekly_writes_reminders_only_after_the_owner_confirms`, `engine/src/tasks/weekly.rs` `the_last_sunday_of_a_month_is_the_monthly_full_month_session` | none |
 
 ## US-36: Track my citizenship paperwork privately on this Mac
 

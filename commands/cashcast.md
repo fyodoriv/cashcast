@@ -21,6 +21,10 @@ follow `commands/cashcast-weekly.md` (the 7 results the owner expects) and the
 bank, today's balances, `bin/cashcast weekly --balance …` once, MoneyWiz checked on disk, agent checks, and end with
 this week's moves.
 
+The month-end session ("monthly", "full month sync", `/cashcast-monthly`, the "Monthly cashcast session (full
+month)" reminder, or the scheduled run on the last Sunday of a month): follow `commands/cashcast-monthly.md`. It
+runs the whole weekly, then brings every MoneyWiz account and investment to 100 % for the month.
+
 Every other thing cashcast can do is in its action catalog: `bin/cashcast actions` (or `--json` for the
 arguments). Run any of them as the CLI command it names; the web app's Actions view runs the same list.
 Actions marked "confirm" change something outside cashcast or are hard to undo: run them only after the

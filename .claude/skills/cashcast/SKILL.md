@@ -47,6 +47,10 @@ to "do the weekly", skip the intro. `commands/cashcast-weekly.md` lists the 7
 results the owner expects, in order; this section has the commands. One command does the checks; you add only the steps it cannot do.
 The reminder's notes list the weekly and monthly tasks it holds (setting
 `reminders.weekly`, default `sunday`; `off` syncs each task on its own).
+On the last Sunday of a month (a week later is in the next month) the reminder
+reads "Monthly cashcast session (full month)": follow
+`commands/cashcast-monthly.md`, which runs this whole section, then closes the
+month to 100 % (statements, history gaps, units, live balances).
 
 The Sunday run on this Mac (a scheduled task, or the owner typing "weekly")
 does every step below without asking. Its standing answer to `fetch-exports`
