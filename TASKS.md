@@ -849,14 +849,14 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P3
 
-- [ ] Citizenship test view: judge follow-ups (stop confirm, result focus, stored data guard)
+- [ ] Citizenship test view: judge follow-ups (stop confirm, result focus, Justice questions)
   - **ID**: citizenship-test-followups
   - **Tags**: citizenship, web, a11y
-  - **Details**: Found by the 3 judges on PR 31 (2026-11-29); each scored 8. (1) "Stop the test" ends a 45-minute mock at once, with no confirm. (2) After finish or time-up, focus drops to the page body, not the Result heading. (3) `load()` in `web/src/views/CitizenshipTest.tsx` crashes when the stored missed list or history is not an array, or holds a non-integer id. (4) Justice has 4 questions; some "why" notes only name the source. (5) "Who holds office now" goes stale: re-read the 9 office-holder facts before each real test.
+  - **Details**: Found by the 3 judges on PR 31 (2026-11-29); each scored 8. (1) "Stop the test" ends a 45-minute mock at once, with no confirm. (2) After finish or time-up, focus drops to the page body, not the Result heading. (3) Justice has 4 questions; some "why" notes only name the source. (4) "Who holds office now" goes stale: re-read the 9 office-holder facts before each real test.
   - **Files**: `web/src/views/CitizenshipTest.tsx`, `web/src/citizenship/questions.ts`, `web/src/test/views.test.tsx`
-  - **Hypothesis**: the view survives every bad stored value and every stop without a crash or lost run; vitest cases for each fail before and pass after.
+  - **Hypothesis**: no mock run is lost to one stray click, and keyboard users land on the result; vitest cases for each fail before and pass after.
   - **Measurement**: `cd web && pnpm vitest run src/test/views.test.tsx -t citizenship`
-  - **Success**: new cases for stored `{}`, `5` and `[1.5]`, the stop confirm, and Result focus all pass.
+  - **Success**: new cases for the stop confirm and Result focus pass, and Justice has 6 or more questions.
   - **Pivot**: if a stop confirm slows real practice runs, drop it and save a stopped run as "not finished" instead.
   - **Anchor**: Nielsen 1994, heuristic 5 (error prevention); WCAG 2.2 SC 2.4.3 (focus order).
 

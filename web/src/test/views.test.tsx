@@ -746,6 +746,25 @@ describe("citizenship test practice", () => {
     expect(JSON.parse(localStorage.getItem("cashcast-citizenship-missed") ?? "[]")).toHaveLength(19);
   });
 
+  it("ignores saved data of the wrong shape instead of crashing", () => {
+    for (const bad of ["{}", "5", '"x"', "null"]) {
+      localStorage.setItem("cashcast-citizenship-missed", bad);
+      localStorage.setItem("cashcast-citizenship-history", bad);
+      render(<CitizenshipTest />);
+      expect(screen.getByText(/None yet/)).toBeTruthy();
+      cleanup();
+    }
+    localStorage.setItem("cashcast-citizenship-missed", JSON.stringify([1.5, "2", 3]));
+    localStorage.setItem("cashcast-citizenship-history", JSON.stringify([{ right: 16, of: 20, day: "Mon" }, 7, null]));
+    render(<CitizenshipTest />);
+    expect(screen.getByText(/1 to repeat/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Your last mock tests" }).parentElement?.textContent).toMatch(
+      /16 of 20/,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Repeat missed questions" }));
+    expect(screen.getByRole("heading", { level: 3 }).textContent).toBe(QUESTIONS[3][1]);
+  });
+
   it("still works when the browser blocks storage, and drops saved numbers past the list", () => {
     localStorage.setItem("cashcast-citizenship-missed", JSON.stringify([0, 9999, -1]));
     render(<CitizenshipTest />);
