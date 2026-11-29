@@ -313,11 +313,14 @@ function Asking({
             );
           })}
         </div>
-        {shown && (
-          <p className="cz-why" aria-live="polite">
-            <b>{it.pick === it.right ? "Right." : "Not right."}</b> {q[3]}
-          </p>
-        )}
+        {/* Always in the page, so screen readers announce the result when it fills (WCAG 4.1.3). */}
+        <div aria-live="polite">
+          {shown && (
+            <p className="cz-why">
+              <b>{it.pick === it.right ? "Right." : "Not right."}</b> {q[3]}
+            </p>
+          )}
+        </div>
       </div>
 
       <div className="cz-row">

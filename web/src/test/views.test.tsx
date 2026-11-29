@@ -652,4 +652,49 @@ describe("citizenship test practice", () => {
     expect(screen.getByText(/5 to repeat/)).toBeTruthy();
     t += 1;
   });
+
+  it("ends the mock test when the time runs out; unanswered questions count as missed", async () => {
+    localStorage.clear();
+    let t = 0;
+    render(<CitizenshipTest now={() => t} />);
+    fireEvent.click(screen.getByRole("button", { name: "Start a mock test" }));
+    const first = screen.getByRole("heading", { level: 3 }).textContent ?? "";
+    const q = QUESTIONS.find((x) => x[1] === first);
+    fireEvent.click(screen.getByRole("button", { name: q?.[2][0] }));
+    t = EXAM.minutes * 60_000 - 1;
+    await waitFor(() => expect(screen.getByRole("timer").textContent).toBe("0:01 left"), { timeout: 2500 });
+    t = EXAM.minutes * 60_000;
+    expect(await screen.findByText("1 of 20", {}, { timeout: 2500 })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Not a pass yet");
+    expect(screen.getByText("Review (19)")).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("cashcast-citizenship-missed") ?? "[]")).toHaveLength(19);
+  });
+
+  it("still works when the browser blocks storage, and drops saved numbers past the list", () => {
+    localStorage.setItem("cashcast-citizenship-missed", JSON.stringify([0, 9999, -1]));
+    render(<CitizenshipTest />);
+    expect(screen.getByText(/1 to repeat/)).toBeTruthy();
+    cleanup();
+    const get = Storage.prototype.getItem;
+    const set = Storage.prototype.setItem;
+    Storage.prototype.getItem = () => {
+      throw new Error("blocked");
+    };
+    Storage.prototype.setItem = () => {
+      throw new Error("blocked");
+    };
+    try {
+      render(<CitizenshipTest />);
+      expect(screen.getByText(/None yet/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /^Economy/ }));
+      const first = screen.getByRole("heading", { level: 3 }).textContent ?? "";
+      const q = QUESTIONS.find((x) => x[1] === first);
+      fireEvent.click(screen.getByRole("button", { name: q?.[2][1] }));
+      expect(screen.getByText("Not right.")).toBeTruthy();
+    } finally {
+      Storage.prototype.getItem = get;
+      Storage.prototype.setItem = set;
+      localStorage.clear();
+    }
+  });
 });
