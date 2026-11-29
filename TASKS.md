@@ -596,6 +596,21 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P2
 
+- [ ] Judge evals grade the skill's real output, not a hand-written answer
+  - **ID**: evals-live-skill-output
+  - **Tags**: evals, judge, purchase
+  - **Details**: Found 2026-11-29 by the llm-evaluation judge on the purchase cases (4/10).
+    `evals/run.sh` sends each case's hand-written `response` to the judge, so a broken
+    `SKILL.md` still passes. Add a `--live` mode that runs the skill on each `input`, saves the
+    output, and judges that file; keep `bad_response` as the control. Also add purchase cases
+    for "ask once whether they ordered" and "no Gore-Tex" held on a second search.
+  - **Hypothesis**: a deliberate break in `skills/purchase/SKILL.md` (rule 1 deleted) turns at
+    least 1 of 3 purchase cases red in live mode, against 0 of 3 today.
+  - **Measurement**: delete rule 1 in a scratch copy, then `evals/run.sh purchase --live`.
+  - **Success**: 1 or more of 3 cases FAIL with the break and 3 of 3 PASS without it.
+  - **Pivot**: if live runs cost over 5 minutes per case, run live mode weekly only.
+  - **Anchor**: Zheng et al. 2023, Judging LLM-as-a-Judge (MT-Bench).
+
 - [ ] `sync status` clears a failed Reminders run once `reminders sync` succeeds
   - **ID**: sync-status-after-reminders-sync
   - **Tags**: tasks, reminders, sync

@@ -19,7 +19,8 @@ Edit) and keep its `name: "shopping-comparison"` line.
 ## Hard rules
 
 - Never pay, check out, sign in, or type card, address or account data. Stop at
-  the options page; fill a cart only when the person asks for it in this request.
+  the options page; fill a cart only when the person asks for it in this request; a request to
+  "order" is not that ask (rule 8: stop before Add to cart).
 - Sizes are private. The options page may show the buyer's own size for this item
   only; never another person's sizes. Never put sizes in a repo, test, PR or message.
 - Live facts only: price, stock in the size, and delivery come from the shop page
@@ -32,7 +33,9 @@ Edit) and keep its `name: "shopping-comparison"` line.
 ## How the owner shops (learned 2026-11-29, shoe hunt)
 
 Each rule came from a correction; follow all of them on every pass. In use, the
-measure is owner corrections per hunt (goal: 0); a new correction becomes a rule here.
+measure is new rules added here per 30 days (each one is an owner correction):
+`git log --since=30.days -p -- skills/purchase/SKILL.md | grep -cE '^\+[0-9]+\. \*\*'`.
+Success: 0-1. Pivot: 3 or more means the skill still misses too much; review it as a whole.
 
 1. **Colour from the picture, never the name.** "Urban Chic" was olive with an
    orange sole; "Quiet Shade" was grey. Look at the product image (screenshot or
@@ -99,7 +102,7 @@ measure is owner corrections per hunt (goal: 0); a new correction becomes a rule
   a numeric requirement, a chart of each option's range against the target band.
 - A wants checklist: each want with ✅/〰️/❌ per option, so the trade-off reads at a glance.
 - One card per option (#1 marked as the pick): name, price with currency, shop,
-  stock badge ("US 12 in stock", "check", "out"), delivery, rating, one downside,
+  stock badge ("<size> in stock", "check", "out"), delivery, rating, one downside,
   status chips (verified / unverified / risky), an "Open in shop" link. No shop
   photos (the Artifact CSP blocks them): describe the colours as seen in the
   picture (for example "olive, gum sole"), not just the shop's colour name.
