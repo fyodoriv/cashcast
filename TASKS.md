@@ -19,6 +19,10 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     still compares it with an older bank cash figure). The fixes plan also skipped the
     `[moneywiz.balances]` line of the non-registered account ("another fix already sets this
     account's opening balance").
+    Update 2026-11-29: the Sun Life half is fixed in PR 37 (a plan whose export has no trade
+    legs keeps its site balance). Still open: the non-registered account, and a second fixes
+    dry run that plans 278 deletes and 277 new trades right after 602 changes were applied (it
+    looks like a loop that removes and re-adds the same trades; it was not applied).
   - **Files**: `engine/src/moneywiz_edit.rs` (`fold_edits`, `balance_edits`, trades),
     `engine/src/moneywiz.rs` (`bank_balance`, `trades_upto`), `engine/tests/moneywiz_edit.rs`
   - **Acceptance**: a failing synthetic test first: an account matching its bank, a broker buy
@@ -60,6 +64,15 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     The QFX was needed: the card's old QFX balance (2026-11-07) carried forward by CSV rows was
     far from the live site, and the fresh QFX brought the card to the live balance. A replaced
     card and a credit with no row on the site also sit in this month.
+    Update 2026-11-29 (later the same day): the card and the Scotia chequing both end on
+    2026-11-23 in the sync, although `bin/cashcast import` reads the two new card CSVs to
+    2026-11-26. A synthetic test with the same file names, the same alias prefix, the newer CSV
+    header (`Associated card number`, no `Balance`), a pending row and an empty QFX keeps the
+    2026-11-26 row, so the cause is in the real files' content, not in the layout. Next step:
+    a `bin/cashcast columns`-style masked view of which rule drops each row (alias "covered",
+    merge, reversal pair), so the cause can be seen without opening the inbox. The statement
+    chain also shows 2 unexplained breaks for this card (2025-02-26 → 2025-03-27,
+    2025-11-26 → 2025-12-27) and drift on the old chequing …2647 (10 of 15 closings off).
   - **Files**: `engine/src/export.rs` / `engine/src/ofx.rs` (which file owns which days),
     `engine/tests/` (new synthetic QFX + CSV test)
   - **Acceptance**: a failing synthetic test first: a CSV row on day D and a QFX whose range
