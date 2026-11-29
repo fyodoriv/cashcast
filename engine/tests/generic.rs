@@ -211,6 +211,46 @@ fn other_formats() -> Vec<(&'static str, String)> {
 }
 
 #[test]
+fn a_fitid_reused_in_another_year_is_a_new_row() {
+    // Scotia card QFX ids repeat across years (2026-11-29): a 2024 download
+    // and a 2026 download held one id for two different charges, and the
+    // merge dropped the 2026 one as a duplicate, so it never reached the sync.
+    let card = |rows: &str| {
+        format!(
+            "OFXHEADER:100\n<OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>CAD\n\
+             <CCACCTFROM><ACCTID>4500123412349876</CCACCTFROM><BANKTRANLIST>\n{rows}\
+             </BANKTRANLIST></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>\n"
+        )
+    };
+    let old = "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20241126<TRNAMT>-18.40<FITID>1126001<NAME>BAKERY CANARY25</STMTTRN>\n";
+    let new = "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261126<TRNAMT>-3.21<FITID>1126001<NAME>SHOP CANARY26</STMTTRN>\n";
+    let files = vec![
+        ("card-2024.qfx", card(old)),
+        ("card-2026a.qfx", card(new)),
+        ("card-2026b.qfx", card(new)),
+    ];
+    let (_, _, inbox) = run("reused-fitid", &files, "");
+    let days = |canary: &str| -> Vec<NaiveDate> {
+        inbox
+            .txns
+            .iter()
+            .filter(|t| t.text.contains(canary))
+            .map(|t| t.date)
+            .collect()
+    };
+    assert_eq!(days("CANARY25"), vec![d("2024-11-26")]);
+    assert_eq!(
+        days("CANARY26"),
+        vec![d("2026-11-26")],
+        "the 2026 row survives"
+    );
+    assert_eq!(
+        inbox.duplicates_dropped, 1,
+        "only the true repeat is dropped"
+    );
+}
+
+#[test]
 fn ofx_mint_ynab_and_headerless_files_read() {
     let (s, _, inbox) = run("formats", &other_formats(), "");
     let file = |name: &str| s.files.iter().find(|f| f.name == name).unwrap();
