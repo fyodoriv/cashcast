@@ -31,7 +31,8 @@ Edit) and keep its `name: "shopping-comparison"` line.
 
 ## How the owner shops (learned 2026-11-29, shoe hunt)
 
-Each rule came from a correction; follow all of them on every pass.
+Each rule came from a correction; follow all of them on every pass. In use, the
+measure is owner corrections per hunt (goal: 0); a new correction becomes a rule here.
 
 1. **Colour from the picture, never the name.** "Urban Chic" was olive with an
    orange sole; "Quiet Shade" was grey. Look at the product image (screenshot or
@@ -70,7 +71,8 @@ Each rule came from a correction; follow all of them on every pass.
    size is a range, say which end and why.
 3. **Wants.** What the person just said plus their saved wants (sidequest
    `shopping:` lines for that person). New wants go back there with the date.
-4. **Options.** Research 3-5 real products (a subagent may do the web work). For
+4. **Options.** Research 3-5 real products (a subagent may search, but shop pages are read in
+   the person's real Chrome, rule 6). For
    each: model and colour, how it meets each want, price with currency, shop,
    size in stock, delivery cost and date, review score, one downside, direct link.
    Rank by: fits the requirement (verified) > quality > looks > price. Name one
@@ -116,5 +118,5 @@ Each rule came from a correction; follow all of them on every pass.
 
 | Date | Item | What changed in the recipe |
 |---|---|---|
-| 2026-11-29 | wide trail shoes | Added "How the owner shops": colour by picture, stock per size and colour, filters on every pass, one flat list, exact links, the order stays the person's step |
+| 2026-11-29 | wide trail shoes | Added "How the owner shops" (rules 1-10): colour by picture, stock per size and colour, filters on every pass, one flat list, page updated per finding, real Chrome, exact links, the order stays the person's step, rules saved to memory, widen when a shop has none |
 | 2026-11-22 | (move to cashcast) | Joined the shopping-comparison ranking and key-facts strip; added the "Pay with" card from `cards now` and the after-purchase charge check |
