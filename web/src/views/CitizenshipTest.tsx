@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { EXAM, GUIDE_URL, OFFICE_CHECKED, QUESTIONS, TOPICS, type Topic } from "../citizenship/questions";
+import { EXAM, GUIDE_URL, OFFICE_CHECKED, QUESTIONS, TOPICS, type Topic, changes } from "../citizenship/questions";
 
 /**
  * Citizenship test practice: a timed mock test, practice by topic, and a list of missed questions.
@@ -299,6 +299,11 @@ function Asking({
         <h3 ref={heading} tabIndex={-1}>
           {q[1]}
         </h3>
+        {changes(q) && (
+          <p className="muted">
+            This fact changes. It was checked on {OFFICE_CHECKED}. Check it again in the week of your test.
+          </p>
+        )}
         <div className="cz-options">
           {it.options.map((o) => {
             const state = shown

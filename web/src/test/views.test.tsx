@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it } from "vitest";
 import { Shell, VIEWS } from "../App";
 import { ticks } from "../Chart";
-import { EXAM, QUESTIONS, TOPICS, type Topic, changes } from "../citizenship/questions";
+import { EXAM, OFFICE_CHECKED, QUESTIONS, TOPICS, type Topic, changes } from "../citizenship/questions";
 import { friendlyDates } from "../format";
 import { Markdown } from "../markdown";
 import type { Plan, UserSummary } from "../types";
@@ -596,10 +596,32 @@ describe("citizenship test practice", () => {
     const changing = QUESTIONS.filter(changes);
     // The 9 office-holder answers plus the seat count (the 2012 guide still says 308).
     expect(changing).toHaveLength(10);
+    // Every changing fact was read on the one day the view shows.
+    const day = OFFICE_CHECKED.slice(4);
     for (const q of changing)
       expect(q[3]).toMatch(
-        /\b[a-z.]+\.(ca|org)\b.*\bread Nov 2[69], 2026|\bRead on [a-z.]+\.(ca|org) on Nov 2[69], 2026/,
+        new RegExp(`\\b[a-z.]+\\.(ca|org)\\b.*\\bread ${day}|\\bRead on [a-z.]+\\.(ca|org) on ${day}`),
       );
+    expect(topicQuestions("C").length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("a changing fact, such as the seat count, tells the learner to check it again", () => {
+    localStorage.clear();
+    const seats = QUESTIONS.findIndex((q) => /electoral districts/.test(q[1]));
+    const capital = QUESTIONS.findIndex((q) => q[1] === "What is the capital of Canada?");
+    localStorage.setItem("cashcast-citizenship-missed", JSON.stringify([seats]));
+    render(<CitizenshipTest />);
+    fireEvent.click(screen.getByRole("button", { name: "Repeat missed questions" }));
+    expect(
+      screen.getByText(
+        `This fact changes. It was checked on ${OFFICE_CHECKED}. Check it again in the week of your test.`,
+      ),
+    ).toBeTruthy();
+    cleanup();
+    localStorage.setItem("cashcast-citizenship-missed", JSON.stringify([capital]));
+    render(<CitizenshipTest />);
+    fireEvent.click(screen.getByRole("button", { name: "Repeat missed questions" }));
+    expect(screen.queryByText(/This fact changes/)).toBeNull();
   });
 
   it("a mock test takes 20 different questions; 15 right is a pass, 14 is not", () => {

@@ -26,7 +26,7 @@ export type Topic = keyof typeof TOPICS;
 export type Question = readonly [topic: Topic, question: string, answers: readonly string[], why: string];
 
 /** The day the "Who holds office now" answers were read on the official sites. */
-export const OFFICE_CHECKED = "Thu Nov 26, 2026";
+export const OFFICE_CHECKED = "Sun Nov 29, 2026";
 
 /** The real test: 20 questions, 45 minutes, pass with 15 right. */
 export const EXAM = { questions: 20, minutes: 45, pass: 15 } as const;
@@ -790,16 +790,16 @@ export const QUESTIONS: readonly Question[] = [
     "Alberta is the largest producer of oil and gas.",
   ],
   [
-    "P",
-    "What is the capital of Saskatchewan?",
-    ["Regina", "Saskatoon", "Winnipeg", "Edmonton"],
-    'Saskatchewan was once called the "breadbasket of the world".',
+    "C",
+    "About how many working Canadians work in service industries?",
+    ["More than 75 percent", "About 25 percent", "About half", "Fewer than 10 percent"],
+    "Service industries include transport, education, health care, construction, banking and retail.",
   ],
   [
-    "P",
-    "What is the capital of Manitoba?",
-    ["Winnipeg", "Brandon", "Regina", "Thunder Bay"],
-    "Winnipeg has a large French-speaking quarter, St. Boniface.",
+    "C",
+    "Which of these is a natural resource industry in Canada?",
+    ["Forestry", "Banking", "Retail sales", "Health care"],
+    "Natural resource industries are forestry, fishing, agriculture, mining and energy. The other three are service industries.",
   ],
   [
     "P",
@@ -814,10 +814,10 @@ export const QUESTIONS: readonly Question[] = [
     "Nova Scotia has the world's highest tides, in the Bay of Fundy.",
   ],
   [
-    "P",
-    "What is the capital of New Brunswick?",
-    ["Fredericton", "Saint John", "Moncton", "Halifax"],
-    "Saint John is its largest city.",
+    "C",
+    "Which of these does Canada's manufacturing industry make?",
+    ["Aircraft and cars", "Fish and timber", "Wheat and canola", "Crude oil and natural gas"],
+    "Manufacturing makes paper, high-technology equipment, aerospace technology, cars, machinery, food and clothing. The others come from natural resource industries.",
   ],
   [
     "P",
@@ -863,48 +863,48 @@ export const QUESTIONS: readonly Question[] = [
     "N",
     "Who is the Governor General of Canada?",
     ["Louise Arbour", "Mary Simon", "Julie Payette", "David Johnston"],
-    "Louise Arbour is the 31st Governor General, sworn in June 8, 2026 (gg.ca, read Nov 26, 2026).",
+    "Louise Arbour is the 31st Governor General, sworn in June 8, 2026 (gg.ca, read Nov 29, 2026).",
   ],
   [
     "N",
     "Who is the Prime Minister of Canada?",
     ["Mark Carney", "Justin Trudeau", "Pierre Poilievre", "Doug Ford"],
-    "Read on pm.gc.ca on Nov 26, 2026.",
+    "Read on pm.gc.ca on Nov 29, 2026.",
   ],
   [
     "N",
     "Which party forms the federal government?",
     ["The Liberal Party", "The Conservative Party", "The New Democratic Party", "The Bloc Québécois"],
-    "The Liberals hold the most seats in the House of Commons (ourcommons.ca, read Nov 26, 2026).",
+    "The Liberals hold the most seats in the House of Commons (ourcommons.ca, read Nov 29, 2026).",
   ],
   [
     "N",
     "Which party is the Official Opposition in Ottawa?",
     ["The Conservative Party", "The Liberal Party", "The New Democratic Party", "The Green Party"],
-    "It holds the second-most seats. Its leader is Pierre Poilievre (ourcommons.ca, read Nov 26, 2026).",
+    "It holds the second-most seats. Its leader is Pierre Poilievre (ourcommons.ca, read Nov 29, 2026).",
   ],
   [
     "N",
     "Who is the Lieutenant Governor of Ontario?",
-    ["Edith Dumont", "Elizabeth Dowdeswell", "Doug Ford", "Louise Arbour"],
-    "Read on lgontario.ca on Nov 26, 2026.",
+    ["Edith Dumont", "Elizabeth Dowdeswell", "David Onley", "James Bartleman"],
+    "Read on lgontario.ca on Nov 29, 2026.",
   ],
   [
     "N",
     "Who is the Premier of Ontario?",
     ["Doug Ford", "Marit Stiles", "Kathleen Wynne", "Olivia Chow"],
-    "He leads the Progressive Conservative Party of Ontario (ontario.ca, read Nov 26, 2026).",
+    "He leads the Progressive Conservative Party of Ontario (ontario.ca, read Nov 29, 2026).",
   ],
   [
     "N",
     "Which party is the Official Opposition in Ontario?",
     ["The New Democratic Party", "The Liberal Party", "The Progressive Conservative Party", "The Green Party"],
-    "Its leader is Marit Stiles (ola.org, read Nov 26, 2026).",
+    "Its leader is Marit Stiles (ontariondp.ca, read Nov 29, 2026).",
   ],
   [
     "N",
     "Who is the Mayor of Toronto?",
     ["Olivia Chow", "John Tory", "Doug Ford", "Rob Ford"],
-    "Read on toronto.ca on Nov 26, 2026.",
+    "Read on toronto.ca on Nov 29, 2026.",
   ],
 ];
