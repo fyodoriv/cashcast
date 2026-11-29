@@ -80,7 +80,7 @@ comes in, what goes out, what you can invest and what to do, with a "what if"
 control for spending changes and one-off costs; the chart redraws as you
 change it. The other views are Net total (every option, refused ones with the reason), Forecast, Monthly review, Where to pay, Credit,
 Cash & investing, Tax, Payments, Budget, Alternatives, Documents (your notes,
-for example moved from Notion), Bank sync (collect fresh exports, see every bank and card row MoneyWiz lacks, then send them with one confirmed click; you record only cash), Groceries (compare stores for the items you type, spend per month, store fees, your grocery rules), Categories (each MoneyWiz category beside its cashcast match; pick changes, preview, apply with a backup, undo), Holdings, Services, Knowledge, Privacy and Actions (every command, with a form; hard-to-undo ones ask to confirm). Each person in the household picks themselves in the
+for example moved from Notion), Bank sync (collect fresh exports, see every bank and card row MoneyWiz lacks, then send them with one confirmed click; you record only cash), Groceries (compare stores for the items you type, spend per month, store fees, your grocery rules), Categories (each MoneyWiz category beside its cashcast match; pick changes, preview, apply with a backup, undo), Citizenship test (a timed 20-question mock test, practice by topic with reasons, and the questions you missed; public study facts only), Holdings, Services, Knowledge, Privacy and Actions (every command, with a form; hard-to-undo ones ask to confirm). Each person in the household picks themselves in the
 sidebar. On a phone, the main views sit in a bottom tab bar and the rest under
 More. Design notes and sources: [`docs/design.md`](docs/design.md).
 

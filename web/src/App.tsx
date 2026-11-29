@@ -4,6 +4,7 @@ import type { Plan, UserSummary } from "./types";
 import { Actions } from "./views/Actions";
 import { BankSync } from "./views/BankSync";
 import { Categories } from "./views/Categories";
+import { CitizenshipTest } from "./views/CitizenshipTest";
 import { Documents } from "./views/Documents";
 import { Forecast } from "./views/Forecast";
 import { Groceries } from "./views/Groceries";
@@ -48,6 +49,7 @@ export const VIEWS: View[] = [
     group: "Reference",
     render: (plan) => <Categories user={plan.user.name} />,
   },
+  { id: "citizenship", label: "Citizenship test", group: "Reference", render: () => <CitizenshipTest /> },
   { id: "holdings", label: "Holdings", group: "Reference", render: (plan) => <HoldingsView plan={plan} /> },
   { id: "services", label: "Services", group: "Reference", render: (plan) => <ServicesView plan={plan} /> },
   { id: "knowledge", label: "Knowledge", group: "Reference", render: (plan) => <KnowledgeView plan={plan} /> },
@@ -81,6 +83,7 @@ const ICONS: Record<string, string> = {
   documents: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6",
   categories: "M4 6h7v5H4zM13 13h7v5h-7zM11 8h4v5",
   actions: "M5 4l14 8-14 8z",
+  citizenship: "M4 4h16v16H4zM8 12l3 3 5-6",
   groceries: "M3 4h2l2.5 11h11L21 7H6.2M9 20h.01M17 20h.01",
   banksync: "M20 8a8 8 0 0 0-14.5-3M4 4v4h4M4 16a8 8 0 0 0 14.5 3M20 20v-4h-4",
   more: "M4 7h16M4 12h16M4 17h16",

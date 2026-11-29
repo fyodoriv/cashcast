@@ -41,6 +41,9 @@ Groceries ("order groceries", "where is oat milk cheapest delivered?", "how much
 follow `skills/grocery-cart` (`bin/cashcast grocery compare --items "oat milk,eggs"`, `bin/cashcast grocery orders`);
 it fills carts in the person's Chrome and they check out. Buying anything else ("find me the best rain jacket",
 "which monitor stand fits?"): follow `skills/purchase` (3-5 options, one options page, the card to pay with).
+Citizenship test practice ("quiz me for the citizenship test", "practice the citizenship test"): open the web app's
+**Citizenship test** view (a timed 20-question mock test, practice by topic, missed questions to repeat). It holds
+public study facts only; the application itself is `skills/citizenship-application`.
 
 To change a default the person asks for, use `bin/cashcast config set KEY VALUE` (see `bin/cashcast config`).
 
