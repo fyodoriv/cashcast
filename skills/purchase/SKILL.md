@@ -29,6 +29,34 @@ Edit) and keep its `name: "shopping-comparison"` line.
   big local shops with easy returns (for Canada: Best Buy, Canadian Tire, MEC,
   Sport Chek, Simons, Staples, Costco.ca, Amazon.ca).
 
+## How the owner shops (learned 2026-11-29, shoe hunt)
+
+Each rule came from a correction; follow all of them on every pass.
+
+1. **Colour from the picture, never the name.** "Urban Chic" was olive with an
+   orange sole; "Quiet Shade" was grey. Look at the product image (screenshot or
+   zoom) before you call a colour warm, cold, black or white-soled.
+2. **Stock per size AND colour.** A size in the picker list does not mean every
+   colour has it. Read stock for each size-colour pair and list only the colours
+   that have the size.
+3. **Hard filters hold on every pass.** A rule the person stated (for example "no
+   Gore-Tex", "warm colours", "no white sole") filters every later search too.
+   When you offer something that breaks one, label it on the card and in chat.
+4. **One flat list on the page.** Every option gets its own card with its own
+   product link and number. Never leave an option only in prose or a side note.
+5. **Update the page after each finding,** in the same turn, then say what changed.
+6. **Use the person's real Chrome** (Claude in Chrome) for shop pages; it gets past
+   bot checks that block other browsers.
+7. **Link the exact product page** with the colour preset when the shop allows it,
+   never a search URL.
+8. **The order is the person's step.** When they pick, open the product page in
+   their Chrome with size and colour selected and stop before Add to cart. Ask
+   once whether they ordered; take their word as done.
+9. **Save fit and taste rules** (size and width, banned colours, banned materials)
+   to memory and the person's `shopping:` wants, so the next hunt starts from them.
+10. **Say when a shop has nothing,** then widen: the brand's own shop, then other
+    brands with the same fit, each checked the same way.
+
 ## Steps
 
 1. **Who and what.** For clothes and shoes, read the person's sizes:
@@ -71,7 +99,8 @@ Edit) and keep its `name: "shopping-comparison"` line.
 - One card per option (#1 marked as the pick): name, price with currency, shop,
   stock badge ("US 12 in stock", "check", "out"), delivery, rating, one downside,
   status chips (verified / unverified / risky), an "Open in shop" link. No shop
-  photos (the Artifact CSP blocks them): name the colours instead.
+  photos (the Artifact CSP blocks them): describe the colours as seen in the
+  picture (for example "olive, gum sole"), not just the shop's colour name.
 - A "Not advised" card for the obvious choice that lost, with why.
 - A "Your size" box for clothes: the saved size, the size to pick per option, fit notes.
 - A "Pay with" line: the card from `cards now` and its rate for this shop.
@@ -87,4 +116,5 @@ Edit) and keep its `name: "shopping-comparison"` line.
 
 | Date | Item | What changed in the recipe |
 |---|---|---|
+| 2026-11-29 | wide trail shoes | Added "How the owner shops": colour by picture, stock per size and colour, filters on every pass, one flat list, exact links, the order stays the person's step |
 | 2026-11-22 | (move to cashcast) | Joined the shopping-comparison ranking and key-facts strip; added the "Pay with" card from `cards now` and the after-purchase charge check |
