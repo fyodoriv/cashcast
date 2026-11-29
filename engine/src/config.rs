@@ -106,6 +106,11 @@ pub struct MoneyWiz {
     /// the record there. `coverage` counts those rows as decided.
     #[serde(default)]
     pub accepted: BTreeMap<String, String>,
+    /// MoneyWiz account name to "<YYYY-MM-DD>[,<YYYY-MM-DD>…]: reason": the
+    /// MoneyWiz rows with no bank row on those days are accepted while they
+    /// sum to 0.00. `coverage` reopens them and warns when they stop.
+    #[serde(default)]
+    pub accepted_net_zero: BTreeMap<String, String>,
     /// Export account name to why MoneyWiz does not track it (an unused
     /// savings account): it is no longer listed as an unlinked export.
     #[serde(default)]

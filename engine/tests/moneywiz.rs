@@ -911,6 +911,72 @@ fn accepted_rows_count_as_covered_up_to_their_day() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// Rows the owner accepts only while they cancel out
+/// (`[moneywiz.accepted_net_zero]`, owner 2026-11-29): MoneyWiz-only rows on
+/// the listed days count as covered while they sum to 0.00. When they stop
+/// summing to 0.00, they are open again and the report says so.
+#[test]
+fn net_zero_rows_are_accepted_until_they_stop_cancelling_out() {
+    use cashcast_engine::moneywiz_coverage;
+    let (home, db, _) = setup("coverage-net-zero");
+    let c = Connection::open(&db).unwrap();
+    for (pk, cents) in [(110, 5.0), (111, -5.0)] {
+        c.execute(
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (?1,48,1,?2,?3,'PAIR CANARYMW20')",
+            rusqlite::params![pk, cents, ts("2026-08-20")],
+        )
+        .unwrap();
+    }
+    drop(c);
+    let base = format!(
+        "{}since = \"2026-08-01\"\n",
+        CONFIG.replace("DB", &db.display().to_string())
+    );
+    let today = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
+    let run_result = |extra: &str| {
+        let store = moneywiz::open(&db).unwrap();
+        let cfg = config::parse(&format!("{base}{extra}")).unwrap();
+        let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+        moneywiz_coverage::coverage(&store, &exports, cfg.moneywiz.as_ref(), &[], today)
+    };
+    let run = |extra: &str| run_result(extra).unwrap();
+    let cheq = |c: &moneywiz_coverage::Coverage| {
+        c.accounts
+            .iter()
+            .find(|a| a.name == "Chequing")
+            .unwrap()
+            .covered_since
+    };
+    let accept = "[moneywiz.accepted_net_zero]\n\"Chequing\" = \"2026-08-20: a pair the bank never listed\"\n";
+    let was = cheq(&run(""));
+    let after = run(accept);
+    assert_eq!(cheq(&after), was + 2, "both rows of the pair are covered");
+    assert!(after.net_zero_broken.is_empty());
+    // A third row on the same day: the rows no longer cancel out.
+    let c = Connection::open(&db).unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (112,48,1,-1.0,?1,'EXTRA CANARYMW21')",
+        rusqlite::params![ts("2026-08-20")],
+    )
+    .unwrap();
+    drop(c);
+    let broken = run(accept);
+    assert_eq!(cheq(&broken), was, "none of them is covered any more");
+    assert_eq!(broken.net_zero_broken, [("Chequing".to_string(), -100)]);
+    let report = moneywiz_coverage::render(&broken, today);
+    assert!(
+        report.contains("no longer sum to 0.00: Chequing (-1.00)"),
+        "{report}"
+    );
+    assert!(!report.contains("CANARY"));
+    // A value without its days is refused, not ignored.
+    let err = run_result("[moneywiz.accepted_net_zero]\n\"Chequing\" = \"no day\"\n")
+        .err()
+        .unwrap();
+    assert!(err.contains("[moneywiz.accepted_net_zero]"), "{err}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
 /// Rows typed by hand are rough: another payee text, an amount a bit off,
 /// a date a few days away. With `match = "loose"` such a row pairs with its
 /// bank row (the bank's amount wins), instead of the bank row being added
@@ -3579,6 +3645,7 @@ fn stock_plan_statement_cash_with_paired_shares_covers_the_rows_before_it() {
         matches: Vec::new(),
         since: None,
         open_rows: Default::default(),
+        net_zero_broken: Vec::new(),
     };
     let shares = |moneywiz: f64, missing: usize| Row {
         account: "CANARY Plan".into(),
