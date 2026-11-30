@@ -240,6 +240,19 @@ Keeps your income and expense categories tidy through numbered migrations, each 
 7. Undo the last migration: `bin/cashcast moneywiz categories rollback --yes` (or **Undo last change** in the Categories view). It applies the computed inverse the same safe way: categories come back, and every moved row goes back by its id. Run it again to undo the one before.
 8. If the rollback says the categories changed since, undo your own change in MoneyWiz first, or as the last resort restore the backup it names (step 8 of `edit-in-place`).
 
+### set-budgets
+
+1. Run `bin/cashcast moneywiz budgets --category A,B` with the categories the
+   owner picks: only spending they choose (not rent, bills or taxes).
+2. Read "Typical month" against "Per month": a big gap means a few large
+   costs. Ask about an outlier subcategory before using its total.
+3. Propose each target and wait for the owner's yes (a settings change).
+4. In MoneyWiz: File > New Expense Budget. Name, the monthly amount, Select
+   Categories (the top category and its subcategories), monthly, rollover on.
+   The writer does not create budgets: MoneyWiz keeps a derived spent link per
+   transaction (`TransactionBudgetLink`) that only the app computes.
+5. Check: the Budgets tab lists each one with this month's spend.
+
 ### probe-edit-paths
 
 1. Open MoneyWiz.

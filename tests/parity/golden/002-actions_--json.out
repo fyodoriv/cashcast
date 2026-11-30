@@ -1265,7 +1265,7 @@
  {
   "name": "moneywiz",
   "command": "bin/cashcast moneywiz",
-  "help": "compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category",
+  "help": "compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category; budgets proposes monthly rollover budgets below the last 12 months",
   "args": [
    {
     "name": "action",
@@ -1282,7 +1282,8 @@
      "edit",
      "probe",
      "categories",
-     "income"
+     "income",
+     "budgets"
     ],
     "required": true,
     "help": "",
@@ -1447,7 +1448,16 @@
     "kind": "text",
     "choices": null,
     "required": false,
-    "help": "income: the top-level MoneyWiz category to total per month (default Employer)",
+    "help": "income: the top-level MoneyWiz category to total per month (default Employer); budgets: categories to budget, comma separated (default all)",
+    "default": null
+   },
+   {
+    "name": "cut",
+    "flag": "--cut",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "budgets: how much less to spend than the last 12 months, in percent (default 15)",
     "default": null
    }
   ],

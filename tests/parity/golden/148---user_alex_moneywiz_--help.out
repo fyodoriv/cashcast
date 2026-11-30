@@ -3,12 +3,12 @@ usage: bin/cashcast moneywiz [-h] [--dry-run] [--name NAME] [--ops OPS]
                              [--account ACCOUNT] [--archived {yes,no}]
                              [--from FROM] [--to TO] [--check] [--list]
                              [--resend] [--record-since RECORD_SINCE]
-                             [--category CATEGORY]
-                             {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income}
+                             [--category CATEGORY] [--cut CUT]
+                             {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income,budgets}
                              [{list,suggest,new,migrate,rollback}]
 
 positional arguments:
-  {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income}
+  {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income,budgets}
   {list,suggest,new,migrate,rollback}
                         categories: what to do
 
@@ -39,7 +39,10 @@ options:
                         categorize: note the rows categorized since this
                         backup folder as cashcast's
   --category CATEGORY   income: the top-level MoneyWiz category to total per
-                        month (default Employer)
+                        month (default Employer); budgets: categories to
+                        budget, comma separated (default all)
+  --cut CUT             budgets: how much less to spend than the last 12
+                        months, in percent (default 15)
 exit 0
 == users/alex/data/api-balances.json
 {
