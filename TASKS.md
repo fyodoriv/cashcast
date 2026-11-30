@@ -596,6 +596,26 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P2
 
+- [ ] `cards bills`: one reminder per biller when its plans share one card on file
+  - **ID**: bill-cards-one-reminder-per-biller
+  - **Tags**: cards, reminders
+  - **Details**: Found 2026-11-30 (first real run). Two plans of one biller (an app store
+    with two subscriptions) gave two switch reminders with the same title, though the biller
+    keeps one card for every plan: one change moves both. The owner's titles were edited by
+    hand to tell them apart.
+  - **Files**: `engine/src/bills.rs` (`tasks_toml`), `knowledge/data/merchants.toml` (a
+    `one_card = true` key), `engine/tests/bills.rs`
+  - **Acceptance**: a failing synthetic test first: two plans of a `one_card` biller on the
+    same card give one `[[tasks]]` block whose notes name both amounts and the summed gain.
+  - **Hypothesis**: switch reminders per one-card biller fall from 2 (2026-11-30) to 1.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test bills`, and the
+    count of `[[tasks]]` blocks per biller in `bin/cashcast cards bills`
+  - **Success**: 1 block per one-card biller, with every plan's gain in it
+  - **Pivot**: if billers with one card on file cannot be listed reliably, keep one block per
+    plan and add the plan amount to each title
+  - **Anchor**: Nielsen 1994, *Usability Engineering*, heuristic "match between system and the
+    real world"
+
 - [ ] The strategy's Chexy line compares a paid plan with the standard fee
   - **ID**: strategy-chexy-plan-vs-standard
   - **Tags**: strategy, cards, rent
