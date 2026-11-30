@@ -618,10 +618,13 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Details**: Found 2026-11-29. A pension account in MoneyWiz holds some funds twice under
     the same name (one in the "Stock" group, one in the "Mutual Fund" group). `edit --fixes`
     wrote the site price to one holding of each name and reported "17 of 17" verified, but the
-    second holding kept its old price, so the account read 1.5 % below the site. The next dry run
-    plans 0 holdings, so the loader (`moneywiz.rs` `holdings()`) most likely skips the second
-    holding (a column or account link the one-column pick misses). Start with a failing test: a
-    synthetic database with two holdings of one symbol in one account; both must be priced.
+    second holding kept its old price on screen, so the account read 1.5 % below the site. The
+    next dry run plans 0 holdings, so `pricePerShare` already holds the site price on both: the
+    loader is fine. MoneyWiz 2026.44.5 has one `InvestmentHolding` entity with `holdingType`,
+    `isPricePerShareAvailableOnline` and `manualHistoricalPricesPerShare`; the "Mutual Fund"
+    holdings most likely show the newest manual historical price. The holding screen has no price
+    edit. Start with a failing writer test on a model copy: after a price edit, the value MoneyWiz
+    shows for a "Mutual Fund" holding equals the new price.
   - **Hypothesis**: holdings priced per `edit --fixes` go from one per symbol to every holding;
     the pension account's gap to the site drops from 1.5 % to under 0.5 %.
   - **Measurement**: the new engine test, then the account total in MoneyWiz vs the site total
