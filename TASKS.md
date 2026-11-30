@@ -596,6 +596,40 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P2
 
+- [ ] The strategy's Chexy line compares a paid plan with the standard fee
+  - **ID**: strategy-chexy-plan-vs-standard
+  - **Tags**: strategy, cards, rent
+  - **Details**: Found 2026-11-29. `strategy` says a paid Chexy plan "saves $0.00 in fees", so
+    the whole membership counts as a loss. It computes the rent fee at the plan's own rate on
+    both sides. The right comparison is the standard rate against the plan rate on a year of
+    rent. Read the standard rate from `knowledge/data/` with a source, and test with synthetic
+    rent.
+  - **Hypothesis**: the stated yearly loss of a paid Chexy plan moves from the membership fee
+    (wrong) to fee − (standard − plan rate) × rent, within $1 of a hand calculation.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml chexy_plan` with a synthetic
+    profile (rent 3,000 a month, plan 1.5% at $150).
+  - **Success**: the line reads a loss of $90.00 (150 − 0.25% × 36,000) for that profile.
+  - **Pivot**: if the standard rate is not a sourced fact, print both rates and no verdict.
+  - **Anchor**: Basili, Caldiera, Rombach 1994 (GQM).
+
+- [ ] Set MoneyWiz symbol aliases for holdings with wrong quotes
+  - **ID**: moneywiz-alias-wrong-quotes
+  - **Tags**: moneywiz, investments, prices
+  - **Details**: Found 2026-11-29. MoneyWiz's own quote refresh replaces the prices
+    `edit --fixes` writes. Four holdings get a wrong MoneyWiz quote (a coin, two exchange-traded
+    funds, a token). The fix is in MoneyWiz: holding → Options → Set symbol alias to the Yahoo id
+    cashcast uses (`[moneywiz.tickers]`). It needs full-screen control with MoneyWiz on the
+    current desktop. Also read pension fund unit prices from the site into `[moneywiz.prices]`,
+    since funds have no quote. The owner's account list is on the private monthly page.
+  - **Hypothesis**: investment and crypto accounts within 0.5 % of their live value go from 3 of
+    8 (38 %) to 8 of 8.
+  - **Measurement**: compare each MoneyWiz account total with the live site, API or quote
+    (table on the monthly page).
+  - **Success**: all within 0.5 %, still true after MoneyWiz's next quote refresh.
+  - **Pivot**: if an alias does not hold after a refresh, set a fixed price with an alias that
+    has no quote (the GOLD method) and log it in `[moneywiz.prices]`.
+  - **Anchor**: Kitchenham, Dybå, Jørgensen 2004 (evidence-based SE).
+
 - [ ] Judge evals grade the skill's real output, not a hand-written answer
   - **ID**: evals-live-skill-output
   - **Tags**: evals, judge, purchase
