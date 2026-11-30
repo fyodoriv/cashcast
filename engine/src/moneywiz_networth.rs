@@ -41,6 +41,10 @@ pub fn ticker(symbol: &str, currency: &str, tickers: &BTreeMap<String, String>) 
     if let Some(t) = tickers.get(symbol) {
         return Some(t.clone()).filter(|t| !t.is_empty());
     }
+    // A holding an earlier rename named after a Canadian listing.
+    if let Some(t) = symbol.strip_suffix(".TO").and_then(|b| tickers.get(b)) {
+        return Some(t.clone()).filter(|t| !t.is_empty());
+    }
     if symbol.contains(' ') || symbol.is_empty() {
         return None;
     }
@@ -56,6 +60,43 @@ pub fn ticker(symbol: &str, currency: &str, tickers: &BTreeMap<String, String>) 
     } else {
         symbol.to_string()
     })
+}
+
+/// Wealthsimple holds US shares in CAD accounts, and a US symbol can also
+/// name a Canadian CDR (AAPL.TO: about a seventh of the US price).
+/// `held` is (symbol, account currency, the broker's last trade price in
+/// that currency). The tickers, plus SYMBOL = SYMBOL for each holding
+/// whose US listing is nearer its last trade than SYMBOL.TO. The owner's
+/// own tickers stay as they are.
+pub fn us_listings(
+    held: &[(String, String, Option<f64>)],
+    tickers: &BTreeMap<String, String>,
+    price: &mut dyn FnMut(&str) -> Option<(f64, String)>,
+) -> BTreeMap<String, String> {
+    let mut out = tickers.clone();
+    for (symbol, currency, last) in held {
+        let base = symbol.strip_suffix(".TO").unwrap_or(symbol);
+        let Some(last) = last.filter(|p| *p > 0.0) else {
+            continue;
+        };
+        let tsx = format!("{base}.TO");
+        if base.is_empty()
+            || out.contains_key(base)
+            || ticker(base, currency, tickers).as_deref() != Some(tsx.as_str())
+        {
+            continue;
+        }
+        let on_tsx = market_price(&tsx, currency, tickers, price);
+        let us_only = BTreeMap::from([(base.to_string(), base.to_string())]);
+        let on_us = market_price(base, currency, &us_only, price);
+        let off = |p: f64| (p / last).ln().abs();
+        if let Some(us) = on_us
+            && on_tsx.is_none_or(|t| off(us) < off(t))
+        {
+            out.insert(base.to_string(), base.to_string());
+        }
+    }
+    out
 }
 
 /// MoneyWiz quotes a holding by its bare symbol and ignores the alias
@@ -156,6 +197,18 @@ pub fn report(
     let mut unpriced = Vec::new();
     let mut fx: BTreeMap<String, Option<f64>> = BTreeMap::new();
     let mut lines = Vec::new();
+    let held: Vec<_> = rows
+        .iter()
+        .filter_map(|r| {
+            let a = store.accounts.iter().find(|a| a.name == r.account)?;
+            Some((
+                r.symbol.clone(),
+                a.currency.clone(),
+                r.last_price.map(|(_, p)| p),
+            ))
+        })
+        .collect();
+    let tickers = &us_listings(&held, tickers, price);
     for name in tracked {
         let Some(a) = store.accounts.iter().find(|a| &a.name == name) else {
             continue;
@@ -293,6 +346,48 @@ mod tests {
         assert_eq!(ticker("XEQT", "CAD", &t).as_deref(), Some("XEQT.TO"));
         assert_eq!(ticker("VTI", "USD", &t).as_deref(), Some("VTI"));
         assert_eq!(ticker("Some Fund", "CAD", &t), None);
+    }
+
+    /// Quotes: CANUS is a US share (USD 300) with a Canadian CDR (CANUS.TO,
+    /// CAD 50); CANX is a Canadian ETF (CANX.TO, CAD 40) that also names an
+    /// unrelated US listing (USD 5).
+    fn us_and_cdr_quotes(t: &str) -> Option<(f64, String)> {
+        match t {
+            "CANUS" => Some((300.0, "USD".into())),
+            "CANUS.TO" => Some((50.0, "CAD".into())),
+            "CANX" => Some((5.0, "USD".into())),
+            "CANX.TO" => Some((40.0, "CAD".into())),
+            "USDCAD=X" => Some((1.4, "CAD".into())),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_us_share_in_a_cad_account_keeps_its_us_listing() {
+        let held = vec![
+            ("CANUS".to_string(), "CAD".to_string(), Some(410.0)),
+            ("CANX".to_string(), "CAD".to_string(), Some(39.0)),
+            ("CANUS.TO".to_string(), "CAD".to_string(), Some(420.0)),
+        ];
+        let t = us_listings(&held, &BTreeMap::new(), &mut us_and_cdr_quotes);
+        assert_eq!(ticker("CANUS", "CAD", &t).as_deref(), Some("CANUS"));
+        assert_eq!(ticker("CANX", "CAD", &t).as_deref(), Some("CANX.TO"));
+        // A holding an earlier rename named after the CDR goes back.
+        let p = BTreeMap::new();
+        assert_eq!(
+            quote_symbol("CANUS.TO", "CAD", &t, &p).as_deref(),
+            Some("CANUS")
+        );
+        assert_eq!(quote_symbol("CANUS", "CAD", &t, &p), None);
+        assert_eq!(
+            quote_symbol("CANX", "CAD", &t, &p).as_deref(),
+            Some("CANX.TO")
+        );
+        // An owner's own ticker always wins.
+        let mut own = BTreeMap::new();
+        own.insert("CANUS".to_string(), "CANUS.TO".to_string());
+        let t = us_listings(&held, &own, &mut us_and_cdr_quotes);
+        assert_eq!(ticker("CANUS", "CAD", &t).as_deref(), Some("CANUS.TO"));
     }
 
     #[test]
