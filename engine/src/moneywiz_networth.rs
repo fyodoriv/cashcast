@@ -54,9 +54,11 @@ pub fn ticker(symbol: &str, currency: &str, tickers: &BTreeMap<String, String>) 
 /// right quote (such as Wealthsimple's GOLD, owner 2026-11-29). None when
 /// unset or not a price above zero.
 pub fn set_price(symbol: &str, prices: &BTreeMap<String, String>) -> Option<f64> {
+    // Names compare by words: older holdings use non-breaking spaces.
+    let want = crate::moneywiz_invest::norm(symbol);
     let v = prices
         .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(symbol))?
+        .find(|(k, _)| crate::moneywiz_invest::norm(k) == want)?
         .1;
     let (p, _) = v.split_once('@').unwrap_or((v, ""));
     p.trim().parse::<f64>().ok().filter(|p| *p > 0.0)
@@ -254,6 +256,15 @@ mod tests {
         assert_eq!(set_price("BAD", &p), None);
         assert_eq!(set_price("NEG", &p), None);
         assert_eq!(set_price("XEQT", &p), None);
+    }
+
+    #[test]
+    fn set_price_matches_a_name_with_non_breaking_spaces() {
+        // Older MoneyWiz holdings spell a fund name with U+00A0 between words.
+        let mut p = BTreeMap::new();
+        p.insert("CANARY FUND  A".to_string(), "12.5@2026-11-29".to_string());
+        assert_eq!(set_price("CANARY\u{a0}FUND\u{a0}A", &p), Some(12.5));
+        assert_eq!(set_price(" canary fund a ", &p), Some(12.5));
     }
 
     #[test]
