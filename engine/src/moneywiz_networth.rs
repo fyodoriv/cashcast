@@ -49,6 +49,31 @@ pub fn ticker(symbol: &str, currency: &str, tickers: &BTreeMap<String, String>) 
     })
 }
 
+/// A price per unit read on the broker's site, in the account's currency:
+/// `[moneywiz.prices]` "SYMBOL" = "PRICE@YYYY-MM-DD", for a holding with no
+/// right quote (such as Wealthsimple's GOLD, owner 2026-11-29). None when
+/// unset or not a price above zero.
+pub fn set_price(symbol: &str, prices: &BTreeMap<String, String>) -> Option<f64> {
+    let v = prices
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(symbol))?
+        .1;
+    let (p, _) = v.split_once('@').unwrap_or((v, ""));
+    p.trim().parse::<f64>().ok().filter(|p| *p > 0.0)
+}
+
+/// The price per unit `edit --fixes` gives a holding: a set price first,
+/// else the market (no quote asked for a set price).
+pub fn holding_price(
+    symbol: &str,
+    currency: &str,
+    tickers: &BTreeMap<String, String>,
+    prices: &BTreeMap<String, String>,
+    price: &mut dyn FnMut(&str) -> Option<(f64, String)>,
+) -> Option<f64> {
+    set_price(symbol, prices).or_else(|| market_price(symbol, currency, tickers, price))
+}
+
 /// `price(ticker)` gives (price, currency). Tracked accounts: those a sync,
 /// an investment mapping or a balance read on a site follows.
 pub fn report(
@@ -57,6 +82,7 @@ pub fn report(
     rows: &[Row],
     tracked: &[String],
     tickers: &BTreeMap<String, String>,
+    prices: &BTreeMap<String, String>,
     price: &mut dyn FnMut(&str) -> Option<(f64, String)>,
 ) -> Report {
     let mut unpriced = Vec::new();
@@ -90,8 +116,9 @@ pub fn report(
             file_priced: Vec::new(),
         };
         for r in rows.iter().filter(|r| r.account == a.name) {
-            let mut market = None;
-            if let Some(t) = ticker(&r.symbol, &a.currency, tickers)
+            let mut market = set_price(&r.symbol, prices).map(|p| p * to_cad);
+            if market.is_none()
+                && let Some(t) = ticker(&r.symbol, &a.currency, tickers)
                 && let Some((p, cur)) = price(&t)
                 && let Some(x) = rate(&mut fx, &cur, price)
             {
@@ -214,6 +241,34 @@ mod tests {
         assert_eq!(rate(&mut fx, "USD", &mut price), Some(1.25));
         drop(price);
         assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn set_price_reads_a_price_read_on_the_site() {
+        let mut p = BTreeMap::new();
+        p.insert("CANARYAU".to_string(), "5207.25@2026-11-29".to_string());
+        p.insert("BAD".to_string(), "abc@2026-11-29".to_string());
+        p.insert("NEG".to_string(), "-1@2026-11-29".to_string());
+        assert_eq!(set_price("CANARYAU", &p), Some(5207.25));
+        assert_eq!(set_price("canaryau", &p), Some(5207.25));
+        assert_eq!(set_price("BAD", &p), None);
+        assert_eq!(set_price("NEG", &p), None);
+        assert_eq!(set_price("XEQT", &p), None);
+    }
+
+    #[test]
+    fn report_values_a_set_price_before_any_quote() {
+        let mut p = BTreeMap::new();
+        p.insert("CANARYAU".to_string(), "5000@2026-11-29".to_string());
+        let mut asked = Vec::new();
+        let mut price = |t: &str| {
+            asked.push(t.to_string());
+            Some((57.0, "CAD".to_string()))
+        };
+        let each = holding_price("CANARYAU", "CAD", &BTreeMap::new(), &p, &mut price);
+        assert_eq!(each, Some(5000.0));
+        drop(price);
+        assert!(asked.is_empty(), "a set price asks for no quote: {asked:?}");
     }
 
     #[test]

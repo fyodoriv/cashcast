@@ -302,6 +302,15 @@ A crypto vault's files can miss network fees, so its shares drift from what the 
 
 A MoneyWiz holding can carry opening shares (`openningNumberOfShares`), which MoneyWiz adds to its buy and sell rows. `diagnose` counts them on the MoneyWiz side. When the account has a broker file, or is an old account in `[moneywiz.merge]`, `edit --fixes` sets them to 0, since the broker file holds every trade. With consent `net:market-data` it also sets each holding's price per share to the market price (in the account's currency), or to the broker's last trade when there is no quote, so MoneyWiz shows the same value as `diagnose` (test `fixes_zero_a_holdings_opening_shares`). The Sunday sync runs it.
 
+A holding whose listing gives no right price (Wealthsimple's `GOLD` is gold by the unit, but Yahoo's GOLD is a mining share) takes a price read on the broker's site, with no consent needed:
+
+```toml
+[moneywiz.prices]
+"GOLD" = "5207.00@2026-11-29"   # price per unit in the account's currency @ the day you read it
+```
+
+`edit --fixes` and `diagnose` use it before any quote (tests `set_price_reads_a_price_read_on_the_site`, `report_values_a_set_price_before_any_quote`). In MoneyWiz, give such a holding a symbol alias Yahoo does not know (holding → Options → Set symbol alias, for example `XAUCAD=X`), so its own refresh does not replace the price. A wrong listing with a right quote elsewhere needs only the alias (for example `XIC.TO`, `VUN.TO`). Update the price when you read the site again.
+
 ### rows-without-category
 
 `bin/cashcast moneywiz categorize --dry-run --list` first shows each row it would categorize (day, account, amount, payee, suggested category, where the guess came from), so an agent can ask about one row at a time. It also lists the synced rows with no category found (day, account, amount, payee; private, only on your screen) and each row's possible other side: a row in another account with the opposite amount (within 1 %) within 10 days. A row with an other side is a transfer and needs no category. To set a category on one of two identical rows, add `nth = 1` (or 2, …) to its `[[row]]` block in `moneywiz-edits.toml`.

@@ -162,6 +162,11 @@ pub struct MoneyWiz {
     /// SYMBOL-CAD for a coin, else SYMBOL) is wrong; "" for no market price.
     #[serde(default)]
     pub tickers: BTreeMap<String, String>,
+    /// Prices read on a broker's site, by symbol: "PRICE@YYYY-MM-DD" per
+    /// unit in the account's currency. Used before any quote, for a holding
+    /// whose listing gives no right price (owner, 2026-11-29).
+    #[serde(default)]
+    pub prices: BTreeMap<String, String>,
     /// The bank always wins: in each synced period, every MoneyWiz row that
     /// no bank row pairs with is offset (and `edit --fixes` removes it),
     /// without the balance proof. A row typed for several purchases gives

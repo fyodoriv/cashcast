@@ -190,6 +190,7 @@ Run from the repo root.
 | 2026-11-22 | `rustfmt` on `engine/tests/citizenship.rs` rewraps old long lines | format only the source files you changed; restore unrelated test lines before the commit |
 | 2026-11-29 | `check.sh` e2e failed `us13_happy_web_app_serves_the_plan`: "no start line printed: … Building the web app" | a commit during the gate made `web/src` newer than `web/dist`, so `bin/cashcast web` rebuilt first; `web_start` in `tests/e2e/lib.sh` now skips "…" progress lines and waits up to 3 min |
 | 2026-11-29 | a Scotia card row stayed open ("download newer rows") though two fresh QFX files held it | Scotia reuses a QFX FITID in another year, and the merge kept a 2024 row and dropped the 2026 one as its duplicate; an OFX row's key is now FITID plus day and amount (test `a_fitid_reused_in_another_year_is_a_new_row`). Coverage's gap text now names rows the loader set aside |
+| 2026-11-29 | a MoneyWiz holding showed a wrong price (CAD 0.75 for XIC); its Options pop-up never showed in screenshots | MoneyWiz looked up another listing: holding → Options → Set symbol alias (`XIC.TO`). With full-screen control click Options twice, then zoom: the menu shows. A holding with no right quote anywhere (Wealthsimple `GOLD`) takes `[moneywiz.prices]` (playbook `holding-openings`) |
 | 2026-10-02 | the pre-push privacy gate flags a word | do not add accounting-file formats that match it; see memory |
 
 ## Cloud sessions
