@@ -679,6 +679,7 @@ pub fn compile(store: &Store, m: &Migration) -> Result<Compiled, String> {
                     move_to: None,
                     like: like.map(|l| tree.path_by(l, true)),
                     kind: None,
+                    move_kind: None,
                 });
             }
             Step::Rename { path, new, .. } => {
@@ -690,6 +691,7 @@ pub fn compile(store: &Store, m: &Migration) -> Result<Compiled, String> {
                     move_to: None,
                     like: None,
                     kind: None,
+                    move_kind: None,
                 });
             }
             Step::Move { .. } => moves += 1,
@@ -741,6 +743,7 @@ pub fn compile(store: &Store, m: &Migration) -> Result<Compiled, String> {
             move_to: move_to.map(|m| tree.path(m)),
             like: None,
             kind: None,
+            move_kind: None,
         });
     }
 
