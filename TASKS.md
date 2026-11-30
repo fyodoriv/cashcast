@@ -621,8 +621,8 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     cashcast uses (`[moneywiz.tickers]`). It needs full-screen control with MoneyWiz on the
     current desktop. Also read pension fund unit prices from the site into `[moneywiz.prices]`,
     since funds have no quote. The owner's account list is on the private monthly page.
-  - **Hypothesis**: investment and crypto accounts within 0.5 % of their live value go from 60 %
-    to 100 %.
+  - **Hypothesis**: investment and crypto accounts within 0.5 % of their live value go from 3 of
+    8 (38 %) to 8 of 8.
   - **Measurement**: compare each MoneyWiz account total with the live site, API or quote
     (table on the monthly page).
   - **Success**: all within 0.5 %, still true after MoneyWiz's next quote refresh.
