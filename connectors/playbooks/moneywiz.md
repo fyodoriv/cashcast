@@ -251,7 +251,15 @@ Keeps your income and expense categories tidy through numbered migrations, each 
    Categories (the top category and its subcategories), monthly, rollover on.
    The writer does not create budgets: MoneyWiz keeps a derived spent link per
    transaction (`TransactionBudgetLink`) that only the app computes.
-5. Check: the Budgets tab lists each one with this month's spend.
+   An agent can fill the name and amount (background accessibility), but not
+   the Select Categories list or the budget's More menu: both close at once, and
+   full-screen clicks do not register there. Fill what you can, then hand the
+   owner the category ticks, rollover and Save. Some categories exist twice:
+   tick the copy that holds transactions.
+5. Check: the Budgets tab lists each one with this month's spend. To confirm
+   on disk, count `Z_ENT = 19` rows in `ZSYNCOBJECT` read-only (`mode=ro`);
+   `ZNAME1` is the name, `ZOPENINGBALANCE1` the monthly amount and
+   `ZISPERIODMONEYTRANSFERENABLED = 1` means rollover is on.
 
 ### probe-edit-paths
 
