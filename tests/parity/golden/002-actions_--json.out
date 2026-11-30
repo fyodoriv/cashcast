@@ -957,7 +957,7 @@
  {
   "name": "cards",
   "command": "bin/cashcast cards",
-  "help": "which card to use now per spending category: cap used and left, reset date, rent charges, credit left; missed totals charges that went on a card earning less",
+  "help": "which card to use now per spending category: cap used and left, reset date, rent charges, credit left; missed totals charges that went on a card earning less; bills lists each recurring bill with the best card to move it to",
   "args": [
    {
     "name": "action",
@@ -965,10 +965,11 @@
     "kind": "choice",
     "choices": [
      "now",
-     "missed"
+     "missed",
+     "bills"
     ],
     "required": false,
-    "help": "now: the card to use per category; missed: charges that went on a card earning less",
+    "help": "now: the card to use per category; missed: charges that went on a card earning less; bills: each recurring bill, the card that pays it and the best card, with reminder blocks for the switches",
     "default": "now"
    },
    {

@@ -113,7 +113,7 @@ pub const SUMMARY: [(&str, &str); 50] = [
     ),
     (
         "cards",
-        "which card to use now per spending category: cap used and left, reset date, rent charges, credit left; missed totals charges that went on a card earning less",
+        "which card to use now per spending category: cap used and left, reset date, rent charges, credit left; missed totals charges that went on a card earning less; bills lists each recurring bill with the best card to move it to",
     ),
     (
         "optimize",
@@ -418,8 +418,8 @@ fn command_args(name: &str) -> Vec<Arg> {
             Arg::positional("action")
                 .maybe()
                 .default(s("now"))
-                .choices(&["now", "missed"])
-                .help("now: the card to use per category; missed: charges that went on a card earning less"),
+                .choices(&["now", "missed", "bills"])
+                .help("now: the card to use per category; missed: charges that went on a card earning less; bills: each recurring bill, the card that pays it and the best card, with reminder blocks for the switches"),
             Arg::option("--since")
                 .metavar("YYYY-MM-DD")
                 .help("missed: the first day to check (default: 7 days ago)"),

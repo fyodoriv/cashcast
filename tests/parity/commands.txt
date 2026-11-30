@@ -205,3 +205,4 @@ nosuch
 --user alex grocery prefs
 --user alex grocery best oats
 --user alex cards missed --since 2026-01-01
+--user alex cards bills

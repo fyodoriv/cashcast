@@ -31,7 +31,7 @@ Last checked: 2026-10-18
 | `data/credit_cards.toml` | 24 Canadian cards: fees, FX, income, earn by category, caps, insurance | Issuer pages (reviewers where issuer pages were unreadable) |
 | `data/banks.toml` | 20 chequing accounts (with Wise CAD): fees, balance waivers, card rebates, interest | Bank pages, wise.com/ca/interest |
 | `data/payment_services.toml` | Chexy, Paysend, Wise, PayPal, Interac e-Transfer, Kraken and NDAX funding | Service fee pages |
-| `data/merchants.toml` | Billing names per merchant (Anthropic, OpenAI, Netflix, Apple, Google, Spotify, Amazon Prime) that `charges` groups as one | Merchant help pages; descriptors are estimates |
+| `data/merchants.toml` | Billing names per merchant (Anthropic, OpenAI, Netflix, Apple, Google, Spotify, Amazon Prime) that `charges` groups as one; for `cards bills`, a bill's reward `category`, `card = "no"` or `"fee"` (Chexy, CRA, Toronto Hydro, Hydro One, Enbridge Gas: never switched) and `manage` (where to change the card on file) | Merchant help pages; descriptors are estimates |
 | `data/investing.toml` | 21 core ETFs with MERs, account priority, asset location | iShares, Vanguard, BMO, Global X, CRA |
 | `data/invest_evidence.toml` | Facts behind `invest-plan`: long-run return assumptions, the band around them, fees, withholding, FX, superficial loss, concentration, rebalancing, short horizons | FP Canada PAG 2026, SPIVA Canada, Morningstar, Bessembinder 2018, Vanguard, CRA, Wealthsimple |
 | `data/crypto_exchanges.toml` | 9 crypto platforms: registration, fees, withdrawals, staking | FCNB registry, platform fee pages |

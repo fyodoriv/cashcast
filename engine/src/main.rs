@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cashcast_engine::{
-    cards, charges, config, inbox, inspect, invest_plan, ledger, money, moneywiz,
+    bills, cards, charges, config, inbox, inspect, invest_plan, ledger, money, moneywiz,
     moneywiz_categorize, moneywiz_coverage, moneywiz_diagnose, moneywiz_edit, moneywiz_ledger,
     net_total, summarize, transfers, write_private,
 };
@@ -306,7 +306,14 @@ fn run() -> Result<(), String> {
             let inbox = inbox::load_dir(&inbox_dir, &cfg)?;
             let rows = summarize::summarize(&inbox, &cfg, today)?.charges;
             let report = cards::now(&wallet, &rows, &balances, &pending, today);
-            if args.iter().any(|a| a == "missed") {
+            if args.iter().any(|a| a == "bills") {
+                let path = flag("--merchants")
+                    .ok_or("--merchants FILE (knowledge/data/merchants.toml) is required")?;
+                let aliases = charges::parse_aliases(&read(Path::new(&path))?)?;
+                let all = charges::series(&inbox.txns, &aliases);
+                let lines = bills::plan(&wallet, &report, &all, &inbox.txns, &aliases);
+                print!("{}", bills::render(&wallet, &lines, today));
+            } else if args.iter().any(|a| a == "missed") {
                 let since = match flag("--since") {
                     Some(d) => chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d")
                         .map_err(|_| "--since must be YYYY-MM-DD")?,

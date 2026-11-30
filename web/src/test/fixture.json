@@ -961,11 +961,12 @@
     {
      "choices": [
       "now",
-      "missed"
+      "missed",
+      "bills"
      ],
      "default": "now",
      "flag": null,
-     "help": "now: the card to use per category; missed: charges that went on a card earning less",
+     "help": "now: the card to use per category; missed: charges that went on a card earning less; bills: each recurring bill, the card that pays it and the best card, with reminder blocks for the switches",
      "kind": "choice",
      "name": "action",
      "required": false
@@ -992,7 +993,7 @@
    "command": "bin/cashcast cards",
    "confirm": null,
    "confirm_choices": {},
-   "help": "which card to use now per spending category: cap used and left, reset date, rent charges, credit left; missed totals charges that went on a card earning less",
+   "help": "which card to use now per spending category: cap used and left, reset date, rent charges, credit left; missed totals charges that went on a card earning less; bills lists each recurring bill with the best card to move it to",
    "name": "cards",
    "terminal_only": null,
    "terminal_only_choices": {},
@@ -3257,8 +3258,8 @@
    "superficial_loss_flags": []
   },
   "knowledge": {
-   "estimates": 15,
-   "facts": 226,
+   "estimates": 19,
+   "facts": 231,
    "files": 13,
    "heuristics": 24,
    "problems": [],
@@ -3319,9 +3320,9 @@
      "title": "Investing: core ETFs, account priority, asset location"
     },
     {
-     "asOf": "2026-11-04",
+     "asOf": "2026-11-30",
      "name": "merchants",
-     "reviewBy": "2027-05-04",
+     "reviewBy": "2027-05-30",
      "title": "Merchant billing names on Canadian statements"
     },
     {

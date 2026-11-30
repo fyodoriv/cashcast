@@ -66,6 +66,7 @@ web/*.tsbuildinfo
 !tests/parity/fixture/api-balances.json
 !docs/proof/metrics.json
 !engine/tests/fixtures/ledger-etrade-api.json
+!skills/*/evals/evals.json
 !engine/data/*.js
 *.toml
 !engine/Cargo.toml
