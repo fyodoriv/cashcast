@@ -722,3 +722,88 @@ fn fixes_mark_pending_rows_cleared() {
     let none = moneywiz_edit::resolve(&s, &file(""), None);
     assert!(none.plan.clear.is_empty(), "only --fixes clears");
 }
+
+#[test]
+fn a_delete_names_exact_parts_and_the_type_of_a_shared_path() {
+    let mut s = store("slashdel");
+    let p = |x: &[&str]| x.iter().map(|y| y.to_string()).collect::<Vec<String>>();
+    // "Dining/Out" is one name; "Dining" > "Out" is the copy MoneyWiz made
+    // from a link. "Food" is both an expense and an income category.
+    for c in [
+        p(&["Food", "Dining/Out"]),
+        p(&["Food", "Dining"]),
+        p(&["Food", "Dining", "Out"]),
+    ] {
+        s.categories.push(c);
+    }
+    s.path_kinds.insert(p(&["Food"]), vec![1, 2]);
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file(
+            r#"
+            [[category]]
+            delete_path = ["Food", "Dining", "Out"]
+            move_to_path = ["Food", "Dining/Out"]
+
+            [[category]]
+            delete = "Food"
+
+            [[category]]
+            delete = "Food"
+            kind = "income"
+            "#,
+        ),
+        None,
+    );
+    let ops: Vec<(Vec<String>, Option<Vec<String>>, Option<i64>)> = r
+        .plan
+        .categories
+        .iter()
+        .map(|c| (c.path.clone(), c.move_to.clone(), c.kind))
+        .collect();
+    assert_eq!(
+        ops,
+        [
+            (
+                p(&["Food", "Dining", "Out"]),
+                Some(p(&["Food", "Dining/Out"])),
+                None
+            ),
+            (p(&["Food"]), None, Some(2)),
+        ]
+    );
+    assert_eq!(
+        r.problems,
+        ["category #2: two categories have this path; add kind"]
+    );
+}
+
+#[test]
+fn a_typed_delete_is_done_while_the_twin_of_the_other_type_stays() {
+    let mut s = store("typedverify");
+    let food = vec!["Food".to_string()];
+    s.path_kinds.insert(food.clone(), vec![1]);
+    let plan = moneywiz_edit::WriterPlan {
+        categories: vec![moneywiz_edit::CategoryOp {
+            op: "delete".into(),
+            path: food.clone(),
+            to: None,
+            move_to: None,
+            like: None,
+            kind: Some(2),
+            move_kind: None,
+        }],
+        ..Default::default()
+    };
+    assert_eq!(
+        moneywiz_edit::verify(&s, &plan).1,
+        0,
+        "the income one is gone"
+    );
+    s.path_kinds.insert(food, vec![1, 2]);
+    assert_eq!(
+        moneywiz_edit::verify(&s, &plan).1,
+        1,
+        "the income one is still there"
+    );
+}

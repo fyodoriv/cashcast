@@ -522,3 +522,51 @@ fn balance_history_counts_a_fund_buy_the_export_also_lists_once() {
     assert_eq!(close, all, "every bank day matches: {:?}", h[0].worst);
     let _ = std::fs::remove_dir_all(home);
 }
+
+fn links_after(home: &Path, sql: &str, export: &str) -> Vec<String> {
+    let db = home.join("ipadMoneyWiz.sqlite");
+    Connection::open(&db).unwrap().execute_batch(sql).unwrap();
+    std::fs::write(home.join("inbox").join("bank.csv"), export).unwrap();
+    let cfg = config::parse(&format!("[moneywiz]\ndb = \"{}\"\n", db.display())).unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    moneywiz::add_links(&store, &exports, &plan)
+        .into_iter()
+        .map(|l| l.url)
+        .collect()
+}
+
+#[test]
+fn a_category_name_with_a_slash_is_left_off_the_link() {
+    let (home, ..) = setup("slash");
+    // MoneyWiz reads "/" in a link's category as a level: it would make new
+    // categories "Groceries" > "Market" under "Food".
+    let urls = links_after(
+        &home,
+        "UPDATE ZSYNCOBJECT SET ZNAME2='Groceries/Market' WHERE Z_PK=5;",
+        EXPORT,
+    );
+    assert_eq!(urls.len(), 1, "{urls:?}");
+    assert!(!urls[0].contains("category="), "{}", urls[0]);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn an_expense_category_is_left_off_an_income_link() {
+    let (home, ..) = setup("income-kind");
+    // Food is an expense category: for a deposit MoneyWiz would make an
+    // income copy of it.
+    let urls = links_after(
+        &home,
+        "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZTYPE2 INTEGER; UPDATE ZSYNCOBJECT SET ZTYPE2=1 WHERE Z_ENT=20;",
+        &EXPORT.replace("-61.00", "61.00"),
+    );
+    let income: Vec<&String> = urls
+        .iter()
+        .filter(|u| u.starts_with("moneywiz://income"))
+        .collect();
+    assert_eq!(income.len(), 1, "{urls:?}");
+    assert!(!income[0].contains("category="), "{}", income[0]);
+    let _ = std::fs::remove_dir_all(home);
+}

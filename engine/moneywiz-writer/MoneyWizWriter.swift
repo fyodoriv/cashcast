@@ -109,6 +109,7 @@ struct CategoryOp: Decodable {
     let to: String?
     let move_to: [String]?
     let like: [String]?
+    let move_kind: Int?
     let kind: Int?
 }
 
@@ -331,16 +332,16 @@ final class Categories {
         try set(try require(path, user: try user()), "name", name)
     }
 
-    func delete(_ path: [String], moveTo: [String]?) throws {
+    func delete(_ path: [String], moveTo: [String]?, kind: Int? = nil, moveKind: Int? = nil) throws {
         let user = try user()
-        let c = try require(path, user: user)
+        let c = try require(path, user: user, kind: kind)
         if live().contains(where: { same($0.value(forKey: "parentCategory") as? NSManagedObject, c) }) {
             throw Fail("a category to delete still has subcategories")
         }
         let assignments = try fetch(try assignmentEntity(ctx), ctx, NSPredicate(format: "category == %@", c))
         if !assignments.isEmpty {
             guard let moveTo else { throw Fail("rows still use a category to delete") }
-            let target = try require(moveTo, user: user)
+            let target = try require(moveTo, user: user, kind: moveKind)
             for a in assignments { try set(a, "category", target) }
         }
         ctx.delete(c)
@@ -560,7 +561,7 @@ func apply(_ plan: Plan, _ ctx: NSManagedObjectContext) throws -> [String: Int] 
         try set(account, "openingBalance", a.opening)
     }
     for (account, a) in archives { try set(account, "archived", a.archived) }
-    for op in plan.categories where op.op == "delete" { try cats.delete(op.path, moveTo: op.move_to) }
+    for op in plan.categories where op.op == "delete" { try cats.delete(op.path, moveTo: op.move_to, kind: op.kind, moveKind: op.move_kind) }
     let inserted = ctx.insertedObjects.count
     try ctx.obtainPermanentIDs(for: Array(ctx.insertedObjects))
     if ctx.hasChanges { try ctx.save() }

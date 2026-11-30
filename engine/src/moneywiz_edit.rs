@@ -70,8 +70,15 @@ pub struct CategorySpec {
     /// Where rows in a deleted category go.
     pub move_to: Option<String>,
     /// add: "expense" or "income", when the parent's name is both (such as
-    /// an expense and an income "Travel").
+    /// an expense and an income "Travel"). delete: which of two categories
+    /// of one path goes.
     pub kind: Option<String>,
+    /// delete by exact parts, for a name that holds a slash.
+    pub delete_path: Option<Vec<String>>,
+    /// move_to by exact parts.
+    pub move_to_path: Option<Vec<String>>,
+    /// move_to: "expense" or "income", when two categories share its path.
+    pub move_kind: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -220,8 +227,12 @@ pub struct CategoryOp {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub like: Option<Vec<String>>,
     /// add: 1 expense or 2 income, to pick between two parents of one name.
+    /// delete: which of two categories of one path goes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<i64>,
+    /// delete: the type of `move_to`, when two categories share its path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_kind: Option<i64>,
 }
 
 pub struct Resolved {
@@ -244,6 +255,15 @@ pub fn load(path: &Path) -> Result<EditsFile, String> {
     toml::from_str(&text).map_err(|_| {
         format!("{EDITS_FILE} is not valid: each [[row]] needs account, date, amount and a set_ field; each [[category]] one of add, rename (with to) or delete")
     })
+}
+
+/// MoneyWiz's category type: 1 expense, 2 income.
+fn kind_code(text: Option<&str>) -> Option<i64> {
+    match text {
+        Some("expense") => Some(1),
+        Some("income") => Some(2),
+        _ => None,
+    }
 }
 
 fn split_path(text: &str) -> Vec<String> {
@@ -277,7 +297,18 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
     let mut deletes = Vec::new();
     for (n, spec) in file.category.iter().enumerate() {
         let n = n + 1;
-        match (&spec.add, &spec.rename, &spec.delete) {
+        // A delete names its category by text or by exact parts.
+        let delete = spec
+            .delete
+            .as_deref()
+            .map(split_path)
+            .or_else(|| spec.delete_path.clone());
+        let move_to = spec
+            .move_to
+            .as_deref()
+            .map(split_path)
+            .or_else(|| spec.move_to_path.clone());
+        match (&spec.add, &spec.rename, &delete) {
             (Some(add), None, None) => {
                 let path = split_path(add);
                 if path.is_empty() {
@@ -294,11 +325,8 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
                         to: None,
                         move_to: None,
                         like: None,
-                        kind: match spec.kind.as_deref() {
-                            Some("expense") => Some(1),
-                            Some("income") => Some(2),
-                            _ => None,
-                        },
+                        kind: kind_code(spec.kind.as_deref()),
+                        move_kind: None,
                     });
                 }
             }
@@ -335,12 +363,17 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
                         move_to: None,
                         like: None,
                         kind: None,
+                        move_kind: None,
                     });
                 }
             }
-            (None, None, Some(del)) => {
-                deletes.push((n, split_path(del), spec.move_to.as_deref().map(split_path)))
-            }
+            (None, None, Some(del)) => deletes.push((
+                n,
+                del.clone(),
+                move_to,
+                kind_code(spec.kind.as_deref()),
+                kind_code(spec.move_kind.as_deref()),
+            )),
             _ => problems.push(format!(
                 "category #{n}: use exactly one of add, rename or delete"
             )),
@@ -383,10 +416,32 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
     }
 
     // Deletes come last, after rows may have moved out of them.
-    for (n, path, move_to) in deletes {
+    for (n, path, move_to, kind, move_kind) in deletes {
         let in_use = store.txns.iter().filter(|t| t.category == path).count();
-        if !paths.contains(&path) {
+        // Two categories share this path (an expense and an income one): the
+        // paths here cannot tell their subcategories and rows apart, so the
+        // writer checks them on the one `kind` names, and saves nothing if a
+        // check fails.
+        let shared = store.path_kinds.get(&path).is_some_and(|k| k.len() > 1);
+        if (shared || move_to.as_ref().is_some_and(|m| *m == path)) && kind.is_none() {
+            problems.push(format!(
+                "category #{n}: two categories have this path; add kind"
+            ));
+        } else if !paths.contains(&path) {
             problems.push(format!("category #{n}: no such category"));
+        } else if kind.is_some() {
+            if !shared {
+                paths.remove(&path);
+            }
+            plan.categories.push(CategoryOp {
+                op: "delete".into(),
+                path,
+                to: None,
+                move_to,
+                like: None,
+                kind,
+                move_kind,
+            });
         } else if paths
             .iter()
             .any(|p| p.len() > path.len() && p.starts_with(&path))
@@ -412,6 +467,7 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
                 move_to,
                 like: None,
                 kind: None,
+                move_kind: None,
             });
         }
     }
@@ -1437,7 +1493,14 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
                 new.push(c.to.clone().unwrap_or_default());
                 has(&new) && !has(&c.path)
             }
-            _ => !has(&c.path),
+            // A typed delete leaves the twin of the other type.
+            _ => match c.kind {
+                Some(k) => !store
+                    .path_kinds
+                    .get(&c.path)
+                    .is_some_and(|ks| ks.contains(&k)),
+                None => !has(&c.path),
+            },
         };
         if !ok {
             missing.push(format!("category change #{}: not done", n + 1));

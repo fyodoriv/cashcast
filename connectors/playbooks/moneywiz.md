@@ -164,9 +164,15 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
    [[category]]
    delete = "Old"
    move_to = "Food/Coffee"      # where its rows go; needed when rows use it
+
+   [[category]]
+   delete_path = ["Food", "Dining", "Out"]   # exact parts, for a name with a slash
+   kind = "income"                           # which of two categories of one path goes
+   move_to_path = ["Food", "Dining/Out"]
+   move_kind = "expense"
    ```
 
-   A `set_category` edit with no `text` that matches two rows picks the one with no category yet. `set_category_kind = "expense"` (or `"income"`) picks between two categories that share a path. To keep the edits file out of the inbox (an agent may not write there), point `CASHCAST_MONEYWIZ_EDITS=<path>` at it.
+   The sync never names a category with a slash in a link, or a category of the other type (an expense category on a deposit): MoneyWiz would read each slash as a level and make new categories. Such a row comes in uncategorized, and `moneywiz categorize` sets it with exact parts. A `set_category` edit with no `text` that matches two rows picks the one with no category yet. `set_category_kind = "expense"` (or `"income"`) picks between two categories that share a path. To keep the edits file out of the inbox (an agent may not write there), point `CASHCAST_MONEYWIZ_EDITS=<path>` at it.
 2. Preview: `bin/cashcast moneywiz edit --dry-run`. It shows counts, and problems by edit number (no row matches, two rows match, a category does not exist).
 3. Turn it on once: add `writer = "core-data"` under `[moneywiz]` in `cashcast.toml`. The first run builds the writer (it needs `xcode-select --install`). The engine uses the writer from its own checkout, so an engine run from the sync worktree with `CASHCAST_ROOT` set never reaches an older writer.
 4. Run `bin/cashcast moneywiz edit`. It applies the edits to a copy of the database and checks the copy. The first time, it stops there and prints a `writer_checksum = "…"` line: add it under `[moneywiz]` to allow live edits for this MoneyWiz version.

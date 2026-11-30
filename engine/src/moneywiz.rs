@@ -1986,7 +1986,24 @@ fn category_for(store: &Store, t: &Txn) -> Option<String> {
             .iter()
             .find(|c| c.last().map(|x| x.to_lowercase()) == wanted.last().cloned())
     };
-    full.or_else(leaf).map(|c| c.join("/"))
+    full.and_then(|c| link_category(store, c, t.cents))
+        .or_else(|| leaf().and_then(|c| link_category(store, c, t.cents)))
+}
+
+/// A category path as a link names it, or none. MoneyWiz reads each "/" in
+/// a link's category as a level and makes any category it lacks, so a name
+/// that holds a slash, or a type that does not fit the row's sign (an
+/// expense category on a deposit), would add a new category. Such a row
+/// stays uncategorized; `moneywiz categorize` sets it with exact parts.
+fn link_category(store: &Store, path: &[String], cents: i64) -> Option<String> {
+    if path.is_empty() || path.iter().any(|p| p.contains('/')) {
+        return None;
+    }
+    let want = if cents < 0 { 1 } else { 2 };
+    match store.path_kinds.get(path) {
+        Some(kinds) if !kinds.is_empty() && !kinds.contains(&want) => None,
+        _ => Some(path.join("/")),
+    }
 }
 
 #[derive(Clone)]
@@ -2062,8 +2079,13 @@ fn query(q: &[(&str, String)]) -> String {
 /// linked account and reach another one becomes one transfer.
 pub fn add_links(store: &Store, inbox: &Inbox, plan: &Plan) -> Vec<Link> {
     let learned = crate::moneywiz_categorize::learn(store, inbox, plan);
-    let category =
-        |t: &Txn| category_for(store, t).or_else(|| learned.for_bank(t).map(|p| p.join("/")));
+    let category = |t: &Txn| {
+        category_for(store, t).or_else(|| {
+            learned
+                .for_bank(t)
+                .and_then(|p| link_category(store, &p, t.cents))
+        })
+    };
     let mut rows: Vec<(i64, usize)> = plan
         .accounts
         .iter()
@@ -2177,7 +2199,7 @@ fn fix_links_where(
                     &m.text
                 }
             );
-            let category = (!m.category.is_empty()).then(|| m.category.join("/"));
+            let category = link_category(store, &m.category, diff);
             links.push(Link {
                 url: transaction_link(account, &row, diff, &format!("{FIX_MEMO}{pk}"), category),
                 rows: vec![i],
