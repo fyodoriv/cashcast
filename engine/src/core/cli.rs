@@ -48,6 +48,7 @@ Strategy (the main number is your net total; every option is ranked by what it a
   rrsp                                      this year's RRSP contributions against your limit
   holdings                                  investments and crypto: ACB and gains
   cards now [--balance CARD=AMOUNT ...]     which card to use now: cap left, reset date, credit left
+  cards bills                               each recurring bill, the card that pays it and the best card
   charges [find WORD]                       duplicate subscriptions, new or pricier charges; find: one merchant's charges
 Groceries (prices you read on store pages; carts filled in your browser, you check out):
   grocery items | grocery show ITEM | grocery best ITEM | grocery stale --items A,B
@@ -102,7 +103,7 @@ enum Cmd {
     FirstError,
     Numbers,
     /// `cards now --balance CARD=AMOUNT ...` and `--today`, as given.
-    /// Balances, `--today`, then the engine words (`missed`, `--since DATE`).
+    /// Balances, `--today`, then the engine words (`missed`, `--since DATE`, `bills`).
     Cards(Vec<String>, Option<String>, Vec<String>),
     /// `charges [find WORD]` and `--today`, as given.
     Charges(Option<String>, Option<String>),
@@ -423,11 +424,15 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
         "transfers" => Cmd::Transfers(ns.list("balance")),
         "cards" => {
             let mut extra = Vec::new();
-            if ns.str("action").as_deref() == Some("missed") {
-                extra.push("missed".to_string());
-                if let Some(d) = ns.str("since") {
-                    extra.extend(["--since".to_string(), d]);
+            match ns.str("action").as_deref() {
+                Some("missed") => {
+                    extra.push("missed".to_string());
+                    if let Some(d) = ns.str("since") {
+                        extra.extend(["--since".to_string(), d]);
+                    }
                 }
+                Some("bills") => extra.push("bills".to_string()),
+                _ => {}
             }
             Cmd::Cards(ns.list("balance"), None, extra)
         }
@@ -940,7 +945,16 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
                 .join("credit_cards.toml")
                 .to_string_lossy()
                 .to_string();
+            let merchants = paths::root()
+                .join("knowledge")
+                .join("data")
+                .join("merchants.toml")
+                .to_string_lossy()
+                .to_string();
             let mut full: Vec<&str> = vec!["cards", "--catalog", catalog.as_str()];
+            if extra.iter().any(|e| e == "bills") {
+                full.extend(["--merchants", merchants.as_str()]);
+            }
             full.extend(extra.iter().map(String::as_str));
             full.extend(args.iter_mut().map(|a| a.as_str()));
             if let Some(d) = today_given {

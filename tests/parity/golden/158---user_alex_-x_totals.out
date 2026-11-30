@@ -18,6 +18,7 @@ Strategy (the main number is your net total; every option is ranked by what it a
   rrsp                                      this year's RRSP contributions against your limit
   holdings                                  investments and crypto: ACB and gains
   cards now [--balance CARD=AMOUNT ...]     which card to use now: cap left, reset date, credit left
+  cards bills                               each recurring bill, the card that pays it and the best card
   charges [find WORD]                       duplicate subscriptions, new or pricier charges; find: one merchant's charges
 Groceries (prices you read on store pages; carts filled in your browser, you check out):
   grocery items | grocery show ITEM | grocery best ITEM | grocery stale --items A,B

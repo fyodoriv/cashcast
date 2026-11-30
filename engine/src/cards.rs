@@ -716,6 +716,18 @@ fn rate_now(
     (rate, cap_left)
 }
 
+/// What card `id` earns on `cat` today, net of fees and used-up caps (0 at worst).
+pub fn rate_for(wallet: &Wallet, report: &Report, id: &str, cat: &str) -> f64 {
+    wallet
+        .cards
+        .iter()
+        .zip(&report.cards)
+        .find(|(c, _)| c.id == id)
+        .map_or(0.0, |(c, s)| {
+            rate_now(c, s, cat, wallet, report.today).0.max(0.0)
+        })
+}
+
 /// The cap `cat` shares with rent on this card while the card still takes rent
 /// charges: (cap left, cents the charges need, charges left, rate after the cap).
 fn rent_reserve(

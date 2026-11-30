@@ -429,3 +429,16 @@ story and its tests in the same commit.
 | error | `tests/e2e/us-38-groceries.sh` (orders withheld without `agent:strategy`; usage lines for compare without items, a bad fee, no fresh prices, a missing import file) | `report_withheld` |
 | edge | `engine/tests/groceries.rs` (free delivery and a promo need a full basket; reading creates no database; an import twice makes no doubles) and `web/src/test/views.test.tsx` (Groceries view: spend, fees, rules, compare) | none |
 | agent | `skills/grocery-cart/SKILL.md` and `evals/cases/grocery-cart.yaml` (fills carts, ranks by checkout total, never checks out) | none |
+
+## US-39: Pay each bill with the card that earns the most
+
+- **As** someone with subscriptions and bills on several cards and bank accounts, **I want** each recurring bill with the card that pays it now, the card that earns the most on it today (category, rate, cap left), and the billers that take no card or charge a fee flagged, plus one one-time reminder per switch I confirm, **so that** every bill earns the most cash back without me changing a biller that charges a fee.
+- **Metric**: planted bills on a card that earns less that `cards bills` does not list as a switch, and fee or no-card billers it lists as a switch (`engine/tests/bills.rs`). **Target**: 0 and 0. In use: `report_shown` events for `cards` with `bills`, and ticked `bill-card-*` reminders.
+- Tests named here are checked by `tests/repo/story-tests.sh`.
+
+| Case | Test | Log event |
+|---|---|---|
+| happy | `tests/e2e/us-39-bill-cards.sh` `us39_happy_lists_the_switch_and_its_reminder` and `engine/tests/bills.rs` `a_bill_on_a_card_that_earns_less_is_a_switch` `reminders_are_one_time_settings_tasks_for_switches_only` | `report_shown` |
+| error | `tests/e2e/us-39-bill-cards.sh` `us39_error_withheld_without_consent` | `report_withheld` |
+| edge | `engine/tests/bills.rs` `billers_that_refuse_cards_or_charge_a_fee_are_flagged_not_switched` `a_bill_on_its_best_card_stays` `stopped_series_and_one_off_charges_are_not_bills` `one_bill_in_two_files_is_one_line_on_the_wallet_card` `two_plans_of_one_biller_get_two_reminder_ids` `the_report_lists_every_bill_and_leaks_no_canary` `merchants_toml_flags_rent_tax_and_utilities` | none |
+| agent | `skills/bill-cards/SKILL.md` (shows the switches on a private page, adds reminders only after the person confirms the list) and `evals/cases/bill-cards.yaml` | none |

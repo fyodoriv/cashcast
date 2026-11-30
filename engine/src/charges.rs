@@ -29,6 +29,13 @@ const MIRROR_DAYS: i64 = 3;
 pub struct Alias {
     pub name: String,
     pub patterns: Vec<String>,
+    /// The reward category its bills code as (`cards bills`), when known.
+    pub category: Option<String>,
+    /// "no": takes no credit card; "fee": a card payment costs a fee.
+    pub card: Option<String>,
+    /// Where to change the card on file, for example "site > Billing".
+    pub manage: Option<String>,
+    pub notes: Option<String>,
 }
 
 /// Reads `[[merchants]]` from knowledge/data/merchants.toml.
@@ -50,10 +57,28 @@ pub fn parse_aliases(text: &str) -> Result<Vec<Alias>, String> {
             .filter_map(|p| p.as_str().map(words))
             .filter(|p| !p.is_empty())
             .collect();
+        let text = |k: &str| {
+            m.get(k)
+                .and_then(|v| v.as_str())
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+        };
+        if let Some(c) = text("card")
+            && c != "no"
+            && c != "fee"
+        {
+            return Err(format!(
+                "merchants.toml: {name}: card must be \"no\" or \"fee\", not {c:?}"
+            ));
+        }
         if !name.is_empty() && !patterns.is_empty() {
             out.push(Alias {
                 name: name.to_string(),
                 patterns,
+                category: text("category"),
+                card: text("card"),
+                manage: text("manage"),
+                notes: text("notes"),
             });
         }
     }
@@ -207,7 +232,7 @@ pub fn series(txns: &[Txn], aliases: &[Alias]) -> Vec<Series> {
 /// True when `b` is a copy of `a` from another file (MoneyWiz and the bank
 /// export): almost every charge of the shorter one has a twin of the same
 /// amount within `MIRROR_DAYS`.
-fn mirrored(a: &Series, b: &Series) -> bool {
+pub fn mirrored(a: &Series, b: &Series) -> bool {
     let (short, long) = if a.charges.len() <= b.charges.len() {
         (a, b)
     } else {

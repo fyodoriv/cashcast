@@ -37,6 +37,8 @@ the browser), `skills/bank-messages` (read a secure message in online banking an
 `skills/refund` (an Amazon item that never arrived: a free replacement or a refund, never a second order). Money is never moved by an agent.
 Balances and e-Transfers between banks: `skills/bank-balances` (`bin/cashcast transfers`).
 Which card to use right now (caps left, rent count, credit left): `bin/cashcast cards now` (`skills/money-strategy`).
+"Which card should pay my bills?", "move my subscriptions to the best card": follow `skills/bill-cards`
+(`bin/cashcast cards bills`); it shows the switches on a private page and adds one-time reminders only after the person confirms.
 "Am I spending more than usual?", "do I spend more than I earn?", "how much interest did I pay?": `bin/cashcast spending`.
 Charges the person did not expect (duplicate subscriptions, new or pricier charges, charges after a cancel):
 `bin/cashcast charges`; one merchant on every account, for example "do I pay Anthropic twice?":

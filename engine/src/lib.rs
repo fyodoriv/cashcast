@@ -8,6 +8,7 @@
 //! messages name line numbers, never field values.
 
 pub mod api;
+pub mod bills;
 pub mod cards;
 pub mod charges;
 pub mod config;
