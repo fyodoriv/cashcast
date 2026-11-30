@@ -956,6 +956,25 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P3
 
+- [ ] `moneywiz income` lists salary deposits by date and account
+  - **ID**: income-deposits-by-date
+  - **Tags**: moneywiz, income
+  - **Details**: Found 2026-11-30 (income question goal). `moneywiz income` gives month totals
+    only, so pay cheques that moved to a new account could be matched to pay dates only by month
+    arithmetic. Add a table of each salary-sized deposit's date and account (no amounts beyond
+    the existing totals' rounding, no payees), set against the `[pay]` schedule, so each pay
+    date shows "found in <account>" or "missing".
+  - **Files**: `engine/src/moneywiz_income.rs`, `engine/tests/moneywiz_income.rs`
+  - **Acceptance**: a synthetic test where 2 of 26 pay dates land in a second account; the
+    table lists all 26 dates as found and names the second account.
+  - **Hypothesis**: pay dates an agent must match by hand fall from 26 per year to 0.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test moneywiz_income`, plus
+    one real run that lists every pay date of the last 12 months
+  - **Success**: 26 of 26 pay dates show an account on the owner's data
+  - **Pivot**: if a date-level table leaks too much detail for `agent:aggregates`, show only the
+    count of pay dates found per account per month
+  - **Anchor**: ISA 505 (external confirmations: trace each item, not only the total)
+
 - [ ] Citizenship test view: judge follow-ups (stop confirm, result focus, Justice questions)
   - **ID**: citizenship-test-followups
   - **Tags**: citizenship, web, a11y
