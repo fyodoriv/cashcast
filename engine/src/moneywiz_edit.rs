@@ -153,6 +153,9 @@ pub struct HoldingEdit {
     pub price: Option<f64>,
     #[serde(default)]
     pub expect_price: f64,
+    /// A new symbol, so MoneyWiz's own quote is right (`quote_symbol`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
 }
 
 /// A buy or sell row to add, with its holding (made when missing).
@@ -1273,10 +1276,7 @@ pub fn render(r: &Resolved, plan_path: &str) -> String {
         out.push_str(&format!("{} investment trades to add\n", p.trades.len()));
     }
     if !p.clear.is_empty() {
-        out.push_str(&format!(
-            "{} pending rows to mark cleared\n",
-            p.clear.len()
-        ));
+        out.push_str(&format!("{} pending rows to mark cleared\n", p.clear.len()));
     }
     if !p.holdings.is_empty() {
         let zero = p
@@ -1285,8 +1285,14 @@ pub fn render(r: &Resolved, plan_path: &str) -> String {
             .filter(|h| h.opening != h.expect_opening)
             .count();
         let priced = p.holdings.iter().filter(|h| h.price.is_some()).count();
+        let renamed = p.holdings.iter().filter(|h| h.symbol.is_some()).count();
+        let renamed = if renamed > 0 {
+            format!(", {renamed} renamed so MoneyWiz quotes them right")
+        } else {
+            String::new()
+        };
         out.push_str(&format!(
-            "{} holdings: {zero} opening shares set to 0, {priced} priced at the market\n",
+            "{} holdings: {zero} opening shares set to 0, {priced} priced at the market{renamed}\n",
             p.holdings.len()
         ));
     }
@@ -1406,7 +1412,11 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
         let priced = h
             .price
             .is_none_or(|p| now.is_some_and(|o| (o.price - p).abs() < 1e-6));
-        if (left - h.opening).abs() > 1e-9 || !priced {
+        let named = h
+            .symbol
+            .as_ref()
+            .is_none_or(|s| now.is_some_and(|o| o.symbol == s.trim().to_uppercase()));
+        if (left - h.opening).abs() > 1e-9 || !priced || !named {
             missing.push(format!("holding #{}: not changed", n + 1));
         }
     }

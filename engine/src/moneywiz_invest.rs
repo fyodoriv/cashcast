@@ -32,10 +32,19 @@ pub struct Row {
 /// One row per investment account and symbol, from both sides.
 /// Fund names differ in spacing and case between the two sides.
 pub fn norm(s: &str) -> String {
-    s.split_whitespace()
+    let n = s
+        .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
-        .to_uppercase()
+        .to_uppercase();
+    // A holding renamed so MoneyWiz quotes it right (`quote_symbol`) is
+    // the broker's symbol: XIC.TO, BTC-CAD and "GOLD (no quote)".
+    for end in [" (NO QUOTE)", ".TO", "-CAD"] {
+        if let Some(base) = n.strip_suffix(end).filter(|b| !b.is_empty()) {
+            return base.to_string();
+        }
+    }
+    n
 }
 
 /// One broker account: format, plan type and, when the file has several

@@ -33,11 +33,20 @@ const COINS: [&str; 10] = [
 /// `[moneywiz.tickers]` first, a coin as SYMBOL-CAD, a CAD listing as
 /// SYMBOL.TO, else the symbol. None for a name with spaces (a fund).
 pub fn ticker(symbol: &str, currency: &str, tickers: &BTreeMap<String, String>) -> Option<String> {
+    // A holding marked "(no quote)" is priced from its symbol's listing.
+    let up = symbol.to_uppercase();
+    if let Some(base) = up.strip_suffix(" (NO QUOTE)") {
+        return ticker(&symbol[..base.len()], currency, tickers);
+    }
     if let Some(t) = tickers.get(symbol) {
         return Some(t.clone()).filter(|t| !t.is_empty());
     }
     if symbol.contains(' ') || symbol.is_empty() {
         return None;
+    }
+    // Already a listing: a holding renamed so MoneyWiz quotes it right.
+    if symbol.contains('.') || symbol.contains('=') || symbol.ends_with("-CAD") {
+        return Some(symbol.to_string());
     }
     if COINS.contains(&symbol) {
         return Some(format!("{symbol}-CAD"));
@@ -48,6 +57,39 @@ pub fn ticker(symbol: &str, currency: &str, tickers: &BTreeMap<String, String>) 
         symbol.to_string()
     })
 }
+
+/// MoneyWiz quotes a holding by its bare symbol and ignores the alias
+/// (BTC read as a US fund, GOLD as a US company; owner 2026-11-30). The
+/// name a holding needs so MoneyWiz's own quote is right: the listing
+/// (`XIC.TO`, `BTC-CAD`), or, for a price read on the site, a name it
+/// cannot quote (`GOLD (no quote)`). None when the name is fine, or when
+/// the listing would not map back to the broker's symbol (`norm`).
+pub fn quote_symbol(
+    symbol: &str,
+    currency: &str,
+    tickers: &BTreeMap<String, String>,
+    prices: &BTreeMap<String, String>,
+) -> Option<String> {
+    use crate::moneywiz_invest::norm;
+    if symbol.chars().any(char::is_whitespace) || symbol.is_empty() {
+        return None;
+    }
+    let no_quote = || Some(format!("{symbol} {NO_QUOTE}"));
+    if set_price(symbol, prices).is_some() {
+        return no_quote();
+    }
+    let t = ticker(symbol, currency, tickers)?;
+    if t == symbol {
+        None
+    } else if norm(&t) == norm(symbol) {
+        Some(t)
+    } else {
+        no_quote()
+    }
+}
+
+/// The mark on a holding whose price cashcast sets from the broker's site.
+pub const NO_QUOTE: &str = "(no quote)";
 
 /// A price per unit read on the broker's site, in the account's currency:
 /// `[moneywiz.prices]` "SYMBOL" = "PRICE@YYYY-MM-DD", for a holding with no
@@ -256,6 +298,63 @@ mod tests {
         assert_eq!(set_price("BAD", &p), None);
         assert_eq!(set_price("NEG", &p), None);
         assert_eq!(set_price("XEQT", &p), None);
+    }
+
+    #[test]
+    fn quote_symbol_names_the_listing_moneywiz_must_quote() {
+        let mut t = BTreeMap::new();
+        t.insert("CANTON".to_string(), "CANTON11419-USD".to_string());
+        let mut p = BTreeMap::new();
+        p.insert("CANGOLD".to_string(), "5207@2026-11-29".to_string());
+        // MoneyWiz quotes the bare symbol: a CAD listing, a coin.
+        assert_eq!(
+            quote_symbol("CANX", "CAD", &t, &p).as_deref(),
+            Some("CANX.TO")
+        );
+        assert_eq!(
+            quote_symbol("BTC", "CAD", &t, &p).as_deref(),
+            Some("BTC-CAD")
+        );
+        // Already a listing, a US listing, a fund name: no change.
+        assert_eq!(quote_symbol("CANX.TO", "CAD", &t, &p), None);
+        assert_eq!(quote_symbol("CANUS", "USD", &t, &p), None);
+        assert_eq!(quote_symbol("Canary Fund A", "CAD", &t, &p), None);
+        // A listing that does not map back to the broker's symbol: a name
+        // MoneyWiz cannot quote; cashcast still prices it from the listing.
+        assert_eq!(
+            quote_symbol("CANTON", "CAD", &t, &p).as_deref(),
+            Some("CANTON (no quote)")
+        );
+        assert_eq!(
+            ticker("CANTON (NO QUOTE)", "CAD", &t).as_deref(),
+            Some("CANTON11419-USD")
+        );
+        // A fund name with non-breaking spaces is a name, not a symbol.
+        assert_eq!(quote_symbol("CANARY\u{a0}FUND", "CAD", &t, &p), None);
+        // A price read on the site: a name MoneyWiz cannot quote.
+        assert_eq!(
+            quote_symbol("CANGOLD", "CAD", &t, &p).as_deref(),
+            Some("CANGOLD (no quote)")
+        );
+        assert_eq!(quote_symbol("CANGOLD (no quote)", "CAD", &t, &p), None);
+        assert_eq!(set_price("CANGOLD (no quote)", &p), Some(5207.0));
+        // The broker's symbol and the renamed holding are one fund.
+        use crate::moneywiz_invest::norm;
+        assert_eq!(norm("CANX.TO"), norm("canx"));
+        assert_eq!(norm("BTC-CAD"), norm("BTC"));
+        assert_eq!(norm("CANGOLD (no quote)"), norm("CANGOLD"));
+        assert_ne!(norm("CANTON11419-USD"), norm("CANTON"));
+    }
+
+    #[test]
+    fn ticker_keeps_a_symbol_that_is_already_a_listing() {
+        let t = BTreeMap::new();
+        assert_eq!(ticker("CANX.TO", "CAD", &t).as_deref(), Some("CANX.TO"));
+        assert_eq!(ticker("BTC-CAD", "CAD", &t).as_deref(), Some("BTC-CAD"));
+        assert_eq!(
+            ticker("CANGOLD (no quote)", "CAD", &t).as_deref(),
+            Some("CANGOLD.TO")
+        );
     }
 
     #[test]

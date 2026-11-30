@@ -773,15 +773,26 @@ fn run() -> Result<(), String> {
                                                 .and_then(|r| r.last_price.map(|(_, p)| p))
                                         })
                                         .filter(|p| (p - o.price).abs() > p * 1e-3);
-                                    (o.shares != 0.0 || market.is_some()).then(|| {
-                                        moneywiz_edit::HoldingEdit {
+                                    // MoneyWiz quotes the bare symbol: name the listing.
+                                    let symbol = mapped
+                                        .then(|| {
+                                            cashcast_engine::moneywiz_networth::quote_symbol(
+                                                &o.symbol,
+                                                &a.currency,
+                                                &m.tickers,
+                                                &m.prices,
+                                            )
+                                        })
+                                        .flatten();
+                                    (o.shares != 0.0 || market.is_some() || symbol.is_some())
+                                        .then(|| moneywiz_edit::HoldingEdit {
                                             gid: o.gid.clone(),
                                             expect_opening: o.shares,
                                             opening: 0.0,
                                             price: market,
                                             expect_price: o.price,
-                                        }
-                                    })
+                                            symbol,
+                                        })
                                 })
                                 .collect();
                             let (adds, deletes) =

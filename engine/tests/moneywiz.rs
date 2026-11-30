@@ -947,7 +947,9 @@ fn a_newer_gap_names_the_bank_rows_the_loader_set_aside() {
     .unwrap();
     let aside = gap();
     assert!(
-        aside.contains("the loader set aside 2 newer bank rows: 2 $1 card check and its reversal (2026-10-05)"),
+        aside.contains(
+            "the loader set aside 2 newer bank rows: 2 $1 card check and its reversal (2026-10-05)"
+        ),
         "{aside}"
     );
     assert!(!aside.contains("CANARY"), "{aside}");
@@ -2839,6 +2841,7 @@ fn fixes_zero_a_holdings_opening_shares() {
             opening: 0.0,
             price: None,
             expect_price: 0.0,
+            symbol: None,
         }],
         ..Default::default()
     };
@@ -2861,6 +2864,7 @@ fn fixes_zero_a_holdings_opening_shares() {
             opening: 0.0,
             price: Some(61.5),
             expect_price: 0.0,
+            symbol: None,
         }],
         ..Default::default()
     };
@@ -2874,6 +2878,34 @@ fn fixes_zero_a_holdings_opening_shares() {
         .unwrap();
     let store = moneywiz::open(&db).unwrap();
     assert_eq!(moneywiz_edit::verify(&store, &priced).1, 0);
+    // A rename so MoneyWiz quotes the listing is done only when the holding
+    // shows the new symbol; the broker's rows still count on it.
+    let renamed = moneywiz_edit::WriterPlan {
+        contract: 1,
+        holdings: vec![moneywiz_edit::HoldingEdit {
+            gid: "holding-canary".into(),
+            expect_opening: 0.0,
+            opening: 0.0,
+            price: None,
+            expect_price: 0.0,
+            symbol: Some("CANARY.TO".into()),
+        }],
+        ..Default::default()
+    };
+    assert_eq!(moneywiz_edit::verify(&store, &renamed).1, 1);
+    Connection::open(&db)
+        .unwrap()
+        .execute(
+            "UPDATE ZSYNCOBJECT SET ZSYMBOL = 'CANARY.TO' WHERE Z_PK = 80",
+            [],
+        )
+        .unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    assert_eq!(moneywiz_edit::verify(&store, &renamed).1, 0);
+    assert_eq!(
+        moneywiz_invest::norm(&store.holdings[0].symbol),
+        moneywiz_invest::norm("CANARY")
+    );
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -4426,7 +4458,11 @@ fn a_same_day_charge_and_its_reversal_are_not_bank_rows() {
     .unwrap();
     let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
     let cents: Vec<i64> = exports.txns.iter().map(|t| t.cents).collect();
-    assert_eq!(cents, [-400, 400, -8000, 8000], "only the card check pair is dropped");
+    assert_eq!(
+        cents,
+        [-400, 400, -8000, 8000],
+        "only the card check pair is dropped"
+    );
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -4451,6 +4487,9 @@ fn a_card_check_pair_moneywiz_holds_needs_no_bank_row() {
         .flat_map(|a| a.only_in_moneywiz.iter().chain(&a.stand_in))
         .copied()
         .collect();
-    assert!(!flagged.contains(&110) && !flagged.contains(&111), "{flagged:?}");
+    assert!(
+        !flagged.contains(&110) && !flagged.contains(&111),
+        "{flagged:?}"
+    );
     let _ = std::fs::remove_dir_all(home);
 }
