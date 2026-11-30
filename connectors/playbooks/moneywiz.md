@@ -14,6 +14,7 @@ MoneyWiz is a desktop and phone app, not a website. cashcast connects to it on t
 3. You run `bin/cashcast moneywiz sync`.
 4. It matches every bank and card row with the MoneyWiz account that follows that export.
 5. MoneyWiz gets the rows it is missing. A card payment seen from both sides becomes one transfer.
+   When one side is already a plain expense or income in MoneyWiz (it came in an earlier run), the other side waits: `edit --fixes` deletes the plain row, and the next sync adds both sides as one transfer, so each balance ends where it was. A pair qualifies when the bank amounts are opposite, at most 3 days apart, in two linked accounts of one currency, and one side reads like a transfer ("TRANSFER", "E-TRANSFER", "WITHDRAWAL", or a card payment). The applying sync with `fixes = "edit"` runs the sync once more after such an edit (tests `a_transfer_side_already_in_moneywiz_becomes_one_transfer`, `two_plain_sides_of_a_transfer_become_one_transfer`).
 6. A row whose amount differs from the bank gets a correction row for the difference (memo `cashcast fix #…`). If the balance still differs, for example because of a wrong opening balance, one balance correction makes it match.
 7. Rows that are in MoneyWiz but not at the bank go to `out/moneywiz-fixes.md` for you: a duplicate, or a charge not posted yet. With such rows open, the balance is not corrected.
 
@@ -340,6 +341,6 @@ A holding whose listing gives no right price (Wealthsimple's `GOLD` is gold by t
 
 ### rows-without-category
 
-`bin/cashcast moneywiz categorize --dry-run --list` first shows each row it would categorize (day, account, amount, payee, suggested category, where the guess came from), so an agent can ask about one row at a time. It also lists the synced rows with no category found (day, account, amount, payee; private, only on your screen) and each row's possible other side: a row in another account with the opposite amount (within 1 %) within 10 days. A row with an other side is a transfer and needs no category. To set a category on one of two identical rows, add `nth = 1` (or 2, …) to its `[[row]]` block in `moneywiz-edits.toml`.
+`bin/cashcast moneywiz categorize --dry-run --list` first shows each row it would categorize (day, account, amount, payee, suggested category, where the guess came from), so an agent can ask about one row at a time. It also lists the synced rows with no category found (day, account, amount, payee; private, only on your screen) and each row's possible other side: a row in another account with the opposite amount (within 1 %) within 10 days. A row with an other side is a transfer and needs no category. A row that reads like a transfer ("TRANSFER", "E-TRANSFER", "WITHDRAWAL", a card payment) gets no category from `categorize`, its best guess, or the sync (test `transfer_rows_get_no_spending_category`). To set a category on one of two identical rows, add `nth = 1` (or 2, …) to its `[[row]]` block in `moneywiz-edits.toml`.
 
 When every pick is skipped (two rows that look the same, or a name like "Other" that several categories share), `categorize` writes no edits file and says so; set those rows in MoneyWiz.

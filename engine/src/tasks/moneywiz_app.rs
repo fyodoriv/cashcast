@@ -174,10 +174,24 @@ pub fn sync_apply(
         ],
     );
     if code == 0 && setting(&settings(user)?, "fixes") == Some("edit") {
-        return edit(user, engine, false, true, None, today);
+        let (code, transfers) = edit_run(user, engine, false, true, None, today)?;
+        // The edit deleted plain sides of transfers: a second sync adds
+        // each pair back as one transfer now, not a week later.
+        if code == 0 && transfers {
+            ensure_open()?;
+            let mut again = vec!["moneywiz", "sync", "--apply"];
+            again.extend(extra);
+            let (code, out) = engine(&again)?;
+            say(user, &out, today)?;
+            return Ok(code);
+        }
+        return Ok(code);
     }
     Ok(code)
 }
+
+/// The line `moneywiz edits` prints when it deletes plain sides of transfers.
+const TRANSFER_LINE: &str = "transfers between your accounts:";
 
 /// `moneywiz edit`: resolve the edits, then (not a dry run) write them.
 pub fn edit(
@@ -188,6 +202,18 @@ pub fn edit(
     archive: Option<(&str, &str)>,
     today: NaiveDate,
 ) -> Result<i32, AppError> {
+    Ok(edit_run(user, engine, dry_run, fixes, archive, today)?.0)
+}
+
+/// `edit`, and whether the plan it wrote deleted plain sides of transfers.
+fn edit_run(
+    user: &UserHome,
+    engine: Engine,
+    dry_run: bool,
+    fixes: bool,
+    archive: Option<(&str, &str)>,
+    today: NaiveDate,
+) -> Result<(i32, bool), AppError> {
     let mut args = vec!["moneywiz", "edits"];
     if fixes {
         args.push("--fixes");
@@ -200,9 +226,10 @@ pub fn edit(
     let (code, out) = engine(&args)?;
     say(user, &out, today)?;
     if code != 0 || dry_run || out.contains("Nothing to change.") {
-        return Ok(code);
+        return Ok((code, false));
     }
-    Ok(write_plan(user, engine, "moneywiz_edit", &[], today)?.0)
+    let code = write_plan(user, engine, "moneywiz_edit", &[], today)?.0;
+    Ok((code, out.contains(TRANSFER_LINE)))
 }
 
 /// `moneywiz categories STEP` (decision 0012).

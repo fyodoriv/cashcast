@@ -240,6 +240,9 @@ impl Learned<'_> {
 
     /// The category for a bank row the sync adds to MoneyWiz.
     pub fn for_bank(&self, t: &Txn) -> Option<Vec<String>> {
+        if crate::text::transfer_like(&t.text) {
+            return None;
+        }
         let engine = crate::text::derive(&t.text, t.cents).category;
         self.pick(
             &keys(&t.text, &self.stop),
@@ -323,6 +326,12 @@ pub fn picks_with<'a>(
             continue;
         }
         let b = l.bank.get(&t.pk);
+        // A transfer, not spending: no category fits it.
+        if crate::text::transfer_like(&t.text)
+            || b.is_some_and(|b| crate::text::transfer_like(&b.text))
+        {
+            continue;
+        }
         let ks = row_keys(&t.text, b.map(|b| b.text.as_str()), &l.stop);
         let file = b.and_then(|b| bank_category(b));
         match l.pick(&ks, file, guessed_category(t), t.cents < 0) {

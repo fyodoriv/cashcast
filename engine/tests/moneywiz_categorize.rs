@@ -166,6 +166,43 @@ fn categorize_parks_an_edits_file_moneywiz_already_shows() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// A transfer is no spending: neither categorize nor the best guess gives a
+/// row that reads like one a spending category (the owner saw a CAD
+/// e-Transfer land in Eating Out).
+#[test]
+fn transfer_rows_get_no_spending_category() {
+    let (home, _, _, _) = setup("transfer");
+    let db = home.join("ipadMoneyWiz.sqlite");
+    let c = Connection::open(&db).unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (204,48,1,-300.0,?1,'Withdrawal E Transfer CANARYMW6')",
+        rusqlite::params![ts("2026-09-06")],
+    )
+    .unwrap();
+    drop(c);
+    std::fs::write(
+        home.join("inbox").join("more.csv"),
+        "Date,Account,Description,Amount,Balance\n2026-09-06,Chequing,Withdrawal E Transfer CANARY06,-300.00,\n2026-09-21,Chequing,MB-TRANSFER TO CANARY07,-100.00,\n",
+    )
+    .unwrap();
+    let cfg = config::parse(&format!("[moneywiz]\ndb = \"{}\"\n", db.display())).unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let (picks, _) = moneywiz_categorize::picks(&store, &exports, &plan);
+    assert!(
+        picks.iter().all(|p| p.row.pk != 204),
+        "the e-Transfer gets no guessed category"
+    );
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    let transfer = links
+        .iter()
+        .find(|l| l.url.contains("amount=100.00"))
+        .expect("the sync adds the transfer row");
+    assert!(!transfer.url.contains("category="), "{}", transfer.url);
+    let _ = std::fs::remove_dir_all(home);
+}
+
 #[test]
 fn rows_the_sync_adds_get_the_learned_category() {
     let (home, store, exports, plan) = setup("add");
