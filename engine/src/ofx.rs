@@ -158,8 +158,10 @@ fn statement(
         }
         let mut h = DefaultHasher::new();
         account.hash(&mut h);
+        // Some banks reuse a FITID in another year (Scotia cards, 2026-11-29):
+        // the id names one row only together with its day and amount.
         match value(text, upper, from, to, "FITID") {
-            Some(fitid) => fitid.hash(&mut h),
+            Some(fitid) => (fitid, date, cents).hash(&mut h),
             None => (date, cents, &description).hash(&mut h),
         }
         export.txns.push(Txn {

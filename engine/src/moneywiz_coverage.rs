@@ -429,7 +429,11 @@ pub fn coverage(
                             ));
                         }
                         if ac.last.is_some_and(|l| l > to) {
-                            want.push(format!("newer rows (MoneyWiz ends {})", ac.last.unwrap()));
+                            want.push(format!(
+                                "newer rows (MoneyWiz ends {}; {})",
+                                ac.last.unwrap(),
+                                set_aside_after(inbox, &ap.export_account, to)
+                            ));
                         }
                         if want.is_empty() {
                             format!(
@@ -1082,6 +1086,39 @@ fn accepted_days(cfg: Option<&MoneyWiz>) -> Result<BTreeMap<String, NaiveDate>, 
         out.insert(name.clone(), day);
     }
     Ok(out)
+}
+
+/// What the loader did with `account`'s bank rows after `to`: the rows it
+/// set aside by rule and day, or that no bank file holds a newer row.
+fn set_aside_after(inbox: &Inbox, account: &str, to: NaiveDate) -> String {
+    let mut by_rule: BTreeMap<&str, Vec<NaiveDate>> = BTreeMap::new();
+    for s in inbox
+        .set_aside
+        .iter()
+        .filter(|s| s.account == account && s.date > to)
+    {
+        by_rule.entry(s.rule).or_default().push(s.date);
+    }
+    if by_rule.is_empty() {
+        return "no bank file in the inbox holds a newer row".into();
+    }
+    let n: usize = by_rule.values().map(Vec::len).sum();
+    let parts: Vec<String> = by_rule
+        .iter()
+        .map(|(rule, days)| {
+            let (a, b) = (days.iter().min().unwrap(), days.iter().max().unwrap());
+            let span = if a == b {
+                a.to_string()
+            } else {
+                format!("{a} to {b}")
+            };
+            format!("{} {rule} ({span})", days.len())
+        })
+        .collect();
+    format!(
+        "the loader set aside {n} newer bank rows: {}",
+        parts.join(", ")
+    )
 }
 
 /// `[moneywiz.accepted_net_zero]`: account name to its accepted days.

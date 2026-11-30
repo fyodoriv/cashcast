@@ -911,6 +911,49 @@ fn accepted_rows_count_as_covered_up_to_their_day() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// When MoneyWiz ends after the export, coverage says whether the loader set
+/// newer bank rows aside, and by which rule (account, rule and day only), or
+/// that no bank file holds a newer row: the next step differs.
+#[test]
+fn a_newer_gap_names_the_bank_rows_the_loader_set_aside() {
+    use cashcast_engine::moneywiz_coverage;
+    let (home, db, cfg) = setup("coverage-set-aside");
+    let c = Connection::open(&db).unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (120,48,1,-7.0,?1,'LATE CANARYMW22')",
+        rusqlite::params![ts("2026-10-06")],
+    )
+    .unwrap();
+    drop(c);
+    let store = moneywiz::open(&db).unwrap();
+    let today = NaiveDate::from_ymd_opt(2026, 10, 10).unwrap();
+    let gap = || {
+        let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+        let c = moneywiz_coverage::coverage(&store, &exports, cfg.moneywiz.as_ref(), &[], today)
+            .unwrap();
+        let a = c.accounts.iter().find(|a| a.name == "Chequing").unwrap();
+        a.gap.clone().unwrap_or_default()
+    };
+    let none = gap();
+    assert!(none.contains("download newer rows"), "{none}");
+    assert!(
+        none.contains("no bank file in the inbox holds a newer row"),
+        "{none}"
+    );
+    std::fs::write(
+        home.join("inbox").join("late.csv"),
+        "Date,Account,Description,Amount,Balance\n2026-10-05,Chequing,CHECK CANARY30,-1.00,\n2026-10-05,Chequing,CHECK CANARY30,1.00,\n",
+    )
+    .unwrap();
+    let aside = gap();
+    assert!(
+        aside.contains("the loader set aside 2 newer bank rows: 2 $1 card check and its reversal (2026-10-05)"),
+        "{aside}"
+    );
+    assert!(!aside.contains("CANARY"), "{aside}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
 /// Rows the owner accepts only while they cancel out
 /// (`[moneywiz.accepted_net_zero]`, owner 2026-11-29): MoneyWiz-only rows on
 /// the listed days count as covered while they sum to 0.00. When they stop

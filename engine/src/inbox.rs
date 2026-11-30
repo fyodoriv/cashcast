@@ -25,7 +25,23 @@ pub struct Inbox {
     /// Per file, the accounts it held rows of before duplicates were
     /// dropped: a new download that repeats rows still shows the account.
     pub file_accounts: Vec<std::collections::BTreeSet<String>>,
+    /// Bank rows the loader dropped on purpose, by account, rule and day
+    /// (never amount or text): `coverage` names them when MoneyWiz ends
+    /// after the export, so a lost row shows its cause.
+    pub set_aside: Vec<SetAside>,
 }
+
+/// One bank row the loader dropped, and the rule that dropped it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetAside {
+    pub account: String,
+    pub rule: &'static str,
+    pub date: chrono::NaiveDate,
+}
+
+pub const ALIAS_COVERED: &str = "alias rows on days the account's own files hold";
+pub const PDF_OVERLAP: &str = "PDF rows on days a CSV or QFX holds";
+pub const CARD_CHECK: &str = "$1 card check and its reversal";
 
 impl Inbox {
     /// Merges files. A transaction that appears in several overlapping
@@ -64,6 +80,7 @@ impl Inbox {
             ledger_files: Vec::new(),
             moneywiz_files: Vec::new(),
             file_accounts,
+            set_aside: Vec::new(),
         }
     }
 
@@ -197,14 +214,16 @@ fn load(dir: &Path, cfg: &Config, with_moneywiz: bool) -> Result<Inbox, String> 
             dir.display()
         ));
     }
+    let mut set_aside = Vec::new();
     if !with_moneywiz {
         if let Some(aliases) = cfg.moneywiz.as_ref().map(|m| &m.export_aliases) {
-            apply_aliases(&mut files, aliases);
+            set_aside.extend(apply_aliases(&mut files, aliases));
         }
     }
-    trim_pdf_overlap(&mut files);
+    set_aside.extend(trim_pdf_overlap(&mut files));
     let mut inbox = Inbox::merge(files, failed);
-    drop_reversal_pairs(&mut inbox.txns);
+    set_aside.extend(drop_reversal_pairs(&mut inbox.txns));
+    inbox.set_aside = set_aside;
     inbox.ledger_files = ledger_files;
     inbox.moneywiz_files = moneywiz_files;
     Ok(inbox)
@@ -214,7 +233,7 @@ fn load(dir: &Path, cfg: &Config, with_moneywiz: bool) -> Result<Inbox, String> 
 /// one account on one day with the same text and opposite amounts. They net
 /// to zero and are not spending (owner, 2026-11-22). Larger same-day pairs
 /// stay: MoneyWiz may hold them.
-pub fn drop_reversal_pairs(txns: &mut Vec<Txn>) {
+pub fn drop_reversal_pairs(txns: &mut Vec<Txn>) -> Vec<SetAside> {
     let mut gone = vec![false; txns.len()];
     for i in 0..txns.len() {
         if gone[i] || txns[i].cents == 0 || txns[i].cents.abs() > 100 || txns[i].text.is_empty() {
@@ -232,17 +251,32 @@ pub fn drop_reversal_pairs(txns: &mut Vec<Txn>) {
             gone[j] = true;
         }
     }
+    let out = txns
+        .iter()
+        .zip(&gone)
+        .filter(|(_, g)| **g)
+        .map(|(t, _)| SetAside {
+            account: t.account.clone(),
+            rule: CARD_CHECK,
+            date: t.date,
+        })
+        .collect();
     let mut n = 0;
     txns.retain(|_| {
         n += 1;
         !gone[n - 1]
     });
+    out
 }
 
 /// Renames alias export accounts to their target (`[moneywiz.export_aliases]`).
 /// Alias rows on days that the target's own files cover are dropped: those
 /// files already hold them. Alias balances never replace the target's own.
-pub fn apply_aliases(files: &mut [Export], aliases: &std::collections::BTreeMap<String, String>) {
+pub fn apply_aliases(
+    files: &mut [Export],
+    aliases: &std::collections::BTreeMap<String, String>,
+) -> Vec<SetAside> {
+    let mut out = Vec::new();
     let target_of = |name: &str| -> Option<String> {
         aliases
             .iter()
@@ -283,6 +317,13 @@ pub fn apply_aliases(files: &mut [Export], aliases: &std::collections::BTreeMap<
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 std::hash::Hash::hash(&(&target, t.date, t.cents, &t.currency, &t.text), &mut h);
                 t.fingerprint = std::hash::Hasher::finish(&h);
+                if covered {
+                    out.push(SetAside {
+                        account: target.clone(),
+                        rule: ALIAS_COVERED,
+                        date: t.date,
+                    });
+                }
                 t.account = target;
                 !covered
             }
@@ -325,13 +366,15 @@ pub fn apply_aliases(files: &mut [Export], aliases: &std::collections::BTreeMap<
             }
         }
     }
+    out
 }
 
 /// PDF statements fill history the downloads do not reach. A PDF row on a
 /// day that another file of the same account covers (from its first to its
 /// last row) is dropped: the download already holds it. MoneyWiz is not
 /// a download, so it never counts.
-pub fn trim_pdf_overlap(files: &mut [Export]) {
+pub fn trim_pdf_overlap(files: &mut [Export]) -> Vec<SetAside> {
+    let mut out = Vec::new();
     let mut spans: HashMap<String, Vec<(chrono::NaiveDate, chrono::NaiveDate)>> = HashMap::new();
     for f in files
         .iter()
@@ -352,11 +395,20 @@ pub fn trim_pdf_overlap(files: &mut [Export]) {
         .filter(|f| crate::pdf::is_pdf_format(&f.format))
     {
         f.txns.retain(|t| {
-            !spans
+            let held = spans
                 .get(&t.account)
-                .is_some_and(|s| s.iter().any(|(a, b)| *a <= t.date && t.date <= *b))
+                .is_some_and(|s| s.iter().any(|(a, b)| *a <= t.date && t.date <= *b));
+            if held {
+                out.push(SetAside {
+                    account: t.account.clone(),
+                    rule: PDF_OVERLAP,
+                    date: t.date,
+                });
+            }
+            !held
         });
     }
+    out
 }
 
 /// The first row that fails in any file, or a file that fails as a whole.
