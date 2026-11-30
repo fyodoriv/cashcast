@@ -71,7 +71,18 @@ pub fn quote_symbol(
     prices: &BTreeMap<String, String>,
 ) -> Option<String> {
     use crate::moneywiz_invest::norm;
-    if symbol.chars().any(char::is_whitespace) || symbol.is_empty() {
+    let spaced = |s: &str| s.chars().any(char::is_whitespace);
+    if spaced(symbol) {
+        // A fund name MoneyWiz never quotes: give back a mark an earlier
+        // rename put on it (it missed non-breaking spaces).
+        let up = symbol.to_uppercase();
+        return [".TO", " (NO QUOTE)"]
+            .iter()
+            .find_map(|end| up.strip_suffix(end).map(|b| &symbol[..b.len()]))
+            .filter(|base| spaced(base))
+            .map(str::to_string);
+    }
+    if symbol.is_empty() {
         return None;
     }
     let no_quote = || Some(format!("{symbol} {NO_QUOTE}"));
@@ -90,6 +101,19 @@ pub fn quote_symbol(
 
 /// The mark on a holding whose price cashcast sets from the broker's site.
 pub const NO_QUOTE: &str = "(no quote)";
+
+/// A listing with no live quote (`SPY.TO` does not exist): a name MoneyWiz
+/// cannot quote, so it keeps the price cashcast sets. None for anything else.
+pub fn no_quote_name(symbol: &str) -> Option<String> {
+    if symbol.chars().any(char::is_whitespace) {
+        return None;
+    }
+    [".TO", "-CAD"]
+        .iter()
+        .find_map(|end| symbol.strip_suffix(end))
+        .filter(|base| !base.is_empty())
+        .map(|base| format!("{base} {NO_QUOTE}"))
+}
 
 /// A price per unit read on the broker's site, in the account's currency:
 /// `[moneywiz.prices]` "SYMBOL" = "PRICE@YYYY-MM-DD", for a holding with no
@@ -344,6 +368,43 @@ mod tests {
         assert_eq!(norm("BTC-CAD"), norm("BTC"));
         assert_eq!(norm("CANGOLD (no quote)"), norm("CANGOLD"));
         assert_ne!(norm("CANTON11419-USD"), norm("CANTON"));
+    }
+
+    #[test]
+    fn quote_symbol_gives_a_fund_name_its_name_back() {
+        // An earlier rename missed non-breaking spaces and marked fund names.
+        let (t, p) = (BTreeMap::new(), BTreeMap::new());
+        assert_eq!(
+            quote_symbol("CANARY\u{a0}FUND.TO", "CAD", &t, &p).as_deref(),
+            Some("CANARY\u{a0}FUND")
+        );
+        assert_eq!(
+            quote_symbol("CANARY\u{a0}FUND (no quote)", "CAD", &t, &p).as_deref(),
+            Some("CANARY\u{a0}FUND")
+        );
+        // The store reads names upper case.
+        assert_eq!(
+            quote_symbol("CANARY\u{a0}FUND (NO QUOTE)", "CAD", &t, &p).as_deref(),
+            Some("CANARY\u{a0}FUND")
+        );
+        // A symbol's own mark stays.
+        assert_eq!(quote_symbol("CANGOLD (no quote)", "CAD", &t, &p), None);
+        assert_eq!(quote_symbol("CANGOLD (NO QUOTE)", "CAD", &t, &p), None);
+    }
+
+    #[test]
+    fn a_listing_with_no_live_quote_gets_a_name_moneywiz_cannot_quote() {
+        assert_eq!(
+            no_quote_name("CANUS.TO").as_deref(),
+            Some("CANUS (no quote)")
+        );
+        assert_eq!(
+            no_quote_name("CANCOIN-CAD").as_deref(),
+            Some("CANCOIN (no quote)")
+        );
+        assert_eq!(no_quote_name("CANGOLD (no quote)"), None);
+        assert_eq!(no_quote_name("CANX"), None);
+        assert_eq!(no_quote_name("Canary Fund.TO"), None);
     }
 
     #[test]
