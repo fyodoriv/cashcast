@@ -747,20 +747,19 @@ fn run() -> Result<(), String> {
                                             )
                                         })
                                         .flatten();
-                                    let market = set
-                                        .or_else(|| {
-                                            (quotes && mapped)
-                                                .then(|| {
-                                                    cashcast_engine::moneywiz_networth::holding_price(
-                                                        &o.symbol,
-                                                        &a.currency,
-                                                        &m.tickers,
-                                                        &m.prices,
-                                                        &mut price,
-                                                    )
-                                                })
-                                                .flatten()
+                                    let quoted = (set.is_none() && quotes && mapped)
+                                        .then(|| {
+                                            cashcast_engine::moneywiz_networth::holding_price(
+                                                &o.symbol,
+                                                &a.currency,
+                                                &m.tickers,
+                                                &m.prices,
+                                                &mut price,
+                                            )
                                         })
+                                        .flatten();
+                                    let market = set
+                                        .or(quoted)
                                         // No quote: the broker's last trade, as diagnose
                                         // values it.
                                         .or_else(|| {
@@ -773,15 +772,38 @@ fn run() -> Result<(), String> {
                                                 .and_then(|r| r.last_price.map(|(_, p)| p))
                                         })
                                         .filter(|p| (p - o.price).abs() > p * 1e-3);
-                                    (o.shares != 0.0 || market.is_some()).then(|| {
-                                        moneywiz_edit::HoldingEdit {
+                                    // MoneyWiz quotes the bare symbol: name the listing.
+                                    let symbol = mapped
+                                        .then(|| {
+                                            cashcast_engine::moneywiz_networth::quote_symbol(
+                                                &o.symbol,
+                                                &a.currency,
+                                                &m.tickers,
+                                                &m.prices,
+                                            )
+                                        })
+                                        .flatten();
+                                    // A listing with no live quote (SPY.TO): a name
+                                    // MoneyWiz cannot quote, so it keeps our price.
+                                    let symbol =
+                                        if quotes && mapped && set.is_none() && quoted.is_none() {
+                                            cashcast_engine::moneywiz_networth::no_quote_name(
+                                                symbol.as_deref().unwrap_or(&o.symbol),
+                                            )
+                                            .or(symbol)
+                                        } else {
+                                            symbol
+                                        };
+                                    (o.shares != 0.0 || market.is_some() || symbol.is_some()).then(
+                                        || moneywiz_edit::HoldingEdit {
                                             gid: o.gid.clone(),
                                             expect_opening: o.shares,
                                             opening: 0.0,
                                             price: market,
                                             expect_price: o.price,
-                                        }
-                                    })
+                                            symbol,
+                                        },
+                                    )
                                 })
                                 .collect();
                             let (adds, deletes) =

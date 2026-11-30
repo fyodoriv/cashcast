@@ -62,6 +62,7 @@ struct HoldingEdit: Decodable {
     let opening: Double
     let price: Double?
     let expect_price: Double?
+    let symbol: String?
 }
 
 struct TradeAdd: Decodable {
@@ -548,6 +549,7 @@ func apply(_ plan: Plan, _ ctx: NSManagedObjectContext) throws -> [String: Int] 
     for (holding, h) in holdings {
         try set(holding, "openningNumberOfShares", h.opening)
         if let p = h.price { try set(holding, "pricePerShare", p) }
+        if let s = h.symbol { try set(holding, "symbol", s) }
     }
     for a in plan.accounts {
         try requireKeys("Account", ["GID", "openingBalance"], ctx)
@@ -678,9 +680,15 @@ func unlinkOther(_ t: NSManagedObject, _ entity: String, _ ctx: NSManagedObjectC
     ctx.delete(o)
 }
 
-/// Same fund name on both sides: case and runs of spaces ignored.
+/// Same fund name on both sides: case and runs of spaces ignored, and a
+/// holding renamed so MoneyWiz quotes it right (XIC.TO, BTC-CAD,
+/// "GOLD (no quote)") is the broker's symbol. Same rule as the engine's `norm`.
 func normSymbol(_ s: String) -> String {
-    s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").uppercased()
+    let n = s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").uppercased()
+    for end in [" (NO QUOTE)", ".TO", "-CAD"] where n.hasSuffix(end) && n.count > end.count {
+        return String(n.dropLast(end.count))
+    }
+    return n
 }
 
 /// Adds a buy or sell row to an investment account, on its holding (made
