@@ -70,7 +70,7 @@ fn income_totals_salary_per_month_and_year_without_payees() {
     // Last 12 full months: Nov 2025 to Oct 2026, so the Oct 2025 row and Nov 2026 are out.
     assert!(out.contains("2025-11 to 2026-10"), "{out}");
     assert!(out.contains("| Salary | 3 | 12,300.00 | 1,025.00 | 4,100.00 |"), "{out}");
-    assert!(out.contains("| **All** | | **12,800.00** | **1,066.66** | |"), "{out}");
+    assert!(out.contains("| **All** | | **12,800.00** | **1,066.67** | |"), "{out}");
     // The breakdowns: by account and row type, and by row size.
     assert!(
         out.contains("| Salary | Chequing | DepositTransaction | 3 | 12,300.00 | 4,100.00 |"),

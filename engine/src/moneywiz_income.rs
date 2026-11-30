@@ -47,6 +47,12 @@ fn median(mut v: Vec<i64>) -> i64 {
     }
 }
 
+/// A 12-month total per month, rounded to the nearest cent (integer division
+/// would drop the remainder).
+fn per_month(cents: i64) -> i64 {
+    (cents as f64 / 12.0).round() as i64
+}
+
 fn cad(cents: i64) -> String {
     // No currency sign: each table names its currency.
     money(cents as f64 / 100.0).replacen('$', "", 1)
@@ -168,14 +174,14 @@ pub fn render(store: &Store, top: &str, today: NaiveDate, months: u32) -> String
                 "| {s} | {} | {} | {} | {} |\n",
                 rows.len(),
                 cad(sum),
-                cad(sum / 12),
+                cad(per_month(sum)),
                 cad(median(rows.clone()))
             ));
         }
         out.push_str(&format!(
             "| **All** | | **{}** | **{}** | |\n\n",
             cad(all),
-            cad(all / 12)
+            cad(per_month(all))
         ));
         // Where the rows sit and how big they are: a pay cheque is one large
         // deposit per pay day, so small rows or transfers point to rows filed

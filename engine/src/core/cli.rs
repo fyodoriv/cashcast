@@ -2522,12 +2522,16 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
     let args: Vec<&str> = match mw.action.as_str() {
         "status" => vec!["moneywiz", "status"],
         "diagnose" => vec!["moneywiz", "diagnose"],
-        "income" => vec![
-            "moneywiz",
-            "income",
-            "--category",
-            mw.category.as_deref().unwrap_or("Employer"),
-        ],
+        "income" => {
+            let mut a = vec![
+                "moneywiz",
+                "income",
+                "--category",
+                mw.category.as_deref().unwrap_or("Employer"),
+            ];
+            a.extend(&extra);
+            a
+        }
         "categorize" => {
             let mut a = vec!["moneywiz", "categorize"];
             if mw.dry_run {
