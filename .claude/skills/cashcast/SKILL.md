@@ -275,6 +275,11 @@ Tell the user:
   pay. For gross, add back tax, CPP, CPP2, EI and payroll RRSP with the rates
   in `knowledge/data/tax_ca_<year>.toml`, and say it is an estimate until a
   pay stub or T4 confirms it.
+- "Set budgets", "help me spend less": run `bin/cashcast moneywiz budgets
+  --category A,B` with the categories the person picks. Budget only spending
+  they choose (no rent, bills, taxes; no food unless asked). Propose the
+  rollover targets, check outliers in "Where the money went" with them, and
+  set the budgets in MoneyWiz only after they confirm (playbook `set-budgets`).
 - "Categorize my transactions" / "rows have no category": run
   `bin/cashcast moneywiz categorize --dry-run`, then without `--dry-run`, then
   `bin/cashcast moneywiz edit --dry-run` and `bin/cashcast moneywiz edit`.

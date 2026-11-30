@@ -59,6 +59,7 @@ MoneyWiz (record cash by hand; one command adds and fixes the rest):
   moneywiz status | moneywiz coverage | moneywiz sync [--dry-run] [--no-download] [--resend]
   moneywiz edit [--dry-run] [--fixes] [--account NAME --archived yes|no] | moneywiz probe [--ui]
   moneywiz income [--category NAME]          money in per month under one category (default Employer)
+  moneywiz budgets [--category A,B] [--cut N]  spend per category, monthly rollover budgets N% lower
 Documents (private notes, for example moved from Notion):
   notion import EXPORT.zip [--delete-source]   read a Notion "Markdown & CSV" export, offline
 Paperwork (private, sealed on this Mac, Terminal only):
@@ -225,6 +226,7 @@ pub struct Mw {
     list: bool,
     record_since: Option<String>,
     category: Option<String>,
+    cut: Option<String>,
     today: Option<String>,
 }
 
@@ -510,6 +512,7 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             list: ns.flag("list"),
             record_since: s("record_since"),
             category: s("category"),
+            cut: s("cut"),
             today: None,
         })),
         "notion" => Cmd::Notion {
@@ -2543,6 +2546,17 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
                 "--category",
                 mw.category.as_deref().unwrap_or("Employer"),
             ];
+            a.extend(&extra);
+            a
+        }
+        "budgets" => {
+            let mut a = vec!["moneywiz", "budgets"];
+            if let Some(c) = &mw.category {
+                a.extend(["--category", c.as_str()]);
+            }
+            if let Some(c) = &mw.cut {
+                a.extend(["--cut", c.as_str()]);
+            }
             a.extend(&extra);
             a
         }

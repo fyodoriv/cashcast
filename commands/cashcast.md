@@ -41,6 +41,7 @@ Which card to use right now (caps left, rent count, credit left): `bin/cashcast 
 (`bin/cashcast cards bills`); it shows the switches on a private page and adds one-time reminders only after the person confirms.
 "Am I spending more than usual?", "do I spend more than I earn?", "how much interest did I pay?": `bin/cashcast spending`.
 "How much do I earn?", "my salary net/gross": `bin/cashcast moneywiz income` (money in per month under `Employer`, by account and row size; needs `agent:aggregates`).
+"Set budgets", "help me spend less on X": `bin/cashcast moneywiz budgets --category Travel,Leisure` (12 months per category, monthly rollover targets 15% lower; `--cut N` for another cut). Only categories the person chooses to buy; never food unless asked.
 Charges the person did not expect (duplicate subscriptions, new or pricier charges, charges after a cancel):
 `bin/cashcast charges`; one merchant on every account, for example "do I pay Anthropic twice?":
 `bin/cashcast charges find anthropic`. Both need `agent:strategy`; without it, give the person the command.

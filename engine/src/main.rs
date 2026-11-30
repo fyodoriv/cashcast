@@ -421,6 +421,29 @@ fn run() -> Result<(), String> {
                         cashcast_engine::moneywiz_income::render(&store, &top, today, 24)
                     );
                 }
+                Some("budgets") => {
+                    let store = moneywiz::open(&db)?;
+                    let tops: Vec<String> = flag("--category")
+                        .map(|c| {
+                            c.split(',')
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let cut = match flag("--cut") {
+                        Some(c) => c
+                            .parse::<u32>()
+                            .ok()
+                            .filter(|c| *c < 100)
+                            .ok_or("--cut is a whole percent from 0 to 99")?,
+                        None => 15,
+                    };
+                    print!(
+                        "{}",
+                        cashcast_engine::moneywiz_budgets::render(&store, &tops, today, cut)
+                    );
+                }
                 Some("diagnose") => {
                     let store = moneywiz::open(&db)?;
                     let exports = inbox::load_exports(&inbox_dir, &cfg)?;

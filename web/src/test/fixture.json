@@ -1278,7 +1278,8 @@
       "edit",
       "probe",
       "categories",
-      "income"
+      "income",
+      "budgets"
      ],
      "default": null,
      "flag": null,
@@ -1444,9 +1445,18 @@
      "choices": null,
      "default": null,
      "flag": "--category",
-     "help": "income: the top-level MoneyWiz category to total per month (default Employer)",
+     "help": "income: the top-level MoneyWiz category to total per month (default Employer); budgets: categories to budget, comma separated (default all)",
      "kind": "text",
      "name": "category",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--cut",
+     "help": "budgets: how much less to spend than the last 12 months, in percent (default 15)",
+     "kind": "text",
+     "name": "cut",
      "required": false
     }
    ],
@@ -1456,7 +1466,7 @@
     "edit": "changes rows in MoneyWiz",
     "sync": "adds rows to MoneyWiz"
    },
-   "help": "compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category",
+   "help": "compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category; budgets proposes monthly rollover budgets below the last 12 months",
    "name": "moneywiz",
    "terminal_only": null,
    "terminal_only_choices": {},

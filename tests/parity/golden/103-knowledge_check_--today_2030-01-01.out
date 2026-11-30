@@ -29,6 +29,7 @@ MoneyWiz (record cash by hand; one command adds and fixes the rest):
   moneywiz status | moneywiz coverage | moneywiz sync [--dry-run] [--no-download] [--resend]
   moneywiz edit [--dry-run] [--fixes] [--account NAME --archived yes|no] | moneywiz probe [--ui]
   moneywiz income [--category NAME]          money in per month under one category (default Employer)
+  moneywiz budgets [--category A,B] [--cut N]  spend per category, monthly rollover budgets N% lower
 Documents (private notes, for example moved from Notion):
   notion import EXPORT.zip [--delete-source]   read a Notion "Markdown & CSV" export, offline
 Paperwork (private, sealed on this Mac, Terminal only):
