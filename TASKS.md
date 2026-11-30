@@ -612,22 +612,23 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if the standard rate is not a sourced fact, print both rates and no verdict.
   - **Anchor**: Basili, Caldiera, Rombach 1994 (GQM).
 
-- [ ] Set MoneyWiz symbol aliases for holdings with wrong quotes
-  - **ID**: moneywiz-alias-wrong-quotes
+- [ ] Price every MoneyWiz holding that shares a symbol with another in the same account
+  - **ID**: moneywiz-duplicate-holdings-price
   - **Tags**: moneywiz, investments, prices
-  - **Details**: Found 2026-11-29. MoneyWiz's own quote refresh replaces the prices
-    `edit --fixes` writes. Four holdings get a wrong MoneyWiz quote (a coin, two exchange-traded
-    funds, a token). The fix is in MoneyWiz: holding → Options → Set symbol alias to the Yahoo id
-    cashcast uses (`[moneywiz.tickers]`). It needs full-screen control with MoneyWiz on the
-    current desktop. Also read pension fund unit prices from the site into `[moneywiz.prices]`,
-    since funds have no quote. The owner's account list is on the private monthly page.
-  - **Hypothesis**: investment and crypto accounts within 0.5 % of their live value go from 3 of
-    8 (38 %) to 8 of 8.
-  - **Measurement**: compare each MoneyWiz account total with the live site, API or quote
-    (table on the monthly page).
-  - **Success**: all within 0.5 %, still true after MoneyWiz's next quote refresh.
-  - **Pivot**: if an alias does not hold after a refresh, set a fixed price with an alias that
-    has no quote (the GOLD method) and log it in `[moneywiz.prices]`.
+  - **Details**: Found 2026-11-29. A pension account in MoneyWiz holds some funds twice under
+    the same name (one in the "Stock" group, one in the "Mutual Fund" group). `edit --fixes`
+    wrote the site price to one holding of each name and reported "17 of 17" verified, but the
+    second holding kept its old price, so the account read 1.5 % below the site. The next dry run
+    plans 0 holdings, so the loader (`moneywiz.rs` `holdings()`) most likely skips the second
+    holding (a column or account link the one-column pick misses). Start with a failing test: a
+    synthetic database with two holdings of one symbol in one account; both must be priced.
+  - **Hypothesis**: holdings priced per `edit --fixes` go from one per symbol to every holding;
+    the pension account's gap to the site drops from 1.5 % to under 0.5 %.
+  - **Measurement**: the new engine test, then the account total in MoneyWiz vs the site total
+    after `edit --fixes`.
+  - **Success**: the test passes and the account is within 0.5 % of the site.
+  - **Pivot**: if MoneyWiz shows a price from somewhere other than the holding row, merge the
+    duplicate holdings in MoneyWiz instead and document the steps in the playbook.
   - **Anchor**: Kitchenham, Dybå, Jørgensen 2004 (evidence-based SE).
 
 - [ ] Judge evals grade the skill's real output, not a hand-written answer
