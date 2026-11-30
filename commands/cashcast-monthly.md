@@ -30,7 +30,8 @@ and every money move (cashcast never moves money).
 6. **One results page** for the month: everything the weekly page holds, plus a "Month closed"
    table (each account, last day off, statement chain, units, live balance against MoneyWiz).
    Save it in `~/.local/state/cashcast/reports/` (private, never published), send it to the
-   owner, then ask which next actions to take.
+   owner, then ask which next actions to take. Each update rewrites the whole page from the top,
+   with no appended rounds and no fact twice (owner rule, 2026-11-30).
 
 Results first, improvements second (owner rule, 2026-11-22). Put nothing into Reminders or
 Calendar until the owner confirms the direction; then run `bin/cashcast sync all`.

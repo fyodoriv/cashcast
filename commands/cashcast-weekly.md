@@ -32,7 +32,8 @@ The owner expects exactly these 7 results, in this order:
    `moneywiz coverage` and `moneywiz diagnose` evidence, and list what still needs a hand entry.
 7. **One results page** that covers 1 to 6 in full: a self-contained HTML file in
    `~/.local/state/cashcast/reports/` (private, never published), sent to the owner. Then ask which
-   next actions to take.
+   next actions to take. On every later update, rewrite the page from the top: current state only,
+   each fact once, in the order above. Never append rounds or corrections (owner rule, 2026-11-30).
 
 Every question and every hand step explains itself (owner rule, 2026-11-22): say what the thing is
 in plain words (for example "a MoneyWiz category is the label on a row, such as Housing > Rent,

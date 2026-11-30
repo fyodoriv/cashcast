@@ -181,6 +181,11 @@ consent grant and the money moves stay with the owner.
    bank, MoneyWiz state, the fewest moves with dates (cashcast never moves
    money), card lesson, forecast with suggestions and pivots, and the verdict.
    Send it with SendUserFile, then ask which next actions to take.
+   On every update, rewrite the whole page from the top (owner rule,
+   2026-11-30): current state only, each fact once, in the fixed order
+   (answers and asks, moves, sync, prices, cards, forecast, open items).
+   Never append "Round 2", "Correction" or "Answer first" blocks; a fact
+   that changed is fixed where it lives.
    Every question and every hand step explains itself (owner rule, 2026-11-22):
    say what the thing is in plain words (for example "a MoneyWiz category is
    the label on a row, such as Housing > Rent, that its reports group by"),
