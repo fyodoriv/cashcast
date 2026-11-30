@@ -730,6 +730,27 @@ fn run() -> Result<(), String> {
                                         .flatten()
                                 })
                             };
+                            // A US share held in a CAD account keeps its US
+                            // listing, not a CDR of the same symbol.
+                            let tickers = if quotes {
+                                let held: Vec<_> = rows
+                                    .iter()
+                                    .filter_map(|r| {
+                                        let a =
+                                            store.accounts.iter().find(|a| a.name == r.account)?;
+                                        Some((
+                                            r.symbol.clone(),
+                                            a.currency.clone(),
+                                            r.last_price.map(|(_, p)| p),
+                                        ))
+                                    })
+                                    .collect();
+                                cashcast_engine::moneywiz_networth::us_listings(
+                                    &held, &m.tickers, &mut price,
+                                )
+                            } else {
+                                m.tickers.clone()
+                            };
                             resolved.plan.holdings = held
                                 .iter()
                                 .filter_map(|o| {
@@ -752,7 +773,7 @@ fn run() -> Result<(), String> {
                                             cashcast_engine::moneywiz_networth::holding_price(
                                                 &o.symbol,
                                                 &a.currency,
-                                                &m.tickers,
+                                                &tickers,
                                                 &m.prices,
                                                 &mut price,
                                             )
@@ -778,7 +799,7 @@ fn run() -> Result<(), String> {
                                             cashcast_engine::moneywiz_networth::quote_symbol(
                                                 &o.symbol,
                                                 &a.currency,
-                                                &m.tickers,
+                                                &tickers,
                                                 &m.prices,
                                             )
                                         })
