@@ -463,6 +463,7 @@ fn run() -> Result<(), String> {
                                     &rows,
                                     &tracked,
                                     &m.tickers,
+                                    &m.prices,
                                     &mut price,
                                 );
                                 print!("{}", cashcast_engine::moneywiz_networth::render(&r));
@@ -722,16 +723,29 @@ fn run() -> Result<(), String> {
                                     if !mapped && !m.merge.contains_key(&a.name) {
                                         return None;
                                     }
-                                    let market = (quotes && mapped)
+                                    // A price read on the site needs no quote,
+                                    // so no consent.
+                                    let set = mapped
                                         .then(|| {
-                                            cashcast_engine::moneywiz_networth::market_price(
-                                                &o.symbol,
-                                                &a.currency,
-                                                &m.tickers,
-                                                &mut price,
+                                            cashcast_engine::moneywiz_networth::set_price(
+                                                &o.symbol, &m.prices,
                                             )
                                         })
-                                        .flatten()
+                                        .flatten();
+                                    let market = set
+                                        .or_else(|| {
+                                            (quotes && mapped)
+                                                .then(|| {
+                                                    cashcast_engine::moneywiz_networth::holding_price(
+                                                        &o.symbol,
+                                                        &a.currency,
+                                                        &m.tickers,
+                                                        &m.prices,
+                                                        &mut price,
+                                                    )
+                                                })
+                                                .flatten()
+                                        })
                                         // No quote: the broker's last trade, as diagnose
                                         // values it.
                                         .or_else(|| {
