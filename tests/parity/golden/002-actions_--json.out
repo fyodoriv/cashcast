@@ -1264,7 +1264,7 @@
  {
   "name": "moneywiz",
   "command": "bin/cashcast moneywiz",
-  "help": "compare, sync and fix MoneyWiz against your exports",
+  "help": "compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category",
   "args": [
    {
     "name": "action",
@@ -1280,7 +1280,8 @@
      "resync",
      "edit",
      "probe",
-     "categories"
+     "categories",
+     "income"
     ],
     "required": true,
     "help": "",
@@ -1437,6 +1438,15 @@
     "choices": null,
     "required": false,
     "help": "categorize: note the rows categorized since this backup folder as cashcast's",
+    "default": null
+   },
+   {
+    "name": "category",
+    "flag": "--category",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "income: the top-level MoneyWiz category to total per month (default Employer)",
     "default": null
    }
   ],

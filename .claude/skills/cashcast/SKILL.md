@@ -263,6 +263,13 @@ Tell the user:
   then `bin/cashcast moneywiz diagnose` (counts only) to find the cause.
   "Check these rows again": `bin/cashcast moneywiz resync --account NAME --from
   YYYY-MM-DD --to YYYY-MM-DD`, then `moneywiz sync`.
+- "How much do I earn?", "my salary net/gross", "income from MoneyWiz": run
+  `bin/cashcast moneywiz income` (`--category NAME` for another top-level
+  category). Read pay from the account and size table: one large deposit per
+  pay day; small rows and round transfers under the same category are not
+  pay. For gross, add back tax, CPP, CPP2, EI and payroll RRSP with the rates
+  in `knowledge/data/tax_ca_<year>.toml`, and say it is an estimate until a
+  pay stub or T4 confirms it.
 - "Categorize my transactions" / "rows have no category": run
   `bin/cashcast moneywiz categorize --dry-run`, then without `--dry-run`, then
   `bin/cashcast moneywiz edit --dry-run` and `bin/cashcast moneywiz edit`.

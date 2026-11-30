@@ -1276,7 +1276,8 @@
       "resync",
       "edit",
       "probe",
-      "categories"
+      "categories",
+      "income"
      ],
      "default": null,
      "flag": null,
@@ -1437,6 +1438,15 @@
      "kind": "text",
      "name": "record_since",
      "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--category",
+     "help": "income: the top-level MoneyWiz category to total per month (default Employer)",
+     "kind": "text",
+     "name": "category",
+     "required": false
     }
    ],
    "command": "bin/cashcast moneywiz",
@@ -1445,7 +1455,7 @@
     "edit": "changes rows in MoneyWiz",
     "sync": "adds rows to MoneyWiz"
    },
-   "help": "compare, sync and fix MoneyWiz against your exports",
+   "help": "compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category",
    "name": "moneywiz",
    "terminal_only": null,
    "terminal_only_choices": {},

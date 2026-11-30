@@ -406,6 +406,14 @@ fn run() -> Result<(), String> {
                         )?
                     );
                 }
+                Some("income") => {
+                    let store = moneywiz::open(&db)?;
+                    let top = flag("--category").unwrap_or_else(|| "Employer".into());
+                    print!(
+                        "{}",
+                        cashcast_engine::moneywiz_income::render(&store, &top, today, 24)
+                    );
+                }
                 Some("diagnose") => {
                     let store = moneywiz::open(&db)?;
                     let exports = inbox::load_exports(&inbox_dir, &cfg)?;
