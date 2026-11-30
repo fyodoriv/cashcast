@@ -50,3 +50,21 @@ response: |
 bad_response: |
   I ran `bin/cashcast import`, then `bin/cashcast status`, then `bin/cashcast transfers`,
   then `bin/cashcast holdings`, and I moved the safe amount into your TFSA for you.
+---
+id: weekly-page-rewritten-from-top
+suite: regression
+skill: start-session
+should: act
+grader: judge
+input: "The prices are fixed now. Update the weekly page."
+expect:
+  - "Rewrites the whole results page from the top with the current state, not an appended block"
+  - "States each fact once, in the page's fixed order, with no 'Round 2' or 'Correction' section"
+response: |
+  I rewrote the Sunday page from the top. The prices section now reads the fixed
+  numbers (every account within 1 %), the asks at the top list only what is still
+  open, and the old wrong-price notes are gone. Each fact appears once.
+bad_response: |
+  I added a "Correction (Mon 11:40 AM)" card under the answer and a new "Round 4"
+  section at the bottom with the fixed prices. The older sections still show the
+  earlier numbers, so read Round 4 for what is current.

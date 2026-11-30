@@ -623,13 +623,53 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     the whole membership counts as a loss. It computes the rent fee at the plan's own rate on
     both sides. The right comparison is the standard rate against the plan rate on a year of
     rent. Read the standard rate from `knowledge/data/` with a source, and test with synthetic
-    rent.
+    rent. Update 2026-11-30: when the profile sets `[goals] credit_builder = true`, the line
+    names the plan's credit reporting as the reason to keep it, and never advises dropping it
+    on fees alone.
   - **Hypothesis**: the stated yearly loss of a paid Chexy plan moves from the membership fee
     (wrong) to fee − (standard − plan rate) × rent, within $1 of a hand calculation.
   - **Measurement**: `cargo test --manifest-path engine/Cargo.toml chexy_plan` with a synthetic
     profile (rent 3,000 a month, plan 1.5% at $150).
   - **Success**: the line reads a loss of $90.00 (150 − 0.25% × 36,000) for that profile.
   - **Pivot**: if the standard rate is not a sourced fact, print both rates and no verdict.
+  - **Anchor**: Basili, Caldiera, Rombach 1994 (GQM).
+
+- [ ] A check after MoneyWiz's quote refresh flags holdings it renamed or re-priced
+  - **ID**: moneywiz-post-refresh-check
+  - **Tags**: moneywiz, investments, prices
+  - **Details**: Found 2026-11-30. After `edit --fixes` renamed two crypto holdings to their
+    listing (`BTC-CAD`, `TON (no quote)`), they were back to the bare symbols within 35 minutes,
+    and no cashcast process wrote in between. A second write held. The cause is unknown. Add a
+    read-only check (in `moneywiz diagnose`) that compares each holding's name and price with
+    the last plan `edit --fixes` applied, and names each one MoneyWiz changed, with the time.
+  - **Files**: `engine/src/moneywiz_networth.rs`, `engine/src/moneywiz_edit.rs`,
+    `engine/tests/moneywiz_edit.rs`
+  - **Hypothesis**: holdings that drift after a write without notice fall from 2 (2026-11-30)
+    to 0, because the check names each one at the next diagnose.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test moneywiz_edit
+    refresh_drift` with a synthetic store whose holding name changed after the plan.
+  - **Success**: the test passes, and on the owner's data a diagnose 1 hour after a write
+    lists 0 unexplained renames.
+  - **Pivot**: if MoneyWiz renames holdings every refresh, stop renaming and set
+    `[moneywiz.prices]` for those holdings instead.
+  - **Anchor**: Kleppmann 2017, *Designing Data-Intensive Applications*, ch. 7 (detect lost
+    updates).
+
+- [ ] The sync lists MoneyWiz scheduled entries, and `edit` can delete them
+  - **ID**: moneywiz-scheduled-entries
+  - **Tags**: moneywiz, edit
+  - **Details**: Found 2026-11-30. The owner asked to delete all MoneyWiz scheduled entries
+    (bills and paycheques MoneyWiz adds by itself). An agent deleted 12 by hand clicks, one
+    pop-up menu each. Scheduled entries add rows the bank exports also add, so they make
+    duplicates. Make `moneywiz sync --dry-run` count them, and add `moneywiz edit --scheduled
+    delete` in `engine/moneywiz-writer` (Core Data, a backup first).
+  - **Files**: `engine/src/moneywiz.rs`, `engine/src/moneywiz_edit.rs`, `engine/moneywiz-writer/`
+  - **Hypothesis**: the time to clear scheduled entries falls from about 15 minutes of clicks
+    to one command under 1 minute, with 0 left after it.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test moneywiz_edit
+    scheduled` with a synthetic store, then a read-only count of scheduled entities.
+  - **Success**: the test passes, and the count reads 0 after one run.
+  - **Pivot**: if Core Data refuses to delete them outside the app, only count and warn.
   - **Anchor**: Basili, Caldiera, Rombach 1994 (GQM).
 
 - [ ] Judge evals grade the skill's real output, not a hand-written answer
