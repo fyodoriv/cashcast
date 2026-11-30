@@ -3,11 +3,12 @@ usage: bin/cashcast moneywiz [-h] [--dry-run] [--name NAME] [--ops OPS]
                              [--account ACCOUNT] [--archived {yes,no}]
                              [--from FROM] [--to TO] [--check] [--list]
                              [--resend] [--record-since RECORD_SINCE]
-                             {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories}
+                             [--category CATEGORY]
+                             {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income}
                              [{list,suggest,new,migrate,rollback}]
 
 positional arguments:
-  {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories}
+  {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income}
   {list,suggest,new,migrate,rollback}
                         categories: what to do
 
@@ -37,6 +38,8 @@ options:
   --record-since RECORD_SINCE
                         categorize: note the rows categorized since this
                         backup folder as cashcast's
+  --category CATEGORY   income: the top-level MoneyWiz category to total per
+                        month (default Employer)
 exit 0
 == users/alex/data/api-balances.json
 {

@@ -57,6 +57,7 @@ Groceries (prices you read on store pages; carts filled in your browser, you che
 MoneyWiz (record cash by hand; one command adds and fixes the rest):
   moneywiz status | moneywiz coverage | moneywiz sync [--dry-run] [--no-download] [--resend]
   moneywiz edit [--dry-run] [--fixes] [--account NAME --archived yes|no] | moneywiz probe [--ui]
+  moneywiz income [--category NAME]          money in per month under one category (default Employer)
 Documents (private notes, for example moved from Notion):
   notion import EXPORT.zip [--delete-source]   read a Notion "Markdown & CSV" export, offline
 Paperwork (private, sealed on this Mac, Terminal only):
@@ -222,6 +223,7 @@ pub struct Mw {
     check: bool,
     list: bool,
     record_since: Option<String>,
+    category: Option<String>,
     today: Option<String>,
 }
 
@@ -502,6 +504,7 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             check: ns.flag("check"),
             list: ns.flag("list"),
             record_since: s("record_since"),
+            category: s("category"),
             today: None,
         })),
         "notion" => Cmd::Notion {
@@ -2519,6 +2522,12 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
     let args: Vec<&str> = match mw.action.as_str() {
         "status" => vec!["moneywiz", "status"],
         "diagnose" => vec!["moneywiz", "diagnose"],
+        "income" => vec![
+            "moneywiz",
+            "income",
+            "--category",
+            mw.category.as_deref().unwrap_or("Employer"),
+        ],
         "categorize" => {
             let mut a = vec!["moneywiz", "categorize"];
             if mw.dry_run {

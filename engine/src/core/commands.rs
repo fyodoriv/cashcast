@@ -138,7 +138,7 @@ pub const SUMMARY: [(&str, &str); 50] = [
     ),
     (
         "moneywiz",
-        "compare, sync and fix MoneyWiz against your exports",
+        "compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category",
     ),
     ("notion", "import a Notion Markdown & CSV export, offline"),
     ("web", "run the web app in this terminal"),
@@ -490,6 +490,7 @@ fn command_args(name: &str) -> Vec<Arg> {
                 "edit",
                 "probe",
                 "categories",
+                "income",
             ]),
             Arg::switch("--dry-run").help("show what would change, change nothing"),
             Arg::positional("step")
@@ -524,6 +525,9 @@ fn command_args(name: &str) -> Vec<Arg> {
             ),
             Arg::option("--record-since").help(
                 "categorize: note the rows categorized since this backup folder as cashcast's",
+            ),
+            Arg::option("--category").help(
+                "income: the top-level MoneyWiz category to total per month (default Employer)",
             ),
         ],
         "notion" => vec![

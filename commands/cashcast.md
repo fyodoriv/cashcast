@@ -38,6 +38,7 @@ the browser), `skills/bank-messages` (read a secure message in online banking an
 Balances and e-Transfers between banks: `skills/bank-balances` (`bin/cashcast transfers`).
 Which card to use right now (caps left, rent count, credit left): `bin/cashcast cards now` (`skills/money-strategy`).
 "Am I spending more than usual?", "do I spend more than I earn?", "how much interest did I pay?": `bin/cashcast spending`.
+"How much do I earn?", "my salary net/gross": `bin/cashcast moneywiz income` (money in per month under `Employer`, by account and row size; needs `agent:aggregates`).
 Charges the person did not expect (duplicate subscriptions, new or pricier charges, charges after a cancel):
 `bin/cashcast charges`; one merchant on every account, for example "do I pay Anthropic twice?":
 `bin/cashcast charges find anthropic`. Both need `agent:strategy`; without it, give the person the command.
