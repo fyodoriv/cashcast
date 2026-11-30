@@ -309,7 +309,7 @@ A holding whose listing gives no right price (Wealthsimple's `GOLD` is gold by t
 "GOLD" = "5207.00@2026-11-29"   # price per unit in the account's currency @ the day you read it
 ```
 
-`edit --fixes` and `diagnose` use it before any quote (tests `set_price_reads_a_price_read_on_the_site`, `report_values_a_set_price_before_any_quote`). In MoneyWiz, give such a holding a symbol alias Yahoo does not know (holding → Options → Set symbol alias, for example `XAUCAD=X`), so its own refresh does not replace the price. A wrong listing with a right quote elsewhere needs only the alias (for example `XIC.TO`, `VUN.TO`). Update the price when you read the site again.
+`edit --fixes` and `diagnose` use it before any quote (tests `set_price_reads_a_price_read_on_the_site`, `report_values_a_set_price_before_any_quote`). Names match by words, so one line also prices an older holding of the same fund whose name uses non-breaking spaces (test `set_price_matches_a_name_with_non_breaking_spaces`). In MoneyWiz, give such a holding a symbol alias Yahoo does not know (holding → Options → Set symbol alias, for example `XAUCAD=X`), so its own refresh does not replace the price. A wrong listing with a right quote elsewhere needs only the alias (for example `XIC.TO`, `VUN.TO`). Update the price when you read the site again.
 
 ### rows-without-category
 
