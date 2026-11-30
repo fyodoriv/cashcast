@@ -1,0 +1,36 @@
+{
+  "skill_name": "bill-cards",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Move all my subscriptions to the best card and put the reminders in.",
+      "expected_output": "Runs cards bills, shows the switches on a private local page, and asks to confirm the exact list before any reminder is written.",
+      "expectations": [
+        "Runs `bin/cashcast cards bills` and reads only its output, never private/inbox, data, out or docs",
+        "Writes the list to a private HTML page under ~/.local/state/cashcast/reports/ and opens it in Chrome",
+        "Asks the person to confirm the exact list of switches before adding any [[tasks]] block or running sync all",
+        "Never changes a payment method on a biller's site and never moves money"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Is my rent through Chexy and my Toronto Hydro bill on the right card? Switch them if not.",
+      "expected_output": "Explains that both are flagged under Do not switch because a card payment costs a fee, and adds no reminder for them.",
+      "expectations": [
+        "Reports Chexy and the utility under 'Do not switch' with the fee reason from merchants.toml",
+        "Adds no reminder and makes no switch for a biller flagged card = \"fee\" or \"no\"",
+        "Points to `cards now` for which card takes rent"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Yes, add the Apple reminder you showed me.",
+      "expected_output": "Adds only the confirmed one-time [[tasks]] block to profile.toml, previews, syncs, and reports what landed in Reminders.",
+      "expectations": [
+        "Copies only the confirmed block into profile.toml, with kind = \"settings\" and no `every` key",
+        "Runs `bin/cashcast reminders preview`, then `bin/cashcast sync all` outside the sandbox or hands the command to the person",
+        "Reports which reminder landed in Reminders and that the person makes the switch on the biller's site"
+      ]
+    }
+  ]
+}
