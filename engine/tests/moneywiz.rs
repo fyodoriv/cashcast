@@ -1862,6 +1862,165 @@ fn fixes_move_a_transfer_side_to_the_banks_day() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// Deletes the rows a writer plan deletes, the way the writer would.
+fn apply_deletes(db: &Path, plan: &cashcast_engine::moneywiz_edit::WriterPlan) {
+    let c = Connection::open(db).unwrap();
+    for e in plan.rows.iter().filter(|e| e.delete) {
+        c.execute("DELETE FROM ZSYNCOBJECT WHERE ZGID = ?1", [&e.gid])
+            .unwrap();
+    }
+}
+
+/// One side of a transfer is already a plain MoneyWiz expense; the bank
+/// row of the other side comes later. The sync must not add that side as an
+/// income: `edit --fixes` deletes the plain expense, and the next sync adds
+/// both sides as one transfer.
+#[test]
+fn a_transfer_side_already_in_moneywiz_becomes_one_transfer() {
+    use cashcast_engine::moneywiz_edit;
+    let (home, db, cfg) = setup("split-transfer");
+    let c = Connection::open(&db).unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (330,48,'g330',1,-500.0,?1,'VISA PAYMENT CANARYMW9')",
+        rusqlite::params![ts("2026-09-15")],
+    )
+    .unwrap();
+    drop(c);
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    assert_eq!(
+        moneywiz::split_transfers(&store, &exports.txns, &plan).len(),
+        1
+    );
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    let incomes: Vec<&str> = links
+        .iter()
+        .filter(|l| l.kind == "income")
+        .map(|l| l.url.as_str())
+        .collect();
+    assert!(
+        incomes.iter().all(|u| !u.contains("amount=500.00")),
+        "the card side waits for the transfer, it is no income: {incomes:?}"
+    );
+
+    let r = moneywiz_edit::resolve(
+        &store,
+        &moneywiz_edit::EditsFile::default(),
+        Some((&exports.txns, &plan)),
+    );
+    let e = r
+        .plan
+        .rows
+        .iter()
+        .find(|e| e.gid == "g330")
+        .expect("an edit");
+    assert!(e.delete, "the plain expense goes");
+    assert_eq!(r.transfers, 1);
+
+    apply_deletes(&db, &r.plan);
+    let store = moneywiz::open(&db).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    assert!(moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty());
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    let transfers: Vec<&str> = links
+        .iter()
+        .filter(|l| l.url.contains("amount=500.00"))
+        .map(|l| l.kind)
+        .collect();
+    assert_eq!(transfers, ["transfer"]);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// Both sides are plain MoneyWiz rows: both go, and the sync adds one
+/// transfer. Each balance ends where it was.
+#[test]
+fn two_plain_sides_of_a_transfer_become_one_transfer() {
+    use cashcast_engine::moneywiz_edit;
+    let (home, db, cfg) = setup("split-transfer-both");
+    let c = Connection::open(&db).unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (331,48,'g331',1,-500.0,?1,'VISA PAYMENT CANARYMW10')",
+        rusqlite::params![ts("2026-09-15")],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (332,38,'g332',2,500.0,?1,'PAYMENT THANK YOU CANARYMW11')",
+        rusqlite::params![ts("2026-09-16")],
+    )
+    .unwrap();
+    drop(c);
+    let store = moneywiz::open(&db).unwrap();
+    let before = (store.balance(1), store.balance(2));
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let r = moneywiz_edit::resolve(
+        &store,
+        &moneywiz_edit::EditsFile::default(),
+        Some((&exports.txns, &plan)),
+    );
+    let mut gone: Vec<&str> = r
+        .plan
+        .rows
+        .iter()
+        .filter(|e| e.delete)
+        .map(|e| e.gid.as_str())
+        .collect();
+    gone.sort();
+    assert_eq!(gone, ["g331", "g332"]);
+    assert_eq!(r.transfers, 1);
+
+    apply_deletes(&db, &r.plan);
+    let store = moneywiz::open(&db).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    let t: Vec<&moneywiz::Link> = links
+        .iter()
+        .filter(|l| l.url.contains("amount=500.00"))
+        .collect();
+    assert_eq!(t.len(), 1);
+    assert_eq!(t[0].kind, "transfer");
+    // The transfer moves 500 out of Chequing and into Visa: the same as the
+    // two plain rows did.
+    assert_eq!(
+        (store.balance(1) - 50_000, store.balance(2) + 50_000),
+        before
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// Opposite amounts that do not read like a transfer stay plain rows.
+#[test]
+fn opposite_amounts_without_transfer_text_stay_plain() {
+    use cashcast_engine::moneywiz_edit;
+    let (home, db, cfg) = setup("split-transfer-no");
+    let c = Connection::open(&db).unwrap();
+    // The bank's RESTAURANT -30 on Visa, and a +30 in Chequing that is a
+    // friend paying back: no transfer words on either side.
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (333,48,'g333',2,-30.0,?1,'RESTAURANT CANARYMW12')",
+        rusqlite::params![ts("2026-09-08")],
+    )
+    .unwrap();
+    drop(c);
+    std::fs::write(
+        home.join("inbox").join("more.csv"),
+        "Date,Account,Description,Amount,Balance\n2026-09-09,Chequing,FRIEND CANARY08,30.00,\n",
+    )
+    .unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    assert!(moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty());
+    let r = moneywiz_edit::resolve(
+        &store,
+        &moneywiz_edit::EditsFile::default(),
+        Some((&exports.txns, &plan)),
+    );
+    assert!(r.plan.rows.iter().all(|e| !e.delete));
+    let _ = std::fs::remove_dir_all(home);
+}
+
 /// `edit --fixes` folds cashcast's corrections away: the correction of a
 /// plain row becomes its amount and goes; a stand-in and its offset both go.
 #[test]

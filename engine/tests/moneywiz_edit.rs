@@ -446,6 +446,7 @@ fn merge_moves_rows_in_the_targets_currency_and_drops_hand_trades() {
             problems: vec![],
             already: 0,
             rows_already: 0,
+            transfers: 0,
         },
         "data/p.json",
     );
@@ -632,6 +633,7 @@ fn archive_edit_shows_an_archived_account_and_verify_checks_it() {
         problems: vec![],
         already: 0,
         rows_already: 0,
+        transfers: 0,
     };
     assert!(!moneywiz_edit::is_empty(&r.plan));
     assert!(moneywiz_edit::render(&r, "plan.json").contains("1 archived account to show again"));

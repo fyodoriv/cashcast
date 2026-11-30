@@ -243,6 +243,9 @@ pub struct Resolved {
     pub already: usize,
     /// Row edits MoneyWiz already shows (a second run plans nothing for them).
     pub rows_already: usize,
+    /// Transfers between linked accounts that sit in MoneyWiz as plain rows:
+    /// those rows go, and the next sync adds each pair as one transfer.
+    pub transfers: usize,
 }
 
 pub fn load(path: &Path) -> Result<EditsFile, String> {
@@ -398,8 +401,10 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
         }
     }
 
+    let mut transfers = 0;
     if let Some((bank, sync)) = fixes {
         fix_edits(store, bank, sync, &mut plan, &mut by_gid);
+        transfers = transfer_edits(store, bank, sync, &mut plan, &mut by_gid);
         fold_edits(store, sync, &mut plan, &mut by_gid);
         date_kept_corrections(store, sync, &mut plan, &mut by_gid);
         // The bank is the record: a row it holds is not pending. MoneyWiz
@@ -476,7 +481,55 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
         problems,
         already,
         rows_already,
+        transfers,
     }
+}
+
+/// Deletes the plain rows that stand for one side of a transfer between
+/// linked accounts (`moneywiz::split_transfers`). The next sync adds each
+/// pair as one transfer, so every balance ends where it was. A date edit
+/// planned for such a row gives way to the delete. Returns the pairs.
+fn transfer_edits(
+    store: &Store,
+    bank: &[Txn],
+    sync: &Plan,
+    plan: &mut WriterPlan,
+    by_gid: &mut HashMap<String, usize>,
+) -> usize {
+    let pairs = crate::moneywiz::split_transfers(store, bank, sync);
+    for &(a, b) in &pairs {
+        for leg in [a, b] {
+            let crate::moneywiz::Leg::Plain(pk, _) = leg else {
+                continue;
+            };
+            let Some(t) = store.txns.iter().find(|t| t.pk == pk) else {
+                continue;
+            };
+            let edit = RowEdit {
+                entity: t.entity.clone(),
+                gid: t.gid.clone(),
+                expect_amount: dollars(t.cents),
+                expect_date: t.date.to_string(),
+                amount: None,
+                category: None,
+                category_kind: None,
+                payee: None,
+                memo: None,
+                date: None,
+                delete: true,
+                account: None,
+                unlink: false,
+            };
+            match by_gid.get(&t.gid) {
+                Some(&j) => plan.rows[j] = edit,
+                None => {
+                    by_gid.insert(t.gid.clone(), plan.rows.len());
+                    plan.rows.push(edit);
+                }
+            }
+        }
+    }
+    pairs.len()
 }
 
 /// `None` when MoneyWiz already shows every change the spec asks for.
@@ -1320,6 +1373,12 @@ pub fn render(r: &Resolved, plan_path: &str) -> String {
             n => format!(", {n} moves to another account"),
         },
     ));
+    if r.transfers > 0 {
+        out.push_str(&format!(
+            "{} transfers between your accounts: their plain expense and income rows go, and the next sync adds each as one transfer\n",
+            r.transfers
+        ));
+    }
     out.push_str(&format!("{} opening balances\n", p.accounts.len()));
     for a in &p.archive {
         out.push_str(if a.archived {

@@ -428,6 +428,24 @@ fn has(norm: &str, words: &[&str]) -> bool {
     words.iter().any(|w| norm.contains(&format!(" {w} ")))
 }
 
+/// Words of a row that moves money between accounts, not spending.
+const TRANSFER_WORDS: &[&str] = &[
+    "TRANSFER",
+    "E TRANSFER",
+    "ETRANSFER",
+    "TFR",
+    "XFER",
+    "WITHDRAWAL",
+];
+
+/// The row's text reads like money moving between accounts (a transfer, an
+/// e-Transfer, a withdrawal or a card payment), so no spending category
+/// fits it.
+pub fn transfer_like(text: &str) -> bool {
+    let norm = normalize(text);
+    has(&norm, TRANSFER_WORDS) || (has(&norm, PAYMENT_WORDS) && has(&norm, CARD_WORDS))
+}
+
 pub fn derive(text: &str, cents: i64) -> Derived {
     let norm = normalize(text);
     if norm.trim().is_empty() {
@@ -513,6 +531,18 @@ mod tests {
             Some("Transport")
         );
         assert_eq!(derive("Barber shop", -2_000).category, None);
+    }
+
+    #[test]
+    fn transfer_like_rows_are_not_spending() {
+        assert!(transfer_like("Withdrawal E Transfer CANARY1"));
+        assert!(transfer_like("Deposit Interac e-Transfer CANARY2"));
+        assert!(transfer_like("MB-TRANSFER TO 1234"));
+        assert!(transfer_like("PAYMENT - THANK YOU"));
+        assert!(!transfer_like("INTERAC PURCHASE GROCER"));
+        assert!(!transfer_like("PAYPAL *STREAMING"));
+        assert!(!transfer_like("ACME CORP DIRECT DEPOSIT"));
+        assert!(!transfer_like("UBER EATS 123"));
     }
 
     #[test]

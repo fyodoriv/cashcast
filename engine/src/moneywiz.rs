@@ -2075,9 +2075,104 @@ fn query(q: &[(&str, String)]) -> String {
         .join("&")
 }
 
+/// One side of a transfer between two linked accounts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leg {
+    /// A plain MoneyWiz expense or income (pk) and the bank row it matches.
+    Plain(i64, usize),
+    /// A bank row MoneyWiz lacks (an inbox index).
+    Missing(usize),
+}
+
+impl Leg {
+    pub fn bank(self) -> usize {
+        match self {
+            Leg::Plain(_, i) | Leg::Missing(i) => i,
+        }
+    }
+}
+
+/// Transfers between two linked accounts that MoneyWiz holds, or would get,
+/// as a plain expense plus a plain income: opposite bank amounts at most 3
+/// days apart, in the same currency, and one side reads like a transfer
+/// (`text::transfer_like`). At least one side is a plain MoneyWiz row: two
+/// missing rows already become one transfer link. `edit --fixes` deletes the
+/// plain rows, and the next sync adds both sides as one transfer. Each pair
+/// is (money out, money in).
+pub fn split_transfers(store: &Store, bank: &[Txn], plan: &Plan) -> Vec<(Leg, Leg)> {
+    let by_pk: HashMap<i64, &MwTxn> = store.txns.iter().map(|t| (t.pk, t)).collect();
+    let mut legs: Vec<(i64, Leg)> = Vec::new();
+    for ap in plan.accounts.iter().filter(|ap| !ap.stock_plan) {
+        for &(pk, i) in &ap.pairs {
+            let Some(t) = by_pk.get(&pk) else { continue };
+            if matches!(
+                t.entity.as_str(),
+                "WithdrawTransaction" | "DepositTransaction"
+            ) && !t.gid.is_empty()
+                && !t.is_correction()
+                && t.holding.is_none()
+                && t.cents != 0
+                && t.cents == bank[i].cents
+            {
+                legs.push((ap.mw, Leg::Plain(pk, i)));
+            }
+        }
+        for &i in ap.add.iter().filter(|&&i| bank[i].cents != 0) {
+            legs.push((ap.mw, Leg::Missing(i)));
+        }
+    }
+    let reads_like = |leg: Leg| {
+        crate::text::transfer_like(&bank[leg.bank()].text)
+            || matches!(leg, Leg::Plain(pk, _) if crate::text::transfer_like(&by_pk[&pk].text))
+    };
+    let currency = |mw: i64| store.account(mw).map(|a| a.currency.as_str());
+    let mut found = Vec::new();
+    for (x, &(ax, lx)) in legs.iter().enumerate() {
+        let o = &bank[lx.bank()];
+        if o.cents >= 0 {
+            continue;
+        }
+        for (y, &(ay, ly)) in legs.iter().enumerate() {
+            let n = &bank[ly.bank()];
+            let gap = (n.date - o.date).num_days().abs();
+            if ay != ax
+                && n.cents == -o.cents
+                && gap <= 3
+                && !matches!((lx, ly), (Leg::Missing(_), Leg::Missing(_)))
+                && currency(ax) == currency(ay)
+                && (reads_like(lx) || reads_like(ly))
+            {
+                found.push((gap, o.date, x, y));
+            }
+        }
+    }
+    // The closest days pair first; each side pairs once.
+    found.sort();
+    let mut used = vec![false; legs.len()];
+    let mut out = Vec::new();
+    for (_, _, x, y) in found {
+        if !used[x] && !used[y] {
+            used[x] = true;
+            used[y] = true;
+            out.push((legs[x].1, legs[y].1));
+        }
+    }
+    out
+}
+
 /// The links that add the missing rows. A pair of rows that leave one
-/// linked account and reach another one becomes one transfer.
+/// linked account and reach another one becomes one transfer. A missing
+/// row whose other side is a plain MoneyWiz row waits: `edit --fixes`
+/// deletes that row, and the next sync adds both as one transfer.
 pub fn add_links(store: &Store, inbox: &Inbox, plan: &Plan) -> Vec<Link> {
+    let waits: HashSet<usize> = split_transfers(store, &inbox.txns, plan)
+        .into_iter()
+        .flat_map(|(a, b)| [a, b])
+        .filter_map(|l| match l {
+            Leg::Missing(i) => Some(i),
+            Leg::Plain(..) => None,
+        })
+        .collect();
     let learned = crate::moneywiz_categorize::learn(store, inbox, plan);
     let category = |t: &Txn| {
         category_for(store, t).or_else(|| {
@@ -2090,6 +2185,7 @@ pub fn add_links(store: &Store, inbox: &Inbox, plan: &Plan) -> Vec<Link> {
         .accounts
         .iter()
         .flat_map(|a| a.add.iter().map(move |&i| (a.mw, i)))
+        .filter(|(_, i)| !waits.contains(i))
         .collect();
     rows.sort_by_key(|(_, i)| (inbox.txns[*i].date, *i));
     let mut used = vec![false; rows.len()];
@@ -3136,6 +3232,12 @@ pub fn sync(
             .filter(|l| !matches!(l.kind, "correction" | "balance" | "share" | "start"))
             .count()
     ));
+    let split = split_transfers(&store, &inbox.txns, &plan).len();
+    if split > 0 {
+        out.push_str(&format!(
+            "{split} transfers between your accounts sit in MoneyWiz as a plain expense or income: `bin/cashcast moneywiz edit --fixes` deletes the plain rows, and the next sync adds each pair as one transfer (their bank rows that MoneyWiz lacks wait for that).\n"
+        ));
+    }
     if total_fix > 0 {
         out.push_str(if mode == "adjust" {
             "Amounts that differ get a correction transaction (memo \"cashcast fix\").\n"
