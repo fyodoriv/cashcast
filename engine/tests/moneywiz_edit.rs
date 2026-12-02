@@ -955,3 +955,71 @@ fn recategorize_leaves_a_row_an_earlier_edit_already_moves() {
     assert_eq!(cat("g100").as_deref(), Some("Fun"), "the first block wins");
     assert_eq!(r.plan.rows.len(), 2);
 }
+
+#[test]
+fn recategorize_includes_the_since_day_and_skips_the_day_before() {
+    let s = store("recat-since");
+    let run = |since: &str| {
+        moneywiz_edit::resolve(
+            &s,
+            &file(&format!(
+                "[[recategorize]]\nwords = [\"cinema\"]\nsince = \"{since}\"\nset_category = \"Food\"\n"
+            )),
+            None,
+        )
+        .plan
+        .rows
+        .len()
+    };
+    // The cinema row is dated 2026-09-03.
+    assert_eq!(run("2026-09-03"), 1, "the since day is included");
+    assert_eq!(run("2026-09-04"), 0, "a later since leaves it");
+}
+
+#[test]
+fn recategorize_skips_blank_words_and_counts_a_row_once() {
+    let s = store("recat-words");
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file(
+            "[[recategorize]]\nwords = [\"\", \"  \", \"coffee\", \"canarymw1\"]\nsince = \"2021-01-01\"\nset_category = \"Fun\"\n",
+        ),
+        None,
+    );
+    let gids: Vec<&str> = r.plan.rows.iter().map(|e| e.gid.as_str()).collect();
+    assert_eq!(gids, ["g100"], "a blank word matches nothing");
+    assert_eq!(
+        r.matched,
+        [("coffee".to_string(), 1), ("canarymw1".to_string(), 0)],
+        "the first word takes a row that holds two"
+    );
+}
+
+#[test]
+fn recategorize_matches_parts_of_words() {
+    // A documented limit: "ink" also matches "drinks". Pick whole vendor names.
+    let s = store("recat-part");
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file(
+            "[[recategorize]]\nwords = [\"ema\"]\nsince = \"2021-01-01\"\nset_category = \"Food\"\n",
+        ),
+        None,
+    );
+    assert_eq!(r.matched, [("ema".to_string(), 1)], "CINEMA holds \"ema\"");
+}
+
+#[test]
+fn recategorize_refuses_a_path_both_types_share() {
+    let mut s = store("recat-kinds");
+    s.path_kinds.insert(vec!["Food".to_string()], vec![1, 2]);
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file(
+            "[[recategorize]]\nwords = [\"cinema\"]\nsince = \"2021-01-01\"\nset_category = \"Food\"\n",
+        ),
+        None,
+    );
+    assert!(r.plan.rows.is_empty());
+    assert!(r.problems[0].contains("an income and an expense category"));
+}

@@ -447,6 +447,12 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
             ));
             continue;
         }
+        if store.path_kinds.get(&path).is_some_and(|k| k.len() > 1) {
+            problems.push(format!(
+                "recategorize #{n}: set_category names an income and an expense category; rename one"
+            ));
+            continue;
+        }
         let lower = |v: &[String]| -> Vec<String> {
             v.iter()
                 .map(|w| w.trim().to_lowercase())
