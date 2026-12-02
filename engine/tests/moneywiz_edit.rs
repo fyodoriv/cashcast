@@ -447,6 +447,7 @@ fn merge_moves_rows_in_the_targets_currency_and_drops_hand_trades() {
             already: 0,
             rows_already: 0,
             transfers: 0,
+            matched: vec![],
         },
         "data/p.json",
     );
@@ -634,6 +635,7 @@ fn archive_edit_shows_an_archived_account_and_verify_checks_it() {
         already: 0,
         rows_already: 0,
         transfers: 0,
+        matched: vec![],
     };
     assert!(!moneywiz_edit::is_empty(&r.plan));
     assert!(moneywiz_edit::render(&r, "plan.json").contains("1 archived account to show again"));
@@ -808,4 +810,96 @@ fn a_typed_delete_is_done_while_the_twin_of_the_other_type_stays() {
         1,
         "the income one is still there"
     );
+}
+
+#[test]
+fn recategorize_moves_matching_plain_rows_since_a_day() {
+    let s = store("recat");
+    let text = r#"
+        [[category]]
+        add = "Fun/Movies"
+
+        [[recategorize]]
+        words = ["canarymw4", "Etransfer", "transfer"]
+        exclude = ["canarymw5x"]
+        since = "2026-09-02"
+        set_category = "Fun/Movies"
+        "#;
+    let r = moneywiz_edit::resolve(&s, &file(text), None);
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    let mut gids: Vec<&str> = r.plan.rows.iter().map(|e| e.gid.as_str()).collect();
+    gids.sort();
+    // 100 and 101 are before `since`; 102 is a transfer and stays.
+    assert_eq!(gids, ["g103", "g104", "g105"]);
+    let movies = ["Fun".to_string(), "Movies".to_string()];
+    assert!(
+        r.plan
+            .rows
+            .iter()
+            .all(|e| e.category.as_deref() == Some(&movies[..]) && e.amount.is_none())
+    );
+    assert_eq!(
+        r.matched,
+        [
+            ("canarymw4".to_string(), 1),
+            ("etransfer".to_string(), 2),
+            ("transfer".to_string(), 0)
+        ]
+    );
+    let out = moneywiz_edit::render(&r, "plan.json");
+    assert!(out.contains("recategorize \"etransfer\": 2 rows"));
+    assert!(!out.contains("CANARY"), "the report shows counts only");
+
+    let excluded =
+        moneywiz_edit::resolve(&s, &file(&text.replace("canarymw5x", "canarymw5")), None);
+    assert_eq!(excluded.plan.rows.len(), 1);
+
+    let bad = moneywiz_edit::resolve(
+        &s,
+        &file("[[recategorize]]\nwords = [\"x\"]\nsince = \"2026\"\nset_category = \"Fun\"\n"),
+        None,
+    );
+    assert_eq!(bad.problems, ["recategorize #1: since must be YYYY-MM-DD"]);
+    let missing = moneywiz_edit::resolve(
+        &s,
+        &file(
+            "[[recategorize]]\nwords = [\"x\"]\nsince = \"2021-01-01\"\nset_category = \"Nope\"\n",
+        ),
+        None,
+    );
+    assert!(missing.problems[0].contains("names no category"));
+}
+
+#[test]
+fn recategorize_counts_rows_already_in_the_category_as_done() {
+    let s = store("recat-done");
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file(
+            "[[recategorize]]\nwords = [\"cinema\"]\nsince = \"2021-01-01\"\nset_category = \"Fun\"\n",
+        ),
+        None,
+    );
+    assert!(r.plan.rows.is_empty());
+    assert_eq!(r.rows_already, 1);
+}
+
+#[test]
+fn recategorize_matches_a_typed_row_by_its_paired_bank_text() {
+    let s = store("recat-bank");
+    let pk = s.txns.iter().find(|t| t.gid == "g100").unwrap().pk;
+    let mut f = file(
+        "[[recategorize]]\nwords = [\"vendorx\"]\nsince = \"2021-01-01\"\nset_category = \"Fun\"\n",
+    );
+    let none = moneywiz_edit::resolve(&s, &f, None);
+    assert!(
+        none.plan.rows.is_empty(),
+        "the typed payee does not name it"
+    );
+    f.bank_text
+        .insert(pk, "VENDORX* SUBSCRIPTION CANARYBANK".into());
+    let r = moneywiz_edit::resolve(&s, &f, None);
+    let gids: Vec<&str> = r.plan.rows.iter().map(|e| e.gid.as_str()).collect();
+    assert_eq!(gids, ["g100"]);
+    assert!(!moneywiz_edit::render(&r, "p.json").contains("CANARY"));
 }

@@ -693,7 +693,13 @@ fn run() -> Result<(), String> {
                     let edits_path = std::env::var_os("CASHCAST_MONEYWIZ_EDITS")
                         .map(PathBuf::from)
                         .unwrap_or_else(|| inbox_dir.join(moneywiz_edit::EDITS_FILE));
-                    let file = moneywiz_edit::load(&edits_path)?;
+                    let mut file = moneywiz_edit::load(&edits_path)?;
+                    if !file.recategorize.is_empty() {
+                        // Match a typed row by the bank's name for it too.
+                        let ex = inbox::load_exports(&inbox_dir, &cfg)?;
+                        let p = moneywiz::plan(&store, &ex, cfg.moneywiz.as_ref())?;
+                        file.bank_text = moneywiz_edit::bank_text(&ex.txns, &p);
+                    }
                     let exports;
                     let sync_plan;
                     let fixes = if args.iter().any(|a| a == "--fixes") {
