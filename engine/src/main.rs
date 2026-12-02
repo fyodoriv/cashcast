@@ -696,9 +696,12 @@ fn run() -> Result<(), String> {
                     let mut file = moneywiz_edit::load(&edits_path)?;
                     if !file.recategorize.is_empty() {
                         // Match a typed row by the bank's name for it too.
-                        let ex = inbox::load_exports(&inbox_dir, &cfg)?;
-                        let p = moneywiz::plan(&store, &ex, cfg.moneywiz.as_ref())?;
-                        file.bank_text = moneywiz_edit::bank_text(&ex.txns, &p);
+                        // No exports or no plan: match MoneyWiz's own text only.
+                        if let Ok(ex) = inbox::load_exports(&inbox_dir, &cfg)
+                            && let Ok(p) = moneywiz::plan(&store, &ex, cfg.moneywiz.as_ref())
+                        {
+                            file.bank_text = moneywiz_edit::bank_text(&ex.txns, &p);
+                        }
                     }
                     let exports;
                     let sync_plan;

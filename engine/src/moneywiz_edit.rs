@@ -469,14 +469,16 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
                 continue;
             }
             counts[w] += 1;
-            if t.category == path {
-                rows_already += 1;
+            // An earlier edit of the row wins: a [[row]] category or an
+            // earlier [[recategorize]] block. One with no category takes it.
+            if let Some(&j) = by_gid.get(&t.gid) {
+                if plan.rows[j].category.is_none() && t.category != path {
+                    plan.rows[j].category = Some(path.clone());
+                }
                 continue;
             }
-            if by_gid.contains_key(&t.gid) {
-                problems.push(format!(
-                    "recategorize #{n}: another edit already changes a row"
-                ));
+            if t.category == path {
+                rows_already += 1;
                 continue;
             }
             by_gid.insert(t.gid.clone(), plan.rows.len());

@@ -903,3 +903,55 @@ fn recategorize_matches_a_typed_row_by_its_paired_bank_text() {
     assert_eq!(gids, ["g100"]);
     assert!(!moneywiz_edit::render(&r, "p.json").contains("CANARY"));
 }
+
+#[test]
+fn recategorize_leaves_a_row_an_earlier_edit_already_moves() {
+    let s = store("recat-overlap");
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file(
+            r#"
+            [[row]]
+            account = "Chequing"
+            date = "2026-09-03"
+            amount = -30.00
+            set_category = "Food"
+
+            [[row]]
+            account = "Chequing"
+            date = "2026-09-01"
+            amount = -12.00
+            text = "coffee"
+            set_memo = "note"
+
+            [[recategorize]]
+            words = ["cinema", "coffee"]
+            since = "2021-01-01"
+            set_category = "Fun"
+
+            [[recategorize]]
+            words = ["coffee"]
+            since = "2021-01-01"
+            set_category = "Food/Groceries"
+            "#,
+        ),
+        None,
+    );
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    assert_eq!(r.rows_already, 0, "the cinema row is moving to Food");
+    let cat = |gid: &str| {
+        r.plan
+            .rows
+            .iter()
+            .find(|e| e.gid == gid)
+            .and_then(|e| e.category.clone())
+            .map(|c| c.join("/"))
+    };
+    assert_eq!(
+        cat("g103").as_deref(),
+        Some("Food"),
+        "the [[row]] edit wins"
+    );
+    assert_eq!(cat("g100").as_deref(), Some("Fun"), "the first block wins");
+    assert_eq!(r.plan.rows.len(), 2);
+}
