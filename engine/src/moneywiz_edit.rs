@@ -29,6 +29,37 @@ pub struct EditsFile {
     pub row: Vec<RowSpec>,
     #[serde(default)]
     pub category: Vec<CategorySpec>,
+    #[serde(default)]
+    pub recategorize: Vec<RecategorizeSpec>,
+    /// MoneyWiz pk → the paired bank row's text (`bank_text`). A row the
+    /// owner typed under another payee still matches by the bank's name.
+    #[serde(skip)]
+    pub bank_text: HashMap<i64, String>,
+}
+
+/// The bank's text for each MoneyWiz row the sync paired one to one.
+pub fn bank_text(bank: &[Txn], sync: &Plan) -> HashMap<i64, String> {
+    sync.accounts
+        .iter()
+        .flat_map(|ap| &ap.pairs)
+        .filter_map(|&(pk, i)| bank.get(i).map(|b| (pk, b.text.clone())))
+        .collect()
+}
+
+/// Move every plain row (expense, income, refund) whose payee or memo holds
+/// one of `words`, from `since` on, to one category. Transfers stay.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecategorizeSpec {
+    /// Case-insensitive parts of the payee, description or memo.
+    pub words: Vec<String>,
+    /// Rows holding any of these stay as they are.
+    #[serde(default)]
+    pub exclude: Vec<String>,
+    /// First day, YYYY-MM-DD.
+    pub since: String,
+    /// A category path, such as "Work/AI".
+    pub set_category: String,
 }
 
 /// One row to change, as the owner sees it in MoneyWiz.
@@ -246,6 +277,8 @@ pub struct Resolved {
     /// Transfers between linked accounts that sit in MoneyWiz as plain rows:
     /// those rows go, and the next sync adds each pair as one transfer.
     pub transfers: usize,
+    /// Per `[[recategorize]]` word: rows it matched. Counts only.
+    pub matched: Vec<(String, usize)>,
 }
 
 pub fn load(path: &Path) -> Result<EditsFile, String> {
@@ -400,6 +433,79 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
             Err(e) => problems.push(format!("row #{n}: {e}")),
         }
     }
+    let mut matched = Vec::new();
+    for (n, spec) in file.recategorize.iter().enumerate() {
+        let n = n + 1;
+        let Ok(since) = NaiveDate::parse_from_str(spec.since.trim(), "%Y-%m-%d") else {
+            problems.push(format!("recategorize #{n}: since must be YYYY-MM-DD"));
+            continue;
+        };
+        let path = split_path(&spec.set_category);
+        if !paths.contains(&path) {
+            problems.push(format!(
+                "recategorize #{n}: set_category names no category (add it in a [[category]] block)"
+            ));
+            continue;
+        }
+        if store.path_kinds.get(&path).is_some_and(|k| k.len() > 1) {
+            problems.push(format!(
+                "recategorize #{n}: set_category names an income and an expense category; rename one"
+            ));
+            continue;
+        }
+        let lower = |v: &[String]| -> Vec<String> {
+            v.iter()
+                .map(|w| w.trim().to_lowercase())
+                .filter(|w| !w.is_empty())
+                .collect()
+        };
+        let words = lower(&spec.words);
+        let exclude = lower(&spec.exclude);
+        let mut counts = vec![0usize; words.len()];
+        for t in &store.txns {
+            if t.date < since || !is_plain(&t.entity) || t.gid.is_empty() {
+                continue;
+            }
+            let bank = file.bank_text.get(&t.pk).map_or("", String::as_str);
+            let text = format!("{} {} {bank}", t.text, t.memo).to_lowercase();
+            let Some(w) = words.iter().position(|w| text.contains(w.as_str())) else {
+                continue;
+            };
+            if exclude.iter().any(|x| text.contains(x.as_str())) {
+                continue;
+            }
+            counts[w] += 1;
+            // An earlier edit of the row wins: a [[row]] category or an
+            // earlier [[recategorize]] block. One with no category takes it.
+            if let Some(&j) = by_gid.get(&t.gid) {
+                if plan.rows[j].category.is_none() && t.category != path {
+                    plan.rows[j].category = Some(path.clone());
+                }
+                continue;
+            }
+            if t.category == path {
+                rows_already += 1;
+                continue;
+            }
+            by_gid.insert(t.gid.clone(), plan.rows.len());
+            plan.rows.push(RowEdit {
+                entity: t.entity.clone(),
+                gid: t.gid.clone(),
+                expect_amount: dollars(t.cents),
+                expect_date: t.date.to_string(),
+                amount: None,
+                category: Some(path.clone()),
+                category_kind: None,
+                payee: None,
+                memo: None,
+                date: None,
+                delete: false,
+                account: None,
+                unlink: false,
+            });
+        }
+        matched.extend(words.into_iter().zip(counts));
+    }
 
     let mut transfers = 0;
     if let Some((bank, sync)) = fixes {
@@ -482,6 +588,7 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
         already,
         rows_already,
         transfers,
+        matched,
     }
 }
 
@@ -1378,6 +1485,9 @@ pub fn render(r: &Resolved, plan_path: &str) -> String {
             "{} transfers between your accounts: their plain expense and income rows go, and the next sync adds each as one transfer\n",
             r.transfers
         ));
+    }
+    for (word, n) in &r.matched {
+        out.push_str(&format!("recategorize \"{word}\": {n} rows\n"));
     }
     out.push_str(&format!("{} opening balances\n", p.accounts.len()));
     for a in &p.archive {

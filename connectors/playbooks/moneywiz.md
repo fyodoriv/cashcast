@@ -174,6 +174,23 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
    ```
 
    The sync never names a category with a slash in a link, or a category of the other type (an expense category on a deposit): MoneyWiz would read each slash as a level and make new categories. Such a row comes in uncategorized, and `moneywiz categorize` sets it with exact parts. A `set_category` edit with no `text` that matches two rows picks the one with no category yet. `set_category_kind = "expense"` (or `"income"`) picks between two categories that share a path. To keep the edits file out of the inbox (an agent may not write there), point `CASHCAST_MONEYWIZ_EDITS=<path>` at it.
+
+   **Move every row of a vendor to one category.** A `[[recategorize]]` block moves each expense, income or refund row since a day whose payee, memo, or paired bank row text holds one of the words (case-insensitive). Transfers stay. The bank text counts because a row you typed by hand keeps your own payee. The preview prints how many rows each word matched, so a word that matches too much shows up. Words are tried in order, so each row counts once. An earlier `[[row]]` or `[[recategorize]]` edit of the same row wins.
+
+   Limits: a word matches inside other words ("ink" matches "drinks"), so use whole vendor names, never a short word like "ai". It cannot find a row whose payee names no listed vendor and that no bank row pairs one to one (an old hand-typed row, or one in an account with no export). Vendors you do not list are not found: open the category in MoneyWiz once and add the ones you miss. With no exports in the inbox, it matches MoneyWiz's own text only.
+
+   ```toml
+   [[category]]
+   add = "Work/AI"
+
+   [[recategorize]]
+   words = ["anthropic", "openai", "github copilot"]
+   exclude = []                 # rows holding any of these stay
+   since = "2021-01-01"
+   set_category = "Work/AI"
+   ```
+
+   A second preview reads "0 row changes (N already done)" (tests `recategorize_*` in `engine/tests/moneywiz_edit.rs`).
 2. Preview: `bin/cashcast moneywiz edit --dry-run`. It shows counts, and problems by edit number (no row matches, two rows match, a category does not exist).
 3. Turn it on once: add `writer = "core-data"` under `[moneywiz]` in `cashcast.toml`. The first run builds the writer (it needs `xcode-select --install`). The engine uses the writer from its own checkout, so an engine run from the sync worktree with `CASHCAST_ROOT` set never reaches an older writer.
 4. Run `bin/cashcast moneywiz edit`. It applies the edits to a copy of the database and checks the copy. The first time, it stops there and prints a `writer_checksum = "…"` line: add it under `[moneywiz]` to allow live edits for this MoneyWiz version.
