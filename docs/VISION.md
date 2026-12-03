@@ -59,13 +59,21 @@ Stop or archive the project when any of these holds:
   than a test and a patch, so the privacy model is unsound.
 - The owner skips the monthly review four months in a row by 2027-06-30.
 
+## Wrap, do not rebuild
+
+We always wrap the best tool that fits us. For each job, name the tool, hand
+the job to it, and add only what it lacks: the Canadian strategy layer. The
+Prior art table names each choice. Re-check every choice each quarter, and
+when a stronger tool appears. When a better tool fits, switch to it and delete
+our copy. Code that does a wrapped tool's job again is a defect.
+
 ## Prior art
 
-| Tool | Overlap | Verdict (use, contribute, or build the rest) |
+| Tool | Overlap | Verdict (wrap, contribute, or build only the gap) |
 |---|---|---|
-| Monarch, Copilot, YNAB | budgets, categories, net worth | use as **inputs** (CSV exports); they are cloud-hosted and have no Canadian card-routing or tax logic |
-| MoneyWiz | local budgeting with bank sync | use as the ledger the owner keeps: read its database, add bank rows through its URL scheme (decision 0006) |
-| Wealthsimple Tax and other NETFILE software | filing | use for filing; this tool only estimates rates for decisions |
-| Koinly, ZenLedger | crypto cost basis | overlap with `holdings` ACB; this one is local and Canadian-only |
+| Monarch, Copilot, YNAB | budgets, categories, net worth | wrap as **inputs** (CSV exports); they are cloud-hosted and have no Canadian card-routing or tax logic |
+| MoneyWiz | local budgeting with bank sync | wrap as the ledger the owner keeps: read its database, add bank rows through its URL scheme (decision 0006) |
+| Wealthsimple Tax and other NETFILE software | filing | wrap for filing; this tool only estimates rates for decisions |
+| Koinly, ZenLedger | crypto cost basis | cloud-hosted, so `holdings` keeps a local ACB; switch to a local tool that fits |
 | Credit-card comparison sites (e.g. MoneySense, Ratehub) | card catalogs | cite as sources in `knowledge/`; they do not optimize your own wallet against your caps |
-| Actual Budget (open source, local) | local budgeting | closest local tool; no Canadian strategy layer. Build the strategy layer here; reuse exports |
+| Actual Budget (open source, local) | local budgeting | closest local tool; no Canadian strategy layer. Wrap its exports; build only the strategy layer here |
