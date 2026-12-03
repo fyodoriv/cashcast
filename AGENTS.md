@@ -76,7 +76,7 @@ Run from the repo root.
 | Change the task sync | `engine/src/tasks/sync.rs` (`sync all`, `status`, `install`, `uninstall`, `sheets`), `notion.rs`, `apple.rs`, and the rest of `engine/src/tasks/` (`tasks`, `changes`, the previews, the start screen; parity rows) | `docs/user-stories.md` US-21 |
 | Add or change a web view | `web/src/views/`, register it in `web/src/App.tsx` `VIEWS`, a case in `web/src/test/views.test.tsx`; wrap a scrolling table in `TableWrap` (keyboard focus, `web/src/test/a11y.test.tsx`) | `README.md` views list |
 | Change the web API shape | `engine/src/web.rs`, `web/src/types.ts`, then `scripts/web-fixture.sh` (`tests/repo/web-fixture.sh` fails when stale) | `docs/user-stories.md` US-13 |
-| Add a CLI command | `engine/src/core/commands.rs` (parser, `SUMMARY`; the action catalog follows), `engine/src/core/cli.rs` (`build`, `execute`), a parity row (`--record` its golden), an e2e test in `tests/e2e/` | `README.md` commands table |
+| Add a CLI command (only when it helps: an agent or script runs it, a schedule, or terminal-only work; a web feature needs none, rule of 2026-12-02) | `engine/src/core/commands.rs` (parser, `SUMMARY`; the action catalog follows), `engine/src/core/cli.rs` (`build`, `execute`), a parity row (`--record` its golden), an e2e test in `tests/e2e/` | `README.md` commands table |
 | Change the bank transfer plan | `engine/src/transfers.rs`, `engine/tests/transfers.rs`, `tests/e2e/us-24-transfers.sh` | `skills/bank-balances/SKILL.md`, `docs/user-stories.md` US-24 |
 | Add an app setting | `engine/src/core/settings.rs` | `README.md` |
 | Change users, consent, config, telemetry or knowledge commands | `engine/src/core/`, `engine/src/knowledge.rs`; add a row to `tests/parity/commands.txt` | decision 0010 |
