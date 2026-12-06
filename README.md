@@ -299,6 +299,11 @@ licensed financial advice.
   drift further off the running balance. "Net cash flow WAPE if one line were
   exact" shows where accuracy is lost: the line or category whose number falls
   most is the one to fix.
+- **Money that passes through:** in an `other` account (a wallet such as Wise),
+  income followed within 3 days by spending of the same amount (or up to 1 %
+  more, for a fee) counts as neither. Otherwise the spending would enter the
+  forecast's history while that income never does. `import` lists the count
+  under "rows passed through an other account".
 - **Baseline:** `[forecast] baseline` is your total monthly spending, rent
   included. Only `method = "flat baseline"` scales the categories to it. With
   any other method it is a floor: when the categories add up to less, the

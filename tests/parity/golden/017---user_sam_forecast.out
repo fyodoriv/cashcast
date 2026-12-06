@@ -1104,6 +1104,11 @@ deposit groups and recurring payments apart. It stays in private/ and the app ne
       "detail": "total gap 0.00"
     },
     {
+      "name": "rows passed through an other account (income and the same amount out within days; counted as neither)",
+      "count": 0,
+      "detail": ""
+    },
+    {
       "name": "salary rows outside cash accounts (income type salary_other_accounts)",
       "count": 0,
       "detail": ""

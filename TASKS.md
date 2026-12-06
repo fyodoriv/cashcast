@@ -265,6 +265,21 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     drive. Next: list the 12 largest People and Financial rows by month with `totals`-style
     aggregates and decide per group (skip, one-time, or a transfer to an investment account
     that should be `excluded`).
+    2026-12-06 evening: cause found for most of the People bias. In two `other` wallet
+    accounts, money tagged as salary came in and the same amount left as gifts within a
+    day (once with a small fee), so it counted as income and as spending; the forecast
+    takes spending from history but extra income from config. `import` now pairs such
+    rows (same `other` account, at most 3 days apart, outflow at most 1 % above the
+    inflow) and counts neither (34 rows; test
+    `money_passing_through_an_other_account_counts_once`). Backtest, same history:
+    spending excl. rent 48.2 % to 39.8 %, extra income 46.6 % to 35.4 %, trailing-12
+    average method 207.4 % to 79.8 %; net cash flow (median) unchanged at 54.7 %, as
+    expected, since the pairs net to zero. Spending over the last 12 months fell from
+    about 2.8 to 1.6 times the baseline. Ruled out: dated downloads (all `excluded`) and
+    transfers to investment or crypto accounts (they count as invested, not spending).
+    Next: one large "Financial" outflow from a cash account in Dec 2025 (owner decides:
+    one-time, or a move to an account that should be `excluded`), and the remaining
+    People and Travel bias.
   - **Files**: `engine/src/summarize.rs` (classes, roles), `engine/src/forecast/model.rs`
     (opening cash), `engine/tests/classes.rs`, `engine/tests/forecast_model.rs`
   - **Acceptance**: a failing synthetic test first (a bank export that repeats MoneyWiz rows
