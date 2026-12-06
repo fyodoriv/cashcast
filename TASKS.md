@@ -603,7 +603,10 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     `--use-mock-keychain --password-store=basic`, named steps with one landmark each,
     `addLocatorHandler` for known pop-ups, a first-bytes file check, writes straight into the
     inbox, one JSON status line with no amounts. `bin/cashcast fetch run` launches it and checks
-    a new 35-day scope `actions:site-fetch`. Decision 0018 and a `docs/privacy.md` exits row.
+    a new 35-day scope `actions:site-fetch`. A per-bank switch `[fetch.<service>] enabled` (off
+    in the repo default; the owner turns all on, 2026-12-06) and `op://` password references read
+    with the 1Password CLI (owner choice 2026-12-06; never logged or traced). Decision 0018 and a
+    `docs/privacy.md` exits row.
   - **Files**: `fetchers/` (new), `engine/src/fetch_run.rs`, `engine/src/core/commands.rs`,
     `engine/src/core/cli.rs`, `engine/src/core/consent.rs`, `docs/decisions/0018-scripted-downloads.md`,
     `docs/privacy.md`, `.gitignore`, `README.md`
@@ -629,13 +632,15 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     TD: Accounts Overview Download QFX, e-statements through the page's own `documentlist` and
     `documentdetail` calls with `page.request`. Known promo pop-ups on both (seen 2026-12-06) go
     in the handler list. Balances go to `data/site-balances.json`, which `transfers` and `weekly`
-    read when no `--balance` is given. Hand-written fixtures from masked page shapes only.
+    read when no `--balance` is given. Each balance passes the cross-check in the plan
+    (equals the run's downloaded closing balance, in a sane range) or that bank gets no transfer. Hand-written fixtures from masked page shapes only.
   - **Files**: `fetchers/src/sites/cibc.ts`, `fetchers/src/sites/td.ts`, `fetchers/test/sites/`,
     `connectors/cibc.toml`, `connectors/td.toml`, `engine/src/transfers.rs`, `engine/src/core/cli.rs`,
     `connectors/playbooks/cibc.md`, `connectors/playbooks/td.md`, `skills/bank-balances/SKILL.md`
   - **Acceptance**: fixture tests for happy path, promo pop-up, drift and session timeout; on the
     owner's Mac, `bin/cashcast fetch run cibc td` saves fresh QFX files and balances, and the
-    next `moneywiz sync --dry-run` reads both banks as matching.
+    next `moneywiz sync --dry-run` reads both banks as matching. A fixture where the page
+    shows "available credit" in the balance spot makes `transfers` refuse that bank.
   - **Hypothesis**: agent browser minutes on CIBC and TD in the Sunday run fall from the 2026-12-06
     baseline (count it from that transcript before work starts) to 0, and the number of bank pages the model sees falls to 0 for these two banks.
   - **Measurement**: `fetch_run` events in `.metrics/events.jsonl` (service, status, seconds),
@@ -1106,8 +1111,8 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     wealthsimple.com
   - **Success**: 2 Sundays in a row "ok" with 1 passkey touch each
   - **Pivot**: if the passkey flow cannot run in an automated Chrome, study the GraphQL calls
-    the unofficial `ws-api` client makes and build a TypeScript API route (owner's yes first:
-    unofficial, may breach terms)
+    the unofficial `ws-api` client makes and build a TypeScript API route (owner approved
+    2026-12-06: unofficial, may break or breach terms)
   - **Anchor**: W3C WebAuthn Level 3 (user presence needs a person); `ws-api` on PyPI
 
 - [ ] Scripted downloads phase 4: Sun Life, E*TRADE, Casa, PayPal, and the weekly switch-over

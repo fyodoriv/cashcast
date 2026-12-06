@@ -21,6 +21,15 @@ After this plan:
 The owner still does what only a person can do: passkeys, 2FA codes, CAPTCHAs,
 consent grants and every money move.
 
+## Owner decisions (2026-12-06)
+
+| Question | Decision |
+|---|---|
+| Bank terms | Each bank's script has its own switch (`[fetch.<service>] enabled` in `cashcast.toml`). The owner's file turns every bank on. The repo default for a new person stays off, so each person opts in. |
+| Passwords | The 1Password CLI (`op`) fills the password when the saved sign-in has expired. It asks for Touch ID each time. Passkeys and 2FA codes stay with the owner. |
+| Balances that plan transfers | Cross-check, then refuse on a mismatch (see "Balance cross-check"). |
+| Wealthsimple fallback | Approved: if the passkey flow fails in an automated browser, phase 3 may use Wealthsimple's private GraphQL API in TypeScript. It can break without notice and may breach the terms. |
+
 ## What we have today
 
 | Service | Weekly | Monthly | Balances | Route today |
@@ -43,7 +52,7 @@ consent grants and every money move.
 | OFX Direct Connect | banks push QFX to a client on request | none: Mac to bank | **not offered** by Canadian banks; Quicken Canada gets Web Connect (manual QFX) only ([Quicken community](https://community.quicken.com/discussion/7947525/direct-connect-for-canadian-banks)) |
 | Canada's consumer-driven banking (open banking) | standard read APIs with consent | goes through an accredited third party | read access targeted for 2026, law replaced by Bill C-15 in 2026, no date yet ([DLA Piper, 2026-04](https://www.dlapiper.com/en/insights/publications/2026/04/the-new-consumer-driven-banking-act-explained)). **Watch it**: revisit each quarter (Phase 5) |
 | Aggregators (Plaid, Flinks, Wealthica, Quicken Express Web Connect) | one API for all banks | the aggregator holds your sign-in or a token and copies every transaction to its cloud; banks say screen-scraping aggregators can breach the customer agreement | **reject**: it is the same exit we are closing, moved to a company instead of a model |
-| Unofficial Wealthsimple GraphQL client ([`ws-api`](https://pypi.org/project/ws-api/)) | balances and activity without a browser | none beyond Wealthsimple; but unofficial, can break or breach terms, and Python (repo rule: 0 Python lines) | **study only**: read its GraphQL calls for a TypeScript route if the passkey browser flow fails (Phase 3 pivot) |
+| Unofficial Wealthsimple GraphQL client ([`ws-api`](https://pypi.org/project/ws-api/)) | balances and activity without a browser | none beyond Wealthsimple; but unofficial, can break or breach terms, and Python (repo rule: 0 Python lines) | **fallback, approved by the owner 2026-12-06**: a TypeScript client for the same GraphQL calls if the passkey browser flow fails (Phase 3 pivot) |
 | E*TRADE and PayPal APIs | official REST | none beyond the service | **keep and extend** (already in `api.rs`) |
 | **Playwright** (`playwright` npm, Microsoft, Apache-2.0) | drives a real Chrome: trusted mouse and keyboard input, download events, persistent profiles, `addLocatorHandler` for surprise pop-ups, request context that shares the sign-in cookies, trace files | none: runs on this Mac and talks only to the bank | **adopt** for every service with no API |
 | Rust WebDriver crates (`fantoccini`, `chromiumoxide`) | browser control from the engine | none | reject: weaker download, pop-up and passkey support; Playwright is the expert tool |
@@ -69,7 +78,7 @@ touching the engine.
 | Wise, Kraken | API | as today | as today | as today | none |
 
 Balances that the scripts read go to `data/site-balances.json` (date, profile
-id, amount, source). `bin/cashcast weekly` and `transfers` read that file, so
+id, amount, source), after the balance cross-check below. `bin/cashcast weekly` and `transfers` read that file, so
 the agent no longer passes `--balance ID=AMOUNT` and never sees the numbers
 before the engine does.
 
@@ -84,8 +93,8 @@ Order of preference:
    runs reuse the cookies; most banks then skip 2FA and some skip the password.
    Started with `--use-mock-keychain --password-store=basic` (owner rule), so
    Chrome never touches the macOS login keychain.
-2. **The 1Password CLI (`op`) for the password**, only when the owner turns it
-   on per service (`cashcast.toml` `[fetch.<service>] password = "op://Vault/Item/password"`,
+2. **The 1Password CLI (`op`) for the password** (the owner's choice, 2026-12-06),
+   when the saved sign-in has expired. Each service names its item (`cashcast.toml` `[fetch.<service>] password = "op://Vault/Item/password"`,
    a reference, never a value). `op read` asks for Touch ID each run. The
    script types the value into the field and holds it in memory only; it is
    never logged, printed, traced or saved. Playwright traces are off on sign-in
@@ -121,6 +130,26 @@ balances saved. Never an amount, a payee, an account number, page text or a
 screenshot. A failure saves a **masked page shape** for repair (tags, ids, roles,
 labels, text masked to `a`/`9` as `bin/cashcast columns` does) into
 `private/users/<you>/out/fetch-shapes/`, which only the owner opens.
+
+## Balance cross-check (before any transfer plan)
+
+A site change could make a script read the wrong figure without failing, for
+example "available credit" instead of "amount owed". The transfer plan must
+never use such a figure.
+
+The engine accepts a script balance only when both hold:
+
+1. It equals the closing balance in the file the same run downloaded for that
+   account (QFX `LEDGERBAL`, a statement's closing). A card's sign matches the
+   file's sign. When the file is older than the site (a CIBC or TD download
+   leaves out the last few business days), the engine subtracts the rows the
+   file lacks, if any; when it cannot explain the gap, the check fails.
+2. It is in a sane range for that account kind: a card owes at most its limit
+   from `profile.toml`, and chequing is not negative beyond its overdraft.
+
+On a failure, `transfers` and `weekly` plan nothing for that bank and print
+"TD: the balance on the site and in the download differ - check TD yourself".
+Nothing falls back to an older balance.
 
 ## Site changes fail closed
 
@@ -193,13 +222,14 @@ together they hold most card rows.
 
 `fetchers/` package, `site.ts` adapter (persistent profile, mock keychain,
 landmark steps, pop-up handler, file checks, JSON line), `fetch run` in the
-engine, `actions:site-fetch` scope, decision 0018, privacy exits row, a fake
+engine, `actions:site-fetch` scope, the per-bank switch, `op://` password
+references, decision 0018, privacy exits row, a fake
 site fixture with canaries and the leak test.
 
 ### Phase 1: CIBC and TD (QFX and balances)
 
 Weekly QFX and balances for both, through the adapter. `site-balances.json` is
-read by `transfers` and `weekly`. TD e-statements through `page.request`.
+read by `transfers` and `weekly`. The balance cross-check ships here. TD e-statements through `page.request`.
 
 ### Phase 2: Scotiabank
 
@@ -226,10 +256,28 @@ script for it behind the same adapter when it does.
 
 ## Risks
 
+- **A wrong balance steering a transfer.** A layout change can make a script
+  read the wrong figure without failing. The balance cross-check refuses to plan
+  for that bank.
 - **Bank terms.** Automated access to online banking may breach a bank's
-  customer agreement. The scripts run on the owner's own Mac, for the owner's own
-  accounts, at human pace, with no shared credentials. The owner decides per
-  service (`[fetch.<service>] enabled`).
+  customer agreement. Worst case: a locked account, a fraud review, or a weaker
+  claim after a fraud loss. The scripts run on the owner's own Mac, for the
+  owner's own accounts, at human pace, with no shared credentials. Each bank has
+  its own switch (`[fetch.<service>] enabled`). The owner turned them all on
+  (2026-12-06).
+- **Sessions on disk.** The saved profiles hold live bank session cookies. Malware
+  on the Mac could reuse them, as it could Chrome's own cookies today. Keep the
+  folders at mode 700 on a FileVault disk.
+- **Passwords in a process.** With `op`, a password sits in the script's memory
+  for one sign-in. Traces, screenshots and logs stay off on sign-in pages, and a
+  test checks for a canary password.
+- **Repairs without the page.** An agent fixes a script only from masked page
+  shapes. Some breaks will need the owner to look at the page.
+- **The Wealthsimple private API** (if phase 3 needs it) can change without
+  notice and may breach Wealthsimple's terms. The owner accepted this on
+  2026-12-06.
+- **Partial privacy gain.** No bank page reaches a model. `bin/cashcast` output,
+  such as the transfer plan with its amounts, still does.
 - **Bot detection.** A bank may block an automated Chrome. Do not evade it: that
   service returns to a hand step, and the plan says so in `fetch run` output.
 - **Sessions still need a person** for passkeys and 2FA. The goal is no model on
