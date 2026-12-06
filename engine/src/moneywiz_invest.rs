@@ -493,9 +493,11 @@ pub fn trade_fixes(
         // gain match the broker's.
         let rows_off = bank_wins && r.off_rows > 0 && !r.all_trades.is_empty();
         // Rows pair within 0.0001 shares each, so their sum can still differ
-        // at four decimals: any gap above float noise is off.
+        // at four decimals: any gap above float noise is off. The gap counts
+        // after the missing trades are added and the extra rows removed: a
+        // new broker trade alone is not a reason to replace every row.
         let shares_off = bank_wins
-            && (r.moneywiz_shares - r.broker_shares).abs() > 1e-5
+            && (r.moneywiz_shares - removing + adding - r.broker_shares).abs() > 1e-5
             && !r.all_trades.is_empty();
         if !cash_wrong
             && !shares_off
