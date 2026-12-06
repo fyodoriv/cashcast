@@ -73,7 +73,20 @@ jobs:
       - name: Full gate (readiness, docs, tasks, web, engine, repo, knowledge, e2e, parity)
         env:
           NO_CACHE: "1"
-        run: scripts/check.sh
+        # A watchdog: after 25 minutes (a full gate takes about 7) it lists the
+        # busiest processes and stops the gate, so the job ends with its log.
+        # A runner that hangs until the job limit loses the whole log.
+        run: |
+          scripts/check.sh &
+          gate=$!
+          ( sleep 1500
+            echo "::error::the gate ran past 25 minutes; busiest processes:"
+            ps -eo pid,ppid,pgid,pcpu,rss,etime,args --sort=-pcpu | head -30 | cut -c1-220
+            pkill -TERM -P "$gate"; kill -TERM "$gate" ) &
+          watchdog=$!
+          wait "$gate"; code=$?
+          kill "$watchdog" 2> /dev/null || true
+          exit "$code"
 
   # Someone else's Mac: a clean macOS runner, a fresh HOME and a missing tool,
   # then the README one-line install and a first use (scripts/fresh-mac.sh).

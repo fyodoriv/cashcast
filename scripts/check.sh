@@ -65,6 +65,8 @@ step() {
     return
   fi
   start=$(date +%s)
+  # A start line names the step a hung gate is stuck in (CI keeps no log when a runner dies).
+  echo "check.sh: $name started $(date -u +%H:%M:%S)"
   if "$@"; then okv=true; else okv=false; fi
   secs=$(( $(date +%s) - start ))
   printf '{"ts":"%s","event":"check.step","name":"%s","seconds":%s,"ok":%s}\n' \
