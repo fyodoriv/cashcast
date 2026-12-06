@@ -117,7 +117,9 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Details**: Found 2026-11-29. `bin/cashcast weekly` runs `fetch plan` before the forecast
     imports the inbox, so files `fetch collect` moved in minutes earlier still read "stale"
     (7 of 10 services), and "Not up to date" lists them. A `fetch plan` after the weekly read all
-    but PayPal as fresh.
+    but PayPal as fresh. 2026-12-06: after `import`, `fetch plan --all` still read TD as stale,
+    though the sync's TD QFX files held rows from 2 and 3 days earlier and matched the bank;
+    `fetch plan` seems to date TD by its CSV downloads, which name no account.
   - **Files**: `engine/src/core/cli.rs` (weekly steps), `tests/e2e/us-35-weekly.sh`
   - **Acceptance**: a failing e2e first: a fresh export in the inbox, not yet imported; `weekly`
     does not list it under "Not up to date".
