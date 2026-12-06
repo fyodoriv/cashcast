@@ -3672,6 +3672,37 @@ fn an_older_bank_balance_still_corrects_a_wrong_start() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// A balance read on the site (`[moneywiz.balances]`) on or after the day a
+/// file's running balance gives is better evidence than the file: a file
+/// that starts too high made `edit --fixes` move MoneyWiz off the live Wise
+/// balance (2026-12-06). An older site balance still loses to the file.
+#[test]
+fn a_newer_site_balance_beats_the_file_running_balance() {
+    let (home, db, _) = setup("site-beats-file");
+    let store = moneywiz::open(&db).unwrap();
+    let bank = |set: &str| {
+        let cfg = config::parse(&format!(
+            "{}[moneywiz.balances]\n\"Chequing\" = \"{set}\"\n",
+            CONFIG.replace("DB", &db.display().to_string())
+        ))
+        .unwrap();
+        let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+        let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+        let ap = plan
+            .accounts
+            .iter()
+            .find(|a| a.export_account == "Chequing")
+            .unwrap();
+        let b = ap.bank_balance.clone().unwrap();
+        (b.cents, b.source)
+    };
+    // The file says 2575.00 on 2026-09-30; the site said 2500.00 a day later.
+    assert_eq!(bank("2500.00@2026-10-01"), (250_000, "read on the site"));
+    // A site balance from before the file's day loses to the file.
+    assert_eq!(bank("2500.00@2026-09-01").0, 257_500);
+    let _ = std::fs::remove_dir_all(home);
+}
+
 /// A 0.00 bank row moves no money, and MoneyWiz does not save one: the
 /// plan never adds it, so it is not counted as missing either.
 #[test]

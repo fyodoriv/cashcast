@@ -326,7 +326,7 @@ Some exports carry no balance (investment cash, Sun Life, a savings account type
 "MoneyWiz account name" = "AMOUNT@YYYY-MM-DD"
 ```
 
-The sync then checks that account against it, and `moneywiz edit --fixes` sets its opening balance so MoneyWiz ends on that amount on that day.
+The sync then checks that account against it, and `moneywiz edit --fixes` sets its opening balance so MoneyWiz ends on that amount on that day. A site balance also beats an export's own running balance when its day is the same or later: use it when a file starts too high and the live site shows a different balance (Wise, 2026-12-06; test `a_newer_site_balance_beats_the_file_running_balance`). An older site balance loses to the file.
 
 ### investment-rows
 
