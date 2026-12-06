@@ -1,8 +1,10 @@
 usage: bin/cashcast moneywiz [-h] [--dry-run] [--name NAME] [--ops OPS]
                              [--yes] [--ui] [--fixes] [--no-download]
                              [--account ACCOUNT] [--archived {yes,no}]
-                             [--from FROM] [--to TO] [--check] [--list]
-                             [--resend] [--record-since RECORD_SINCE]
+                             [--net-worth {yes,no}]
+                             [--accounts-file ACCOUNTS_FILE] [--from FROM]
+                             [--to TO] [--check] [--list] [--resend]
+                             [--record-since RECORD_SINCE]
                              [--category CATEGORY] [--cut CUT]
                              {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income,budgets}
                              [{list,suggest,new,migrate,rollback}]
@@ -24,9 +26,14 @@ options:
   --fixes               edit: also apply the fixes a sync found
   --no-download         sync: skip the API downloads
   --account ACCOUNT     resync: only this MoneyWiz or export account; edit:
-                        the account --archived changes
+                        the account --archived or --net-worth changes
   --archived {yes,no}   edit: archive the --account in MoneyWiz (yes), or show
                         it again so the sync can add rows (no)
+  --net-worth {yes,no}  edit: count the --account in MoneyWiz's net worth
+                        (yes) or leave it out (no)
+  --accounts-file ACCOUNTS_FILE
+                        edit: a TOML file of [[account]] tables (name,
+                        net_worth, archived) to set in one MoneyWiz write
   --from FROM           resync: first day to check again, YYYY-MM-DD
   --to TO               resync: last day to check again, YYYY-MM-DD
   --check               categorize: hide every 5th row you categorized and

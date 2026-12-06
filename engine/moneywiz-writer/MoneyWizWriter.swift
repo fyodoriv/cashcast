@@ -38,6 +38,7 @@ struct Plan: Decodable {
     let trades: [TradeAdd]?
     let holdings: [HoldingEdit]?
     let archive: [ArchiveEdit]?
+    let net_worth: [NetWorthEdit]?
     let clear: [ClearEdit]?
 }
 
@@ -53,6 +54,13 @@ struct ArchiveEdit: Decodable {
     let gid: String
     let expect: Bool
     let archived: Bool
+}
+
+/// Count an account in net worth ("Include in Net Worth"), or leave it out.
+struct NetWorthEdit: Decodable {
+    let gid: String
+    let expect: Bool
+    let net_worth: Bool
 }
 
 /// A holding's opening shares, checked before the change.
@@ -541,6 +549,16 @@ func apply(_ plan: Plan, _ ctx: NSManagedObjectContext) throws -> [String: Int] 
         }
         archives.append((account, a))
     }
+    var netWorths: [(NSManagedObject, NetWorthEdit)] = []
+    for a in plan.net_worth ?? [] {
+        try requireKeys("Account", ["GID", "includeInNetworth"], ctx)
+        let account = try one("Account", gid: a.gid, ctx, sub: true)
+        // MoneyWiz counts an account whose flag was never set.
+        guard ((try get(account, "includeInNetworth") as? NSNumber)?.boolValue ?? true) == a.expect else {
+            throw Fail("an account's net worth flag changed since the plan was made")
+        }
+        netWorths.append((account, a))
+    }
     for c in plan.clear ?? [] {
         try requireKeys(c.entity, ["GID", "status"], ctx)
         try set(try one(c.entity, gid: c.gid, ctx), "status", 2)
@@ -561,11 +579,12 @@ func apply(_ plan: Plan, _ ctx: NSManagedObjectContext) throws -> [String: Int] 
         try set(account, "openingBalance", a.opening)
     }
     for (account, a) in archives { try set(account, "archived", a.archived) }
+    for (account, a) in netWorths { try set(account, "includeInNetworth", a.net_worth) }
     for op in plan.categories where op.op == "delete" { try cats.delete(op.path, moveTo: op.move_to, kind: op.kind, moveKind: op.move_kind) }
     let inserted = ctx.insertedObjects.count
     try ctx.obtainPermanentIDs(for: Array(ctx.insertedObjects))
     if ctx.hasChanges { try ctx.save() }
-    return ["rows": plan.rows.count, "accounts": plan.accounts.count, "categories": plan.categories.count, "archive": (plan.archive ?? []).count, "cleared": (plan.clear ?? []).count, "inserted": inserted]
+    return ["rows": plan.rows.count, "accounts": plan.accounts.count, "categories": plan.categories.count, "archive": (plan.archive ?? []).count, "net_worth": (plan.net_worth ?? []).count, "cleared": (plan.clear ?? []).count, "inserted": inserted]
 }
 
 // MARK: - Commands

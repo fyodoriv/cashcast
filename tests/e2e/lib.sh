@@ -447,6 +447,18 @@ done < <(jq -c '.rows[]' "$plan")
 while IFS= read -r a; do
   sql "UPDATE ZSYNCOBJECT SET ZOPENINGBALANCE=$(jq -r .opening <<< "$a") WHERE ZGID=$(sq "$(jq -r .gid <<< "$a")")"
 done < <(jq -c '.accounts[]' "$plan")
+# Account flags: archived (empty = 0) and includeInNetworth (empty = 1), each checked first.
+flag() {  # flag COLUMN EMPTY KEY [LIST]: sets COLUMN from KEY of each entry in the plan's LIST (default KEY)
+  local e g
+  while IFS= read -r e; do
+    g="$(sq "$(jq -r .gid <<< "$e")")"
+    [ "$(sql "SELECT COALESCE($1,$2) FROM ZSYNCOBJECT WHERE ZGID=$g")" = "$(jq -r 'if .expect then 1 else 0 end' <<< "$e")" ] ||
+      die "error: an account's $3 flag changed since the plan was made"
+    sql "UPDATE ZSYNCOBJECT SET $1=$(jq -r "if .$3 then 1 else 0 end" <<< "$e") WHERE ZGID=$g"
+  done < <(jq -c "(.${4:-$3} // [])[]" "$plan")
+}
+flag ZARCHIVED 0 archived archive
+flag ZINCLUDEINNETWORTH 1 net_worth
 while IFS= read -r op; do
   [ "$(jq -r .op <<< "$op")" = delete ] || continue
   old="$(cat_of "$(jq -c .path <<< "$op")")"

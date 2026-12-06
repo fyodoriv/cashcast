@@ -29,12 +29,16 @@ usage: cashcast-engine COMMAND [--home DIR] [--today YYYY-MM-DD]
                Compares MoneyWiz with the bank and card exports. With
                --apply, hands the missing rows to MoneyWiz (moneywiz:// links)
                and writes DIR/out/moneywiz-fixes.md for the owner.
-  moneywiz edits [--fixes] [--account NAME --archived yes|no]
+  moneywiz edits [--fixes] [--account NAME [--archived yes|no] [--net-worth yes|no]]
+                 [--accounts-file FILE]
                Resolves DIR/inbox/moneywiz-edits.toml (and with --fixes the
                wrong amounts and opening balances a sync finds) to exact
                MoneyWiz rows. Writes DIR/data/moneywiz-plan.json for the
                Core Data writer and prints counts. --archived archives the
-               account NAME, or shows it again (no).
+               account NAME, or shows it again (no). --net-worth counts it
+               in MoneyWiz's net worth (yes) or leaves it out (no).
+               --accounts-file sets both flags for many accounts at once:
+               [[account]] tables with name, net_worth and archived.
   moneywiz verify-edits [--db FILE]
                Checks that the MoneyWiz database (or FILE, a test copy)
                holds every change in DIR/data/moneywiz-plan.json.
@@ -891,16 +895,41 @@ fn run() -> Result<(), String> {
                     }
                     // `--account NAME --archived yes|no`: archive the account,
                     // or show it again so the sync can add rows there.
-                    if let Some(v) = flag("--archived") {
-                        let name = flag("--account").ok_or("--archived needs --account NAME")?;
-                        let archived = match v.as_str() {
-                            "yes" => true,
-                            "no" => false,
-                            _ => return Err("--archived takes yes or no".into()),
-                        };
-                        match moneywiz_edit::archive_edit(&store, &name, archived) {
-                            Ok(e) => resolved.plan.archive.push(e),
-                            Err(p) => resolved.problems.push(p),
+                    let yes_no = |name: &str| -> Result<Option<bool>, String> {
+                        match flag(name).as_deref() {
+                            None => Ok(None),
+                            Some("yes") => Ok(Some(true)),
+                            Some("no") => Ok(Some(false)),
+                            Some(_) => Err(format!("{name} takes yes or no")),
+                        }
+                    };
+                    let archived = yes_no("--archived")?;
+                    let net_worth = yes_no("--net-worth")?;
+                    if let Some(path) = flag("--accounts-file") {
+                        // Many accounts' flags in one plan, so one writer run.
+                        if flag("--account").is_some() {
+                            return Err("use --accounts-file or --account, not both".into());
+                        }
+                        let file = moneywiz_edit::load_accounts(Path::new(&path))?;
+                        let (archive, net_worth, already) =
+                            moneywiz_edit::account_flag_edits(&store, &file)?;
+                        resolved.plan.archive.extend(archive);
+                        resolved.plan.net_worth.extend(net_worth);
+                        resolved.flags_already += already;
+                    } else if archived.is_some() || net_worth.is_some() {
+                        let name = flag("--account")
+                            .ok_or("--archived and --net-worth need --account NAME")?;
+                        if let Some(v) = archived {
+                            match moneywiz_edit::archive_edit(&store, &name, v) {
+                                Ok(e) => resolved.plan.archive.push(e),
+                                Err(p) => resolved.problems.push(p),
+                            }
+                        }
+                        if let Some(v) = net_worth {
+                            match moneywiz_edit::net_worth_edit(&store, &name, v) {
+                                Ok(e) => resolved.plan.net_worth.push(e),
+                                Err(p) => resolved.problems.push(p),
+                            }
                         }
                     }
                     let data = home.join("data");

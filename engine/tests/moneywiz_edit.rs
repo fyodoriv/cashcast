@@ -448,6 +448,7 @@ fn merge_moves_rows_in_the_targets_currency_and_drops_hand_trades() {
             rows_already: 0,
             transfers: 0,
             matched: vec![],
+            flags_already: 0,
         },
         "data/p.json",
     );
@@ -636,6 +637,7 @@ fn archive_edit_shows_an_archived_account_and_verify_checks_it() {
         rows_already: 0,
         transfers: 0,
         matched: vec![],
+        flags_already: 0,
     };
     assert!(!moneywiz_edit::is_empty(&r.plan));
     assert!(moneywiz_edit::render(&r, "plan.json").contains("1 archived account to show again"));
@@ -649,6 +651,239 @@ fn archive_edit_shows_an_archived_account_and_verify_checks_it() {
     let (report, missing) = moneywiz_edit::verify(&shown, &plan);
     assert_eq!(missing, 0, "{report}");
     assert!(report.starts_with("Verified 1 of 1 changes"), "{report}");
+}
+
+/// The synthetic store plus three accounts, with MoneyWiz's archived and
+/// "Include in Net Worth" columns. Returns its path.
+fn flags_store(name: &str) -> PathBuf {
+    let _ = store(name);
+    let path = std::env::temp_dir()
+        .join(format!("cashcast-mw-edit-{name}-{}", std::process::id()))
+        .join("MoneyWiz.sqlite");
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch(
+        "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZARCHIVED INTEGER;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZINCLUDEINNETWORTH INTEGER;
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZNAME,ZCURRENCYNAME,ZOPENINGBALANCE,ZARCHIVED,ZINCLUDEINNETWORTH) VALUES
+           (2,11,'gb','CANARYACC Old Wallet','AUD',0,0,1),
+           (3,11,'gd','CANARYACC Loan','CAD',0,1,0),
+           (11,11,'','CANARYACC No Id','CAD',0,0,NULL);",
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn net_worth_flag_reads_on_unless_moneywiz_cleared_it() {
+    // No column at all (an older MoneyWiz): every account counts.
+    let s = store("networth-none");
+    assert!(s.accounts.iter().all(|a| a.net_worth));
+    // An empty value counts too; 0 leaves the account out.
+    let s = moneywiz::open(&flags_store("networth-read")).unwrap();
+    let flag = |n: &str| {
+        let a = s.accounts.iter().find(|a| a.name.ends_with(n)).unwrap();
+        (a.net_worth, a.archived)
+    };
+    assert_eq!(flag("Chequing"), (true, false));
+    assert_eq!(flag("No Id"), (true, false));
+    assert_eq!(flag("Loan"), (false, true));
+}
+
+#[test]
+fn status_shows_net_worth_and_archived_columns() {
+    let s = moneywiz::open(&flags_store("networth-status")).unwrap();
+    let out = moneywiz::render_status(&s, None, None);
+    assert!(
+        out.contains("| Account | Type | Currency | Transactions | Last | Balance | Net worth | Archived | Follows export |"),
+        "{out}"
+    );
+    assert!(
+        out.contains("| CANARYACC Loan | BankCheque | CAD | 0 | - | 0.00 | no | yes |"),
+        "{out}"
+    );
+    assert!(
+        out.contains("| CANARYACC Old Wallet | BankCheque | AUD | 0 | - | 0.00 | yes | no |"),
+        "{out}"
+    );
+}
+
+#[test]
+fn net_worth_edit_plans_dry_run_text_and_verify_checks_it() {
+    let path = flags_store("networth-edit");
+    let s = moneywiz::open(&path).unwrap();
+    assert!(
+        moneywiz_edit::net_worth_edit(&s, "CANARYACC Loan", false)
+            .unwrap_err()
+            .contains("already out of net worth")
+    );
+    assert!(moneywiz_edit::net_worth_edit(&s, "Nope", false).is_err());
+    assert!(
+        moneywiz_edit::net_worth_edit(&s, "CANARYACC No Id", false)
+            .unwrap_err()
+            .contains("no Core Data id")
+    );
+    let e = moneywiz_edit::net_worth_edit(&s, "CANARYACC Old Wallet", false).unwrap();
+    assert_eq!((e.gid.as_str(), e.expect, e.net_worth), ("gb", true, false));
+    let r = moneywiz_edit::Resolved {
+        plan: moneywiz_edit::WriterPlan {
+            net_worth: vec![e],
+            ..Default::default()
+        },
+        problems: vec![],
+        already: 0,
+        rows_already: 0,
+        transfers: 0,
+        matched: vec![],
+        flags_already: 0,
+    };
+    assert!(!moneywiz_edit::is_empty(&r.plan));
+    let text = moneywiz_edit::render(&r, "plan.json");
+    assert!(
+        text.contains("1 account to leave out of net worth"),
+        "{text}"
+    );
+    // The writer reads the plan's `net_worth` list.
+    let json = serde_json::to_string(&r.plan).unwrap();
+    assert!(
+        json.contains(r#""net_worth":[{"gid":"gb","expect":true,"net_worth":false}]"#),
+        "{json}"
+    );
+    let plan = r.plan;
+    let (_, missing) = moneywiz_edit::verify(&s, &plan);
+    assert_eq!(missing, 1, "still counted: not verified");
+
+    Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE ZSYNCOBJECT SET ZINCLUDEINNETWORTH = 0 WHERE Z_PK = 2",
+            [],
+        )
+        .unwrap();
+    let (report, missing) = moneywiz_edit::verify(&moneywiz::open(&path).unwrap(), &plan);
+    assert_eq!(missing, 0, "{report}");
+    assert!(report.starts_with("Verified 1 of 1 changes"), "{report}");
+}
+
+#[test]
+fn accounts_file_plans_every_flag_in_one_plan_and_skips_already_so() {
+    let s = moneywiz::open(&flags_store("networth-batch")).unwrap();
+    let file = moneywiz_edit::parse_accounts(
+        r#"
+[[account]]
+name = "CANARYACC Old Wallet"
+net_worth = false
+archived = true
+
+[[account]]
+name = "CANARYACC Loan"
+net_worth = false
+archived = true
+
+[[account]]
+name = "Chequing"
+net_worth = false
+"#,
+    )
+    .unwrap();
+    let (archive, net_worth, already) = moneywiz_edit::account_flag_edits(&s, &file).unwrap();
+    assert_eq!(
+        archive,
+        vec![moneywiz_edit::ArchiveEdit {
+            gid: "gb".into(),
+            expect: false,
+            archived: true
+        }]
+    );
+    let gids: Vec<&str> = net_worth.iter().map(|e| e.gid.as_str()).collect();
+    assert_eq!(gids, ["gb", "ga"]);
+    assert!(net_worth.iter().all(|e| e.expect && !e.net_worth));
+    assert_eq!(
+        already, 2,
+        "the loan is already out of net worth and archived"
+    );
+
+    let r = moneywiz_edit::Resolved {
+        plan: moneywiz_edit::WriterPlan {
+            archive,
+            net_worth,
+            ..Default::default()
+        },
+        problems: vec![],
+        already: 0,
+        rows_already: 0,
+        transfers: 0,
+        matched: vec![],
+        flags_already: already,
+    };
+    let text = moneywiz_edit::render(&r, "plan.json");
+    for want in [
+        "1 account to archive\n",
+        "2 accounts to leave out of net worth\n",
+        "2 account flags already so\n",
+        "Plan saved for the writer: plan.json",
+    ] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    assert!(!text.contains("CANARYACC"), "counts only: {text}");
+
+    // Every flag already so: nothing to change.
+    let done = moneywiz_edit::parse_accounts(
+        "[[account]]\nname = \"CANARYACC Loan\"\nnet_worth = false\narchived = true\n",
+    )
+    .unwrap();
+    let (a, n, already) = moneywiz_edit::account_flag_edits(&s, &done).unwrap();
+    assert!(a.is_empty() && n.is_empty());
+    assert_eq!(already, 2);
+}
+
+#[test]
+fn accounts_file_refuses_unknown_names_and_keys_and_plans_nothing() {
+    let s = moneywiz::open(&flags_store("networth-bad")).unwrap();
+    let file = moneywiz_edit::parse_accounts(
+        r#"
+[[account]]
+name = "CANARYACC Old Wallet"
+net_worth = false
+
+[[account]]
+name = "CANARYACC Typo"
+net_worth = false
+
+[[account]]
+name = "CANARYACC Old Wallet"
+archived = true
+
+[[account]]
+name = "Chequing"
+
+[[account]]
+name = "CANARYACC No Id"
+archived = true
+"#,
+    )
+    .unwrap();
+    let err = moneywiz_edit::account_flag_edits(&s, &file).unwrap_err();
+    for want in [
+        "4 problems; nothing was planned",
+        "account #2: no MoneyWiz account named \"CANARYACC Typo\"",
+        "account #3: \"CANARYACC Old Wallet\" is listed twice",
+        "account #4: set net_worth or archived",
+        "account #5: \"CANARYACC No Id\" has no Core Data id",
+    ] {
+        assert!(err.contains(want), "{want}: {err}");
+    }
+
+    // An unknown key (a typo of net_worth) fails the parse and names the
+    // line, not its text.
+    let err =
+        moneywiz_edit::parse_accounts("[[account]]\nname = \"CANARYACC Loan\"\nnetworth = false\n")
+            .unwrap_err();
+    assert!(err.contains("not valid (line "), "{err}");
+    assert!(!err.contains("CANARYACC"), "{err}");
+    assert!(moneywiz_edit::parse_accounts("[[acount]]\nname = \"x\"\n").is_err());
+    assert!(
+        moneywiz_edit::parse_accounts("[[account]]\nname = \"x\"\narchived = \"yes\"\n").is_err()
+    );
 }
 
 #[test]

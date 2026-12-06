@@ -1370,7 +1370,7 @@
      "choices": null,
      "default": null,
      "flag": "--account",
-     "help": "resync: only this MoneyWiz or export account; edit: the account --archived changes",
+     "help": "resync: only this MoneyWiz or export account; edit: the account --archived or --net-worth changes",
      "kind": "text",
      "name": "account",
      "required": false
@@ -1385,6 +1385,27 @@
      "help": "edit: archive the --account in MoneyWiz (yes), or show it again so the sync can add rows (no)",
      "kind": "choice",
      "name": "archived",
+     "required": false
+    },
+    {
+     "choices": [
+      "yes",
+      "no"
+     ],
+     "default": null,
+     "flag": "--net-worth",
+     "help": "edit: count the --account in MoneyWiz's net worth (yes) or leave it out (no)",
+     "kind": "choice",
+     "name": "net_worth",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--accounts-file",
+     "help": "edit: a TOML file of [[account]] tables (name, net_worth, archived) to set in one MoneyWiz write",
+     "kind": "text",
+     "name": "accounts_file",
      "required": false
     },
     {

@@ -132,6 +132,10 @@ pub struct WriterPlan {
     /// yes|no`): MoneyWiz drops links sent to an archived account.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub archive: Vec<ArchiveEdit>,
+    /// Accounts whose "Include in Net Worth" flag changes (`--net-worth`,
+    /// `--accounts-file`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub net_worth: Vec<NetWorthEdit>,
     /// Rows MoneyWiz shows as pending, to mark cleared (with `fixes`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clear: Vec<ClearEdit>,
@@ -152,9 +156,17 @@ pub struct ArchiveEdit {
     pub archived: bool,
 }
 
-/// The change that archives (or shows again) the account `name`, or why
-/// there is none: no such account, two of that name, or already so.
-pub fn archive_edit(store: &Store, name: &str, archived: bool) -> Result<ArchiveEdit, String> {
+/// An account's "Include in Net Worth" flag, checked first.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NetWorthEdit {
+    pub gid: String,
+    pub expect: bool,
+    pub net_worth: bool,
+}
+
+/// The one MoneyWiz account named `name` that the writer can find, or why
+/// there is none: no such account, two of that name, or no Core Data id.
+fn one_account<'a>(store: &'a Store, name: &str) -> Result<&'a crate::moneywiz::Account, String> {
     let found: Vec<_> = store
         .accounts
         .iter()
@@ -163,19 +175,145 @@ pub fn archive_edit(store: &Store, name: &str, archived: bool) -> Result<Archive
     match found[..] {
         [] => Err(format!("no MoneyWiz account named \"{name}\"")),
         [a] if a.gid.is_empty() => Err(format!("\"{name}\" has no Core Data id")),
-        [a] if a.archived == archived => Err(format!(
-            "\"{name}\" is already {}",
-            if archived { "archived" } else { "shown" }
-        )),
-        [a] => Ok(ArchiveEdit {
-            gid: a.gid.clone(),
-            expect: a.archived,
-            archived,
-        }),
+        [a] => Ok(a),
         _ => Err(format!(
             "{} MoneyWiz accounts are named \"{name}\"",
             found.len()
         )),
+    }
+}
+
+/// The change that archives (or shows again) the account `name`, or why
+/// there is none: no such account, two of that name, or already so.
+pub fn archive_edit(store: &Store, name: &str, archived: bool) -> Result<ArchiveEdit, String> {
+    let a = one_account(store, name)?;
+    if a.archived == archived {
+        return Err(format!(
+            "\"{name}\" is already {}",
+            if archived { "archived" } else { "shown" }
+        ));
+    }
+    Ok(ArchiveEdit {
+        gid: a.gid.clone(),
+        expect: a.archived,
+        archived,
+    })
+}
+
+/// The change that counts the account `name` in net worth (or leaves it
+/// out), or why there is none: no such account, two of that name, or
+/// already so.
+pub fn net_worth_edit(store: &Store, name: &str, net_worth: bool) -> Result<NetWorthEdit, String> {
+    let a = one_account(store, name)?;
+    if a.net_worth == net_worth {
+        return Err(format!(
+            "\"{name}\" is already {} net worth",
+            if net_worth { "in" } else { "out of" }
+        ));
+    }
+    Ok(NetWorthEdit {
+        gid: a.gid.clone(),
+        expect: a.net_worth,
+        net_worth,
+    })
+}
+
+/// `moneywiz edit --accounts-file PATH`: account flags to set in one write.
+#[derive(Deserialize, Default, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct AccountsFile {
+    #[serde(default)]
+    pub account: Vec<AccountFlags>,
+}
+
+/// One `[[account]]`: its exact MoneyWiz name and the flags it should have.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct AccountFlags {
+    pub name: String,
+    pub net_worth: Option<bool>,
+    pub archived: Option<bool>,
+}
+
+/// Reads an accounts file. The parse error names the line, not its text.
+pub fn load_accounts(path: &Path) -> Result<AccountsFile, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read the accounts file {}: {e}", path.display()))?;
+    parse_accounts(&text)
+}
+
+/// Parses an accounts file: `[[account]]` tables with `name` and at least
+/// one of `net_worth` and `archived` (true or false). Unknown keys fail.
+pub fn parse_accounts(text: &str) -> Result<AccountsFile, String> {
+    toml::from_str(text).map_err(|e| {
+        let line = e
+            .span()
+            .map(|s| format!(" (line {})", text[..s.start].matches('\n').count() + 1))
+            .unwrap_or_default();
+        format!(
+            "the accounts file is not valid{line}: each [[account]] takes name, and net_worth and archived (true or false); no other keys"
+        )
+    })
+}
+
+/// The flag changes an accounts file asks for. Entries already in the
+/// wanted state are counted, not changed. Any bad entry (no such account,
+/// two of that name, no Core Data id, a name listed twice, no flag) fails
+/// the whole file, so a typo never leaves half the changes out.
+pub fn account_flag_edits(
+    store: &Store,
+    file: &AccountsFile,
+) -> Result<(Vec<ArchiveEdit>, Vec<NetWorthEdit>, usize), String> {
+    let mut archive = Vec::new();
+    let mut net_worth = Vec::new();
+    let mut already = 0;
+    let mut problems = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (n, e) in file.account.iter().enumerate() {
+        let n = n + 1;
+        if !seen.insert(e.name.trim().to_string()) {
+            problems.push(format!("account #{n}: \"{}\" is listed twice", e.name));
+            continue;
+        }
+        if e.net_worth.is_none() && e.archived.is_none() {
+            problems.push(format!("account #{n}: set net_worth or archived"));
+            continue;
+        }
+        let a = match one_account(store, &e.name) {
+            Ok(a) => a,
+            Err(p) => {
+                problems.push(format!("account #{n}: {p}"));
+                continue;
+            }
+        };
+        for (want, now) in [(e.net_worth, a.net_worth), (e.archived, a.archived)] {
+            if want == Some(now) {
+                already += 1;
+            }
+        }
+        if let Some(v) = e.net_worth.filter(|v| *v != a.net_worth) {
+            net_worth.push(NetWorthEdit {
+                gid: a.gid.clone(),
+                expect: a.net_worth,
+                net_worth: v,
+            });
+        }
+        if let Some(v) = e.archived.filter(|v| *v != a.archived) {
+            archive.push(ArchiveEdit {
+                gid: a.gid.clone(),
+                expect: a.archived,
+                archived: v,
+            });
+        }
+    }
+    if problems.is_empty() {
+        Ok((archive, net_worth, already))
+    } else {
+        Err(format!(
+            "the accounts file has {} problems; nothing was planned:\n- {}",
+            problems.len(),
+            problems.join("\n- ")
+        ))
     }
 }
 
@@ -279,6 +417,8 @@ pub struct Resolved {
     pub transfers: usize,
     /// Per `[[recategorize]]` word: rows it matched. Counts only.
     pub matched: Vec<(String, usize)>,
+    /// Account flags (net worth, archived) already as asked.
+    pub flags_already: usize,
 }
 
 pub fn load(path: &Path) -> Result<EditsFile, String> {
@@ -589,6 +729,7 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
         rows_already,
         transfers,
         matched,
+        flags_already: 0,
     }
 }
 
@@ -1549,12 +1690,41 @@ pub fn render(r: &Resolved, plan_path: &str) -> String {
         out.push_str(&format!("recategorize \"{word}\": {n} rows\n"));
     }
     out.push_str(&format!("{} opening balances\n", p.accounts.len()));
-    for a in &p.archive {
-        out.push_str(if a.archived {
-            "1 account to archive\n"
-        } else {
-            "1 archived account to show again\n"
-        });
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let archive = p.archive.iter().filter(|a| a.archived).count();
+    let show = p.archive.len() - archive;
+    if archive > 0 {
+        out.push_str(&format!(
+            "{} to archive\n",
+            plural(archive, "account", "accounts")
+        ));
+    }
+    if show > 0 {
+        out.push_str(&format!(
+            "{} to show again\n",
+            plural(show, "archived account", "archived accounts")
+        ));
+    }
+    let leave_out = p.net_worth.iter().filter(|a| !a.net_worth).count();
+    let count_in = p.net_worth.len() - leave_out;
+    if leave_out > 0 {
+        out.push_str(&format!(
+            "{} to leave out of net worth\n",
+            plural(leave_out, "account", "accounts")
+        ));
+    }
+    if count_in > 0 {
+        out.push_str(&format!(
+            "{} to count in net worth\n",
+            plural(count_in, "account", "accounts")
+        ));
+    }
+    if r.flags_already > 0 {
+        out.push_str(&format!(
+            "{} already so\n",
+            plural(r.flags_already, "account flag", "account flags")
+        ));
     }
     if !p.trades.is_empty() {
         out.push_str(&format!("{} investment trades to add\n", p.trades.len()));
@@ -1616,6 +1786,7 @@ pub fn is_empty(p: &WriterPlan) -> bool {
         && p.trades.is_empty()
         && p.holdings.is_empty()
         && p.archive.is_empty()
+        && p.net_worth.is_empty()
         && p.clear.is_empty()
 }
 
@@ -1690,6 +1861,15 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
             missing.push(format!("archive #{}: not changed", n + 1));
         }
     }
+    for (n, a) in plan.net_worth.iter().enumerate() {
+        let ok = store
+            .accounts
+            .iter()
+            .any(|x| x.gid == a.gid && x.net_worth == a.net_worth);
+        if !ok {
+            missing.push(format!("net worth #{}: not changed", n + 1));
+        }
+    }
     for (n, h) in plan.holdings.iter().enumerate() {
         let now = store.holdings.iter().find(|o| o.gid == h.gid);
         let left = now.map_or(0.0, |o| o.shares);
@@ -1753,6 +1933,7 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
         + plan.holdings.len()
         + plan.accounts.len()
         + plan.archive.len()
+        + plan.net_worth.len()
         + plan.categories.len()
         + usize::from(plan.expect_tree.is_some());
     let mut out = format!(
