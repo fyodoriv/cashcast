@@ -7,6 +7,30 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] The forecast workbook's formulas agree with the model again
+  - **ID**: forecast-workbook-formula-check
+  - **Tags**: forecast, bug, workbook
+  - **Details**: Found 2026-12-06 by the weekly. `bin/cashcast forecast` exits 1 with "Formula
+    check: 61 DIFFERENCES": in every month the workbook's expenses are lower than the model's by
+    the same amount, so net cash flow and month-end cash differ from then on. User story US-04
+    sets the target at 0 differences. A flat monthly gap points at one expense line the
+    workbook leaves out or computes differently (a recent model change not mirrored in the
+    workbook formulas).
+  - **Files**: `engine/src/forecast/` (workbook writer, `formula.rs`, `verify.rs`),
+    `engine/tests/forecast_model.rs`
+  - **Acceptance**: a failing synthetic test first: a fixture whose workbook expenses differ from
+    the model; then `bin/cashcast forecast` on the owner's data prints "Formula check: 0
+    DIFFERENCES".
+  - **Hypothesis**: one expense line is missing from the workbook formulas; adding it brings
+    the formula check from 61 differences to 0.
+  - **Measurement**: `bin/cashcast forecast` ("Formula check" line) and
+    `cargo test --manifest-path engine/Cargo.toml --test forecast_model`
+  - **Success**: 0 differences on the owner's data and on the fixture
+  - **Pivot**: if the gap is not one line, compare the model and workbook month by month per
+    line and fix the first line that differs
+  - **Anchor**: Panko 1998, "What we know about spreadsheet errors", *Journal of End User
+    Computing* 10(2) (cross-check spreadsheet formulas against an independent model)
+
 - [ ] `moneywiz edit --fixes` moves two investment accounts off the bank that matched before it
   - **ID**: fixes-regress-investment-cash
   - **Tags**: moneywiz, bug, investments
@@ -23,6 +47,9 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     legs keeps its site balance). Still open: the non-registered account, and a second fixes
     dry run that plans 278 deletes and 277 new trades right after 602 changes were applied (it
     looks like a loop that removes and re-adds the same trades; it was not applied).
+    Update 2026-12-06: the delete-and-re-add half is fixed in PR 65: with bank wins, one new
+    broker trade made the shares differ before the add, so every row of the fund was
+    replaced; the gap now counts after the adds. Still open: the non-registered account.
   - **Files**: `engine/src/moneywiz_edit.rs` (`fold_edits`, `balance_edits`, trades),
     `engine/src/moneywiz.rs` (`bank_balance`, `trades_upto`), `engine/tests/moneywiz_edit.rs`
   - **Acceptance**: a failing synthetic test first: an account matching its bank, a broker buy

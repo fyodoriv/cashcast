@@ -916,6 +916,10 @@ fn run() -> Result<(), String> {
                             &format!("data/{}", moneywiz_edit::PLAN_FILE)
                         )
                     );
+                    print!(
+                        "{}",
+                        moneywiz_edit::render_by_account(&store, &resolved.plan)
+                    );
                 }
                 Some("verify-edits") => {
                     let target = flag("--db").map(PathBuf::from).unwrap_or(db);

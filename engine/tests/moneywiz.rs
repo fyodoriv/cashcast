@@ -2721,6 +2721,56 @@ fn bank_wins_replaces_rows_when_shares_differ_at_four_decimals() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// Found 2026-12-06: a new broker trade MoneyWiz lacks made the shares differ
+/// before the add, and bank_wins then replaced every row of the symbol (192
+/// deletes for 6 new contributions). Rows that pair exactly stay; only the
+/// missing trade is added.
+#[test]
+fn bank_wins_adds_only_the_missing_trade_when_the_rest_pair() {
+    use cashcast_engine::{ledger::Trade, moneywiz_invest};
+    let (home, db, _) = setup("invest-one-missing");
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch(
+        "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZSYMBOL VARCHAR;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZNUMBEROFSHARES FLOAT;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZPRICEPERSHARE FLOAT;
+         INSERT INTO Z_PRIMARYKEY VALUES (16,'InvestmentAccount',10,0),(60,'InvestmentBuyTransaction',37,0);
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME,ZCURRENCYNAME,ZOPENINGBALANCE,ZGID) VALUES (9,16,'Broker RSU','CAD',0.0,'acct-canary');",
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZSYMBOL,ZNUMBEROFSHARES,ZPRICEPERSHARE,ZGID) VALUES (340,60,9,-100.0,?1,'CANARY',2.0,50.0,'row-canary')",
+        rusqlite::params![ts("2026-09-01")],
+    )
+    .unwrap();
+    drop(c);
+    let store = moneywiz::open(&db).unwrap();
+    let trade = |day: u32, shares: f64| Trade {
+        date: NaiveDate::from_ymd_opt(2026, 9, day).unwrap(),
+        symbol: "CANARY".into(),
+        bucket: "non-registered",
+        format: "broker-csv".into(),
+        account: String::new(),
+        shares,
+        cad: Some(shares * 50.0),
+        cash: Some(String::new()),
+    };
+    let map = [(
+        "Broker RSU".to_string(),
+        "broker-csv:non-registered".to_string(),
+    )]
+    .into();
+    let rows = moneywiz_invest::compare(&store, &[trade(1, 2.0), trade(20, 1.0)], &map);
+    assert_eq!((rows[0].missing, rows[0].off_rows), (1, 0), "one trade is new");
+    let (adds, deletes) = moneywiz_invest::trade_fixes(&store, &rows, true);
+    assert!(deletes.is_empty(), "the paired row stays");
+    assert_eq!(
+        adds.iter().map(|a| (a.date.as_str(), a.shares)).collect::<Vec<_>>(),
+        [("2026-09-20", 1.0)]
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
 /// A symbol only MoneyWiz holds, in an account the broker file covers, is a
 /// stale hand entry: with bank_wins its rows are deleted. Without bank_wins,
 /// or when the broker has no trades for the account, nothing changes.
