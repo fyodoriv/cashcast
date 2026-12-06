@@ -7,6 +7,38 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] The net total counts every account the owner holds, once, in the right part
+  - **ID**: net-total-other-accounts
+  - **Tags**: net-total, moneywiz, bug
+  - **Details**: Found 2026-12-06 in a review of MoneyWiz account settings. `net-total` reads
+    accounts from the forecast summary, and `engine/src/strategy/net_total.rs` `items` keeps
+    only class `cash` and `card`. Accounts classed `other` in `[accounts]` (hand-held cash,
+    a bank savings account, foreign wallets) are in no part, so the "Cash" part is low.
+    Classing them `cash` instead would move them into the forecast's cash flow, which the
+    owner does not want for wallets. Two more gaps: (1) `situation::bucket` puts every
+    recorded broker account that is not TFSA, FHSA or RRSP in "Non-registered", so a broker's
+    savings account counts as an investment, and an account in `[moneywiz.not_tracked]` may
+    still count if a balance for it is recorded; (2) `moneywiz::to_export` marks every
+    MoneyWiz account that is not a card as a bank, so an `InvestmentAccount` or `CashAccount`
+    without `[accounts]` and without an investment word in its name is guessed `cash`.
+  - **Files**: `engine/src/strategy/net_total.rs`, `engine/src/strategy/situation.rs`
+    (`bucket`, `source_balances`), `engine/src/moneywiz.rs` (`to_export`),
+    `engine/tests/net_total.rs`
+  - **Acceptance**: failing synthetic tests first: (a) an `other` account with a balance shows
+    in the net total under Cash (or a new "Other" part) and an `other` account an API balance
+    already covers is not counted twice; (b) a recorded broker savings account counts as cash;
+    (c) a `not_tracked` account adds 0; (d) a MoneyWiz `InvestmentAccount` with a plain name
+    is not guessed `cash`.
+  - **Hypothesis**: counting `other` accounts once and keeping untracked accounts out makes the
+    net total's Cash part equal the sum of the owner's cash-like account balances.
+  - **Measurement**: `bin/cashcast net-total` "Each source" table against
+    `bin/cashcast moneywiz status` balances (cash-like rows, converted to CAD)
+  - **Success**: the Cash part is within 1 % of that sum, and no account appears in two parts
+  - **Pivot**: if counting `other` accounts double counts API-read balances in a way the
+    `covered` flag cannot fix, add an explicit `[net_total.accounts]` map instead
+  - **Anchor**: owner request 2026-12-06 ("displays are correct … for net worth, Cash");
+    review report `~/.local/state/cashcast/reports/moneywiz-account-settings-1206.md` (private)
+
 - [ ] Each Wise balance in MoneyWiz equals Wise's live API balance
   - **ID**: wise-live-balance-gap
   - **Tags**: moneywiz, wise, sync, bug
