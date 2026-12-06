@@ -32,6 +32,28 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Anchor**: ISA 505 (2009), external confirmations: confirm a balance with the holder, not
     only with records derived from it
 
+- [ ] The weekly compares each investment account's live value with MoneyWiz
+  - **ID**: investment-live-value-check
+  - **Tags**: moneywiz, investments, weekly
+  - **Details**: Found 2026-12-06. `moneywiz diagnose` proves share counts and cash against the
+    broker files, and net worth equal to the files, but never against the value the broker's
+    site shows. Read by hand that day: 4 Wealthsimple accounts differed from MoneyWiz by small
+    amounts (price timing, not checked), Sun Life by more (2 funds priced at their last trade),
+    and the E*TRADE stock plan did not reconcile at all (MoneyWiz cash below zero, the site's
+    account value well above zero).
+  - **Files**: `engine/src/moneywiz_invest.rs`, `engine/src/core/cli.rs` (`weekly --balance`),
+    `engine/tests/moneywiz.rs`
+  - **Acceptance**: `weekly --balance ID=AMOUNT` for an investment account prints MoneyWiz
+    value, live value, gap, and the cause it can name (stale price, cash only, missing trade).
+  - **Hypothesis**: most gaps are price timing; with prices as of the live read, every
+    Wealthsimple and Sun Life gap falls under 0.5 % and E*TRADE's cause is named.
+  - **Measurement**: `bin/cashcast weekly --dry-run --balance <account>=<value>` for each
+    investment account, on the next Sunday
+  - **Success**: every investment account within 0.5 % of its live value, or a named cause
+  - **Pivot**: if any gap above 0.5 % has no named cause, compare holdings per symbol
+    (shares × price) and fix the first symbol that differs
+  - **Anchor**: ISA 505 (2009), external confirmations of balances held by third parties
+
 - [ ] The forecast workbook's formulas agree with the model again
   - **ID**: forecast-workbook-formula-check
   - **Tags**: forecast, bug, workbook
