@@ -119,7 +119,11 @@ consent grant and the money moves stay with the owner.
    MoneyWiz, run `moneywiz sync --resend`, quit, and dry-run again until it
    shows 0 to add. Then `moneywiz edit --fixes` and `moneywiz categorize`
    (each `--dry-run` first, then the write, without asking: the owner's
-   standing answer is "write away") and `moneywiz diagnose`. When
+   standing answer is "write away") and `moneywiz diagnose`. Before the
+   `edit --fixes` write, read the per-account table at the end of its dry
+   run: trades to add should equal `diagnose`'s "Broker trades missing", and
+   deletes should be few. Hundreds of deletes for a handful of new trades is
+   a planner bug (2026-12-06): stop, write nothing, and find the cause. When
    `edit --fixes` says "MoneyWiz did not quit", a MoneyWiz window is open:
    ask the owner once to quit MoneyWiz, keep working, and rerun it after. Done means its "Balance
    over time" table reads "Last day off: none" for every account. A sync line
