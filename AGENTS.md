@@ -205,6 +205,7 @@ Run from the repo root.
 | 2026-11-30 | a "dry run" of `moneywiz sync` sent links | `moneywiz sync` with no flag applies; pass `--dry-run` to preview |
 | 2026-12-06 | `edit --fixes --dry-run` planned 216 deletes and 220 trades, though `diagnose` found 7 trades missing | with bank wins, one new broker trade made the shares differ before the add, so every row of the fund was replaced; the gap now counts after the adds (test `bank_wins_adds_only_the_missing_trade_when_the_rest_pair`). The preview ends with a per-account table (deletes, adds, first and last day): read it before any large write |
 | 2026-12-06 | the forecast history stopped at Oct 2026 though MoneyWiz was synced to Dec | `import` read an old MoneyWiz CSV in the inbox and never the database; when the database holds newer rows for the CSV's accounts it now replaces the CSV (test `a_stale_moneywiz_csv_gives_way_to_the_database`) |
+| 2026-12-06 | `edit --fixes` moved Wise USD and CAD off the live balance: it deleted a start row and set openings to match the files | the statement files start too high; a `[moneywiz.balances]` value dated on or after the file's balance day now beats the file's running balance in the sync and the fixes (test `a_newer_site_balance_beats_the_file_running_balance`). Compare Wise with `api balances wise` before any opening fix |
 | 2026-10-02 | the pre-push privacy gate flags a word | do not add accounting-file formats that match it; see memory |
 
 ## Cloud sessions

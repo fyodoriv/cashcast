@@ -1536,24 +1536,24 @@ pub fn plan(store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) -> Result<Plan
             trust_bank: cfg.is_some_and(|c| c.trust_bank.contains_key(&account.name)),
             ..Default::default()
         };
-        ap.bank_balance = balances
-            .get(export_account)
-            .map(|b| (*b).clone())
-            .or_else(|| {
-                // A balance read on the site (`[moneywiz.balances]`) when the
-                // export gives none: the gate checks the sync against it.
-                let v = cfg?
-                    .balances
-                    .iter()
-                    .find(|(k, _)| k.trim() == account.name)
-                    .map(|(_, v)| v)?;
-                let (cents, day) = read_balance(v)?;
-                Some(Balance {
-                    cents,
-                    as_of: Some(day),
-                    source: "read on the site",
-                })
+        // A balance read on the site (`[moneywiz.balances]`): the gate checks
+        // the sync against it when the export gives none, or when it is as
+        // new as the export's: a file whose rows start too high otherwise
+        // moves MoneyWiz off the live balance (Wise, 2026-12-06).
+        let site = cfg
+            .and_then(|c| c.balances.iter().find(|(k, _)| k.trim() == account.name))
+            .and_then(|(_, v)| read_balance(v))
+            .map(|(cents, day)| Balance {
+                cents,
+                as_of: Some(day),
+                source: "read on the site",
             });
+        let file = balances.get(export_account).map(|b| (*b).clone());
+        ap.bank_balance = match (file, site) {
+            (Some(f), Some(s)) if f.as_of.is_some_and(|d| s.as_of >= Some(d)) => Some(s),
+            (Some(f), _) => Some(f),
+            (None, s) => s,
+        };
         // A newer download with no balance (Wealthsimple's all-accounts
         // export) can hold rows after that day: carry the balance forward by
         // them, so the gate still checks the sync against the bank.
