@@ -733,6 +733,29 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P2
 
+- [ ] `moneywiz edit` `[[recategorize]]` shows where each match came from, so a false hit shows
+  - **ID**: recategorize-provenance
+  - **Tags**: moneywiz, categories
+  - **Details**: Goal judges, 2026-12-02 (round 2, all 6/10), after PR 58 put 18 AI rows in
+    `Work/AI`. Open: (1) per-word counts mix matches and changes, and a row a second block also
+    hits counts twice; print matched, changed, already done and won-by-earlier-edit. (2) split
+    each word's count by source: MoneyWiz text, memo, bank text only; a loose bank pair (up to 12
+    days) can carry another vendor's text, so add a mispaired-row test. (3) tests that an income
+    and a refund row move into an expense category. (4) playbook: `since` uses the MoneyWiz row
+    date; list months since `since` with no bank export as unchecked. (5) optional whole-word
+    matching. Owner follow-up: scan `Work/AI` once and name missed AI vendors (AWS, 15 rows, was
+    left out on purpose).
+  - **Files**: `engine/src/moneywiz_edit.rs` (recategorize in `resolve`, `render`),
+    `engine/tests/moneywiz_edit.rs`, `connectors/playbooks/moneywiz.md` (`edit-in-place`)
+  - **Hypothesis**: with per-source and per-outcome counts, the three goal judges score the
+    feature 8/10 or more (from 6/10 on 2026-12-02).
+  - **Measurement**: `heavy-run cargo test --manifest-path engine/Cargo.toml --test moneywiz_edit recategorize`
+    plus a dry run with a synthetic edits file; a judge re-run on the same paths.
+  - **Success**: every judge 8/10 or more; tests green.
+  - **Pivot**: if the source split needs the sync plan on every run, drop it and keep only the
+    outcome counts.
+  - **Anchor**: ISA 500 (sufficiency and independence of audit evidence).
+
 - [ ] `cards bills`: one reminder per biller when its plans share one card on file
   - **ID**: bill-cards-one-reminder-per-biller
   - **Tags**: cards, reminders
