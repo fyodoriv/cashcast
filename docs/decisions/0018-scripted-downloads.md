@@ -60,6 +60,13 @@ Options:
 - Site changes cost upkeep: a `drift` stop names the step, and
   `fetch shape` shows what changed. Tests use synthetic pages built from the
   playbooks (`fetchers/test/site-fixtures.ts`, e2e US-40).
+  `fetchers/test/site-hazards.test.ts` renames every link and button and
+  signs every site out: each run must stop and save nothing.
+- The synthetic pages copy the playbooks, not the real sites. Expect the
+  first real headed run of a bank to stop at `drift`; fix that bank's
+  selectors from its `fetch shape` output.
+- The tests start Chrome, which an agent sandbox blocks: run
+  `cd fetchers && pnpm test` (or `scripts/check.sh`) outside it.
 - Running a script in a bank's site may be against its terms; the owner
   accepts this per bank by turning it on (2026-12-06).
 - When open-banking read access arrives, a bank moves to an API behind the

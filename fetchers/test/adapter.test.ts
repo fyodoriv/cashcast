@@ -171,10 +171,12 @@ test("a ZIP with an HTML page posing as a PDF is refused", async () => {
   assert.equal(r2.result.reason, "wrong-file");
   const ok = await run(site, {
     [`${H}/index.html`]: html(`<h1>Home</h1><a href="/export.zip">Download</a>`),
-    [`${H}/export.zip`]: zip({ "Stmt Jan.pdf": PDF, "__MACOSX/x.pdf": "junk", "notes.txt": "x" }),
+    [`${H}/export.zip`]: zip({ "Stmt 4567-89 Jan.pdf": PDF, "__MACOSX/x.pdf": "junk", "notes.txt": "x" }),
   });
   assert.equal(ok.result.status, "ok", JSON.stringify(ok.result));
-  assert.deepEqual(await ls(ok.inbox), ["fake-statements-stmt-jan-2026-12-06.pdf"]);
+  // Named by place: the account digits in the member name never reach the status line.
+  assert.deepEqual(await ls(ok.inbox), ["fake-statements-1-2026-12-06.pdf"]);
+  assert.doesNotMatch(JSON.stringify(ok.result), /4567/);
 });
 
 test("a stop saves a masked page shape with no data in it", async () => {

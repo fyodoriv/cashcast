@@ -113,8 +113,8 @@ test("etrade: monthly opens the statements ZIP into its PDFs", async () => {
   const r = await run(SITES.etrade, etrade(), { monthly: true });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.deepEqual((await ls(r.inbox)).filter((f) => f.endsWith(".pdf")), [
-    `etrade-statements-stmt-nov-${D}.pdf`,
-    `etrade-statements-stmt-oct-${D}.pdf`,
+    `etrade-statements-1-${D}.pdf`,
+    `etrade-statements-2-${D}.pdf`,
   ]);
 });
 

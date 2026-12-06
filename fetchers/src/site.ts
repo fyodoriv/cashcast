@@ -400,12 +400,15 @@ export class Session {
   async save(name: string, kind: FileKind, bytes: Buffer) {
     if (!looksLike(kind, bytes)) throw new Stop("wrong-file", this.current);
     if (kind === "zip") {
+      // Files inside are named by their place, never by their own name, which
+      // can hold an account number; the status line lists file names.
+      let n = 0;
       for (const f of unzip(bytes)) {
         const ext = extname(f.name).slice(1).toLowerCase();
         const inner = (ext === "ofx" ? "qfx" : ext) as FileKind;
         if (!(inner in MAGIC) || inner === "zip") continue;
-        const base = f.name.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
-        await this.save(`${name}-${base}`, inner, f.data);
+        n += 1;
+        await this.save(`${name}-${n}`, inner, f.data);
       }
       return;
     }
@@ -453,7 +456,11 @@ async function watchPopups(s: Session) {
   const { page, site } = s;
   for (const p of site.popups) {
     await page.addLocatorHandler(p.find(page), async () => {
-      await p.close(page).first().click({ timeout: s.opts.stepMs });
+      // A known pop-up whose close button moved is an unknown pop-up now:
+      // stop the run, and never let the click fail after the browser closed.
+      await p.close(page).first().click({ timeout: s.opts.stepMs }).catch(() => {
+        s.unknownPopup = true;
+      });
     });
   }
   // Any other dialog that shows over the flow is a pop-up nobody listed:

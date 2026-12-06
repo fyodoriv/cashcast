@@ -54,6 +54,15 @@ const SANE_CENTS: i64 = 1_000_000_000;
 /// One service may take this long, sign-in wait included.
 const SERVICE_LIMIT: Duration = Duration::from_secs(20 * 60);
 
+/// The longest one service may run: 20 minutes, or `CASHCAST_FETCH_LIMIT_SECONDS`
+/// (tests only, so the stop is proven without a 20-minute wait).
+fn service_limit() -> Duration {
+    std::env::var("CASHCAST_FETCH_LIMIT_SECONDS")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .map_or(SERVICE_LIMIT, Duration::from_secs)
+}
+
 fn err(msg: impl Into<String>) -> AppError {
     AppError::new("fetcherror", msg)
 }
@@ -203,6 +212,10 @@ pub fn read_balances(text: &str) -> Result<Vec<SiteBalance>, String> {
         if !ok || amount.abs() > SANE_CENTS * 10 {
             return Err("a balance has an unexpected key, kind or size".into());
         }
+        // Two page balances under one key cannot be told apart: refuse them all.
+        if out.iter().any(|o: &SiteBalance| &o.key == key) {
+            return Err("two balances share one key".into());
+        }
         out.push(SiteBalance {
             key: key.clone(),
             kind: kind.clone(),
@@ -213,8 +226,11 @@ pub fn read_balances(text: &str) -> Result<Vec<SiteBalance>, String> {
 }
 
 /// The closing balances (OFX LEDGERBAL) of `files`, by the account's last 4.
+/// Last 4 digits shared by two accounts vouch for neither: the key is left out,
+/// so a page balance can never match the other account's file by luck.
 pub fn ledger_balances(inbox: &Path, files: &[(String, String)]) -> BTreeMap<String, i64> {
     let mut out = BTreeMap::new();
+    let mut shared = std::collections::BTreeSet::new();
     for (name, kind) in files {
         if kind != "qfx" {
             continue;
@@ -224,11 +240,14 @@ pub fn ledger_balances(inbox: &Path, files: &[(String, String)]) -> BTreeMap<Str
         };
         for (label, bal) in export.balances {
             if let Some((_, tail)) = label.rsplit_once('…') {
-                if tail.len() == 4 {
-                    out.insert(tail.to_string(), bal.cents);
+                if tail.len() == 4 && out.insert(tail.to_string(), bal.cents).is_some() {
+                    shared.insert(tail.to_string());
                 }
             }
         }
+    }
+    for tail in shared {
+        out.remove(&tail);
     }
     out
 }
@@ -515,6 +534,11 @@ fn run_one(
     if let Some(p) = &cfg.password {
         cmd.env("CASHCAST_FETCH_PASSWORD_REF", p);
     }
+    // Its own process group, so a timeout can stop the script and its Chrome together.
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
     let mut child = cmd.spawn().map_err(|e| {
         err(format!(
             "cannot start the {service} script ({}): {e}",
@@ -546,10 +570,18 @@ fn run_one(
         if child.try_wait().map_err(AppError::io)?.is_some() {
             break;
         }
-        if start.elapsed() > SERVICE_LIMIT {
+        if start.elapsed() > service_limit() {
+            // Stop the whole group (Node and its Chrome), not only Node: a
+            // child left alive would hold the pipes open. The reader threads
+            // are not joined, so a stray holder cannot hang this run.
+            let _ = Command::new("kill")
+                .args(["-KILL", &format!("-{}", child.id())])
+                .stderr(Stdio::null())
+                .status();
             let _ = child.kill();
             let _ = child.wait();
-            let _ = relay.join();
+            drop(relay);
+            drop(reader);
             return Ok(Line {
                 service: service.into(),
                 status: "stopped".into(),

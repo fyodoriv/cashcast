@@ -55,6 +55,7 @@ mkdir -p "$inbox"
 echo "user=${CASHCAST_FETCH_USERNAME_REF:-} pass=${CASHCAST_FETCH_PASSWORD_REF:-} profile=$prof" > "$FAKE_DIR/env.txt"
 echo "Traceback: page text CANARY-PAGE" >&2
 echo "cashcast-fetch: $svc: finish signing in" >&2
+[ -f "$FAKE_DIR/hang" ] && sleep 60
 sed "s/DAY/$day/g; s/SVC/$svc/g" "$FAKE_DIR/line.json"
 "#,
     )
@@ -249,6 +250,29 @@ fn a_stopped_run_names_the_fix_and_exits_4() {
 }
 
 #[test]
+fn a_script_that_hangs_is_stopped_at_the_limit_with_its_children() {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "td");
+    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    // The fake waits in a child process (`sleep`), as Node waits on Chrome:
+    // the stop must not wait for that child to let go of the pipes.
+    std::fs::write(dir.join("hang"), "").unwrap();
+    set("CASHCAST_FETCH_LIMIT_SECONDS", "1");
+    let start = std::time::Instant::now();
+    let (code, out, _) = run(&[]);
+    let took = start.elapsed();
+    unset("CASHCAST_FETCH_LIMIT_SECONDS");
+    unset("CASHCAST_FETCHER");
+    assert!(took.as_secs() < 15, "took {took:?}");
+    assert_eq!(code, 4, "{out}");
+    assert!(
+        out.contains("- td: stopped") && out.contains("the run took too long and was stopped"),
+        "{out}"
+    );
+    no_canary(&out);
+}
+
+#[test]
 fn a_script_that_breaks_its_contract_counts_as_stopped() {
     let env = Env::new();
     let (_u, dir) = setup(&env, "td");
@@ -416,6 +440,45 @@ fn balances_files_and_the_cross_check() {
     assert_eq!(
         cross_check(&b("8901", "bank", 2_000_000_000), &ledger),
         Err(Refusal::Range)
+    );
+}
+
+#[test]
+fn a_balance_matched_by_another_accounts_digits_is_refused() {
+    // Two accounts of one bank end in the same 4 digits: neither file can
+    // vouch for a page balance, so both are refused, never matched by luck.
+    let env = Env::new();
+    let inbox = env.tmp.join("inbox");
+    std::fs::create_dir_all(&inbox).unwrap();
+    std::fs::write(
+        inbox.join("td-all-accounts-2026-12-06.qfx"),
+        qfx(&[
+            ("STMTRS", "1110005555", "100.00"),
+            ("CCSTMTRS", "4500000000005555", "-25.00"),
+        ]),
+    )
+    .unwrap();
+    let files = vec![(
+        "td-all-accounts-2026-12-06.qfx".to_string(),
+        "qfx".to_string(),
+    )];
+    let ledger = fetch_run::ledger_balances(&inbox, &files);
+    let page = SiteBalance {
+        key: "5555".into(),
+        kind: "bank".into(),
+        amount: 10000,
+    };
+    assert_eq!(
+        cross_check(&page, &ledger),
+        Err(Refusal::NoFile),
+        "{ledger:?}"
+    );
+    // The same on the page side: two page balances with one key are refused.
+    assert!(
+        read_balances(
+            r#"[{"key":"5555","kind":"bank","amount":10000},{"key":"5555","kind":"card","amount":2500}]"#
+        )
+        .is_err()
     );
 }
 
