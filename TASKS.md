@@ -784,34 +784,77 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P2
 
-- [ ] The session results page scopes each claim to its evidence
-  - **ID**: results-page-claim-scope
-  - **Tags**: skill, weekly, monthly, results-page
-  - **Details**: Found 2026-12-06 by the goal judges over 11 rounds (they plateaued at 6, 5 to 7
-    and 8). The page was honest in its limits list, but the top lines read stronger than the
-    evidence: "accounts equal their bank site" used site reads 4 hours older than the last
-    MoneyWiz write; the E*TRADE "equals statement" row named no statement date; the backtest's
-    "month end (cumulative net)" miss was called month-end cash; the spending double-count
-    conclusion cited no backtest sign; "Last day off: none" was easy to read as "all accounts
-    current"; investment values were not re-read after a repricing; plain-word glosses lived
-    only in a closed glossary. Judges also asked for a live re-read of bank balances after the
-    last write (needs the owner's sign-in codes).
-  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`,
-    `commands/cashcast-monthly.md`
-  - **Acceptance**: the skill's results-page rules say: put each check's read time in the top
-    line that uses it; date every statement a row cites; label backtest lines with the
-    backtest's own words; re-read live and MoneyWiz values after the last write, or label the
-    table "before the last write"; add a "data through" column next to "Last day off"; gloss
-    each term on first use in the visible text.
-  - **Hypothesis**: with these rules, the next session's page reaches 8 from all 3 judges in at
-    most 3 rounds, without a late live re-read.
-  - **Measurement**: judge scores per round in the next session's goal retro
-    (`~/.cache/agentbrew/run-goal/<session>.retro.md`)
-  - **Success**: every judge at least 8 (one may sit 1 under) by round 3
-  - **Pivot**: if the evidence judge still sits at 6 for "site reads older than the last
-    write", move the live re-read after the sync in the weekly order instead of adding text
-  - **Anchor**: ISA 500 (2009), audit evidence: the conclusion must not go beyond the evidence
-    it rests on
+- [ ] The weekly re-reads live balances after the last MoneyWiz write
+  - **ID**: results-page-headline-scope
+  - **Tags**: skill, weekly, results-page
+  - **Details**: Found by the goal judges on the 2026-12-06 results page. The top line said 8 accounts equal their bank site, but the site reads were 4 hours older than the last MoneyWiz write, and the verdict read as a pass while Wise and 5 investment accounts were not met.
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
+  - **Acceptance**: the skill orders the live balance read after the last sync or fix write, and the page's top line names the read time and puts any "not met" next to the "yes".
+  - **Hypothesis**: with the read after the last write, no judge flags the headline as older than its evidence.
+  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
+  - **Success**: 0 headline-scope findings in the next session
+  - **Pivot**: if the owner cannot be present after the sync, label the line "read before the last write" instead
+  - **Anchor**: ISA 500 (2009), audit evidence: a conclusion must not go beyond its evidence
+
+- [ ] Every statement a results row cites carries its date
+  - **ID**: results-page-statement-dates
+  - **Tags**: skill, weekly, results-page
+  - **Details**: Found by the goal judges on the 2026-12-06 results page. The E*TRADE row said MoneyWiz cash equals the statement, but named no statement date; the latest statement was 5 weeks old.
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
+  - **Acceptance**: the skill says each row that cites a statement names its closing date and says it is not a live check.
+  - **Hypothesis**: dated statement rows remove the judges' statement-date finding.
+  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
+  - **Success**: 0 statement-date findings
+  - **Pivot**: if statements lack a parsed date, add the closing date to `moneywiz diagnose` output
+  - **Anchor**: ISA 500 (2009): evidence is dated
+
+- [ ] Backtest numbers keep the backtest's own labels
+  - **ID**: results-page-backtest-labels
+  - **Tags**: skill, weekly, results-page
+  - **Details**: Found by the goal judges on the 2026-12-06 results page. The page called the backtest's "Month end (cumulative net)" miss month-end cash. The spending conclusion cited no backtest sign (cause tracked in `forecast-spending-double-count`).
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
+  - **Acceptance**: the skill says to copy each backtest line's label word for word and to cite the line for any direction claim.
+  - **Hypothesis**: word-for-word labels remove the label finding.
+  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
+  - **Success**: 0 backtest-label findings
+  - **Pivot**: if labels stay unclear to readers, rename the backtest output lines in `engine/src/forecast/`
+  - **Anchor**: Hyndman and Athanasopoulos (2021), Forecasting: Principles and Practice, ch. 5: name the accuracy measure
+
+- [ ] Each results figure names the saved file it comes from
+  - **ID**: results-page-figure-sources
+  - **Tags**: skill, weekly, results-page
+  - **Details**: Found by the goal judges on the 2026-12-06 results page. Casa's newest-row date named no file, and judges could not trace some figures (they grepped without thousands commas).
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
+  - **Acceptance**: the skill says each table names its source file in a visible line, and each figure appears in that file in the same form (commas included).
+  - **Hypothesis**: with sources named in the same form, no judge reports an untraceable figure.
+  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
+  - **Success**: 0 untraceable-figure findings
+  - **Pivot**: if figures still fail to trace, generate the page from a script that reads the saved files
+  - **Anchor**: Few (2013), Information Dashboard Design: every figure from a declared source
+
+- [ ] Results page explains terms where they first appear
+  - **ID**: results-page-visible-glosses
+  - **Tags**: skill, weekly, results-page
+  - **Details**: Found by the goal judges on the 2026-12-06 results page. Terms such as "Net cash flow miss", "Trailing-12 median", `edit --fixes` and `fetch plan` were explained only in a closed glossary.
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
+  - **Acceptance**: the skill says to gloss each term in plain words on first use in the visible text, and keep the glossary as a backup.
+  - **Hypothesis**: visible glosses raise the plain-labels line to 8.
+  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
+  - **Success**: 0 plain-label findings
+  - **Pivot**: if pages grow too long, link each term to its glossary entry instead
+  - **Anchor**: Krug (2014), Don't Make Me Think: labels explain themselves
+
+- [ ] The sync summary shows each account's last data day
+  - **ID**: results-page-data-through
+  - **Tags**: skill, weekly, results-page
+  - **Details**: Found by the goal judges on the 2026-12-06 results page. "Last day off: none" for 19 accounts reads as "all current", though some accounts' data ended weeks or months earlier.
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
+  - **Acceptance**: the page's sync table has a "data through" column next to "Last day off".
+  - **Hypothesis**: a data-through column removes the over-read finding.
+  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
+  - **Success**: 0 last-day-off over-read findings
+  - **Pivot**: if the column is noisy, show only accounts with data older than 7 days
+  - **Anchor**: ISA 500 (2009): state what a check covers
 
 - [ ] `cards bills`: one reminder per biller when its plans share one card on file
   - **ID**: bill-cards-one-reminder-per-biller
