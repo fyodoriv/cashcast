@@ -26,6 +26,9 @@ has "$cmd" "Use only the live site balances read today" "commands/cashcast-weekl
 has "$cmd" "Every question and every hand step explains itself" "commands/cashcast-weekly.md"
 has "$cmd" "Results first,
 improvements second" "commands/cashcast-weekly.md"
+has "$cmd" "Learn from
+   forecast vs reality each time" "commands/cashcast-weekly.md"
+has "$cmd" "Every gap is a bug to fix in this session" "commands/cashcast-weekly.md"
 echo "ok /cashcast-weekly lists the owner's 7 results in order"
 
 skill="$(awk '/^## Weekly session/{on=1; next} on && /^## /{exit} on' .claude/skills/cashcast/SKILL.md)"
@@ -41,6 +44,10 @@ grep -qF -- "bin/cashcast sync all\` so the closed checks leave Reminders" <<< "
 grep -qF -- "(Escape)" <<< "$skill" && fail "skill Weekly session closes MoneyWiz windows by keystrokes"
 grep -qF -- "ask, then edit" <<< "$skill" && fail "skill Weekly session asks a question before the results page"
 has "$skill" "After the page is sent: improvements" "skill Weekly session"
+has "$skill" "Learn from forecast vs reality, every session" "skill Weekly session"
+has "$skill" "Every gap is a bug to fix in this session" "skill Weekly session"
+grep -qF -- "ask the owner whether
+   to set" <<< "$skill" && fail "skill Weekly session asks before switching to a lower-miss forecast method"
 echo "ok the skill's Weekly session follows the command and waits for the owner"
 
 grep -qF '/cashcast-weekly' engine/src/tasks/weekly.rs \
@@ -57,6 +64,8 @@ has "$month" '"History gaps since …: none"' "commands/cashcast-monthly.md"
 has "$month" '"Last day off: none" for every' "commands/cashcast-monthly.md"
 has "$month" "equals its live site balance read today" "commands/cashcast-monthly.md"
 has "$month" "two or more accounts stay off" "commands/cashcast-monthly.md"
+has "$month" "Every gap is a bug to fix in this session" "commands/cashcast-monthly.md"
+has "$month" "compare the month's forecast with what happened" "commands/cashcast-monthly.md"
 has "$month" "Put nothing into Reminders or
 Calendar until the owner confirms" "commands/cashcast-monthly.md"
 grep -qF '/cashcast-monthly' engine/src/tasks/weekly.rs \

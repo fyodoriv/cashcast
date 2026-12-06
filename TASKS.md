@@ -20,6 +20,11 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     right opening balances, but the sync checks Wise against the files, not that setting, so
     the next sync would add a correction back. (A first read showed a gap of about a third in
     USD and EUR: an agent error, CAD net-worth values compared with live USD and EUR.)
+    2026-12-06 15:01: fixed in code (PR 70: a site balance dated on or after the file's beats
+    the file's running balance). The 3 live API balances went into `[moneywiz.balances]`;
+    `edit --fixes` set 2 opening balances (verified 15 of 15 changes), and the sync dry run
+    reads "matches the bank" for Wise USD, CAD and EUR at the live amounts. Left: the
+    Success line, equal again next Sunday.
   - **Files**: `engine/src/moneywiz.rs` (balance checks, opening balances), `engine/src/api.rs`
     (Wise balances), `engine/tests/moneywiz.rs`
   - **Acceptance**: a failing synthetic test first: a Wise file whose running balance starts
@@ -67,6 +72,10 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     sets the target at 0 differences. A flat monthly gap points at one expense line the
     workbook leaves out or computes differently (a recent model change not mirrored in the
     workbook formulas).
+    2026-12-06 15:00: after the database import (PR 69, PR 72) the check reads "formulas
+    match ... to the cent" with both the median and the average method, so the gap came from
+    the stale history or the old account names, not from the method. Left: the synthetic
+    regression fixture, so a flat expense gap cannot come back unseen.
   - **Files**: `engine/src/forecast/` (workbook writer, `formula.rs`, `verify.rs`),
     `engine/tests/forecast_model.rs`
   - **Acceptance**: a failing synthetic test first: a fixture whose workbook expenses differ from
@@ -123,7 +132,10 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     (7 of 10 services), and "Not up to date" lists them. A `fetch plan` after the weekly read all
     but PayPal as fresh. 2026-12-06: after `import`, `fetch plan --all` still read TD as stale,
     though the sync's TD QFX files held rows from 2 and 3 days earlier and matched the bank;
-    `fetch plan` seems to date TD by its CSV downloads, which name no account.
+    `fetch plan` seems to date TD by its CSV downloads, which name no account. Cause found
+    the same day: TD's QFX names no bank, and the download was saved as `td-overview-….qfx`;
+    a name that starts with a service id now counts for it (branch
+    `fix/fetch-plan-service-named-files`).
   - **Files**: `engine/src/core/cli.rs` (weekly steps), `tests/e2e/us-35-weekly.sh`
   - **Acceptance**: a failing e2e first: a fresh export in the inbox, not yet imported; `weekly`
     does not list it under "Not up to date".
@@ -240,6 +252,19 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     23.2 % to 23.7 %; 9 origins instead of 10. A "damped trend average" method was dropped by
     its pivot (49.2 %, above 47.3 %). Next: refresh the MoneyWiz CSV export (or read the live
     database) so the newest months are in the history.
+    2026-12-06: PR 69 and PR 72 make `import` read the MoneyWiz database when its CSV is
+    stale (history now Jan 2025 to Nov 2026, rows to 2026-12-05). The owner had renamed 3
+    bank and 3 card accounts in MoneyWiz; `[accounts]` and `[balances]` now use the new
+    names, and 3 dated download accounts MoneyWiz already holds are `excluded`. Backtest on
+    that history (11 origins): net cash flow WAPE trailing-12 average 207.4 %, median 54.7 %,
+    flat baseline 54.7 %, same month last year 56.7 %; month end 222.9 % (average) against
+    32.8 % (median). `[forecast] method` is now the median (owner rule 2026-12-06: learn from
+    the backtest each session). Spending over the last 12 months still averages about 2.8
+    times the baseline, and the average method's spending line misses by 115 % (median
+    48 %): the biggest category biases are People and Financial, which one-time payments
+    drive. Next: list the 12 largest People and Financial rows by month with `totals`-style
+    aggregates and decide per group (skip, one-time, or a transfer to an investment account
+    that should be `excluded`).
   - **Files**: `engine/src/summarize.rs` (classes, roles), `engine/src/forecast/model.rs`
     (opening cash), `engine/tests/classes.rs`, `engine/tests/forecast_model.rs`
   - **Acceptance**: a failing synthetic test first (a bank export that repeats MoneyWiz rows
@@ -701,6 +726,32 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     unofficial GraphQL route the owner approved on 2026-12-06
   - **Anchor**: Saltzer and Schroeder 1975, "least privilege"; `docs/decisions/0018-scripted-downloads.md`
 
+- [ ] Every inbox file is read, or named as a known gap with its cause
+  - **ID**: inbox-files-not-read
+  - **Tags**: import, pdf, bug
+  - **Details**: Found 2026-12-06 by the weekly. `import` leaves 8 files "NOT READ": 4 Scotia
+    Visa statement PDFs (statement periods ending 2025-03-26, 2025-12-26 and 2026-11-26 twice)
+    with "the balances do not add up", and 4 CSVs with no header row (3 Casa exports, one
+    Wealthsimple card statement CSV). `moneywiz coverage` still reads 100 %, so other
+    downloads hold those rows, but an unread file is a silent gap. `bin/cashcast columns`
+    for the 2026-11-26 PDF hints: "the sum matches with: balances on lines 29 and 21, rows
+    from line 57 on left out; balances on lines 29 and 21, the amount on line 35 added".
+    Lines 61 and 62 sit in the REF.# column with a "$9.9 -" amount and are not read as rows.
+  - **Files**: `engine/src/pdf.rs` (Scotia card summary, rows), `engine/src/export.rs` (header
+    detection), `engine/tests/pdf_statements.rs`
+  - **Acceptance**: a failing synthetic test first for the Scotia layout (a statement whose
+    balances add up only with the line-35 style amount); then `import` on the owner's data
+    lists 0 Scotia PDFs as NOT READ, and each CSV left is either read or listed under
+    `[moneywiz.not_tracked]` with its cause.
+  - **Hypothesis**: the reader misses one kind of statement line (a credit or an installment
+    row printed in the summary box); reading it makes all 4 PDFs add up.
+  - **Measurement**: `bin/cashcast import` ("NOT READ" count) and
+    `cargo test --manifest-path engine/Cargo.toml --test pdf_statements`
+  - **Success**: 0 Scotia PDFs NOT READ; the 4 CSVs read or named
+  - **Pivot**: if the 4 PDFs fail for different reasons, fix the one with the most rows first
+    and file the rest apart
+  - **Anchor**: ISA 500 (2009), audit evidence: completeness of the population read
+
 ## P2
 
 - [ ] Scripted downloads: harder hazard tests (headings renamed, passkey finished, fetch consent expiry)
@@ -725,6 +776,78 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if a heading rename cannot be told apart from a real redesign, assert only that
     nothing is saved.
   - **Anchor**: Nygard, "Release It!" (fail fast); `docs/decisions/0018-scripted-downloads.md`
+
+- [ ] The weekly re-reads live balances after the last MoneyWiz write
+  - **ID**: results-page-headline-scope
+  - **Tags**: skill, weekly, results-page
+  - **Details**: Found by the goal judges on the 2026-12-06 results page. The top line said 8 accounts equal their bank site, but the site reads were 4 hours older than the last MoneyWiz write, and the verdict read as a pass while Wise and 5 investment accounts were not met.
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
+  - **Acceptance**: the skill orders the live balance read after the last sync or fix write, and the page's top line names the read time and puts any "not met" next to the "yes".
+  - **Hypothesis**: with the read after the last write, no judge flags the headline as older than its evidence.
+  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
+  - **Success**: 0 headline-scope findings in the next session
+  - **Pivot**: if the owner cannot be present after the sync, label the line "read before the last write" instead
+  - **Anchor**: ISA 500 (2009), audit evidence: a conclusion must not go beyond its evidence
+
+- [ ] Every statement a results row cites carries its date
+  - **ID**: results-page-statement-dates
+  - **Tags**: skill, weekly, results-page
+  - **Details**: Found by the goal judges on the 2026-12-06 results page. The E*TRADE row said MoneyWiz cash equals the statement, but named no statement date; the latest statement was 5 weeks old.
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
+  - **Acceptance**: the skill says each row that cites a statement names its closing date and says it is not a live check.
+  - **Hypothesis**: dated statement rows remove the judges' statement-date finding.
+  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
+  - **Success**: 0 statement-date findings
+  - **Pivot**: if statements lack a parsed date, add the closing date to `moneywiz diagnose` output
+  - **Anchor**: ISA 500 (2009): evidence is dated
+
+- [ ] Backtest numbers keep the backtest's own labels
+  - **ID**: results-page-backtest-labels
+  - **Tags**: skill, weekly, results-page
+  - **Details**: Found by the goal judges on the 2026-12-06 results page. The page called the backtest's "Month end (cumulative net)" miss month-end cash. The spending conclusion cited no backtest sign (cause tracked in `forecast-spending-double-count`).
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
+  - **Acceptance**: the skill says to copy each backtest line's label word for word and to cite the line for any direction claim.
+  - **Hypothesis**: word-for-word labels remove the label finding.
+  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
+  - **Success**: 0 backtest-label findings
+  - **Pivot**: if labels stay unclear to readers, rename the backtest output lines in `engine/src/forecast/`
+  - **Anchor**: Hyndman and Athanasopoulos (2021), Forecasting: Principles and Practice, ch. 5: name the accuracy measure
+
+- [ ] Each results figure names the saved file it comes from
+  - **ID**: results-page-figure-sources
+  - **Tags**: skill, weekly, results-page
+  - **Details**: Found by the goal judges on the 2026-12-06 results page. Casa's newest-row date named no file, and judges could not trace some figures (they grepped without thousands commas).
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
+  - **Acceptance**: the skill says each table names its source file in a visible line, and each figure appears in that file in the same form (commas included).
+  - **Hypothesis**: with sources named in the same form, no judge reports an untraceable figure.
+  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
+  - **Success**: 0 untraceable-figure findings
+  - **Pivot**: if figures still fail to trace, generate the page from a script that reads the saved files
+  - **Anchor**: Few (2013), Information Dashboard Design: every figure from a declared source
+
+- [ ] Results page explains terms where they first appear
+  - **ID**: results-page-visible-glosses
+  - **Tags**: skill, weekly, results-page
+  - **Details**: Found by the goal judges on the 2026-12-06 results page. Terms such as "Net cash flow miss", "Trailing-12 median", `edit --fixes` and `fetch plan` were explained only in a closed glossary.
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
+  - **Acceptance**: the skill says to gloss each term in plain words on first use in the visible text, and keep the glossary as a backup.
+  - **Hypothesis**: visible glosses raise the plain-labels line to 8.
+  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
+  - **Success**: 0 plain-label findings
+  - **Pivot**: if pages grow too long, link each term to its glossary entry instead
+  - **Anchor**: Krug (2014), Don't Make Me Think: labels explain themselves
+
+- [ ] The sync summary shows each account's last data day
+  - **ID**: results-page-data-through
+  - **Tags**: skill, weekly, results-page
+  - **Details**: Found by the goal judges on the 2026-12-06 results page. "Last day off: none" for 19 accounts reads as "all current", though some accounts' data ended weeks or months earlier.
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
+  - **Acceptance**: the page's sync table has a "data through" column next to "Last day off".
+  - **Hypothesis**: a data-through column removes the over-read finding.
+  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
+  - **Success**: 0 last-day-off over-read findings
+  - **Pivot**: if the column is noisy, show only accounts with data older than 7 days
+  - **Anchor**: ISA 500 (2009): state what a check covers
 
 - [ ] `cards bills`: one reminder per biller when its plans share one card on file
   - **ID**: bill-cards-one-reminder-per-biller

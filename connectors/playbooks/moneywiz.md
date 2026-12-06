@@ -123,7 +123,7 @@ Run once a week: `bin/cashcast moneywiz weekly`. It does the same as `moneywiz s
 1. Open MoneyWiz, click the Bank (Accounts) icon, and choose **File > Export**.
 2. Select all accounts and the date range. Pick **CSV**, and keep the default date format and encoding.
 3. Keep the app language in English, so the headers are in English.
-4. Save it into `private/users/<you>/inbox/`. With a MoneyWiz CSV in the inbox, `import` does not read the database as well, until the database holds newer rows for the CSV's accounts: then `import` reads those accounts from the database and leaves the CSV out.
+4. Save it into `private/users/<you>/inbox/`. With a MoneyWiz CSV in the inbox, `import` does not read the database as well, until the database holds newer rows for the CSV's accounts: then `import` reads those accounts, and every account the forecast's `[accounts]` names (not excluded), from the database and leaves the CSV out. After you rename an account in MoneyWiz, rename it in `[accounts]` and `[balances]` too.
 5. Verify: the save dialog shows a `.csv` file name.
 
 ### export-report-csv
@@ -326,7 +326,7 @@ Some exports carry no balance (investment cash, Sun Life, a savings account type
 "MoneyWiz account name" = "AMOUNT@YYYY-MM-DD"
 ```
 
-The sync then checks that account against it, and `moneywiz edit --fixes` sets its opening balance so MoneyWiz ends on that amount on that day.
+The sync then checks that account against it, and `moneywiz edit --fixes` sets its opening balance so MoneyWiz ends on that amount on that day. A site balance also beats an export's own running balance when its day is the same or later: use it when a file starts too high and the live site shows a different balance (Wise, 2026-12-06; test `a_newer_site_balance_beats_the_file_running_balance`). An older site balance loses to the file.
 
 ### investment-rows
 

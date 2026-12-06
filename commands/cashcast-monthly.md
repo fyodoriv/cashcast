@@ -35,5 +35,9 @@ and every money move (cashcast never moves money).
    owner, then ask which next actions to take. Each update rewrites the whole page from the top,
    with no appended rounds and no fact twice (owner rule, 2026-11-30).
 
+Every gap is a bug to fix in this session, and the forecast learns from the month just closed
+(owner rule, 2026-12-06): follow the weekly's "Every gap is a bug" and result 5, and on the page
+compare the month's forecast with what happened (income, spending, month-end cash).
+
 Results first, improvements second (owner rule, 2026-11-22). Put nothing into Reminders or
 Calendar until the owner confirms the direction; then run `bin/cashcast sync all`.

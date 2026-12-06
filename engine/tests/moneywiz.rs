@@ -463,6 +463,41 @@ fn a_stale_moneywiz_csv_gives_way_to_the_database() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// The owner renamed accounts in MoneyWiz after the CSV export: the CSV's
+/// old names match nothing in the database, so the forecast lost its bank
+/// accounts (2026-12-06). An account named in the forecast's `[accounts]`
+/// (not excluded) is read from the database too.
+#[test]
+fn a_stale_csv_keeps_the_forecast_accounts_named_in_the_config() {
+    let (home, db, _) = setup("stale-csv-renamed");
+    std::fs::write(
+        home.join("inbox").join("moneywiz-export.csv"),
+        "sep=,\n\"Name\",\"Current balance\",\"Account\",\"Transfers\",\"Description\",\"Payee\",\"Category\",\"Date\",\"Time\",\"Memo\",\"Amount\",\"Currency\",\"Check #\",\"Tags\"\n\
+\"\",\"\",\"Old Name CANARYCSV4\",\"\",\"STALE ROW CANARYCSV5\",\"\",\"\",\"2026-08-20\",\"09:00\",\"\",\"-5.00\",\"CAD\",\"\",\"\"\n",
+    )
+    .unwrap();
+    let cfg = config::parse(&format!(
+        "[accounts]\n\"Chequing\" = \"cash\"\n\"Visa\" = \"excluded\"\n{}",
+        CONFIG.replace("DB", &db.display().to_string())
+    ))
+    .unwrap();
+    let all = inbox::load_dir(&home.join("inbox"), &cfg).unwrap();
+    let file = all
+        .files
+        .iter()
+        .position(|f| f.format == "MoneyWiz database")
+        .expect("the database replaces the stale CSV");
+    let mut names: Vec<&str> = all
+        .txns
+        .iter()
+        .filter(|t| t.file == file)
+        .map(|t| t.account.as_str())
+        .collect();
+    names.dedup();
+    assert_eq!(names, ["Chequing"], "Visa is excluded, Cash is not named");
+    let _ = std::fs::remove_dir_all(home);
+}
+
 #[test]
 fn a_cash_account_follows_an_export_only_when_named_in_the_config() {
     let (home, db, cfg) = setup("cash-name");
@@ -3669,6 +3704,37 @@ fn an_older_bank_balance_still_corrects_a_wrong_start() {
         balance[0].url.contains("2026-09-01"),
         "the day before the period"
     );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// A balance read on the site (`[moneywiz.balances]`) on or after the day a
+/// file's running balance gives is better evidence than the file: a file
+/// that starts too high made `edit --fixes` move MoneyWiz off the live Wise
+/// balance (2026-12-06). An older site balance still loses to the file.
+#[test]
+fn a_newer_site_balance_beats_the_file_running_balance() {
+    let (home, db, _) = setup("site-beats-file");
+    let store = moneywiz::open(&db).unwrap();
+    let bank = |set: &str| {
+        let cfg = config::parse(&format!(
+            "{}[moneywiz.balances]\n\"Chequing\" = \"{set}\"\n",
+            CONFIG.replace("DB", &db.display().to_string())
+        ))
+        .unwrap();
+        let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+        let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+        let ap = plan
+            .accounts
+            .iter()
+            .find(|a| a.export_account == "Chequing")
+            .unwrap();
+        let b = ap.bank_balance.clone().unwrap();
+        (b.cents, b.source)
+    };
+    // The file says 2575.00 on 2026-09-30; the site said 2500.00 a day later.
+    assert_eq!(bank("2500.00@2026-10-01"), (250_000, "read on the site"));
+    // A site balance from before the file's day loses to the file.
+    assert_eq!(bank("2500.00@2026-09-01").0, 257_500);
     let _ = std::fs::remove_dir_all(home);
 }
 
