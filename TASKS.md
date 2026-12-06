@@ -7,6 +7,31 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] Each Wise balance in MoneyWiz equals Wise's live API balance
+  - **ID**: wise-live-balance-gap
+  - **Tags**: moneywiz, wise, sync, bug
+  - **Details**: Found 2026-12-06 by the weekly. `moneywiz diagnose` shows Wise USD, CAD and EUR
+    equal to the downloaded statement files every day, but `api balances wise` shows a lower
+    live balance in all three (USD by about a third, EUR by about a third, CAD by cents). On
+    2026-11-29 the USD file balance still matched the bank. The statement files' newest row is
+    2026-12-01. Leading guess, not checked: card holds or pending transfers after 2026-12-01
+    that the statement API leaves out until they settle. Other guess: a row in the files since
+    2026-11-05 that Wise reversed or never completed. The sync has no check against the live
+    API balance, so the weekly read "match".
+  - **Files**: `engine/src/api.rs` (Wise statements and balances), `engine/src/moneywiz.rs`
+    (balance checks), `engine/tests/moneywiz.rs`
+  - **Acceptance**: `moneywiz diagnose` compares each Wise account with `api balances wise` and
+    names a difference; a synthetic test with a pending hold shows the gap with its cause.
+  - **Hypothesis**: the gap is pending activity; after it settles, `api download wise` and
+    `moneywiz sync` bring all three Wise accounts to the live balance.
+  - **Measurement**: `bin/cashcast api balances wise` and `bin/cashcast moneywiz diagnose`
+    (net worth table, Wise rows), on 2026-12-13
+  - **Success**: all 3 Wise accounts within 0.01 of the live API balance
+  - **Pivot**: if any gap is unchanged after 7 days, the cause is not pending activity; list the
+    file rows since 2026-11-05 through `moneywiz sync --dry-run` and find the row Wise does not show
+  - **Anchor**: ISA 505 (2009), external confirmations: confirm a balance with the holder, not
+    only with records derived from it
+
 - [ ] The forecast workbook's formulas agree with the model again
   - **ID**: forecast-workbook-formula-check
   - **Tags**: forecast, bug, workbook
