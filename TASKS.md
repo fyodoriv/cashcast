@@ -10,25 +10,29 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 - [ ] Each Wise balance in MoneyWiz equals Wise's live API balance
   - **ID**: wise-live-balance-gap
   - **Tags**: moneywiz, wise, sync, bug
-  - **Details**: Found 2026-12-06 by the weekly. After the sync, MoneyWiz equals the Wise
-    statement files in each account's own currency (`moneywiz sync --dry-run` "Balance check").
-    `api balances wise` shows EUR equal, and USD and CAD slightly lower live (USD by tens of
-    dollars, CAD by cents). The files' newest row is 2026-12-01, so the likely cause is Wise
-    activity after that day. An earlier read showed a gap of about a third in USD and EUR: that
-    was an agent error, comparing the CAD net-worth values in `diagnose` with live USD and EUR.
-    The sync has no check against the live API balance, so the weekly read "match".
-  - **Files**: `engine/src/api.rs` (Wise statements and balances), `engine/src/moneywiz.rs`
-    (balance checks), `engine/tests/moneywiz.rs`
-  - **Acceptance**: `moneywiz diagnose` compares each Wise account with `api balances wise` in
-    the account's own currency and names a difference; a synthetic test with a row after the
-    newest file day shows the gap with that cause.
-  - **Hypothesis**: the gap is activity after 2026-12-01; after the next `api download wise` and
-    `moneywiz sync`, USD and CAD equal the live balance.
+  - **Details**: Found 2026-12-06 by the weekly. At 11:01 the sync showed MoneyWiz Wise USD and
+    CAD equal to `api balances wise` to the cent, while the statement files' running balance was
+    higher. The 13:05 `edit --fixes` then deleted one start row in each account (USD 2023-10-01,
+    CAD 2023-11-22) and set 2 opening balances, so MoneyWiz equaled the files and moved off the
+    live balance. The offset equals each account's lowest-ever MoneyWiz balance in `diagnose`,
+    so the real balance was likely 0.00 on that day and the files start too high. EUR is equal.
+    Setting the live value in `[moneywiz.balances]` makes `edit --fixes --dry-run` plan the 2
+    right opening balances, but the sync checks Wise against the files, not that setting, so
+    the next sync would add a correction back. (A first read showed a gap of about a third in
+    USD and EUR: an agent error, CAD net-worth values compared with live USD and EUR.)
+  - **Files**: `engine/src/moneywiz.rs` (balance checks, opening balances), `engine/src/api.rs`
+    (Wise balances), `engine/tests/moneywiz.rs`
+  - **Acceptance**: a failing synthetic test first: a Wise file whose running balance starts
+    too high plus a `[moneywiz.balances]` value; the sync and `edit --fixes` keep MoneyWiz at the
+    set value and add no correction toward the file.
+  - **Hypothesis**: with a set balance taking priority over a file's running balance, MoneyWiz
+    Wise USD and CAD equal the live API balance and stay equal across two syncs.
   - **Measurement**: `bin/cashcast api balances wise` against the "Balance check" column of
-    `bin/cashcast moneywiz sync --dry-run`, after the 2026-12-13 download
-  - **Success**: all 3 Wise accounts within 0.01 of the live API balance, in account currency
-  - **Pivot**: if USD or CAD still differ after a download that holds rows past 2026-12-01, list
-    the file rows since 2026-11-05 and find the row Wise does not show
+    `bin/cashcast moneywiz sync --dry-run`, after `edit --fixes` and again a week later
+  - **Success**: all 3 Wise accounts within 0.01 of the live API balance, in account currency,
+    on two Sundays in a row
+  - **Pivot**: if Wise's own balance on the low day was not 0.00, the files miss a row instead:
+    list the rows around that day and find it
   - **Anchor**: ISA 505 (2009), external confirmations: confirm a balance with the holder, not
     only with records derived from it
 
