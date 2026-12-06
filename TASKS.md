@@ -784,6 +784,35 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P2
 
+- [ ] The session results page scopes each claim to its evidence
+  - **ID**: results-page-claim-scope
+  - **Tags**: skill, weekly, monthly, results-page
+  - **Details**: Found 2026-12-06 by the goal judges over 11 rounds (they plateaued at 6, 5 to 7
+    and 8). The page was honest in its limits list, but the top lines read stronger than the
+    evidence: "accounts equal their bank site" used site reads 4 hours older than the last
+    MoneyWiz write; the E*TRADE "equals statement" row named no statement date; the backtest's
+    "month end (cumulative net)" miss was called month-end cash; the spending double-count
+    conclusion cited no backtest sign; "Last day off: none" was easy to read as "all accounts
+    current"; investment values were not re-read after a repricing; plain-word glosses lived
+    only in a closed glossary. Judges also asked for a live re-read of bank balances after the
+    last write (needs the owner's sign-in codes).
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`,
+    `commands/cashcast-monthly.md`
+  - **Acceptance**: the skill's results-page rules say: put each check's read time in the top
+    line that uses it; date every statement a row cites; label backtest lines with the
+    backtest's own words; re-read live and MoneyWiz values after the last write, or label the
+    table "before the last write"; add a "data through" column next to "Last day off"; gloss
+    each term on first use in the visible text.
+  - **Hypothesis**: with these rules, the next session's page reaches 8 from all 3 judges in at
+    most 3 rounds, without a late live re-read.
+  - **Measurement**: judge scores per round in the next session's goal retro
+    (`~/.cache/agentbrew/run-goal/<session>.retro.md`)
+  - **Success**: every judge at least 8 (one may sit 1 under) by round 3
+  - **Pivot**: if the evidence judge still sits at 6 for "site reads older than the last
+    write", move the live re-read after the sync in the weekly order instead of adding text
+  - **Anchor**: ISA 500 (2009), audit evidence: the conclusion must not go beyond the evidence
+    it rests on
+
 - [ ] `cards bills`: one reminder per biller when its plans share one card on file
   - **ID**: bill-cards-one-reminder-per-biller
   - **Tags**: cards, reminders
