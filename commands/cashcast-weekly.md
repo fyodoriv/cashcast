@@ -25,7 +25,10 @@ The owner expects exactly these 7 results, in this order:
    Use only the live site balances read today, never a download's balance.
 4. **Charges on the wrong card**: `bin/cashcast cards missed` (totals per card and category, never one
    charge), plus the 30-day view (`--since`), so the owner learns which card to use.
-5. **Forecast and what to do next**: `forecast` and `backtest`, suggestions and pivots. Put nothing
+5. **Forecast and what to do next**: `forecast` and `backtest`, suggestions and pivots. Learn from
+   forecast vs reality each time: read the `backtest` miss per method and per group, set
+   `[forecast] method` in `cashcast.toml` to the method with the lowest miss, rerun `forecast`, and
+   name the biggest misses on the page with what will make them smaller. Put nothing
    into Reminders or Calendar until the owner confirms the direction: `weekly` without `--sync` only
    reads the task sync. After the owner's yes, run `bin/cashcast sync all`.
 6. **Verdict: can this weekly replace typing into MoneyWiz, except cash?** Answer yes or no with
@@ -43,3 +46,10 @@ do it.
 Closing a data gap (a download, a sync, an edit) is part of the results. Only after the owner has
 the page: work on improvements (code and logic fixes, PRs, new tasks). Results first,
 improvements second (owner rule, 2026-11-22).
+
+Every gap is a bug to fix in this session (owner rule, 2026-12-06): an account off its live
+balance, a stale download, a forecast that disagrees with its workbook, a check that reads
+"unknown". After the page, fix each one as soon as possible: data gaps by a fresh download and
+sync, code gaps by a failing test, the fix and a merged PR, then rerun the step and rewrite the
+page. File a `TASKS.md` task only for a gap that needs the owner, and say which step waits on
+them.
