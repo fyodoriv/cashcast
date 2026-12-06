@@ -10,25 +10,25 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 - [ ] Each Wise balance in MoneyWiz equals Wise's live API balance
   - **ID**: wise-live-balance-gap
   - **Tags**: moneywiz, wise, sync, bug
-  - **Details**: Found 2026-12-06 by the weekly. `moneywiz diagnose` shows Wise USD, CAD and EUR
-    equal to the downloaded statement files every day, but `api balances wise` shows a lower
-    live balance in all three (USD by about a third, EUR by about a third, CAD by cents). On
-    2026-11-29 the USD file balance still matched the bank. The statement files' newest row is
-    2026-12-01. Leading guess, not checked: card holds or pending transfers after 2026-12-01
-    that the statement API leaves out until they settle. Other guess: a row in the files since
-    2026-11-05 that Wise reversed or never completed. The sync has no check against the live
-    API balance, so the weekly read "match".
+  - **Details**: Found 2026-12-06 by the weekly. After the sync, MoneyWiz equals the Wise
+    statement files in each account's own currency (`moneywiz sync --dry-run` "Balance check").
+    `api balances wise` shows EUR equal, and USD and CAD slightly lower live (USD by tens of
+    dollars, CAD by cents). The files' newest row is 2026-12-01, so the likely cause is Wise
+    activity after that day. An earlier read showed a gap of about a third in USD and EUR: that
+    was an agent error, comparing the CAD net-worth values in `diagnose` with live USD and EUR.
+    The sync has no check against the live API balance, so the weekly read "match".
   - **Files**: `engine/src/api.rs` (Wise statements and balances), `engine/src/moneywiz.rs`
     (balance checks), `engine/tests/moneywiz.rs`
-  - **Acceptance**: `moneywiz diagnose` compares each Wise account with `api balances wise` and
-    names a difference; a synthetic test with a pending hold shows the gap with its cause.
-  - **Hypothesis**: the gap is pending activity; after it settles, `api download wise` and
-    `moneywiz sync` bring all three Wise accounts to the live balance.
-  - **Measurement**: `bin/cashcast api balances wise` and `bin/cashcast moneywiz diagnose`
-    (net worth table, Wise rows), on 2026-12-13
-  - **Success**: all 3 Wise accounts within 0.01 of the live API balance
-  - **Pivot**: if any gap is unchanged after 7 days, the cause is not pending activity; list the
-    file rows since 2026-11-05 through `moneywiz sync --dry-run` and find the row Wise does not show
+  - **Acceptance**: `moneywiz diagnose` compares each Wise account with `api balances wise` in
+    the account's own currency and names a difference; a synthetic test with a row after the
+    newest file day shows the gap with that cause.
+  - **Hypothesis**: the gap is activity after 2026-12-01; after the next `api download wise` and
+    `moneywiz sync`, USD and CAD equal the live balance.
+  - **Measurement**: `bin/cashcast api balances wise` against the "Balance check" column of
+    `bin/cashcast moneywiz sync --dry-run`, after the 2026-12-13 download
+  - **Success**: all 3 Wise accounts within 0.01 of the live API balance, in account currency
+  - **Pivot**: if USD or CAD still differ after a download that holds rows past 2026-12-01, list
+    the file rows since 2026-11-05 and find the row Wise does not show
   - **Anchor**: ISA 505 (2009), external confirmations: confirm a balance with the holder, not
     only with records derived from it
 
@@ -39,8 +39,8 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     broker files, and net worth equal to the files, but never against the value the broker's
     site shows. Read by hand that day: 4 Wealthsimple accounts differed from MoneyWiz by small
     amounts (price timing, not checked), Sun Life by more (2 funds priced at their last trade),
-    and the E*TRADE stock plan did not reconcile at all (MoneyWiz cash below zero, the site's
-    account value well above zero).
+    and the E*TRADE stock plan is unexplained (MoneyWiz cash equals the statement, but its CAD
+    net-worth value is below zero while the site's account value is well above zero).
   - **Files**: `engine/src/moneywiz_invest.rs`, `engine/src/core/cli.rs` (`weekly --balance`),
     `engine/tests/moneywiz.rs`
   - **Acceptance**: `weekly --balance ID=AMOUNT` for an investment account prints MoneyWiz
