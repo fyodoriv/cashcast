@@ -82,7 +82,11 @@ test("leak test: no canary outside the inbox and balance files", { concurrency: 
         noCanary("stderr", out.stderr);
         const bal = await readFile(join(out.work, "balances.json"), "utf8");
         noCanary("balances", bal);
-        for (const b of JSON.parse(bal)) assert.deepEqual(Object.keys(b).sort(), ["amount", "key", "kind"]);
+        for (const b of JSON.parse(bal)) {
+          assert.deepEqual(Object.keys(b).sort(), ["amount", "key", "kind"]);
+          // Account digits stay in the balance file, never on the way out.
+          if (/^\d{4}$/.test(b.key)) assert.ok(!(out.stdout + out.stderr).includes(b.key), `${svc}: account digits printed`);
+        }
         // The canaries did travel: they are in the downloaded files only.
         const inbox = await readdir(join(out.work, "inbox"));
         assert.equal(inbox.length, r.files.length);

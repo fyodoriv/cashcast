@@ -122,12 +122,14 @@ fn a_checked_balance_reaches_transfers_and_a_wrong_one_does_not() {
     let (code, out, err) = run(&["td"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("- td: done. 1 file (qfx) in the inbox; 2 of 3 bank and card balances match the download."), "{out}");
+    // A refused balance is named by its profile id, never by account digits.
     assert!(
         out.contains(
-            "account …5555: not used (no download from this run holds its closing balance)"
+            "  - an account not linked to a profile: not used (no download from this run holds its closing balance)"
         ),
         "{out}"
     );
+    assert!(!out.contains("5555") && !err.contains("5555"), "{out}{err}");
     no_canary(&out);
     no_canary(&err);
     // Only the script's own fixed lines pass through, never a stack trace.

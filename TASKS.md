@@ -703,6 +703,29 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P2
 
+- [ ] Scripted downloads: harder hazard tests (headings renamed, passkey finished, fetch consent expiry)
+  - **ID**: scripted-downloads-hazard-depth
+  - **Tags**: fetch, playwright, tests
+  - **Details**: Goal judges (2026-12-06) noted three gaps. `renamed()` in
+    `fetchers/test/site-hazards.test.ts` renames only links and buttons, not the headings,
+    labels and table names every `signedIn` and `see` landmark uses. No fixture has the person
+    finish a passkey during the wait (only the timeout is tested). `actions:site-fetch` expiry
+    rides on the shared consent tests, with no `fetch run` test after expiry.
+  - **Files**: `fetchers/test/site-hazards.test.ts`, `fetchers/test/helpers.ts`,
+    `engine/tests/fetch_run.rs`
+  - **Acceptance**: per site, a renamed-landmark run stops with `drift` and saves nothing; a
+    passkey finished mid-wait resumes to "ok"; `fetch run` with an expired grant exits non-zero
+    naming `consent grant actions:site-fetch`.
+  - **Hypothesis**: the new tests catch at least one site whose landmark change today goes
+    unnoticed until a real run.
+  - **Measurement**: `cd fetchers && pnpm test` and
+    `cargo test --manifest-path engine/Cargo.toml --test fetch_run`; count of new failures found
+    before the fix.
+  - **Success**: 8 sites × 2 new cases pass, plus 1 expiry test, with every fix red first.
+  - **Pivot**: if a heading rename cannot be told apart from a real redesign, assert only that
+    nothing is saved.
+  - **Anchor**: Nygard, "Release It!" (fail fast); `docs/decisions/0018-scripted-downloads.md`
+
 - [ ] `cards bills`: one reminder per biller when its plans share one card on file
   - **ID**: bill-cards-one-reminder-per-biller
   - **Tags**: cards, reminders

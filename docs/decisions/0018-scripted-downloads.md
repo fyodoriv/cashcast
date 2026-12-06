@@ -67,6 +67,12 @@ Options:
   selectors from its `fetch shape` output.
 - The tests start Chrome, which an agent sandbox blocks: run
   `cd fetchers && pnpm test` (or `scripts/check.sh`) outside it.
+- Each service's browser profile keeps that bank's signed-in session on
+  disk (owner-only folder). Anyone using your Mac account could reuse it
+  until the bank ends the session. Sign out in the window, or delete the
+  service's folder, to end it.
+- `fetch run` names a refused balance by its profile id, never by account
+  digits; the digits stay in the balance file the engine reads and deletes.
 - Running a script in a bank's site may be against its terms; the owner
   accepts this per bank by turning it on (2026-12-06).
 - When open-banking read access arrives, a bank moves to an API behind the

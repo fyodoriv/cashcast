@@ -363,7 +363,9 @@ pub struct Outcome {
     pub files: Vec<(String, String)>,
     pub verified: usize,
     pub unmapped: usize,
-    pub refused: Vec<(String, Refusal)>,
+    /// The profile id of each refused balance (None when not linked);
+    /// never its account digits, which stay off agent output.
+    pub refused: Vec<(Option<String>, Refusal)>,
     pub totals: usize,
 }
 
@@ -651,7 +653,7 @@ fn settle(
                     out.verified += 1;
                     keep.push((b.key.clone(), b.kind.clone(), cents, profile));
                 }
-                Err(r) => out.refused.push((b.key.clone(), r)),
+                Err(r) => out.refused.push((cfg.accounts.get(&b.key).cloned(), r)),
             },
             "crypto" => crypto.push(format!(
                 "{}={}.{:08}",
@@ -753,14 +755,18 @@ pub fn render(outcomes: &[Outcome]) -> String {
                 ));
             }
             s.push_str(".\n");
-            for (key, r) in &o.refused {
+            for (profile, r) in &o.refused {
                 let why = match r {
                     Refusal::NoFile => "no download from this run holds its closing balance",
                     Refusal::Mismatch => "the page and the download disagree",
                     Refusal::Range => "the number is not believable",
                 };
+                let name = match profile {
+                    Some(id) => format!("account {id}"),
+                    None => "an account not linked to a profile".to_string(),
+                };
                 s.push_str(&format!(
-                    "  - account …{key}: not used ({why}). The transfer plan needs it typed: `--balance ID=AMOUNT`.\n"
+                    "  - {name}: not used ({why}). The transfer plan needs it typed: `--balance ID=AMOUNT`.\n"
                 ));
             }
             if o.unmapped > 0 {
