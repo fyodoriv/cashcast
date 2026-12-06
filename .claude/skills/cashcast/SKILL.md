@@ -167,17 +167,23 @@ consent grant and the money moves stay with the owner.
    When a sync line says Calendar or Reminders "is not responding", run
    `killall Calendar` (or `Reminders`), `open -g -a Calendar`, wait 10 s, and
    run `bin/cashcast sync all` once more (task `sync-restart-hung-app`).
-4b. Learn: `bin/cashcast backtest`. While task `forecast-spending-double-count`
+4b. Learn from forecast vs reality, every session (owner rule, 2026-12-06):
+   `bin/cashcast backtest`. While task `forecast-spending-double-count`
    is open in `TASKS.md`, call the forecast unreliable and do not trust its
    "no new money" verdict. When the miss grew since last week, name its cause
-   on the results page and add the `TASKS.md` task in step 6. When the import
-   report's months end before last month, the history export is stale: say so
-   and ask the owner to export a fresh MoneyWiz net-worth CSV. When "Net cash
-   flow WAPE by method" lists a lower method than "(now)", ask the owner whether
-   to set `[forecast] method` to it (a settings change: explain both methods).
-   Compare the month-end line too: a method that lowers the monthly miss but
-   raises the month-end miss is not better; say so instead of switching. To
-   explain a large miss, name the top line in "if one line were exact".
+   on the results page and fix it (see "Every gap is a bug" in step 6). When
+   the import report's months end before last month, the history is stale:
+   `import` reads the MoneyWiz database once it is newer than a MoneyWiz CSV in
+   the inbox, so a stale history is a bug, not an owner step. When "Net cash
+   flow WAPE by method" lists a lower method than "(now)", set
+   `[forecast] method` in the user's `cashcast.toml` to it, rerun
+   `bin/cashcast forecast` and `backtest`, and say on the page which method
+   you chose, both misses, and how to switch back (a reversible setting, so
+   do not ask first). Compare the month-end line too: a method that lowers
+   the monthly miss but raises the month-end miss is not better; keep the
+   current one and say why. To explain a large miss, name the top line in
+   "if one line were exact" and what would make it smaller (for example
+   categories for uncategorized rows).
 4c. Card lesson: `bin/cashcast cards missed` (this week) and `cards missed
    --since <30 days ago>`. Totals per card and category only.
 4d. Verdict: can this weekly replace typing into MoneyWiz, except cash? Yes
@@ -201,6 +207,12 @@ consent grant and the money moves stay with the owner.
 6. After the page is sent: improvements (code and logic fixes, PRs, new
    `TASKS.md` tasks). On the owner's yes to the direction, and not before:
    `bin/cashcast sync all` (in Terminal if the sandbox blocks it).
+   Every gap is a bug to fix in this session (owner rule, 2026-12-06): an
+   account off its live balance, a stale download, a forecast that disagrees
+   with its workbook, a value marked "unknown". Fix each one as soon as
+   possible: data gaps by a fresh download and sync, code gaps by a failing
+   test, the fix and a merged PR, then rerun the step and rewrite the page.
+   File a `TASKS.md` task only for a gap that needs the owner, and name it.
 
 ## Step 0: Introduce
 
