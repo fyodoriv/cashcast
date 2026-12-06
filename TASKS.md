@@ -20,6 +20,11 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     right opening balances, but the sync checks Wise against the files, not that setting, so
     the next sync would add a correction back. (A first read showed a gap of about a third in
     USD and EUR: an agent error, CAD net-worth values compared with live USD and EUR.)
+    2026-12-06 15:01: fixed in code (PR 70: a site balance dated on or after the file's beats
+    the file's running balance). The 3 live API balances went into `[moneywiz.balances]`;
+    `edit --fixes` set 2 opening balances (verified 15 of 15 changes), and the sync dry run
+    reads "matches the bank" for Wise USD, CAD and EUR at the live amounts. Left: the
+    Success line, equal again next Sunday.
   - **Files**: `engine/src/moneywiz.rs` (balance checks, opening balances), `engine/src/api.rs`
     (Wise balances), `engine/tests/moneywiz.rs`
   - **Acceptance**: a failing synthetic test first: a Wise file whose running balance starts
@@ -67,6 +72,10 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     sets the target at 0 differences. A flat monthly gap points at one expense line the
     workbook leaves out or computes differently (a recent model change not mirrored in the
     workbook formulas).
+    2026-12-06 15:00: after the database import (PR 69, PR 72) the check reads "formulas
+    match ... to the cent" with both the median and the average method, so the gap came from
+    the stale history or the old account names, not from the method. Left: the synthetic
+    regression fixture, so a flat expense gap cannot come back unseen.
   - **Files**: `engine/src/forecast/` (workbook writer, `formula.rs`, `verify.rs`),
     `engine/tests/forecast_model.rs`
   - **Acceptance**: a failing synthetic test first: a fixture whose workbook expenses differ from
@@ -123,7 +132,10 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     (7 of 10 services), and "Not up to date" lists them. A `fetch plan` after the weekly read all
     but PayPal as fresh. 2026-12-06: after `import`, `fetch plan --all` still read TD as stale,
     though the sync's TD QFX files held rows from 2 and 3 days earlier and matched the bank;
-    `fetch plan` seems to date TD by its CSV downloads, which name no account.
+    `fetch plan` seems to date TD by its CSV downloads, which name no account. Cause found
+    the same day: TD's QFX names no bank, and the download was saved as `td-overview-….qfx`;
+    a name that starts with a service id now counts for it (branch
+    `fix/fetch-plan-service-named-files`).
   - **Files**: `engine/src/core/cli.rs` (weekly steps), `tests/e2e/us-35-weekly.sh`
   - **Acceptance**: a failing e2e first: a fresh export in the inbox, not yet imported; `weekly`
     does not list it under "Not up to date".
@@ -240,6 +252,19 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     23.2 % to 23.7 %; 9 origins instead of 10. A "damped trend average" method was dropped by
     its pivot (49.2 %, above 47.3 %). Next: refresh the MoneyWiz CSV export (or read the live
     database) so the newest months are in the history.
+    2026-12-06: PR 69 and PR 72 make `import` read the MoneyWiz database when its CSV is
+    stale (history now Jan 2025 to Nov 2026, rows to 2026-12-05). The owner had renamed 3
+    bank and 3 card accounts in MoneyWiz; `[accounts]` and `[balances]` now use the new
+    names, and 3 dated download accounts MoneyWiz already holds are `excluded`. Backtest on
+    that history (11 origins): net cash flow WAPE trailing-12 average 207.4 %, median 54.7 %,
+    flat baseline 54.7 %, same month last year 56.7 %; month end 222.9 % (average) against
+    32.8 % (median). `[forecast] method` is now the median (owner rule 2026-12-06: learn from
+    the backtest each session). Spending over the last 12 months still averages about 2.8
+    times the baseline, and the average method's spending line misses by 115 % (median
+    48 %): the biggest category biases are People and Financial, which one-time payments
+    drive. Next: list the 12 largest People and Financial rows by month with `totals`-style
+    aggregates and decide per group (skip, one-time, or a transfer to an investment account
+    that should be `excluded`).
   - **Files**: `engine/src/summarize.rs` (classes, roles), `engine/src/forecast/model.rs`
     (opening cash), `engine/tests/classes.rs`, `engine/tests/forecast_model.rs`
   - **Acceptance**: a failing synthetic test first (a bank export that repeats MoneyWiz rows
@@ -730,6 +755,32 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     `connectors/<id>.toml` (no evasion) and move on to Scotiabank
   - **Anchor**: Quicken community, "Direct Connect for Canadian banks" (no OFX Direct Connect in
     Canada); Playwright docs, `APIRequestContext`
+
+- [ ] Every inbox file is read, or named as a known gap with its cause
+  - **ID**: inbox-files-not-read
+  - **Tags**: import, pdf, bug
+  - **Details**: Found 2026-12-06 by the weekly. `import` leaves 8 files "NOT READ": 4 Scotia
+    Visa statement PDFs (statement periods ending 2025-03-26, 2025-12-26 and 2026-11-26 twice)
+    with "the balances do not add up", and 4 CSVs with no header row (3 Casa exports, one
+    Wealthsimple card statement CSV). `moneywiz coverage` still reads 100 %, so other
+    downloads hold those rows, but an unread file is a silent gap. `bin/cashcast columns`
+    for the 2026-11-26 PDF hints: "the sum matches with: balances on lines 29 and 21, rows
+    from line 57 on left out; balances on lines 29 and 21, the amount on line 35 added".
+    Lines 61 and 62 sit in the REF.# column with a "$9.9 -" amount and are not read as rows.
+  - **Files**: `engine/src/pdf.rs` (Scotia card summary, rows), `engine/src/export.rs` (header
+    detection), `engine/tests/pdf_statements.rs`
+  - **Acceptance**: a failing synthetic test first for the Scotia layout (a statement whose
+    balances add up only with the line-35 style amount); then `import` on the owner's data
+    lists 0 Scotia PDFs as NOT READ, and each CSV left is either read or listed under
+    `[moneywiz.not_tracked]` with its cause.
+  - **Hypothesis**: the reader misses one kind of statement line (a credit or an installment
+    row printed in the summary box); reading it makes all 4 PDFs add up.
+  - **Measurement**: `bin/cashcast import` ("NOT READ" count) and
+    `cargo test --manifest-path engine/Cargo.toml --test pdf_statements`
+  - **Success**: 0 Scotia PDFs NOT READ; the 4 CSVs read or named
+  - **Pivot**: if the 4 PDFs fail for different reasons, fix the one with the most rows first
+    and file the rest apart
+  - **Anchor**: ISA 500 (2009), audit evidence: completeness of the population read
 
 ## P2
 
