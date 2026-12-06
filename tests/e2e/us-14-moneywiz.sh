@@ -226,6 +226,48 @@ us14_error_edit_names_problems_by_number_and_writes_nothing() {
   [ ! -e "$LOG" ] || fail "something was written"
 }
 
+us14_happy_edit_sets_account_flags_in_one_write() {
+  edit_setup
+  grant alex agent:aggregates local:moneywiz
+  printf 'writer = "core-data"\nwriter_checksum = "sum1"\n' >> "$H/cashcast.toml"
+  db "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZARCHIVED INTEGER; ALTER TABLE ZSYNCOBJECT ADD COLUMN ZINCLUDEINNETWORTH INTEGER"
+  ok moneywiz status
+  has "| Account | Type | Currency | Transactions | Last | Balance | Net worth | Archived | Follows export |"
+  printf '[[account]]\nname = "Visa"\nnet_worth = false\narchived = true\n\n[[account]]\nname = "Cash"\nnet_worth = false\n\n[[account]]\nname = "Chequing"\nnet_worth = true\n' \
+    > "$H/accounts.toml"
+
+  ok moneywiz edit --dry-run --accounts-file "$H/accounts.toml"
+  has "1 account to archive" "2 accounts to leave out of net worth" "1 account flag already so"
+  [ ! -e "$LOG" ] || fail "a dry run called the writer"
+
+  ok moneywiz edit --accounts-file "$H/accounts.toml"
+  has "Test on a copy: Verified 3 of 3 changes" "Verified 3 of 3 changes in MoneyWiz.sqlite"
+  eq "$(grep '^apply' "$LOG" | grep -vc -- --allow-running)" 1 "one live write"
+  eq "$(db "SELECT ZNAME, COALESCE(ZINCLUDEINNETWORTH,1), COALESCE(ZARCHIVED,0) FROM ZSYNCOBJECT WHERE Z_ENT IN (11,13,14) ORDER BY ZNAME")" \
+    $'Cash|0|0\nChequing|1|0\nVisa|0|1'
+  ok moneywiz status; has "| no | yes |"
+  ok moneywiz edit --accounts-file "$H/accounts.toml"; has "4 account flags already so" "Nothing to change."
+
+  # One account: --account NAME --net-worth yes|no.
+  ok moneywiz edit --account Cash --net-worth yes
+  has "1 account to count in net worth" "Verified 1 of 1 changes in MoneyWiz.sqlite"
+  eq "$(db "SELECT COALESCE(ZINCLUDEINNETWORTH,1) FROM ZSYNCOBJECT WHERE ZNAME='Cash'")" 1
+  no_canary_on_disk alex
+}
+
+us14_error_accounts_file_with_a_wrong_name_or_key_plans_nothing() {
+  edit_setup
+  grant alex agent:aggregates local:moneywiz
+  printf 'writer = "core-data"\nwriter_checksum = "sum1"\n' >> "$H/cashcast.toml"
+  printf '[[account]]\nname = "Visa"\narchived = true\n\n[[account]]\nname = "Nope"\nnet_worth = false\n' > "$H/accounts.toml"
+  try moneywiz edit --accounts-file "$H/accounts.toml"; code_not0
+  has 'account #2: no MoneyWiz account named "Nope"' "nothing was planned"
+  printf '[[account]]\nname = "Visa"\nnetworth = false\n' > "$H/accounts.toml"
+  try moneywiz edit --accounts-file "$H/accounts.toml"; code_not0; has "the accounts file is not valid (line"
+  try moneywiz edit --accounts-file "$H/accounts.toml" --account Visa; code_not0; has "not both"
+  [ ! -e "$LOG" ] || fail "something was written"
+}
+
 us14_happy_a_row_deleted_in_moneywiz_is_not_added_back() {
   setup
   grant alex agent:aggregates local:moneywiz
@@ -345,6 +387,8 @@ run_test us14_error_categories_migrate_needs_consent_and_writes_nothing
 run_test us14_happy_edit_changes_rows_and_categories_in_place
 run_test us14_happy_fixes_edit_mode_edits_wrong_amounts_in_place
 run_test us14_error_edit_names_problems_by_number_and_writes_nothing
+run_test us14_happy_edit_sets_account_flags_in_one_write
+run_test us14_error_accounts_file_with_a_wrong_name_or_key_plans_nothing
 run_test us14_happy_a_row_deleted_in_moneywiz_is_not_added_back
 run_test us14_happy_weekly_sync_keeps_a_ledger_and_checks_rows_again
 run_test us14_happy_web_view_picks_changes_and_applies_only_with_yes

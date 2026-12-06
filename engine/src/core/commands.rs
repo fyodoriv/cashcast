@@ -509,9 +509,15 @@ fn command_args(name: &str) -> Vec<Arg> {
             Arg::switch("--fixes").help("edit: also apply the fixes a sync found"),
             Arg::switch("--no-download").help("sync: skip the API downloads"),
             Arg::option("--account")
-                .help("resync: only this MoneyWiz or export account; edit: the account --archived changes"),
+                .help("resync: only this MoneyWiz or export account; edit: the account --archived or --net-worth changes"),
             Arg::option("--archived").choices(&["yes", "no"]).help(
                 "edit: archive the --account in MoneyWiz (yes), or show it again so the sync can add rows (no)",
+            ),
+            Arg::option("--net-worth").choices(&["yes", "no"]).help(
+                "edit: count the --account in MoneyWiz's net worth (yes) or leave it out (no)",
+            ),
+            Arg::option("--accounts-file").help(
+                "edit: a TOML file of [[account]] tables (name, net_worth, archived) to set in one MoneyWiz write",
             ),
             Arg::option("--from").help("resync: first day to check again, YYYY-MM-DD"),
             Arg::option("--to").help("resync: last day to check again, YYYY-MM-DD"),

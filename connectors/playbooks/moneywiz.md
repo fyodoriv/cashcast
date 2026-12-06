@@ -141,7 +141,7 @@ Run once a week: `bin/cashcast moneywiz weekly`. It does the same as `moneywiz s
 
 ### edit-in-place
 
-Changes existing rows (amount, category, payee, memo), opening balances, whether an account is archived, and categories (add, rename, delete) through MoneyWiz's own Core Data model ([decision 0007](../../docs/decisions/0007-moneywiz-edits.md)).
+Changes existing rows (amount, category, payee, memo), opening balances, whether an account is archived or counted in net worth, and categories (add, rename, delete) through MoneyWiz's own Core Data model ([decision 0007](../../docs/decisions/0007-moneywiz-edits.md)).
 
 1. Write the edits into `private/users/<you>/inbox/moneywiz-edits.toml`. Name each row the way you see it in MoneyWiz; add `text` (part of the payee) when two rows share a date and amount:
 
@@ -221,7 +221,17 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
 
     **MoneyWiz is a mirror.** Every MoneyWiz row may be changed, moved or deleted to match the banks and brokers; hand-typed rows are never trusted (owner rule, 2026-11-08). To retire an old account, rename it (for example "Kraken old"), create the new one, and add `[moneywiz.merge]` with `"Kraken old" = "Kraken"`: `edit --fixes` moves every row in the new account's currency into it (both sides of a transfer stay linked) and deletes the old account's hand-typed trades when the new account shows a broker file. A forex account keeps its own currency on a holding; those rows count as cash. A coin transfer to another account goes with its other side (the broker file already has the old account's deposit or withdrawal); the other account keeps the movement as a plain row: a buy or sell with no cash in an investment or forex account, a deposit or withdrawal in a cash account. When the old account has no rows left, delete it in MoneyWiz. An account with no new home (for example an old EUR wallet) goes with `[moneywiz.retire]` `"Kraken old" = "EUR"`: every row is deleted, and each transfer leaves its other account a plain row. Broker trades write cash only in the account's own currency: coins moved in, out or swapped, and trades paid in USD or EUR, move no CAD (`trade_cash`); when a symbol's cash in MoneyWiz differs from that, the bank-wins fix replaces the symbol's trades (tests `merge_moves_rows_in_the_targets_currency_and_drops_hand_trades`, `trade_cash_moves_only_the_accounts_own_currency`).
 11. **Archived accounts.** MoneyWiz drops every link sent to an archived account (Preferences, Archived Accounts), with no alert, so `moneywiz sync` warns "Archived in MoneyWiz, so MoneyWiz drops their links". Show the account first, sync, then archive it again: `bin/cashcast moneywiz edit --account NAME --archived no`, `bin/cashcast moneywiz sync`, then `--archived yes` (test `sync_warns_when_links_go_to_an_archived_account`).
-12. If anything looks wrong: quit MoneyWiz, copy the newest folder in `data/moneywiz-backups/` back over the database, and open MoneyWiz. Before you do, turn off MoneyWiz sync on other devices, or they may send the edits back.
+12. **Net worth and archive flags for many accounts.** `bin/cashcast moneywiz status` shows each account's "Net worth" (MoneyWiz's "Include in Net Worth") and "Archived" flags. For one account: `bin/cashcast moneywiz edit --account NAME --net-worth no` (or `yes`; it combines with `--archived`). For many, list them in a TOML file outside the inbox and run `bin/cashcast moneywiz edit --accounts-file PATH --dry-run`, then without `--dry-run`. Every change goes in one plan and one MoneyWiz write:
+
+    ```toml
+    [[account]]
+    name = "Old Wallet"   # the exact MoneyWiz account name
+    net_worth = false     # leave it out of net worth (true counts it)
+    archived = true       # optional; either key is enough
+    ```
+
+    A flag already as asked is counted ("N account flags already so"), not changed. A name MoneyWiz lacks or holds twice, a name listed twice, an entry with no flag, or any other key fails the whole file, and nothing is planned (tests `accounts_file_*` in `engine/tests/moneywiz_edit.rs`).
+13. If anything looks wrong: quit MoneyWiz, copy the newest folder in `data/moneywiz-backups/` back over the database, and open MoneyWiz. Before you do, turn off MoneyWiz sync on other devices, or they may send the edits back.
 
 ### manage-categories
 
