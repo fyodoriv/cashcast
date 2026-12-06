@@ -7,6 +7,57 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] Each Wise balance in MoneyWiz equals Wise's live API balance
+  - **ID**: wise-live-balance-gap
+  - **Tags**: moneywiz, wise, sync, bug
+  - **Details**: Found 2026-12-06 by the weekly. At 11:01 the sync showed MoneyWiz Wise USD and
+    CAD equal to `api balances wise` to the cent, while the statement files' running balance was
+    higher. The 13:05 `edit --fixes` then deleted one start row in each account (USD 2023-10-01,
+    CAD 2023-11-22) and set 2 opening balances, so MoneyWiz equaled the files and moved off the
+    live balance. The offset equals each account's lowest-ever MoneyWiz balance in `diagnose`,
+    so the real balance was likely 0.00 on that day and the files start too high. EUR is equal.
+    Setting the live value in `[moneywiz.balances]` makes `edit --fixes --dry-run` plan the 2
+    right opening balances, but the sync checks Wise against the files, not that setting, so
+    the next sync would add a correction back. (A first read showed a gap of about a third in
+    USD and EUR: an agent error, CAD net-worth values compared with live USD and EUR.)
+  - **Files**: `engine/src/moneywiz.rs` (balance checks, opening balances), `engine/src/api.rs`
+    (Wise balances), `engine/tests/moneywiz.rs`
+  - **Acceptance**: a failing synthetic test first: a Wise file whose running balance starts
+    too high plus a `[moneywiz.balances]` value; the sync and `edit --fixes` keep MoneyWiz at the
+    set value and add no correction toward the file.
+  - **Hypothesis**: with a set balance taking priority over a file's running balance, MoneyWiz
+    Wise USD and CAD equal the live API balance and stay equal across two syncs.
+  - **Measurement**: `bin/cashcast api balances wise` against the "Balance check" column of
+    `bin/cashcast moneywiz sync --dry-run`, after `edit --fixes` and again a week later
+  - **Success**: all 3 Wise accounts within 0.01 of the live API balance, in account currency,
+    on two Sundays in a row
+  - **Pivot**: if Wise's own balance on the low day was not 0.00, the files miss a row instead:
+    list the rows around that day and find it
+  - **Anchor**: ISA 505 (2009), external confirmations: confirm a balance with the holder, not
+    only with records derived from it
+
+- [ ] The weekly compares each investment account's live value with MoneyWiz
+  - **ID**: investment-live-value-check
+  - **Tags**: moneywiz, investments, weekly
+  - **Details**: Found 2026-12-06. `moneywiz diagnose` proves share counts and cash against the
+    broker files, and net worth equal to the files, but never against the value the broker's
+    site shows. Read by hand that day: 4 Wealthsimple accounts differed from MoneyWiz by small
+    amounts (price timing, not checked), Sun Life by more (2 funds priced at their last trade),
+    and the E*TRADE stock plan is unexplained (MoneyWiz cash equals the statement, but its CAD
+    net-worth value is below zero while the site's account value is well above zero).
+  - **Files**: `engine/src/moneywiz_invest.rs`, `engine/src/core/cli.rs` (`weekly --balance`),
+    `engine/tests/moneywiz.rs`
+  - **Acceptance**: `weekly --balance ID=AMOUNT` for an investment account prints MoneyWiz
+    value, live value, gap, and the cause it can name (stale price, cash only, missing trade).
+  - **Hypothesis**: most gaps are price timing; with prices as of the live read, every
+    Wealthsimple and Sun Life gap falls under 0.5 % and E*TRADE's cause is named.
+  - **Measurement**: `bin/cashcast weekly --dry-run --balance <account>=<value>` for each
+    investment account, on the next Sunday
+  - **Success**: every investment account within 0.5 % of its live value, or a named cause
+  - **Pivot**: if any gap above 0.5 % has no named cause, compare holdings per symbol
+    (shares × price) and fix the first symbol that differs
+  - **Anchor**: ISA 505 (2009), external confirmations of balances held by third parties
+
 - [ ] The forecast workbook's formulas agree with the model again
   - **ID**: forecast-workbook-formula-check
   - **Tags**: forecast, bug, workbook
@@ -70,7 +121,9 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Details**: Found 2026-11-29. `bin/cashcast weekly` runs `fetch plan` before the forecast
     imports the inbox, so files `fetch collect` moved in minutes earlier still read "stale"
     (7 of 10 services), and "Not up to date" lists them. A `fetch plan` after the weekly read all
-    but PayPal as fresh.
+    but PayPal as fresh. 2026-12-06: after `import`, `fetch plan --all` still read TD as stale,
+    though the sync's TD QFX files held rows from 2 and 3 days earlier and matched the bank;
+    `fetch plan` seems to date TD by its CSV downloads, which name no account.
   - **Files**: `engine/src/core/cli.rs` (weekly steps), `tests/e2e/us-35-weekly.sh`
   - **Acceptance**: a failing e2e first: a fresh export in the inbox, not yet imported; `weekly`
     does not list it under "Not up to date".
