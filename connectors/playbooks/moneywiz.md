@@ -123,7 +123,7 @@ Run once a week: `bin/cashcast moneywiz weekly`. It does the same as `moneywiz s
 1. Open MoneyWiz, click the Bank (Accounts) icon, and choose **File > Export**.
 2. Select all accounts and the date range. Pick **CSV**, and keep the default date format and encoding.
 3. Keep the app language in English, so the headers are in English.
-4. Save it into `private/users/<you>/inbox/`. With a MoneyWiz CSV in the inbox, `import` does not read the database as well.
+4. Save it into `private/users/<you>/inbox/`. With a MoneyWiz CSV in the inbox, `import` does not read the database as well, until the database holds newer rows for the CSV's accounts: then `import` reads those accounts from the database and leaves the CSV out.
 5. Verify: the save dialog shows a `.csv` file name.
 
 ### export-report-csv
