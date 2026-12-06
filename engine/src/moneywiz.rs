@@ -1439,9 +1439,9 @@ fn drop_card_checks(store: &Store, amounts: &HashMap<i64, i64>, pks: &mut Vec<i6
         }
         let pair = (i + 1..pks.len()).find(|&j| {
             !gone[j]
-                && rows.get(&pks[j]).is_some_and(|b| {
-                    b.account == a.account && b.date == a.date && b.text == a.text
-                })
+                && rows
+                    .get(&pks[j])
+                    .is_some_and(|b| b.account == a.account && b.date == a.date && b.text == a.text)
                 && amounts.get(&pks[j]) == Some(&-ca)
         });
         if let Some(j) = pair {
@@ -3635,10 +3635,13 @@ fn cell(text: &str) -> String {
 /// The MoneyWiz accounts that no export follows (cash, for example), as one
 /// export for `import`. None when there is no `[moneywiz]` section, it says
 /// `import = false`, or the inbox already holds a MoneyWiz CSV.
-pub fn import_source(cfg: &Config, files: &[Export]) -> Option<Result<Export, String>> {
+pub fn import_source(cfg: &Config, files: &mut Vec<Export>) -> Option<Result<Export, String>> {
     let mw = cfg.moneywiz.as_ref()?;
-    if mw.import == Some(false) || files.iter().any(|f| f.format == "MoneyWiz CSV") {
+    if mw.import == Some(false) {
         return None;
+    }
+    if files.iter().any(|f| f.format == "MoneyWiz CSV") {
+        return fresher_than_csv(mw, files).map(Ok);
     }
     Some(find_db(Some(mw)).and_then(|db| open(&db)).map(|store| {
         let mut accounts: Vec<String> = files
@@ -3648,19 +3651,48 @@ pub fn import_source(cfg: &Config, files: &[Export]) -> Option<Result<Export, St
         accounts.sort();
         accounts.dedup();
         let links = links(&store, Some(mw), &accounts);
-        to_export(&store, &links)
+        // Only cash: a bank or card account here usually has its own export
+        // under another name, and importing both would count it twice.
+        to_export(&store, |a| {
+            !links.contains_key(&a.pk) && a.kind == "CashAccount"
+        })
     }))
 }
 
-fn to_export(store: &Store, links: &BTreeMap<i64, String>) -> Export {
+/// A MoneyWiz CSV export is a snapshot: once the database holds newer rows,
+/// the CSV would stop the forecast at its last day (2026-12-06). Then the
+/// database replaces it, for the same accounts only. With no readable
+/// database, or one no newer than the CSV, the CSV stays.
+fn fresher_than_csv(mw: &MoneyWiz, files: &mut Vec<Export>) -> Option<Export> {
+    let store = find_db(Some(mw)).and_then(|db| open(&db)).ok()?;
+    let csv = || files.iter().filter(|f| f.format == "MoneyWiz CSV");
+    let csv_last = csv().flat_map(|f| f.txns.iter().map(|t| t.date)).max()?;
+    let accounts: HashSet<String> = csv()
+        .flat_map(|f| f.txns.iter().map(|t| t.account.clone()))
+        .collect();
+    let db_last = store
+        .txns
+        .iter()
+        .filter(|t| {
+            store
+                .account(t.account)
+                .is_some_and(|a| accounts.contains(&a.name))
+        })
+        .map(|t| t.date)
+        .max()?;
+    if db_last <= csv_last {
+        return None;
+    }
+    files.retain(|f| f.format != "MoneyWiz CSV");
+    Some(to_export(&store, |a| accounts.contains(&a.name)))
+}
+
+fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
     let mut export = Export::empty("MoneyWiz database", "MoneyWiz database");
     let keep: HashMap<i64, &Account> = store
         .accounts
         .iter()
-        .filter(|a| !links.contains_key(&a.pk))
-        // Only cash: a bank or card account here usually has its own export
-        // under another name, and importing both would count it twice.
-        .filter(|a| a.kind == "CashAccount")
+        .filter(|a| include(a))
         .map(|a| (a.pk, a))
         .collect();
     for t in &store.txns {

@@ -432,6 +432,38 @@ fn moneywiz_exports_in_the_inbox_are_not_bank_rows() {
 }
 
 #[test]
+fn a_stale_moneywiz_csv_gives_way_to_the_database() {
+    // The import read an old MoneyWiz CSV and never the newer database, so the
+    // forecast stopped at the CSV's last month (2026-12-06).
+    let (home, _db, cfg) = setup("stale-csv");
+    std::fs::write(
+        home.join("inbox").join("moneywiz-export.csv"),
+        "sep=,\n\"Name\",\"Current balance\",\"Account\",\"Transfers\",\"Description\",\"Payee\",\"Category\",\"Date\",\"Time\",\"Memo\",\"Amount\",\"Currency\",\"Check #\",\"Tags\"\n\
+\"\",\"\",\"Chequing\",\"\",\"STALE ROW CANARYCSV3\",\"\",\"\",\"2026-08-20\",\"09:00\",\"\",\"-5.00\",\"CAD\",\"\",\"\"\n",
+    )
+    .unwrap();
+    let all = inbox::load_dir(&home.join("inbox"), &cfg).unwrap();
+    assert!(!all.files.iter().any(|f| f.format == "MoneyWiz CSV"));
+    let file = all
+        .files
+        .iter()
+        .position(|f| f.format == "MoneyWiz database")
+        .expect("the database replaces the stale CSV");
+    let rows: Vec<_> = all.txns.iter().filter(|t| t.file == file).collect();
+    let sep2 = NaiveDate::from_ymd_opt(2026, 9, 2).unwrap();
+    // The grocer row as MoneyWiz holds it (-40.00; the bank file says -45.00).
+    assert!(
+        rows.iter()
+            .any(|t| t.account == "Chequing" && t.date == sep2 && t.cents == -4000)
+    );
+    // Only the CSV's accounts: hand-kept Cash stays out of this path.
+    let names: Vec<&str> = rows.iter().map(|t| t.account.as_str()).collect();
+    assert!(names.iter().all(|n| *n == "Chequing"), "{names:?}");
+    assert!(all.txns.iter().all(|t| !t.text.contains("CANARYCSV")));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
 fn a_cash_account_follows_an_export_only_when_named_in_the_config() {
     let (home, db, cfg) = setup("cash-name");
     // A bank export with an account that happens to be called "Cash".
