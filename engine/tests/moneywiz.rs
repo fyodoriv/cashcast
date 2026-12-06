@@ -463,6 +463,41 @@ fn a_stale_moneywiz_csv_gives_way_to_the_database() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// The owner renamed accounts in MoneyWiz after the CSV export: the CSV's
+/// old names match nothing in the database, so the forecast lost its bank
+/// accounts (2026-12-06). An account named in the forecast's `[accounts]`
+/// (not excluded) is read from the database too.
+#[test]
+fn a_stale_csv_keeps_the_forecast_accounts_named_in_the_config() {
+    let (home, db, _) = setup("stale-csv-renamed");
+    std::fs::write(
+        home.join("inbox").join("moneywiz-export.csv"),
+        "sep=,\n\"Name\",\"Current balance\",\"Account\",\"Transfers\",\"Description\",\"Payee\",\"Category\",\"Date\",\"Time\",\"Memo\",\"Amount\",\"Currency\",\"Check #\",\"Tags\"\n\
+\"\",\"\",\"Old Name CANARYCSV4\",\"\",\"STALE ROW CANARYCSV5\",\"\",\"\",\"2026-08-20\",\"09:00\",\"\",\"-5.00\",\"CAD\",\"\",\"\"\n",
+    )
+    .unwrap();
+    let cfg = config::parse(&format!(
+        "[accounts]\n\"Chequing\" = \"cash\"\n\"Visa\" = \"excluded\"\n{}",
+        CONFIG.replace("DB", &db.display().to_string())
+    ))
+    .unwrap();
+    let all = inbox::load_dir(&home.join("inbox"), &cfg).unwrap();
+    let file = all
+        .files
+        .iter()
+        .position(|f| f.format == "MoneyWiz database")
+        .expect("the database replaces the stale CSV");
+    let mut names: Vec<&str> = all
+        .txns
+        .iter()
+        .filter(|t| t.file == file)
+        .map(|t| t.account.as_str())
+        .collect();
+    names.dedup();
+    assert_eq!(names, ["Chequing"], "Visa is excluded, Cash is not named");
+    let _ = std::fs::remove_dir_all(home);
+}
+
 #[test]
 fn a_cash_account_follows_an_export_only_when_named_in_the_config() {
     let (home, db, cfg) = setup("cash-name");

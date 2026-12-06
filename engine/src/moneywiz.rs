@@ -3641,7 +3641,7 @@ pub fn import_source(cfg: &Config, files: &mut Vec<Export>) -> Option<Result<Exp
         return None;
     }
     if files.iter().any(|f| f.format == "MoneyWiz CSV") {
-        return fresher_than_csv(mw, files).map(Ok);
+        return fresher_than_csv(cfg, mw, files).map(Ok);
     }
     Some(find_db(Some(mw)).and_then(|db| open(&db)).map(|store| {
         let mut accounts: Vec<String> = files
@@ -3661,14 +3661,22 @@ pub fn import_source(cfg: &Config, files: &mut Vec<Export>) -> Option<Result<Exp
 
 /// A MoneyWiz CSV export is a snapshot: once the database holds newer rows,
 /// the CSV would stop the forecast at its last day (2026-12-06). Then the
-/// database replaces it, for the same accounts only. With no readable
-/// database, or one no newer than the CSV, the CSV stays.
-fn fresher_than_csv(mw: &MoneyWiz, files: &mut Vec<Export>) -> Option<Export> {
+/// database replaces it, for the same accounts plus those the forecast's
+/// `[accounts]` names (not excluded): an account renamed in MoneyWiz after
+/// the export keeps its rows. With no readable database, or one no newer
+/// than the CSV, the CSV stays.
+fn fresher_than_csv(cfg: &Config, mw: &MoneyWiz, files: &mut Vec<Export>) -> Option<Export> {
     let store = find_db(Some(mw)).and_then(|db| open(&db)).ok()?;
     let csv = || files.iter().filter(|f| f.format == "MoneyWiz CSV");
     let csv_last = csv().flat_map(|f| f.txns.iter().map(|t| t.date)).max()?;
+    let named = cfg
+        .accounts
+        .iter()
+        .filter(|(_, class)| class.as_str() != "excluded")
+        .map(|(name, _)| name.clone());
     let accounts: HashSet<String> = csv()
         .flat_map(|f| f.txns.iter().map(|t| t.account.clone()))
+        .chain(named)
         .collect();
     let db_last = store
         .txns
