@@ -35,6 +35,7 @@ Rules for app events:
 | `notion_sync` | Notion task pages written | `result`, `created`, `updated`, `closed`, `removed` (archived), `held`, `completed` (ticked in Notion) |
 | `fetch_plan` | `fetch plan` listed services | `services`, `stale` |
 | `fetch_collect` | Downloads moved into the inbox, unopened | `files` |
+| `fetch_run` | `fetch run` finished one service's script | `service`, `result` (`ok`, `waiting`, `stopped`), `reason` (`drift`, `unknown-popup`, `session`, `wrong-file`, `blocked`, `timeout`, `error`), `files`, `verified`, `refused`, `headed`, `monthly` |
 | `sync` | One `sync all` pass over the targets that are on | `result`, `targets`, `done` (tasks ticked elsewhere) |
 | `sync_install` | The hourly LaunchAgent loaded or removed | `result` (`ok`, `failed`, `removed`) |
 | `calendar_sync` | Calendar events written | `result` (`ok`, `failed`, `timeout` after 90 s), `created`, `updated`, `removed` |

@@ -1,7 +1,7 @@
 usage: bin/cashcast consent [-h]
                             {list,grant,revoke}
-                            [{agent:aggregates,agent:raw-row,agent:strategy,cloud:sheets,cloud:notion,net:market-data,net:usage-counts,local:reminders,local:calendar,local:moneywiz,actions:browser,agent:browser-read,actions:api}]
-bin/cashcast consent: error: argument scope: invalid choice: 'sam' (choose from 'agent:aggregates', 'agent:raw-row', 'agent:strategy', 'cloud:sheets', 'cloud:notion', 'net:market-data', 'net:usage-counts', 'local:reminders', 'local:calendar', 'local:moneywiz', 'actions:browser', 'agent:browser-read', 'actions:api')
+                            [{agent:aggregates,agent:raw-row,agent:strategy,cloud:sheets,cloud:notion,net:market-data,net:usage-counts,local:reminders,local:calendar,local:moneywiz,actions:browser,agent:browser-read,actions:site-fetch,actions:api}]
+bin/cashcast consent: error: argument scope: invalid choice: 'sam' (choose from 'agent:aggregates', 'agent:raw-row', 'agent:strategy', 'cloud:sheets', 'cloud:notion', 'net:market-data', 'net:usage-counts', 'local:reminders', 'local:calendar', 'local:moneywiz', 'actions:browser', 'agent:browser-read', 'actions:site-fetch', 'actions:api')
 exit 2
 == users/alex/data/api-balances.json
 {

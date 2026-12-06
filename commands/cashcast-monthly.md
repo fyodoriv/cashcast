@@ -17,9 +17,11 @@ and every money move (cashcast never moves money).
      account, investments included.
    - `bin/cashcast moneywiz coverage` reads "History gaps since …: none".
    - Each bank and card balance in the dry run equals its live site balance read today.
-3. **Statements for the month that just closed.** Download each account's newest statement
-   (bank PDFs, card statements, E*TRADE, Sun Life, Wealthsimple monthly) with its playbook
-   `download-statements` action in `connectors/playbooks/`. Run `bin/cashcast moneywiz diagnose`
+3. **Statements for the month that just closed.** When `fetch.scripts` is on, run
+   `bin/cashcast fetch run --monthly` first: a script saves each covered account's newest
+   statement, with no AI on the page (decision 0018). For a service it does not cover, download
+   the statement (bank PDFs, card statements, E*TRADE, Sun Life, Wealthsimple monthly) with its
+   playbook `download-statements` action in `connectors/playbooks/`. Run `bin/cashcast moneywiz diagnose`
    and read "Statement chain": every closing must lead from the rows, with no breaks.
 4. **Investments to the unit.** `bin/cashcast holdings` and `moneywiz diagnose` "Statements
    against MoneyWiz units": every fund and share count agrees. Read each investment account's

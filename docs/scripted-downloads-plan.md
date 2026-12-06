@@ -1,7 +1,9 @@
 # Scripted downloads: no AI model on bank sites
 
-Status: plan, 2026-12-06. Nothing here is built yet. One task per phase in
-`TASKS.md` (IDs `scripted-downloads-p0` to `scripted-downloads-p5`).
+Status: phases 0 to 4 built on 2026-12-06 (decision 0018, `fetchers/`,
+`bin/cashcast fetch run`), tested on synthetic pages. Left: the owner's first
+real runs (`TASKS.md` `scripted-downloads-live`) and the quarterly
+open-banking check (`RECURRING.md` `open-banking-watch`).
 
 ## Goal
 

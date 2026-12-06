@@ -50,7 +50,9 @@ jobs:
         with:
           node-version: "22"
           cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
+          cache-dependency-path: |
+            web/pnpm-lock.yaml
+            fetchers/pnpm-lock.yaml
       - name: gitleaks (pinned release, checked SHA-256)
         run: |
           mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/gl"
@@ -62,6 +64,8 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Install web packages
         run: cd web && pnpm install --frozen-lockfile
+      - name: Install the download scripts (they use the runner's Google Chrome)
+        run: cd fetchers && pnpm install --frozen-lockfile && google-chrome --version
       - name: Shell test tools (jq, yq v4 and sqlite3 ship with the runner)
         run: jq --version && yq --version && sqlite3 --version
       - name: Build the engine

@@ -1,0 +1,66 @@
+# 18. Scripts, not an AI agent, sign in to bank sites and download exports
+
+- **Status**: accepted
+- **Date**: 2026-12-06
+
+## Context
+
+Until now the Sunday weekly and the month-end run asked an agent to open
+each bank, card and broker site in Chrome, read balances off the page and
+click the downloads (`skills/fetch-exports`, `skills/bank-balances`). Every
+page it read went to the model provider: payees, amounts, names. The
+`agent:browser-read` scope allowed it, but the owner wants no AI model to
+see those pages at all. Canada has no open-banking read access yet
+(`docs/scripted-downloads-plan.md`, "Phase 5"), and no bank here offers OFX
+Direct Connect.
+
+Options:
+
+- **Keep the agent on the page**: works today, but every page reaches a
+  model. Refused by the owner (2026-12-06).
+- **An aggregator (Plaid, Flinks)**: a third party keeps the owner's
+  sign-ins and data. Refused by the privacy rules.
+- **Scripts with Playwright on this Mac**: the page stays in a local Chrome;
+  the agent sees only fixed words and counts. Breaks when a site changes.
+
+## Decision
+
+1. `fetchers/` (TypeScript, `playwright-core`) holds one adapter
+   (`src/site.ts`) and one file per site (`src/sites/<id>.ts`). Each site is a
+   list of named steps with one landmark each. A missing landmark stops the
+   run with reason `drift` and the step name; it never guesses.
+2. The adapter starts the Chrome already on the Mac with a persistent
+   profile per user and service under `~/.local/state/cashcast/browser/`,
+   with `--use-mock-keychain --password-store=basic`. It never solves a
+   CAPTCHA or hides that it is automated. A passkey or a code waits for the
+   person in a visible window (`--headed`).
+3. Passwords are `op://` references in `cashcast.toml`, read with the
+   1Password CLI at the moment of the fill. A plain value is refused.
+4. Files go straight into the inbox after a first-bytes check (an HTML
+   page saved as `.qfx` is refused). Only the engine's readers parse them
+   (AGENTS.md rule 7).
+5. A page balance counts only when it equals the closing balance of a file
+   from the same run (OFX `LEDGERBAL`, matched by the last 4 digits) and is
+   in a sane range. Otherwise that account gets no transfer and the report
+   says to type it (`--balance`). Checked balances go to
+   `data/site-balances.json`, which `transfers` and `weekly` read when no
+   `--balance` is given.
+6. The script prints one JSON line with fixed words and counts. The engine
+   (`engine/src/fetch_run.rs`) reads it strictly and relays nothing else. On
+   a stop the adapter saves a masked page shape (tags and UI words only) for
+   `fetch shape`, so an agent can fix a site file without seeing data.
+7. `fetch run` needs the new 35-day scope `actions:site-fetch`. Each bank is
+   opt-in with the setting `fetch.scripts` (`none` in the repo; the owner
+   turns on `all`).
+
+## Consequences
+
+- The weekly runs `fetch run` first when `fetch.scripts` is on. The agent's
+  browser steps remain only for a service that is off or stopped.
+- Site changes cost upkeep: a `drift` stop names the step, and
+  `fetch shape` shows what changed. Tests use synthetic pages built from the
+  playbooks (`fetchers/test/site-fixtures.ts`, e2e US-40).
+- Running a script in a bank's site may be against its terms; the owner
+  accepts this per bank by turning it on (2026-12-06).
+- When open-banking read access arrives, a bank moves to an API behind the
+  same adapter and the same `fetch run` output.

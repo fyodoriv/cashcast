@@ -36,6 +36,11 @@ else
     echo "Installing and building the web app"
     (cd web && pnpm install --frozen-lockfile && pnpm -s build)
   fi
+  if [ -f fetchers/package.json ]; then
+    # The bank download scripts (`fetch run`); they drive the Chrome already on this Mac.
+    echo "Installing the download scripts"
+    (cd fetchers && pnpm install --frozen-lockfile)
+  fi
   if [ -f engine/Cargo.toml ]; then
     echo "Building the engine (the first build takes a few minutes)"
     cargo build --release --quiet --manifest-path engine/Cargo.toml

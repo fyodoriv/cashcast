@@ -187,3 +187,7 @@ No source documents a CSV or Excel download. The export steps and the column lay
 estimates; `bin/cashcast columns` is the way to adjust them to a real file.
 
 Last checked: 2026-10-25
+
+## Scripted download (no AI on the page)
+
+`bin/cashcast fetch run sunlife` runs these steps as a script: `fetchers/src/sites/sunlife.ts`, tested on synthetic pages in `fetchers/test/site-fixtures.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape sunlife` prints a masked outline of the page where it stopped (decision 0018).

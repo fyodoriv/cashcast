@@ -93,6 +93,12 @@ if [ -f web/package.json ] && command -v pnpm >/dev/null 2>&1; then
   step web-test sh -c 'cd web && pnpm -s test'
   step web-build sh -c 'cd web && pnpm -s build'
 fi
+if [ -f fetchers/package.json ] && command -v pnpm >/dev/null 2>&1; then
+  # The bank download scripts: types, then their tests on synthetic pages (needs Chrome).
+  [ -d fetchers/node_modules ] || (cd fetchers && pnpm install --frozen-lockfile)
+  step fetchers-types sh -c 'cd fetchers && pnpm -s typecheck'
+  step fetchers-test sh -c 'cd fetchers && pnpm -s test'
+fi
 if [ -f engine/Cargo.toml ]; then
   step engine cargo test --quiet --manifest-path engine/Cargo.toml
   step knowledge sh -c 'bin/cashcast knowledge check >/dev/null'

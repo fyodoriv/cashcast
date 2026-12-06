@@ -206,3 +206,6 @@ nosuch
 --user alex grocery best oats
 --user alex cards missed --since 2026-01-01
 --user alex cards bills
+--user alex fetch run
+--user alex fetch shape
+--user alex fetch shape td

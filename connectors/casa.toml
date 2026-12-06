@@ -29,6 +29,11 @@ notes = "No public API found. The column layout of the Accounting CSV is not doc
 login_url = "https://app.keys.casa"
 playbook = "playbooks/casa.md"
 
+[fetch]
+# `bin/cashcast fetch run casa` signs in and downloads with this script, so no AI
+# model reads the pages (decision 0018). On with setting `fetch.scripts`.
+script = "fetchers/src/sites/casa.ts"
+
 [[actions]]
 id = "export-transaction-history"
 title = "Export transaction history as CSV"

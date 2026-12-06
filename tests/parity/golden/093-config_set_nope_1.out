@@ -1,4 +1,4 @@
-error: unknown setting 'nope'; settings: web.autostart, web.port, start.refresh, start.tasks, start.net_total, fetch.stale_days, fetch.crypto_stale_days, fetch.downloads, telemetry.enabled, live.refresh, reminders.weekly
+error: unknown setting 'nope'; settings: web.autostart, web.port, start.refresh, start.tasks, start.net_total, fetch.stale_days, fetch.crypto_stale_days, fetch.downloads, fetch.scripts, telemetry.enabled, live.refresh, reminders.weekly
 exit 3
 == users/alex/data/api-balances.json
 {
