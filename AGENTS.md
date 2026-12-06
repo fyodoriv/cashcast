@@ -207,6 +207,7 @@ Run from the repo root.
 | 2026-12-06 | `edit --fixes --dry-run` planned 216 deletes and 220 trades, though `diagnose` found 7 trades missing | with bank wins, one new broker trade made the shares differ before the add, so every row of the fund was replaced; the gap now counts after the adds (test `bank_wins_adds_only_the_missing_trade_when_the_rest_pair`). The preview ends with a per-account table (deletes, adds, first and last day): read it before any large write |
 | 2026-12-06 | `fetchers` tests fail with a Chrome ProcessSingleton error in an agent sandbox | Chrome cannot start inside the sandbox; run `cd fetchers && pnpm test` (or `scripts/check.sh`) outside it |
 | 2026-12-06 | a fixture served by `ctx.route` is missing in a fetcher test, or a routed download is cancelled | `page.request` bypasses `ctx.route` (`Session.request` reads the fixtures folder itself), and Playwright cancels a routed download with a `download` attribute: build such files as blobs in the fixture |
+| 2026-12-06 | the forecast history stopped at Oct 2026 though MoneyWiz was synced to Dec | `import` read an old MoneyWiz CSV in the inbox and never the database; when the database holds newer rows for the CSV's accounts it now replaces the CSV (test `a_stale_moneywiz_csv_gives_way_to_the_database`) |
 | 2026-10-02 | the pre-push privacy gate flags a word | do not add accounting-file formats that match it; see memory |
 
 ## Cloud sessions

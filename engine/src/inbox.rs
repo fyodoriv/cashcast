@@ -196,7 +196,7 @@ fn load(dir: &Path, cfg: &Config, with_moneywiz: bool) -> Result<Inbox, String> 
         }
     }
     if with_moneywiz {
-        match crate::moneywiz::import_source(cfg, &files) {
+        match crate::moneywiz::import_source(cfg, &mut files) {
             Some(Ok(e)) => files.push(e),
             Some(Err(e)) => failed.push(("MoneyWiz database".into(), e)),
             None => {}

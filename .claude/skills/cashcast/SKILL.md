@@ -129,7 +129,11 @@ consent grant and the money moves stay with the owner.
    `edit --fixes` write, read the per-account table at the end of its dry
    run: trades to add should equal `diagnose`'s "Broker trades missing", and
    deletes should be few. Hundreds of deletes for a handful of new trades is
-   a planner bug (2026-12-06): stop, write nothing, and find the cause. When
+   a planner bug (2026-12-06): stop, write nothing, and find the cause. If
+   the plan deletes a start row or sets an opening balance in an account that
+   already equals its live balance (Wise: `api balances wise`, in the
+   account's own currency), skip that account: the files are the wrong side
+   (2026-12-06, task `wise-live-balance-gap`). When
    `edit --fixes` says "MoneyWiz did not quit", a MoneyWiz window is open:
    ask the owner once to quit MoneyWiz, keep working, and rerun it after. Done means its "Balance
    over time" table reads "Last day off: none" for every account. A sync line
