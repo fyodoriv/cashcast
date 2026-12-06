@@ -17,6 +17,7 @@ pub mod detect;
 pub mod digest;
 pub mod docs;
 pub mod export;
+pub mod fetch_run;
 pub mod forecast;
 pub mod groceries;
 pub mod inbox;

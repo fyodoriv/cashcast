@@ -130,7 +130,7 @@ pub const SUMMARY: [(&str, &str); 50] = [
     ),
     (
         "fetch",
-        "which exports are stale and how to get each (plan), or move new downloads into the inbox unopened (collect)",
+        "which exports are stale and how to get each (plan), move new downloads into the inbox unopened (collect), or download them with scripts, no AI on the page (run)",
     ),
     (
         "sync",
@@ -228,7 +228,7 @@ const CONFIRM: [(&str, &str); 16] = [
     ),
 ];
 
-const AGENT_NOTES: [(&str, &str); 11] = [
+const AGENT_NOTES: [(&str, &str); 12] = [
     (
         "grocery",
         "agents: follow skills/grocery-cart; fill carts in the owner's Chrome, never check out or pay",
@@ -268,6 +268,10 @@ const AGENT_NOTES: [(&str, &str); 11] = [
     (
         "calendar",
         "agents: preview here; the owner runs `sync` in Terminal (the sandbox blocks osascript)",
+    ),
+    (
+        "fetch",
+        "agents: `fetch run` needs actions:site-fetch; it opens the bank sites with scripts, so never open or read those pages yourself",
     ),
     (
         "sync",
@@ -460,13 +464,19 @@ fn command_args(name: &str) -> Vec<Arg> {
                 .help("record: the currency of the amounts"),
         ],
         "fetch" => vec![
-            Arg::positional("action").choices(&["plan", "collect"]),
+            Arg::positional("action").choices(&["plan", "collect", "run", "shape"]),
+            Arg::positional("service")
+                .maybe()
+                .help("run: one service (default: every service fetch.scripts turns on); shape: the service"),
             Arg::switch("--all")
                 .help("plan: every service with an export, not only those in the inbox"),
             Arg::option("--minutes")
                 .int()
                 .default(Val::Int(60))
                 .help("collect: files saved in the last N minutes"),
+            Arg::switch("--headed")
+                .help("run: show the browser, to sign in with a passkey or code"),
+            Arg::switch("--monthly").help("run: also download statements"),
         ],
         "sync" => vec![
             Arg::positional("action").choices(&["all", "status", "install", "uninstall", "sheets"]),

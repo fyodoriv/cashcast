@@ -1,0 +1,838 @@
+//! `fetch run`: download exports and read balances with the scripts in
+//! `fetchers/`, so no AI model reads a bank, card or broker page
+//! (docs/scripted-downloads-plan.md, decision 0018).
+//!
+//! The engine starts one script per service and reads back one JSON line of
+//! fixed words and counts. Downloads land in the inbox unopened; only the
+//! named readers (`ofx.rs`, `export.rs`…) parse them later. A balance read on
+//! a page is used only when it matches, to the cent, the closing balance of
+//! the file the same run downloaded for that account (the cross-check);
+//! everything else is refused, so a wrong number never reaches a transfer plan.
+//!
+//! State: `data/site-balances.json` (private, per user) holds the balances
+//! that passed the cross-check, one entry per service, replaced on each
+//! successful run; `transfers` and `weekly` read only today's entries.
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use chrono::NaiveDate;
+
+use crate::core::paths::{self, AppError, UserHome};
+use crate::core::pyjson::{self, Json};
+use crate::core::{events, settings};
+
+/// Every service with a script, in the order a run visits them.
+pub const SERVICES: [&str; 8] = [
+    "cibc",
+    "td",
+    "scotiabank",
+    "wealthsimple",
+    "sunlife",
+    "etrade",
+    "casa",
+    "paypal",
+];
+
+/// The only reasons a script may give; any other word is refused.
+pub const REASONS: [&str; 7] = [
+    "drift",
+    "unknown-popup",
+    "session",
+    "wrong-file",
+    "blocked",
+    "timeout",
+    "error",
+];
+
+/// A larger balance than this ($10 million) is not believed.
+const SANE_CENTS: i64 = 1_000_000_000;
+
+/// One service may take this long, sign-in wait included.
+const SERVICE_LIMIT: Duration = Duration::from_secs(20 * 60);
+
+fn err(msg: impl Into<String>) -> AppError {
+    AppError::new("fetcherror", msg)
+}
+
+/// The status line a script prints, after strict checks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    pub service: String,
+    pub status: String,
+    pub step: String,
+    pub reason: Option<String>,
+    pub files: Vec<(String, String)>,
+    pub balances: i64,
+}
+
+fn file_name_ok(service: &str, name: &str) -> bool {
+    let Some(rest) = name.strip_prefix(&format!("{service}-")) else {
+        return false;
+    };
+    let Some((stem, ext)) = rest.rsplit_once('.') else {
+        return false;
+    };
+    if !matches!(ext, "qfx" | "csv" | "pdf" | "xlsx") || stem.len() < 12 {
+        return false;
+    }
+    let (body, date) = stem.split_at(stem.len() - 10);
+    let date_ok = NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok();
+    date_ok
+        && body.ends_with('-')
+        && body.len() > 1
+        && body
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Reads the one JSON line a script printed. Anything unexpected (another
+/// key, a reason not in `REASONS`, page text in a step name, a file name
+/// that is not the script's own pattern) is refused.
+pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let [one] = lines.as_slice() else {
+        return Err(format!("expected one status line, got {}", lines.len()));
+    };
+    let Some(Json::Obj(items)) = pyjson::loads(one) else {
+        return Err("the status line is not a JSON object".into());
+    };
+    let mut keys: Vec<&str> = items.iter().map(|(k, _)| k.as_str()).collect();
+    keys.sort_unstable();
+    let allowed = ["balances", "files", "reason", "service", "status", "step"];
+    if keys.iter().any(|k| !allowed.contains(k)) || keys.len() < 5 {
+        return Err("the status line has unexpected keys".into());
+    }
+    let v = Json::Obj(items.clone());
+    let text_of = |k: &str| match v.get(k) {
+        Some(Json::Str(s)) => Some(s.clone()),
+        _ => None,
+    };
+    let got = text_of("service").unwrap_or_default();
+    if got != service {
+        return Err("the status line names another service".into());
+    }
+    let status = text_of("status").unwrap_or_default();
+    if !matches!(status.as_str(), "ok" | "waiting" | "stopped") {
+        return Err("unknown status".into());
+    }
+    let step = text_of("step").unwrap_or_default();
+    let step_ok = !step.is_empty()
+        && step.len() <= 40
+        && step
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == ' ' || c == '-');
+    if !step_ok {
+        return Err("the step name is not a plain step name".into());
+    }
+    let reason = match v.get("reason") {
+        None => None,
+        Some(Json::Str(r)) if REASONS.contains(&r.as_str()) => Some(r.clone()),
+        _ => return Err("unknown reason".into()),
+    };
+    if (status == "ok") != reason.is_none() {
+        return Err("status and reason disagree".into());
+    }
+    let mut files = Vec::new();
+    match v.get("files") {
+        Some(Json::List(list)) => {
+            for f in list {
+                let (Some(Json::Str(name)), Some(Json::Str(kind))) = (f.get("name"), f.get("kind"))
+                else {
+                    return Err("a file entry is not {name, kind}".into());
+                };
+                if !file_name_ok(service, name) || !name.ends_with(&format!(".{kind}")) {
+                    return Err("a file name is not the script's own pattern".into());
+                }
+                files.push((name.clone(), kind.clone()));
+            }
+        }
+        _ => return Err("files is not a list".into()),
+    }
+    let balances = match v.get("balances") {
+        Some(Json::Int(n)) if *n >= 0 && *n < 1000 => *n,
+        _ => return Err("balances is not a count".into()),
+    };
+    if status != "ok" && (!files.is_empty() || balances != 0) {
+        return Err("a run that did not finish reports files".into());
+    }
+    Ok(Line {
+        service: got,
+        status,
+        step,
+        reason,
+        files,
+        balances,
+    })
+}
+
+/// A balance a script read on a page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SiteBalance {
+    pub key: String,
+    pub kind: String,
+    /// Cents (satoshis for crypto). A card's value is what it owes.
+    pub amount: i64,
+}
+
+/// Reads the balances file a script wrote. A key must be the last 4 digits
+/// (bank, card) or a plain name with no run of 4 digits (investment, crypto).
+pub fn read_balances(text: &str) -> Result<Vec<SiteBalance>, String> {
+    let Some(Json::List(list)) = pyjson::loads(text) else {
+        return Err("the balances file is not a list".into());
+    };
+    let mut out = Vec::new();
+    for b in list {
+        let (Some(Json::Str(key)), Some(Json::Str(kind)), Some(Json::Int(amount))) =
+            (b.get("key"), b.get("kind"), b.get("amount"))
+        else {
+            return Err("a balance is not {key, kind, amount}".into());
+        };
+        let digits4 = key.len() == 4 && key.chars().all(|c| c.is_ascii_digit());
+        let plain = !key.is_empty()
+            && key.len() <= 20
+            && key.chars().all(|c| c.is_ascii_alphabetic() || c == ' ');
+        let ok = match kind.as_str() {
+            "bank" | "card" => digits4,
+            "investment" | "crypto" => plain,
+            _ => false,
+        };
+        if !ok || amount.abs() > SANE_CENTS * 10 {
+            return Err("a balance has an unexpected key, kind or size".into());
+        }
+        out.push(SiteBalance {
+            key: key.clone(),
+            kind: kind.clone(),
+            amount: *amount,
+        });
+    }
+    Ok(out)
+}
+
+/// The closing balances (OFX LEDGERBAL) of `files`, by the account's last 4.
+pub fn ledger_balances(inbox: &Path, files: &[(String, String)]) -> BTreeMap<String, i64> {
+    let mut out = BTreeMap::new();
+    for (name, kind) in files {
+        if kind != "qfx" {
+            continue;
+        }
+        let Ok(export) = crate::ofx::load(&inbox.join(name), &Default::default()) else {
+            continue;
+        };
+        for (label, bal) in export.balances {
+            if let Some((_, tail)) = label.rsplit_once('…') {
+                if tail.len() == 4 {
+                    out.insert(tail.to_string(), bal.cents);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Why a balance was not used.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Refusal {
+    /// The same run downloaded no file with this account's closing balance.
+    NoFile,
+    /// The page and the file disagree.
+    Mismatch,
+    /// Larger than any believable balance.
+    Range,
+}
+
+/// The cross-check: a bank or card balance from a page counts only when it
+/// equals the closing balance of the file the same run downloaded for that
+/// account. A card's page shows what it owes; its file may print that as a
+/// negative number, so cards compare without the sign.
+pub fn cross_check(site: &SiteBalance, ledger: &BTreeMap<String, i64>) -> Result<i64, Refusal> {
+    if site.amount.abs() > SANE_CENTS {
+        return Err(Refusal::Range);
+    }
+    let Some(file) = ledger.get(&site.key) else {
+        return Err(Refusal::NoFile);
+    };
+    let same = match site.kind.as_str() {
+        "card" => file.abs() == site.amount.abs(),
+        _ => *file == site.amount,
+    };
+    if same {
+        Ok(site.amount)
+    } else {
+        Err(Refusal::Mismatch)
+    }
+}
+
+/// Which services `fetch.scripts` turns on: `none`, `all`, or names joined
+/// by commas. Each bank is opt-in; an unknown name is an error.
+pub fn enabled(setting: &str) -> Result<Vec<String>, AppError> {
+    let s = setting.trim().to_lowercase();
+    if s.is_empty() || s == "none" {
+        return Ok(Vec::new());
+    }
+    if s == "all" {
+        return Ok(SERVICES.iter().map(|s| s.to_string()).collect());
+    }
+    let mut out = Vec::new();
+    for name in s.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+        if !SERVICES.contains(&name) {
+            return Err(err(format!(
+                "fetch.scripts names an unknown service '{name}'; services with a script: {}",
+                SERVICES.join(", ")
+            )));
+        }
+        out.push(name.to_string());
+    }
+    Ok(out)
+}
+
+/// This user's `[fetch.<service>]` table from `cashcast.toml`.
+#[derive(Debug, Default, Clone)]
+pub struct ServiceConfig {
+    pub username: Option<String>,
+    pub password: Option<String>,
+    /// Account last 4 → the profile id `transfers` uses.
+    pub accounts: BTreeMap<String, String>,
+}
+
+/// Reads `[fetch.<service>]`. A username or password must be a 1Password
+/// reference (`op://…`): a value typed into the file is refused.
+pub fn service_config(user: &UserHome, service: &str) -> Result<ServiceConfig, AppError> {
+    let text = std::fs::read_to_string(user.config()).unwrap_or_default();
+    let table: toml::Table = text.parse().unwrap_or_default();
+    let Some(t) = table
+        .get("fetch")
+        .and_then(|f| f.get(service))
+        .and_then(|s| s.as_table())
+    else {
+        return Ok(ServiceConfig::default());
+    };
+    let reference = |k: &str| -> Result<Option<String>, AppError> {
+        match t.get(k) {
+            None => Ok(None),
+            Some(toml::Value::String(v)) if v.starts_with("op://") => Ok(Some(v.clone())),
+            Some(_) => Err(err(format!(
+                "[fetch.{service}] {k} must be a 1Password reference such as \"op://Private/{service}/{k}\", never the value itself"
+            ))),
+        }
+    };
+    let mut accounts = BTreeMap::new();
+    if let Some(a) = t.get("accounts").and_then(|a| a.as_table()) {
+        for (tail, id) in a {
+            if let Some(id) = id.as_str() {
+                accounts.insert(tail.clone(), id.to_string());
+            }
+        }
+    }
+    Ok(ServiceConfig {
+        username: reference("username")?,
+        password: reference("password")?,
+        accounts,
+    })
+}
+
+/// What a run of one service did, for the report and the event log.
+#[derive(Debug, Clone, Default)]
+pub struct Outcome {
+    pub service: String,
+    pub status: String,
+    pub step: String,
+    pub reason: Option<String>,
+    pub files: Vec<(String, String)>,
+    pub verified: usize,
+    pub unmapped: usize,
+    pub refused: Vec<(String, Refusal)>,
+    pub totals: usize,
+}
+
+fn site_balances_path(user: &UserHome) -> PathBuf {
+    user.data().join("site-balances.json")
+}
+
+/// Saves the checked bank and card balances of one service for `day`.
+fn save_verified(
+    user: &UserHome,
+    service: &str,
+    day: NaiveDate,
+    rows: &[(String, String, i64, Option<String>)],
+) -> Result<(), AppError> {
+    let path = site_balances_path(user);
+    let mut data = match std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| pyjson::loads(&t))
+    {
+        Some(Json::Obj(items)) => items,
+        _ => Vec::new(),
+    };
+    let accounts = rows
+        .iter()
+        .map(|(key, kind, cents, profile)| {
+            Json::Obj(vec![
+                ("key".into(), Json::Str(key.clone())),
+                ("kind".into(), Json::Str(kind.clone())),
+                ("cents".into(), Json::Int(*cents)),
+                (
+                    "profile".into(),
+                    profile.clone().map_or(Json::Null, Json::Str),
+                ),
+            ])
+        })
+        .collect();
+    let entry = Json::Obj(vec![
+        ("fetched_on".into(), Json::Str(day.to_string())),
+        ("accounts".into(), Json::List(accounts)),
+    ]);
+    match data.iter_mut().find(|(k, _)| k == service) {
+        Some(slot) => slot.1 = entry,
+        None => data.push((service.to_string(), entry)),
+    }
+    std::fs::create_dir_all(user.data()).map_err(AppError::io)?;
+    crate::write_private(&path, &pyjson::dumps(&Json::Obj(data), Some(1), false))
+        .map_err(|e| AppError::new("oserror", e))
+}
+
+/// Today's checked balances as `transfers` takes them: `PROFILE-ID=AMOUNT`.
+/// Only balances fetched on `day` and mapped to a profile id count.
+pub fn verified_for(user: &UserHome, day: NaiveDate) -> Vec<String> {
+    let Some(Json::Obj(items)) = std::fs::read_to_string(site_balances_path(user))
+        .ok()
+        .and_then(|t| pyjson::loads(&t))
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (_, entry) in items {
+        if entry.get("fetched_on").map(Json::py_str) != Some(day.to_string()) {
+            continue;
+        }
+        let Some(Json::List(accounts)) = entry.get("accounts") else {
+            continue;
+        };
+        for a in accounts {
+            if let (Some(Json::Str(id)), Some(Json::Int(cents))) =
+                (a.get("profile"), a.get("cents"))
+            {
+                out.push(format!("{id}={}", dollars(*cents)));
+            }
+        }
+    }
+    out
+}
+
+/// The program that runs a script: `CASHCAST_FETCHER` (tests), or Node with
+/// `fetchers/src/cli.ts` from this checkout.
+fn fetcher() -> Result<(PathBuf, Vec<String>), AppError> {
+    if let Some(p) = std::env::var_os("CASHCAST_FETCHER").filter(|p| !p.is_empty()) {
+        return Ok((PathBuf::from(p), Vec::new()));
+    }
+    let dir = paths::root().join("fetchers");
+    if !dir.join("node_modules").join("playwright-core").exists() {
+        return Err(err(
+            "the download scripts are not installed: run scripts/setup.sh (it runs pnpm install in fetchers/)",
+        ));
+    }
+    Ok((
+        PathBuf::from("node"),
+        vec![dir.join("src").join("cli.ts").to_string_lossy().to_string()],
+    ))
+}
+
+/// Options of one `fetch run`.
+#[derive(Debug, Clone, Default)]
+pub struct Opts {
+    pub service: Option<String>,
+    pub headed: bool,
+    pub monthly: bool,
+}
+
+/// Runs one service's script and returns its checked status line.
+fn run_one(
+    user: &UserHome,
+    service: &str,
+    opts: &Opts,
+    day: NaiveDate,
+    cfg: &ServiceConfig,
+) -> Result<Line, AppError> {
+    let (program, mut args) = fetcher()?;
+    let fetch_dir = user.data().join("fetch");
+    std::fs::create_dir_all(&fetch_dir).map_err(AppError::io)?;
+    let balances = fetch_dir.join(format!("{service}-balances.json"));
+    let _ = std::fs::remove_file(&balances);
+    // One Chrome profile per user and service, outside the repo and iCloud.
+    let profile = std::env::var_os("CASHCAST_BROWSER_PROFILES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var("HOME").unwrap_or_default())
+                .join(".local/state/cashcast/browser")
+        })
+        .join(&user.name)
+        .join(service);
+    args.extend([
+        "run".to_string(),
+        service.to_string(),
+        "--inbox".into(),
+        user.inbox().to_string_lossy().to_string(),
+        "--balances".into(),
+        balances.to_string_lossy().to_string(),
+        "--profile".into(),
+        profile.to_string_lossy().to_string(),
+        "--today".into(),
+        day.to_string(),
+        "--shape-dir".into(),
+        user.out()
+            .join("fetch-shapes")
+            .to_string_lossy()
+            .to_string(),
+    ]);
+    if opts.headed {
+        args.push("--headed".into());
+    }
+    if opts.monthly {
+        args.push("--monthly".into());
+    }
+    // Tests only: serve synthetic pages from a folder, so no request leaves the computer.
+    if let Some(dir) = std::env::var_os("CASHCAST_FETCH_FIXTURES").filter(|d| !d.is_empty()) {
+        args.extend([
+            "--fixtures".into(),
+            dir.to_string_lossy().to_string(),
+            "--wait-seconds".into(),
+            "5".into(),
+        ]);
+    }
+    let mut cmd = Command::new(&program);
+    cmd.args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env_remove("CASHCAST_FETCH_USERNAME_REF")
+        .env_remove("CASHCAST_FETCH_PASSWORD_REF");
+    if let Some(u) = &cfg.username {
+        cmd.env("CASHCAST_FETCH_USERNAME_REF", u);
+    }
+    if let Some(p) = &cfg.password {
+        cmd.env("CASHCAST_FETCH_PASSWORD_REF", p);
+    }
+    let mut child = cmd.spawn().map_err(|e| {
+        err(format!(
+            "cannot start the {service} script ({}): {e}",
+            program.display()
+        ))
+    })?;
+    // Pass on only the script's own fixed messages ("finish signing in…"):
+    // never a stack trace, which could quote a page.
+    let stderr = child.stderr.take();
+    let relay = std::thread::spawn(move || {
+        if let Some(s) = stderr {
+            for line in BufReader::new(s).lines().map_while(Result::ok) {
+                if line.starts_with("cashcast-fetch: ") {
+                    eprintln!("{line}");
+                }
+            }
+        }
+    });
+    let mut stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(s) = stdout.as_mut() {
+            let _ = s.read_to_string(&mut text);
+        }
+        text
+    });
+    let start = Instant::now();
+    loop {
+        if child.try_wait().map_err(AppError::io)?.is_some() {
+            break;
+        }
+        if start.elapsed() > SERVICE_LIMIT {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = relay.join();
+            return Ok(Line {
+                service: service.into(),
+                status: "stopped".into(),
+                step: "start".into(),
+                reason: Some("timeout".into()),
+                files: Vec::new(),
+                balances: 0,
+            });
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let _ = relay.join();
+    let text = reader.join().unwrap_or_default();
+    match parse_line(&text, service) {
+        Ok(line) => Ok(line),
+        // A script that broke its own contract is treated as stopped.
+        Err(_) => Ok(Line {
+            service: service.into(),
+            status: "stopped".into(),
+            step: "start".into(),
+            reason: Some("error".into()),
+            files: Vec::new(),
+            balances: 0,
+        }),
+    }
+}
+
+/// Uses one finished run: cross-checks bank and card balances against the
+/// downloaded files, saves those that pass, and records investment and crypto
+/// totals with `api record`'s store.
+fn settle(
+    user: &UserHome,
+    line: &Line,
+    day: NaiveDate,
+    cfg: &ServiceConfig,
+) -> Result<Outcome, AppError> {
+    let mut out = Outcome {
+        service: line.service.clone(),
+        status: line.status.clone(),
+        step: line.step.clone(),
+        reason: line.reason.clone(),
+        files: line.files.clone(),
+        ..Outcome::default()
+    };
+    if line.status != "ok" {
+        return Ok(out);
+    }
+    let path = user
+        .data()
+        .join("fetch")
+        .join(format!("{}-balances.json", line.service));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|_| "[]".into());
+    let _ = std::fs::remove_file(&path);
+    let site = read_balances(&text).map_err(err)?;
+    let ledger = ledger_balances(&user.inbox(), &line.files);
+    let mut keep = Vec::new();
+    let mut money = Vec::new();
+    let mut crypto = Vec::new();
+    for b in &site {
+        match b.kind.as_str() {
+            "bank" | "card" => match cross_check(b, &ledger) {
+                Ok(cents) => {
+                    let profile = cfg.accounts.get(&b.key).cloned();
+                    if profile.is_none() {
+                        out.unmapped += 1;
+                    }
+                    out.verified += 1;
+                    keep.push((b.key.clone(), b.kind.clone(), cents, profile));
+                }
+                Err(r) => out.refused.push((b.key.clone(), r)),
+            },
+            "crypto" => crypto.push(format!(
+                "{}={}.{:08}",
+                b.key,
+                b.amount / 100_000_000,
+                b.amount % 100_000_000
+            )),
+            _ => money.push(format!("{}={}", b.key, dollars(b.amount))),
+        }
+    }
+    save_verified(user, &line.service, day, &keep)?;
+    if !money.is_empty() {
+        out.totals += crate::tasks::balances::record(user, &line.service, &money.join(","), "CAD")?;
+    }
+    if !crypto.is_empty() {
+        out.totals +=
+            crate::tasks::balances::record(user, &line.service, &crypto.join(","), "BTC")?;
+    }
+    Ok(out)
+}
+
+/// `-12.05` from -1205: the form `--balance` and `api record` read.
+pub fn dollars(cents: i64) -> String {
+    let sign = if cents < 0 { "-" } else { "" };
+    format!("{sign}{}.{:02}", cents.abs() / 100, cents.abs() % 100)
+}
+
+fn plural(n: usize, one: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {one}s")
+    }
+}
+
+/// What to do about a service that did not finish, in plain words.
+pub fn advice(o: &Outcome) -> String {
+    let svc = &o.service;
+    match o.reason.as_deref() {
+        Some("session") => format!(
+            "sign-in needed. Run `bin/cashcast fetch run {svc} --headed` and finish signing in (passkey or code) in the window that opens"
+        ),
+        Some("drift") => format!(
+            "the site changed at step \"{}\". A masked outline of the page (no values) is saved; `bin/cashcast fetch shape {svc}` prints it for fixing the script",
+            o.step
+        ),
+        Some("unknown-popup") => format!(
+            "a pop-up the script does not know covered the page at step \"{}\". Close it by hand with `--headed`, or add it to fetchers/src/sites/{svc}.ts",
+            o.step
+        ),
+        Some("wrong-file") => format!(
+            "the site sent a file that is not a real export at step \"{}\" (often an error page). Nothing was saved",
+            o.step
+        ),
+        Some("blocked") => format!(
+            "the browser or 1Password stopped at step \"{}\". Open 1Password, then run `bin/cashcast fetch run {svc} --headed`",
+            o.step
+        ),
+        Some("timeout") => "the run took too long and was stopped".into(),
+        _ => format!("the script stopped at step \"{}\"", o.step),
+    }
+}
+
+/// The report: counts and fixed words only, never an amount.
+pub fn render(outcomes: &[Outcome]) -> String {
+    let mut s = String::from("# Scripted downloads\n\n");
+    if outcomes.is_empty() {
+        s.push_str(
+            "No service is turned on. Each bank is opt-in: `bin/cashcast config set fetch.scripts all` (or a list such as `cibc,td`).\n",
+        );
+        return s;
+    }
+    for o in outcomes {
+        if o.status == "ok" {
+            let mut kinds: Vec<&str> = o.files.iter().map(|(_, k)| k.as_str()).collect();
+            kinds.sort_unstable();
+            kinds.dedup();
+            s.push_str(&format!(
+                "- {}: done. {} ({}) in the inbox",
+                o.service,
+                plural(o.files.len(), "file"),
+                if kinds.is_empty() {
+                    "none".into()
+                } else {
+                    kinds.join(", ")
+                }
+            ));
+            if o.verified + o.refused.len() > 0 {
+                s.push_str(&format!(
+                    "; {} of {} bank and card balances match the download",
+                    o.verified,
+                    o.verified + o.refused.len()
+                ));
+            }
+            if o.totals > 0 {
+                s.push_str(&format!(
+                    "; {} recorded",
+                    plural(o.totals, "investment total")
+                ));
+            }
+            s.push_str(".\n");
+            for (key, r) in &o.refused {
+                let why = match r {
+                    Refusal::NoFile => "no download from this run holds its closing balance",
+                    Refusal::Mismatch => "the page and the download disagree",
+                    Refusal::Range => "the number is not believable",
+                };
+                s.push_str(&format!(
+                    "  - account …{key}: not used ({why}). The transfer plan needs it typed: `--balance ID=AMOUNT`.\n"
+                ));
+            }
+            if o.unmapped > 0 {
+                s.push_str(&format!(
+                    "  - {} not linked to a profile account: add `[fetch.{}.accounts]` \"LAST4\" = \"profile-id\" in cashcast.toml.\n",
+                    plural(o.unmapped, "checked balance"),
+                    o.service
+                ));
+            }
+        } else {
+            s.push_str(&format!("- {}: {} — {}.\n", o.service, o.status, advice(o)));
+        }
+    }
+    let done = outcomes.iter().filter(|o| o.status == "ok").count();
+    s.push_str(&format!(
+        "\n{done} of {} done. Next: `bin/cashcast import`, then `bin/cashcast transfers` uses today's checked balances.\n",
+        outcomes.len()
+    ));
+    s
+}
+
+/// `fetch run [SERVICE] [--headed] [--monthly]`.
+pub fn run(user: &UserHome, opts: &Opts, day: NaiveDate) -> Result<(String, i32), AppError> {
+    let setting = settings::get("fetch.scripts")?.py_str();
+    let on = enabled(&setting)?;
+    let todo: Vec<String> = match &opts.service {
+        Some(s) => {
+            if !SERVICES.contains(&s.as_str()) {
+                return Err(err(format!(
+                    "no download script for '{s}'; services with a script: {}",
+                    SERVICES.join(", ")
+                )));
+            }
+            if !on.contains(s) {
+                return Err(err(format!(
+                    "{s} is not turned on. Each bank is opt-in: `bin/cashcast config set fetch.scripts all` (or a list that includes {s})"
+                )));
+            }
+            vec![s.clone()]
+        }
+        None => on,
+    };
+    let mut outcomes = Vec::new();
+    for service in &todo {
+        let cfg = service_config(user, service)?;
+        let line = run_one(user, service, opts, day, &cfg)?;
+        let o = settle(user, &line, day, &cfg)?;
+        events::log(
+            user,
+            "fetch_run",
+            &[
+                ("service", Json::Str(service.clone())),
+                ("result", Json::Str(o.status.clone())),
+                ("reason", o.reason.clone().map_or(Json::Null, Json::Str)),
+                ("files", Json::Int(o.files.len() as i64)),
+                ("verified", Json::Int(o.verified as i64)),
+                ("refused", Json::Int(o.refused.len() as i64)),
+                ("headed", Json::Bool(opts.headed)),
+                ("monthly", Json::Bool(opts.monthly)),
+            ],
+        );
+        outcomes.push(o);
+    }
+    let code = if outcomes.iter().all(|o| o.status == "ok") {
+        0
+    } else {
+        4
+    };
+    Ok((render(&outcomes), code))
+}
+
+/// `fetch shape SERVICE`: the newest masked page outline a stopped run saved.
+pub fn shape(user: &UserHome, service: &str) -> Result<String, AppError> {
+    if !SERVICES.contains(&service) {
+        return Err(err(format!(
+            "no download script for '{service}'; services with a script: {}",
+            SERVICES.join(", ")
+        )));
+    }
+    let dir = user.out().join("fetch-shapes");
+    let mut found: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map(|rd| {
+            rd.filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                        n.starts_with(&format!("{service}-")) && n.ends_with(".txt")
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort();
+    let Some(newest) = found.last() else {
+        return Ok(format!(
+            "No page outline saved for {service}: its last run did not stop on a page.\n"
+        ));
+    };
+    let text = std::fs::read_to_string(newest).map_err(AppError::io)?;
+    Ok(format!(
+        "# {} (masked: letters are a, digits 9; only common control words are kept)\n\n{text}\n",
+        newest
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+    ))
+}

@@ -11,7 +11,7 @@ use super::pyjson::{Json, dumps};
 use std::io::Write;
 use std::path::Path;
 
-pub const STRING_FIELDS: [&str; 11] = [
+pub const STRING_FIELDS: [&str; 12] = [
     "scope",
     "command",
     "story",
@@ -23,6 +23,8 @@ pub const STRING_FIELDS: [&str; 11] = [
     "section",
     "user_kind",
     "result",
+    // `fetch_run`: one of fetch_run::REASONS, checked before it is logged.
+    "reason",
 ];
 
 /// Command → the user story it serves (docs/user-stories.md).

@@ -22,7 +22,7 @@ pub struct Scope {
     pub days: i64,
 }
 
-pub const SCOPES: [Scope; 13] = [
+pub const SCOPES: [Scope; 14] = [
     Scope {
         name: "agent:aggregates",
         shares: "reports with totals, account and category names (never single transactions)",
@@ -95,6 +95,14 @@ pub const SCOPES: [Scope; 13] = [
         recipient: "the AI agent and its model provider (files stay on this Mac)",
         // 35 days: one grant a month covers every Sunday run in it; `weekly`
         // warns a week before it ends (owner's choice, 2026-11-17).
+        days: 35,
+    },
+    Scope {
+        name: "actions:site-fetch",
+        shares: "your bank, card and broker sign-ins: a script (no AI) opens each site in its own Chrome profile, downloads exports to your inbox and reads balances",
+        recipient: "stays on this Mac; the agent sees only counts and fixed words",
+        // 35 days, like agent:browser-read: one grant a month covers the
+        // Sunday runs (docs/scripted-downloads-plan.md).
         days: 35,
     },
     Scope {

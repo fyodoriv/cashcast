@@ -175,6 +175,9 @@ enum Cmd {
     Action(String, String),
     FetchPlan(bool),
     FetchCollect(i64),
+    /// `fetch run [SERVICE] [--headed] [--monthly]`.
+    FetchRun(crate::fetch_run::Opts),
+    FetchShape(Option<String>),
     Moneywiz(Box<Mw>),
     Notion {
         source: String,
@@ -251,7 +254,9 @@ impl Cmd {
             Cmd::Start(_) => "start",
             Cmd::Connectors(..) => "connectors",
             Cmd::Action(..) => "action",
-            Cmd::FetchPlan(_) | Cmd::FetchCollect(_) => "fetch",
+            Cmd::FetchPlan(_) | Cmd::FetchCollect(_) | Cmd::FetchRun(_) | Cmd::FetchShape(_) => {
+                "fetch"
+            }
             Cmd::Moneywiz(_) => "moneywiz",
             Cmd::Notion { .. } => "notion",
             Cmd::Web { .. } => "web",
@@ -482,6 +487,12 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             gid: s("gid"),
         },
         "fetch" if action == "plan" => Cmd::FetchPlan(ns.flag("all")),
+        "fetch" if action == "run" => Cmd::FetchRun(crate::fetch_run::Opts {
+            service: s("service"),
+            headed: ns.flag("headed"),
+            monthly: ns.flag("monthly"),
+        }),
+        "fetch" if action == "shape" => Cmd::FetchShape(s("service")),
         "fetch" => Cmd::FetchCollect(match ns.get("minutes") {
             Val::Int(n) => *n,
             _ => 60,
@@ -546,7 +557,8 @@ fn reads_today(cmd: &Cmd) -> bool {
         | Cmd::Start(_)
         | Cmd::Weekly(..)
         | Cmd::Grocery(_)
-        | Cmd::FetchPlan(_) => true,
+        | Cmd::FetchPlan(_)
+        | Cmd::FetchRun(_) => true,
         // The engine subprocesses get `--today` only when it is given.
         Cmd::Report(_, given)
         | Cmd::Forecast(_, given)
@@ -911,6 +923,22 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
         Cmd::Connectors(..) | Cmd::Action(..) | Cmd::FetchPlan(_) | Cmd::FetchCollect(_) => {
             return connectors(cmd, user, day);
         }
+        Cmd::FetchRun(opts) => {
+            consent::require(user, "actions:site-fetch", day)?;
+            let (text, code) = crate::fetch_run::run(user, opts, day)?;
+            print!("{text}");
+            return Ok(code);
+        }
+        Cmd::FetchShape(service) => {
+            let Some(service) = service.as_deref() else {
+                return Err(AppError::new(
+                    "runtimeerror",
+                    "usage: bin/cashcast fetch shape SERVICE",
+                ));
+            };
+            let text = crate::fetch_run::shape(user, service)?;
+            super::gate::emit(user, &text, "agent:aggregates", "fetch", day)?;
+        }
         Cmd::Help => println!("{HELP}"),
         Cmd::ApiRecord {
             service,
@@ -933,9 +961,10 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
         }
         Cmd::Actions(true) => println!("{}", pyjson::dumps(&commands::catalog(), Some(1), false)),
         Cmd::Actions(false) => println!("{}", render_actions(&commands::catalog())),
-        Cmd::Transfers(balances) => {
+        Cmd::Transfers(given) => {
+            let balances = with_site_balances(user, given, day);
             let mut args = vec!["transfers"];
-            for b in balances {
+            for b in &balances {
                 args.extend(["--balance", b.as_str()]);
             }
             let (code, out) = engine(user, &args)?;
@@ -1128,6 +1157,7 @@ fn weekly(
 ) -> Result<i32, AppError> {
     use crate::tasks::{changes, weekly as wk};
     let back = |e: crate::strategy::situation::Unported| AppError::new("crash", e.0);
+    let balances = with_site_balances(user, balances, day);
     let exe = std::env::current_exe().map_err(|e| AppError::new("oserror", e.to_string()))?;
     let mut base: Vec<String> = vec!["cli".into()];
     if user.name != paths::LEGACY {
@@ -1197,14 +1227,26 @@ fn weekly(
         || crate::moneywiz::find_db(None).is_ok();
     let mut transfers: Vec<&str> = vec!["transfers"];
     let mut cards: Vec<&str> = vec!["cards", "now"];
-    for b in balances {
+    for b in &balances {
         transfers.extend(["--balance", b.as_str()]);
         let id = b.split('=').next().unwrap_or_default();
         if card_ids.iter().any(|c| c == id) {
             cards.extend(["--balance", b.as_str()]);
         }
     }
-    let mut steps: Vec<(&str, &[&str])> = vec![
+    // Banks the owner turned on download first, by script (no AI on the page).
+    let scripted = settings::get("fetch.scripts")
+        .ok()
+        .and_then(|v| crate::fetch_run::enabled(&v.py_str()).ok())
+        .is_some_and(|on| !on.is_empty());
+    let mut steps: Vec<(&str, &[&str])> = Vec::new();
+    if scripted && !dry_run {
+        steps.push((
+            "Scripted downloads (no AI on the bank pages)",
+            &["fetch", "run"],
+        ));
+    }
+    steps.extend::<Vec<(&str, &[&str])>>(vec![
         (
             "Fresh data: what is stale and how to get it",
             &["fetch", "plan"],
@@ -1219,7 +1261,7 @@ fn weekly(
         ),
         ("Charges you did not expect", &["charges"]),
         ("Investments against your targets", &["holdings"]),
-    ];
+    ]);
     // With `[moneywiz] since`, every row from that day on must match its bank.
     let since_set = std::fs::read_to_string(user.config())
         .ok()
@@ -1227,7 +1269,7 @@ fn weekly(
         .is_some_and(|t| t.get("moneywiz").and_then(|m| m.get("since")).is_some());
     if since_set {
         steps.insert(
-            3,
+            3 + usize::from(scripted && !dry_run),
             (
                 "MoneyWiz history since your start day",
                 &["moneywiz", "coverage"][..],
@@ -1498,6 +1540,23 @@ fn weekly(
         failed.len()
     );
     Ok(0)
+}
+
+/// The balances to plan transfers with: the ones given on the command line,
+/// or else today's balances that `fetch run` read and checked against their
+/// downloads (`data/site-balances.json`).
+fn with_site_balances(user: &UserHome, given: &[String], day: NaiveDate) -> Vec<String> {
+    if !given.is_empty() {
+        return given.to_vec();
+    }
+    let found = crate::fetch_run::verified_for(user, day);
+    if !found.is_empty() {
+        eprintln!(
+            "Using {} balance(s) that `fetch run` read today; each matched its own download.",
+            found.len()
+        );
+    }
+    found
 }
 
 /// `api balances`, `api download` and `api etrade-auth` (port of `cmd_api`).
@@ -2643,9 +2702,7 @@ fn coverage_counts(report: &str) -> Vec<i64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Cmd, Mw, coverage_counts, engine_today, iso_date, reads_today, weekly_sync_step,
-    };
+    use super::{Cmd, Mw, coverage_counts, engine_today, iso_date, reads_today, weekly_sync_step};
     use chrono::NaiveDate;
 
     #[test]
@@ -2814,7 +2871,11 @@ fn grocery(user: &UserHome, g: &Grocery, day: NaiveDate) -> Result<i32, AppError
         .map(|p| gr::prefs(&p))
         .unwrap_or_else(|_| gr::prefs(&toml::Table::new()));
     let days = match g.days {
-        Some(n) if n < 0 => return usage(&format!("--days must be a whole number of 0 or more, got '{n}'")),
+        Some(n) if n < 0 => {
+            return usage(&format!(
+                "--days must be a whole number of 0 or more, got '{n}'"
+            ));
+        }
         Some(n) => n,
         None => prefs.fresh_days,
     };
@@ -2846,11 +2907,16 @@ fn grocery(user: &UserHome, g: &Grocery, day: NaiveDate) -> Result<i32, AppError
     match g.action.as_str() {
         "show" | "best" => {
             let Some(item) = name else {
-                return usage(&format!("grocery {} needs an item, for example: bin/cashcast grocery {} oats", g.action, g.action));
+                return usage(&format!(
+                    "grocery {} needs an item, for example: bin/cashcast grocery {} oats",
+                    g.action, g.action
+                ));
             };
             let rows = gr::latest(&path, item, days, day).map_err(fail)?;
             if rows.is_empty() {
-                println!("no fresh prices for '{item}' (last {days} days). Search the stores, then: bin/cashcast grocery save --file rows.json");
+                println!(
+                    "no fresh prices for '{item}' (last {days} days). Search the stores, then: bin/cashcast grocery save --file rows.json"
+                );
                 return Ok(1);
             }
             if g.action == "show" {
@@ -2858,25 +2924,44 @@ fn grocery(user: &UserHome, g: &Grocery, day: NaiveDate) -> Result<i32, AppError
                     println!("{:<26} {}", r.store, gr::line(r));
                 }
             } else {
-                let stores: std::collections::BTreeSet<&str> = rows.iter().map(|r| r.store.as_str()).collect();
+                let stores: std::collections::BTreeSet<&str> =
+                    rows.iter().map(|r| r.store.as_str()).collect();
                 for st in stores {
-                    let here: Vec<gr::Priced> = rows.iter().filter(|r| r.store == st).cloned().collect();
+                    let here: Vec<gr::Priced> =
+                        rows.iter().filter(|r| r.store == st).cloned().collect();
                     let (best, sub) = gr::pick(&here, premium).expect("rows at this store");
-                    println!("{st}\n  best: {}\n  sub:  {}", gr::line(&best), sub.as_ref().map_or_else(|| "-".into(), gr::line));
+                    println!(
+                        "{st}\n  best: {}\n  sub:  {}",
+                        gr::line(&best),
+                        sub.as_ref().map_or_else(|| "-".into(), gr::line)
+                    );
                 }
             }
         }
         "stale" | "compare" => {
             if items.is_empty() {
-                return usage(&format!("grocery {} needs --items, for example: bin/cashcast grocery {} --items oats,tea", g.action, g.action));
+                return usage(&format!(
+                    "grocery {} needs --items, for example: bin/cashcast grocery {} --items oats,tea",
+                    g.action, g.action
+                ));
             }
             if g.action == "stale" {
                 let st = gr::stale(&path, &items, days, day).map_err(fail)?;
-                println!("{}", if st.is_empty() { "all fresh".to_string() } else { st.join("\n") });
+                println!(
+                    "{}",
+                    if st.is_empty() {
+                        "all fresh".to_string()
+                    } else {
+                        st.join("\n")
+                    }
+                );
             } else {
                 let res = gr::compare(&path, &items, premium, days, day).map_err(fail)?;
                 if res.is_empty() {
-                    println!("no fresh prices for {} (last {days} days)", items.join(", "));
+                    println!(
+                        "no fresh prices for {} (last {days} days)",
+                        items.join(", ")
+                    );
                     return Ok(1);
                 }
                 println!("{}", gr::render_compare(&res));
@@ -2885,7 +2970,9 @@ fn grocery(user: &UserHome, g: &Grocery, day: NaiveDate) -> Result<i32, AppError
         }
         "save" => {
             let Some(file) = g.file.as_deref() else {
-                return usage("grocery save needs --file ROWS.json (a JSON array of {item, store, name, price, ...})");
+                return usage(
+                    "grocery save needs --file ROWS.json (a JSON array of {item, store, name, price, ...})",
+                );
             };
             let text = std::fs::read_to_string(file).map_err(AppError::io)?;
             let rows: Vec<gr::Row> = serde_json::from_str(&text)
@@ -2897,7 +2984,9 @@ fn grocery(user: &UserHome, g: &Grocery, day: NaiveDate) -> Result<i32, AppError
         }
         "fee" => {
             let (Some(store), Some(_)) = (name, g.delivery.as_ref()) else {
-                return usage("usage: bin/cashcast grocery fee STORE --delivery N [--free-over N] [--service N] [--pct-off N --max-off N --min-order N] [--note TEXT]");
+                return usage(
+                    "usage: bin/cashcast grocery fee STORE --delivery N [--free-over N] [--service N] [--pct-off N --max-off N --min-order N] [--note TEXT]",
+                );
             };
             let parsed = (|| -> Result<gr::Fee, String> {
                 Ok(gr::Fee {
@@ -2922,7 +3011,9 @@ fn grocery(user: &UserHome, g: &Grocery, day: NaiveDate) -> Result<i32, AppError
         "fees" => {
             let f = gr::fees(&path).map_err(fail)?;
             if f.is_empty() {
-                println!("no fee rules yet. Read a store's checkout page, then: bin/cashcast grocery fee STORE --delivery N");
+                println!(
+                    "no fee rules yet. Read a store's checkout page, then: bin/cashcast grocery fee STORE --delivery N"
+                );
             }
             for x in &f {
                 println!("{}", gr::render_fee(x));
@@ -2931,7 +3022,9 @@ fn grocery(user: &UserHome, g: &Grocery, day: NaiveDate) -> Result<i32, AppError
         "order" => {
             let total = match num("--total", &g.total) {
                 Ok(Some(t)) if t > 0.0 => t,
-                Ok(_) => return usage("usage: bin/cashcast grocery order STORE --total N [--note TEXT]"),
+                Ok(_) => {
+                    return usage("usage: bin/cashcast grocery order STORE --total N [--note TEXT]");
+                }
                 Err(e) => return usage(&e),
             };
             let Some(store) = name else {
@@ -2958,12 +3051,19 @@ fn grocery(user: &UserHome, g: &Grocery, day: NaiveDate) -> Result<i32, AppError
             } else {
                 out.push("## Grocery spend by month".to_string());
                 for m in gr::months(&all) {
-                    out.push(format!("- {}: {:.2} in {} order(s)", m.month, m.total, m.orders));
+                    out.push(format!(
+                        "- {}: {:.2} in {} order(s)",
+                        m.month, m.total, m.orders
+                    ));
                 }
                 out.push(String::new());
                 out.push("## Orders".to_string());
                 for o in all.iter().take(20) {
-                    let note = if o.note.is_empty() { String::new() } else { format!(" ({})", o.note) };
+                    let note = if o.note.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({})", o.note)
+                    };
                     out.push(format!("- {} {} {:.2}{note}", o.day, o.store, o.total));
                 }
             }
@@ -2979,28 +3079,43 @@ fn grocery(user: &UserHome, g: &Grocery, day: NaiveDate) -> Result<i32, AppError
                 println!("{l}");
             }
             if prefs.lines.is_empty() {
-                println!("(add rules, quantities and memberships under [groceries] in {})", paths::rel(&user.profile()));
+                println!(
+                    "(add rules, quantities and memberships under [groceries] in {})",
+                    paths::rel(&user.profile())
+                );
             }
         }
         "import" => {
             let Some(from) = g.from.as_deref() else {
-                return usage("grocery import needs --from OLD.sqlite, for example sidequest's private/groceries/groceries.sqlite");
+                return usage(
+                    "grocery import needs --from OLD.sqlite, for example sidequest's private/groceries/groceries.sqlite",
+                );
             };
             let from = match from.strip_prefix("~/") {
-                Some(rest) => std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(rest),
+                Some(rest) => {
+                    std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(rest)
+                }
                 None => std::path::PathBuf::from(from),
             };
             let (p, f) = gr::import(&path, &from).map_err(fail)?;
             event("import", p);
-            println!("imported {p} prices and {f} fee rules -> {} (the old file is unchanged)", paths::rel(&path));
+            println!(
+                "imported {p} prices and {f} fee rules -> {} (the old file is unchanged)",
+                paths::rel(&path)
+            );
         }
         _ => {
             let k = gr::known(&path).map_err(fail)?;
             if k.is_empty() {
-                println!("no grocery prices yet. Ask Claude \"order groceries\" (skills/grocery-cart), or: bin/cashcast grocery import --from OLD.sqlite");
+                println!(
+                    "no grocery prices yet. Ask Claude \"order groceries\" (skills/grocery-cart), or: bin/cashcast grocery import --from OLD.sqlite"
+                );
             }
             for x in &k {
-                println!("{:<30} {} store(s), checked {}", x.item, x.stores, x.checked);
+                println!(
+                    "{:<30} {} store(s), checked {}",
+                    x.item, x.stores, x.checked
+                );
             }
         }
     }
