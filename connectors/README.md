@@ -47,7 +47,7 @@ Facts were checked on 2026-10-18. Each TOML has `[meta] review_by`, `sources` an
 1. Copy the closest `<id>.toml`. Rename it to the new service id (lowercase, dashes).
 2. Keep the schema. Fill every key, even when empty (`""` or `[]`). Do not add or rename keys.
 3. Use only these `kinds`: bank, card, broker, crypto, payments, fx, rent, budgeting, notes, sheets, retirement (workplace plans).
-4. Use only engine format labels in `[import] formats`. If the service has no export, leave `formats = []` and explain why in `no_export_reason`. When the format is shared (OFX), add `ofx_orgs` (the `<ORG>` its files send) and `file_prefixes` (its default download name) so `fetch plan` can credit the file to the service.
+4. Use only engine format labels in `[import] formats`. If the service has no export, leave `formats = []` and explain why in `no_export_reason`. When the format is shared (OFX), add `ofx_orgs` (the `<ORG>` its files send) and `file_prefixes` (its default download name) so `fetch plan` can credit the file to the service. A file named with the service id first (`td-overview-20261206.qfx`) also counts for that service.
 5. Add 3 to 8 `[[actions]]`. Set `risk` to `read`, `settings` or `money`. A `money` action must have `via = ["human"]` and nothing else.
 6. Write `playbooks/<id>.md` with these sections: Before you start, Export your data, Actions (one subsection per action id), API, Sources, and `Last checked: <date>`.
 7. If the service needs a new import format, add a synthetic fixture and a test in the engine. Use made-up rows with canary strings in the descriptions. Never use real exports.

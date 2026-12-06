@@ -132,6 +132,14 @@ fn by_institution(f: &Json, specs: &[(String, Json)]) -> Option<String> {
                     .any(|p| name.starts_with(&p.to_lowercase()))
             })
         })
+        // A name that starts with the service id and a separator
+        // ("td-overview-….qfx"): TD's QFX names no bank (2026-12-06).
+        .or_else(|| {
+            specs.iter().find(|(sid, _)| {
+                name.strip_prefix(sid.to_lowercase().as_str())
+                    .is_some_and(|rest| rest.starts_with(['-', '_', '.']))
+            })
+        })
         .map(|(sid, _)| sid.clone())
 }
 
@@ -402,5 +410,35 @@ mod tests {
             "Moved 2 file(s) (.csv ×1, .ofx ×1) into your inbox, unopened. Next: bin/cashcast import"
         );
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// TD's QFX names no bank, and a download saved as `td-overview-….qfx`
+    /// counted for no service, so `fetch plan` called TD stale after a fresh
+    /// download (2026-12-06). A name that starts with a service id and a
+    /// separator belongs to that service.
+    #[test]
+    fn a_file_named_by_its_service_id_counts_for_that_service() {
+        let specs: Vec<(String, Json)> = [
+            (
+                "td",
+                r#"{"import": {"ofx_orgs": ["TD"], "file_prefixes": ["accountactivity"]}}"#,
+            ),
+            (
+                "tdx",
+                r#"{"import": {"ofx_orgs": [], "file_prefixes": []}}"#,
+            ),
+        ]
+        .into_iter()
+        .map(|(id, s)| (id.to_string(), pyjson::loads(s).unwrap()))
+        .collect();
+        let service = |name: &str| {
+            let f = pyjson::loads(&format!(r#"{{"name": "{name}", "notes": []}}"#)).unwrap();
+            by_institution(&f, &specs)
+        };
+        assert_eq!(service("td-overview-20261206.qfx").as_deref(), Some("td"));
+        assert_eq!(service("TD_chequing.qfx").as_deref(), Some("td"));
+        assert_eq!(service("tdx-1.qfx").as_deref(), Some("tdx"));
+        assert_eq!(service("tdcanary.qfx"), None);
+        assert_eq!(service("accountactivity (2).qfx").as_deref(), Some("td"));
     }
 }
