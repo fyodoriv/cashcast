@@ -1457,6 +1457,65 @@ pub fn merge_edits(
     (edits, problems)
 }
 
+/// Deletes and trades to add per MoneyWiz account, as a table: counts and
+/// account names only, so the owner sees where a large plan lands before
+/// the writer runs.
+pub fn render_by_account(store: &Store, plan: &WriterPlan) -> String {
+    // Per account: deletes, adds, and the first and last day each touches.
+    let mut counts: std::collections::BTreeMap<String, (usize, usize, String, String)> =
+        Default::default();
+    let mut seen = |name: String, day: &str, del: bool| {
+        let e = counts
+            .entry(name)
+            .or_insert((0, 0, day.to_string(), day.to_string()));
+        if del {
+            e.0 += 1
+        } else {
+            e.1 += 1
+        }
+        if day < e.2.as_str() {
+            e.2 = day.to_string()
+        }
+        if day > e.3.as_str() {
+            e.3 = day.to_string()
+        }
+    };
+    let unknown = || "(unknown account)".to_string();
+    let name_of_pk = |pk: i64| {
+        store
+            .accounts
+            .iter()
+            .find(|a| a.pk == pk)
+            .map_or_else(unknown, |a| a.name.clone())
+    };
+    for e in plan.rows.iter().filter(|e| e.delete) {
+        let name = store
+            .txns
+            .iter()
+            .find(|t| t.gid == e.gid)
+            .map_or_else(unknown, |t| name_of_pk(t.account));
+        seen(name, &e.expect_date, true);
+    }
+    for t in &plan.trades {
+        let name = store
+            .accounts
+            .iter()
+            .find(|a| a.gid == t.account_gid)
+            .map_or_else(unknown, |a| a.name.clone());
+        seen(name, &t.date, false);
+    }
+    if counts.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(
+        "\n| Account | Deletes | Trades to add | First day | Last day |\n|---|---:|---:|---|---|\n",
+    );
+    for (name, (del, add, first, last)) in &counts {
+        out.push_str(&format!("| {name} | {del} | {add} | {first} | {last} |\n"));
+    }
+    out
+}
+
 pub fn render(r: &Resolved, plan_path: &str) -> String {
     let p = &r.plan;
     let count = |f: &dyn Fn(&RowEdit) -> bool| p.rows.iter().filter(|e| f(e)).count();
