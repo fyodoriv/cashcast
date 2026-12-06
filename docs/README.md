@@ -28,6 +28,7 @@ One row per doc: the question it answers and who reads it.
 | [paperwork-threat-model.md](paperwork-threat-model.md) | What does paperwork protect, from whom, and what not? | both |
 | [optimize.md](optimize.md) | How does the stock optimizer decide where new money goes? | both |
 | [design.md](design.md) | Which apps does the web UI learn from, and what rules does it follow? | both |
+| [scripted-downloads-plan.md](scripted-downloads-plan.md) | How will scripts, not an AI agent, sign in to banks, download and read balances? | both |
 | [privacy.md](privacy.md) | Where does personal data live, and what may leave the machine? | both |
 | [../README.md](../README.md) | How do I install it and which commands exist? (tutorial + reference) | human |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | How do I add a strategy, connector or fact? (how-to) | both |
