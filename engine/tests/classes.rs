@@ -318,3 +318,58 @@ fn the_default_window_ends_at_the_last_month_the_data_covers() {
         "a pinned first month after the covered end keeps the calendar end"
     );
 }
+
+/// Money that only passes through an `other` account (it comes in as income and the
+/// same amount, or that amount plus a small fee, leaves as spending within days) is
+/// neither income nor spending: counting both inflates the spending history the
+/// forecast projects, while the income side never reaches the forecast.
+#[test]
+fn money_passing_through_an_other_account_counts_once() {
+    let csv = r#""Account","Transfers","Category","Date","Amount","Currency"
+"Bank A","","Employer ► Salary","2026-05-08","1,000.00","CAD"
+"Wallet USD","","Employer ► Salary","2026-05-09","700.00","USD"
+"Wallet USD","","People ► Gifts","2026-05-10","-700.00","USD"
+"Wallet USD","","Employer ► Salary","2026-05-12","300.00","USD"
+"Wallet USD","","People ► Gifts","2026-05-12","-301.00","USD"
+"Wallet USD","","Employer ► Salary","2026-05-15","100.00","USD"
+"Wallet USD","","People ► Gifts","2026-05-28","-100.00","USD"
+"Wallet USD","","Food ► Groceries","2026-05-20","-10.00","USD"
+"Bank A","","Other ► Refund","2026-05-21","40.00","CAD"
+"Bank A","","People ► Gifts","2026-05-21","-40.00","CAD"
+"#;
+    let path = std::env::temp_dir().join(format!(
+        "cashcast-classes-{}-pass-through.csv",
+        std::process::id()
+    ));
+    std::fs::write(&path, csv).unwrap();
+    let e = export::load(&path, &export::LoadOptions::default()).unwrap();
+    let cfg = config::parse(CONFIG).unwrap();
+    let s = summarize::summarize(
+        &Inbox::single(e),
+        &cfg,
+        NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(),
+    )
+    .unwrap();
+    // Left: 100.00 in on the 15th, its gift 13 days later (too far apart to pair).
+    assert_eq!(
+        may(&s.income_cents, "salary_other_accounts"),
+        13_800,
+        "the 700 and 300 pass through"
+    );
+    assert_eq!(
+        may(&s.spending_cents, "People"),
+        13_800 + 4_000,
+        "the late 100 gift stays, and a cash account is not paired"
+    );
+    assert_eq!(
+        may(&s.spending_cents, "Food"),
+        1_380,
+        "plain spending stays"
+    );
+    let check = s
+        .checks
+        .iter()
+        .find(|c| c.name.starts_with("rows passed through"))
+        .expect("a data check counts the paired rows");
+    assert_eq!(check.count, 4);
+}
