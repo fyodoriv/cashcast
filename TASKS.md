@@ -7,27 +7,29 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
-- [ ] Two odd MoneyWiz balances from the account-settings review match their live sites
+- [ ] The stock plan account's negative cash matches its live site
   - **ID**: moneywiz-review-live-balances
   - **Tags**: moneywiz, net-total, owner
-  - **Details**: Found 2026-12-06 in the MoneyWiz account-settings review. `moneywiz status`
-    shows one credit card above zero and one broker account's cash below zero. The card
-    turns the net total's "Debts" part positive. Each is either real (a credit balance, a
-    margin or pending trade) or a row error. Not checked on the live sites yet: it needs the
-    owner's sign-in. The private report names both (Top 3 changes, item 1).
-  - **Files**: none until the cause is known; `engine/src/moneywiz.rs` if a row error
-  - **Acceptance**: each of the 2 balances is compared with its live site on the same day and
-    recorded in the private report; a mismatch gets its cause from `moneywiz diagnose` and a
-    fix task with a failing test
-  - **Hypothesis**: at least one of the 2 balances is a row error, and fixing it moves the
-    net total's Debts or Investments part to the live value
-  - **Measurement**: live site balance against `bin/cashcast moneywiz status` for the 2
-    accounts, same day
-  - **Success**: both within 1.00 of the live site, in account currency
-  - **Pivot**: if both are real, close this task and note in the report that the net total
-    should show a card's credit balance as 0 debt, as a separate code task
+  - **Details**: Found 2026-12-06 in the MoneyWiz account-settings review, which listed one
+    credit card above zero and one broker account's cash below zero. The card was a sign bug,
+    fixed the same day (PR 79, `[moneywiz] owed_positive`; it now matches the bank). The broker
+    cash is explained but not checked live: the share count equals the broker files, the latest
+    vest is booked as a buy paid from cash, and the sale that funds it is not in the downloaded
+    files yet (inferred). The private follow-ups report names the account.
+  - **Files**: none until the cause is known; `engine/src/pdf/etrade.rs` if a row error
+  - **Acceptance**: after the next statement import, the account's cash in
+    `bin/cashcast moneywiz status` is compared with the live site on the same day and recorded
+    in the private report; a mismatch gets its cause from `moneywiz diagnose` and a fix task
+    with a failing test
+  - **Hypothesis**: the next statement holds the sale, and the cash returns to the live value
+    with no code change
+  - **Measurement**: live site cash against `bin/cashcast moneywiz status` for the account,
+    same day, after the next statement import
+  - **Success**: within 1.00 of the live site, in account currency
+  - **Pivot**: if the statement holds the sale and the cash is still below zero, it is a row
+    error: open a fix task with a failing test in `engine/tests/pdf_statements.rs`
   - **Anchor**: owner request 2026-12-06 ("displays are correct … for net worth, Cash");
-    judge findings on the review, goal session 2026-12-06
+    judge findings on the follow-ups goal, session 2026-12-06
 
 - [ ] Each Wise balance in MoneyWiz equals Wise's live API balance
   - **ID**: wise-live-balance-gap
@@ -820,6 +822,85 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Anchor**: ISA 500 (2009), audit evidence: completeness of the population read
 
 ## P2
+
+- [ ] The sync warns when a card's file balance has the wrong sign
+  - **ID**: card-sign-auto-check
+  - **Tags**: moneywiz, sync, cards, safety
+  - **Details**: Found 2026-12-06 by the financial-data-privacy goal judge. One bank's card QFX
+    wrote the owed balance positive, so MoneyWiz and the net total counted a debt as money held.
+    PR 79 added a hand-kept list (`[moneywiz] owed_positive`); nothing catches the next card
+    with the same habit, or a bank that changes sign, until a person compares it with the live
+    site (skill step 2c). Add a check: a card whose file balance is above zero while its rows
+    and MoneyWiz say money is owed gets a warning that names the account and no amount, and
+    the transfer plan skips that card until the sign is settled.
+  - **Files**: `engine/src/inbox.rs`, `engine/src/moneywiz.rs` (balance check), `engine/src/transfers.rs`, a test in `engine/tests/ofx_owed_positive.rs`
+  - **Acceptance**: a synthetic QFX with a positive owed card balance and no `owed_positive`
+    entry makes `moneywiz sync --dry-run` print the warning (no amount) and the transfer plan
+    leave that card out; a listed card prints no warning
+  - **Hypothesis**: a wrong-signed card is caught by the tool on its first sync, not by a
+    person days later
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test ofx_owed_positive`
+    (new warning and transfer-plan tests); count of wrong-sign warnings in the next 4 weekly runs
+  - **Success**: the new tests pass and fail when the check is removed; 0 false warnings in 4 weeklies
+  - **Pivot**: if more than 1 false warning in 4 weeklies (a real credit balance), warn only
+    when the live or `[moneywiz.balances]` value disagrees in sign
+  - **Anchor**: Saltzer and Schroeder 1975 (fail-safe defaults); judge findings, goal session
+    2026-12-06
+
+- [ ] net-total has tests for a currency with no rate and for negative or excluded other accounts
+  - **ID**: net-total-other-edge-tests
+  - **Tags**: net-total, tests
+  - **Details**: Found 2026-12-06 by the software-test-rigor goal judge after PR 81. The "Wallets
+    and other accounts" Cash line has tests for CAD, USD and a Wise copy, but none for an
+    account in a currency with no CAD rate (skipped and listed under "Not counted yet"), a
+    negative or zero balance, or an account set to `excluded` or listed in
+    `[moneywiz.not_tracked]`.
+  - **Files**: `engine/tests/app_strategy_sections.rs`
+  - **Acceptance**: 3 new tests: a no-rate account adds nothing and is named in "Not counted
+    yet"; a negative balance lowers the line; an excluded account adds nothing
+  - **Hypothesis**: each edge already behaves right, and the tests lock it in; any that fails
+    is a bug fixed in the same PR
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test app_strategy_sections net_total`
+  - **Success**: 3 new tests pass, and each fails when its branch is removed
+  - **Pivot**: if an edge fails, fix it first with the test as the failing reproduction
+  - **Anchor**: Myers, *The Art of Software Testing* (boundary values, equivalence classes);
+    judge findings, goal session 2026-12-06
+
+- [ ] Accounts in rubles and other currencies with no Bank of Canada rate count in the net total
+  - **ID**: net-total-no-rate-currencies
+  - **Tags**: net-total, fx, owner
+  - **Details**: Found 2026-12-06. `net-total` lists accounts in RUB, GEL, MXN and CRC as "Not
+    counted yet: no CAD rate". The owner wants the RUB account counted (2026-12-06). The Bank of
+    Canada does not publish these series, so a rate needs another source with `source`,
+    `as_of`, `review_by` and `confidence` in `knowledge/`, or a rate the owner sets in config.
+  - **Files**: `engine/src/live_facts.rs` or `knowledge/data/*.toml`, `engine/src/strategy/net_total.rs`, `engine/tests/net_total.rs`
+  - **Acceptance**: with a dated rate for a currency, its accounts count in Cash and leave the
+    "Not counted yet" list; with no rate they stay listed
+  - **Hypothesis**: a dated, sourced rate per currency lets every held account count, so the
+    Cash part covers all accounts the owner marked as counted
+  - **Measurement**: `bin/cashcast net-total` "Not counted yet" lines before and after
+  - **Success**: 0 "Not counted yet" lines for currencies with a rate; a test per path
+  - **Pivot**: if no free dated source exists for a currency, take a rate the owner sets in
+    `cashcast.toml` with its date, and warn when it is over 90 days old
+  - **Anchor**: owner answer 2026-12-06 (count the RUB account); decision 0015 (live facts)
+
+- [ ] Helper agents save the red and green test runs and the gate log they cite
+  - **ID**: helper-evidence-logs
+  - **Tags**: agents, evidence, skill
+  - **Details**: Found 2026-12-06 by the delivery-evidence and privacy goal judges. A helper
+    agent's PR said "each test failed before its fix" and "full check.sh passed", but saved no
+    log, so the goal report could cite only the helper's words. Add a step to the cashcast skill
+    (or `AGENTS.md` Delivery): save the failing run, the passing run and the `scripts/check.sh`
+    tail under the private reports folder, and cite the paths in the PR validation block.
+  - **Files**: `AGENTS.md` (Delivery), `.claude/skills/cashcast/SKILL.md`
+  - **Acceptance**: the rule is in the doc; the next helper-built PR cites 3 log paths
+  - **Hypothesis**: saved logs let a judge check red-before-green without trusting a summary
+  - **Measurement**: count of helper PRs in the next 2 weeks whose body cites the 3 logs
+  - **Success**: all of them
+  - **Pivot**: if helpers skip it, add a check to `scripts/check.sh` that writes the gate tail
+    to a fixed path on every full run
+  - **Anchor**: ISA 500 (2009), audit evidence: appropriateness and independence of sources;
+    judge findings, goal session 2026-12-06
 
 - [ ] The weekly re-reads live balances after the last MoneyWiz write
   - **ID**: results-page-headline-scope
