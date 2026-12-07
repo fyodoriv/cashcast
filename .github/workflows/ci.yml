@@ -73,6 +73,10 @@ jobs:
       - name: Full gate (readiness, docs, tasks, web, engine, repo, knowledge, e2e, parity)
         env:
           NO_CACHE: "1"
+          # The download-script tests run in the `fetchers` job below: run
+          # before the engine suite on one runner, they froze it (task
+          # fetchers-ci-freeze).
+          CHECK_NO_FETCHERS: "1"
         # A watchdog: after 25 minutes (a full gate takes about 7) it lists the
         # busiest processes and stops the gate, so the job ends with its log.
         # A runner that hangs until the job limit loses the whole log.
@@ -87,6 +91,26 @@ jobs:
           wait "$gate"; code=$?
           kill "$watchdog" 2> /dev/null || true
           exit "$code"
+
+  # The bank download scripts on synthetic pages, with the runner's Google
+  # Chrome. Their own runner: see CHECK_NO_FETCHERS above.
+  fetchers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 9.12.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: fetchers/pnpm-lock.yaml
+      - name: Types and tests of the download scripts
+        run: cd fetchers && pnpm install --frozen-lockfile && pnpm -s typecheck && pnpm -s test
 
   # Someone else's Mac: a clean macOS runner, a fresh HOME and a missing tool,
   # then the README one-line install and a first use (scripts/fresh-mac.sh).

@@ -816,6 +816,28 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     nothing is saved.
   - **Anchor**: Nygard, "Release It!" (fail fast); `docs/decisions/0018-scripted-downloads.md`
 
+- [ ] Find why the engine suite froze the GitHub runner after the fetchers tests
+  - **ID**: fetchers-ci-freeze
+  - **Tags**: ci, fetch, playwright
+  - **Details**: Found 2026-12-06 on PR 68. On a hosted `ubuntu-24.04` runner,
+    `cd fetchers && pnpm test` followed by `cargo test` (engine) froze the whole VM: no log, a
+    5-minute in-step watchdog never fired, the job ran to its limit. Each alone passes, and so
+    does the gate without the fetchers steps. Ruled out (branch `diag/fetch-hang` runs): leftover
+    Chrome processes (0), `/dev/shm` (unchanged), disk (85 GB free), memory used (under 3 GB),
+    the 122 `/tmp/cashcast-*` folders (removing them did not help), changes in the checkout
+    (none). Left behind under HOME: `~/.config/google-chrome`, `~/.local/share/pki/nssdb`,
+    font caches. CI now runs the fetchers tests in their own job (`CHECK_NO_FETCHERS=1`).
+  - **Files**: `.github/workflows/ci.yml`, `scripts/check.sh`, `fetchers/test/helpers.ts`
+  - **Acceptance**: the cause is named with a log line; the gate runs the fetchers steps again
+    with `CHECK_NO_FETCHERS` removed, and hosted CI passes 3 times in a row
+  - **Hypothesis**: one leftover from the Chrome runs (HOME state or a kernel resource) makes a
+    later engine test block the VM; removing it lets one runner do the whole gate
+  - **Measurement**: a diagnostic job that runs fetchers, removes one leftover, then the engine
+    suite; time to green per leftover tried
+  - **Success**: 3 green hosted gates with the fetchers steps back in the gate job
+  - **Pivot**: after 4 leftovers tried with no change, keep the separate job and close the task
+  - **Anchor**: Zeller, *Why Programs Fail* (2009), delta debugging
+
 - [ ] The sync warns when a card's file balance has the wrong sign
   - **ID**: card-sign-auto-check
   - **Tags**: moneywiz, sync, cards, safety
