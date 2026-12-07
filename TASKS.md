@@ -7,6 +7,28 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] Two odd MoneyWiz balances from the account-settings review match their live sites
+  - **ID**: moneywiz-review-live-balances
+  - **Tags**: moneywiz, net-total, owner
+  - **Details**: Found 2026-12-06 in the MoneyWiz account-settings review. `moneywiz status`
+    shows one credit card above zero and one broker account's cash below zero. The card
+    turns the net total's "Debts" part positive. Each is either real (a credit balance, a
+    margin or pending trade) or a row error. Not checked on the live sites yet: it needs the
+    owner's sign-in. The private report names both (Top 3 changes, item 1).
+  - **Files**: none until the cause is known; `engine/src/moneywiz.rs` if a row error
+  - **Acceptance**: each of the 2 balances is compared with its live site on the same day and
+    recorded in the private report; a mismatch gets its cause from `moneywiz diagnose` and a
+    fix task with a failing test
+  - **Hypothesis**: at least one of the 2 balances is a row error, and fixing it moves the
+    net total's Debts or Investments part to the live value
+  - **Measurement**: live site balance against `bin/cashcast moneywiz status` for the 2
+    accounts, same day
+  - **Success**: both within 1.00 of the live site, in account currency
+  - **Pivot**: if both are real, close this task and note in the report that the net total
+    should show a card's credit balance as 0 debt, as a separate code task
+  - **Anchor**: owner request 2026-12-06 ("displays are correct … for net worth, Cash");
+    judge findings on the review, goal session 2026-12-06
+
 - [ ] Each Wise balance in MoneyWiz equals Wise's live API balance
   - **ID**: wise-live-balance-gap
   - **Tags**: moneywiz, wise, sync, bug
