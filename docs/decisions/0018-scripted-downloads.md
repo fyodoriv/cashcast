@@ -38,6 +38,17 @@ Options:
    form) is the person's to finish too; without a window it stops as drift.
 3. Passwords are `op://` references in `cashcast.toml`, read with the
    1Password CLI at the moment of the fill. A plain value is refused.
+   Access is scoped (2026-12-07): the owner refused the desktop
+   integration, which gives a terminal session the whole account. The
+   CLI reads only as a 1Password service account with read-only access
+   to one vault that holds just the bank logins. Its token is
+   `CASHCAST_FETCH_OP_TOKEN` in `private/.env`, which only the owner
+   writes. `fetch run` hands it to the script as
+   `OP_SERVICE_ACCOUNT_TOKEN`, removes every other `OP_` variable from
+   the script's environment, and turns the desktop app unlock off
+   (`OP_BIOMETRIC_UNLOCK_ENABLED=false`). The script calls `op` only when
+   that token is set. With no token, no reference reaches the script and
+   the person signs in in the window.
 4. Files go straight into the inbox after a first-bytes check (an HTML
    page saved as `.qfx` is refused). Only the engine's readers parse them
    (AGENTS.md rule 7).

@@ -334,7 +334,7 @@ pub fn service_config(user: &UserHome, service: &str) -> Result<ServiceConfig, A
             None => Ok(None),
             Some(toml::Value::String(v)) if v.starts_with("op://") => Ok(Some(v.clone())),
             Some(_) => Err(err(format!(
-                "[fetch.{service}] {k} must be a 1Password reference such as \"op://Private/{service}/{k}\", never the value itself"
+                "[fetch.{service}] {k} must be a 1Password reference such as \"op://cashcast-banks/{service}/{k}\", never the value itself"
             ))),
         }
     };
@@ -469,6 +469,15 @@ pub struct Opts {
     pub monthly: bool,
 }
 
+/// The `.env` key of the 1Password service account token. The owner makes
+/// that account with read-only access to one vault that holds only the bank
+/// logins; the engine hands the token to the script and nothing else.
+pub const OP_TOKEN: &str = "CASHCAST_FETCH_OP_TOKEN";
+
+fn op_token(user: &UserHome) -> Option<String> {
+    crate::core::http::secret(user, OP_TOKEN).ok()
+}
+
 /// Runs one service's script and returns its checked status line.
 fn run_one(
     user: &UserHome,
@@ -529,12 +538,32 @@ fn run_one(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env_remove("CASHCAST_FETCH_USERNAME_REF")
-        .env_remove("CASHCAST_FETCH_PASSWORD_REF");
-    if let Some(u) = &cfg.username {
-        cmd.env("CASHCAST_FETCH_USERNAME_REF", u);
+        .env_remove("CASHCAST_FETCH_PASSWORD_REF")
+        .env_remove(OP_TOKEN);
+    // No 1Password session, token or account from the caller's shell reaches
+    // the script, and `op` may never fall back to the desktop app, which asks
+    // for the whole account (decision 0018).
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy().starts_with("OP_") {
+            cmd.env_remove(k);
+        }
     }
-    if let Some(p) = &cfg.password {
-        cmd.env("CASHCAST_FETCH_PASSWORD_REF", p);
+    cmd.env("OP_BIOMETRIC_UNLOCK_ENABLED", "false");
+    if cfg.username.is_some() || cfg.password.is_some() {
+        match op_token(user) {
+            Some(token) => {
+                cmd.env("OP_SERVICE_ACCOUNT_TOKEN", token);
+                if let Some(u) = &cfg.username {
+                    cmd.env("CASHCAST_FETCH_USERNAME_REF", u);
+                }
+                if let Some(p) = &cfg.password {
+                    cmd.env("CASHCAST_FETCH_PASSWORD_REF", p);
+                }
+            }
+            None => eprintln!(
+                "cashcast-fetch: {service}: no {OP_TOKEN} in .env, so 1Password is not used; sign in yourself in the window (--headed)"
+            ),
+        }
     }
     // Its own process group, so a timeout can stop the script and its Chrome together.
     {

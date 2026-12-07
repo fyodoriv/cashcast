@@ -72,9 +72,11 @@ consent grant and the money moves stay with the owner.
    `bin/cashcast consent grant actions:site-fetch` in Terminal). Never run
    `op` from the agent's session: the desktop integration asks for full
    access to the whole 1Password account, and the owner refused it
-   (2026-12-07). Until the scripts read from a vault scoped to the bank
-   logins, run `bin/cashcast fetch run --headed` and the owner signs in
-   in each window. A rehearsal with no sign-in and no writes is
+   (2026-12-07). The scripts read logins only through a service account
+   with read-only access to one vault of bank logins: its token is
+   `CASHCAST_FETCH_OP_TOKEN` in `private/.env` (the owner stores it;
+   decision 0018). With no token, `fetch run` uses no 1Password at all: run
+   `bin/cashcast fetch run --headed` and the owner signs in in each window. A rehearsal with no sign-in and no writes is
    `weekly --dry-run` plus the `--dry-run` forms in step 2b, `diagnose`,
    `coverage`, `backtest` and `cards missed`.
 1. Chrome first, only for services `fetch run` does not cover: call `tabs_context_mcp`. Only when it says Claude in Chrome is
