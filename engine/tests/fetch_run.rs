@@ -499,7 +499,7 @@ fn an_expired_site_fetch_grant_stops_the_run_before_any_script() {
     let (u, dir) = setup(&env, "td");
     std::fs::write(
         dir.join("file.qfx"),
-        qfx(&[("20261201", "-1.00", "CANARY-PAYEE")]),
+        qfx(&[("STMTRS", "1234-5678901", "1.00")]),
     )
     .unwrap();
     std::fs::write(dir.join("line.json"), OK_LINE).unwrap();

@@ -100,7 +100,26 @@ test("every site stops and saves nothing when its headings and labels are rename
     await t.test(id, async () => {
       const r = await run(SITES[id], landmarksRenamed(BUILD[id]()), { waitMs: 1500 });
       assert.notEqual(r.result.status, "ok", `${id} ran with its landmarks renamed: ${JSON.stringify(r.result)}`);
+      // The signed-in heading is renamed too, so every site stops at sign in.
+      assert.equal(r.result.step, "sign in", JSON.stringify(r.result));
       assert.ok(["drift", "session", "unknown-popup"].includes(r.result.reason ?? ""), JSON.stringify(r.result));
+      await nothingSaved(r);
+    });
+  }
+});
+
+test("every site stops after sign in when its labels, column heads, test ids and classes are renamed", { concurrency: 4 }, async (t) => {
+  for (const id of Object.keys(BUILD)) {
+    await t.test(id, async () => {
+      const files: Files = {};
+      for (const [path, body] of Object.entries(BUILD[id]())) {
+        files[path] = typeof body === "string" && path.endsWith(".html")
+          ? body.replace(/(<(label|th)\b[^>]*>)[^<]*(<\/\2>)/g, "$1Moved$3").replace(/(<table\b[^>]*aria-label=)"[^"]*"/g, '$1"Moved"').replace(/data-testid="[^"]*"/g, 'data-testid="moved"').replace(/class="[^"]*"/g, 'class="moved"')
+          : body;
+      }
+      const r = await run(SITES[id], files);
+      assert.notEqual(r.result.status, "ok", `${id} ran with its labels renamed: ${JSON.stringify(r.result)}`);
+      assert.notEqual(r.result.step, "sign in", `${id} did not get past sign in: ${JSON.stringify(r.result)}`);
       await nothingSaved(r);
     });
   }
@@ -109,7 +128,10 @@ test("every site stops and saves nothing when its headings and labels are rename
 test("every site goes on when the person finishes a passkey during the wait", { concurrency: 4 }, async (t) => {
   for (const id of Object.keys(BUILD)) {
     await t.test(id, async () => {
-      const r = await run(SITES[id], passkeyLater(id, BUILD[id](), 1500), { headed: true, headless: true, waitMs: 20000 });
+      // The passkey ends after the 3 s step limit, so only the person's wait can reach it.
+      const began = Date.now();
+      const r = await run(SITES[id], passkeyLater(id, BUILD[id](), 4500), { headed: true, headless: true, stepMs: 3000, waitMs: 20000 });
+      assert.ok(Date.now() - began > 4500, `${id} finished before the passkey`);
       assert.equal(r.result.status, "ok", JSON.stringify(r.result));
       assert.ok((await ls(r.inbox)).length > 0, `${id} saved nothing after the passkey`);
     });

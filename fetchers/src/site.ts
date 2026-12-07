@@ -499,7 +499,7 @@ async function signIn(s: Session) {
     } catch (e) {
       // A passkey or code prompt instead of the password form: with a window
       // open, that is the person's to finish, not drift.
-      if (opts.headed) return "person";
+      if (opts.headed && e instanceof Error && e.name === "TimeoutError") return "person";
       throw e;
     }
     return (await site.signedIn(page).first().isVisible()) ? "in" : "form";
