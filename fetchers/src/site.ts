@@ -50,6 +50,8 @@ export interface Options {
   profile: string;
   today: string;
   headed: boolean;
+  /** Tests only: hide the window of a headed run (it still waits for the person). */
+  headless?: boolean;
   /** Monthly run: also fetch statements. */
   monthly: boolean;
   /** Serve every host from this folder instead of the internet (tests). */
@@ -492,7 +494,14 @@ async function signIn(s: Session) {
       // Passkey-only: the person approves in the window.
       return (await site.signedIn(page).first().isVisible()) ? "in" : "person";
     }
-    await either.first().waitFor({ state: "visible", timeout: opts.stepMs });
+    try {
+      await either.first().waitFor({ state: "visible", timeout: opts.stepMs });
+    } catch (e) {
+      // A passkey or code prompt instead of the password form: with a window
+      // open, that is the person's to finish, not drift.
+      if (opts.headed) return "person";
+      throw e;
+    }
     return (await site.signedIn(page).first().isVisible()) ? "in" : "form";
   });
   if (state === "in") return;
@@ -554,7 +563,7 @@ export async function runSite(site: Site, opts: Options): Promise<Result> {
     ctx = await chromium.launchPersistentContext(opts.profile, {
       channel: opts.chrome ? undefined : "chrome",
       executablePath: opts.chrome,
-      headless: !opts.headed,
+      headless: opts.headless ?? !opts.headed,
       acceptDownloads: true,
       // Owner rule: Chrome started by code never touches the login keychain.
       args: ["--use-mock-keychain", "--password-store=basic"],

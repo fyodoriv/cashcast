@@ -492,3 +492,46 @@ fn each_bank_is_opt_in() {
     assert_eq!(enabled(" td , cibc ").unwrap(), vec!["td", "cibc"]);
     assert!(enabled("td,mybank").is_err());
 }
+
+#[test]
+fn an_expired_site_fetch_grant_stops_the_run_before_any_script() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td");
+    std::fs::write(
+        dir.join("file.qfx"),
+        qfx(&[("20261201", "-1.00", "CANARY-PAYEE")]),
+    )
+    .unwrap();
+    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    // The grant ended the day before the run.
+    cashcast_engine::write_private(
+        &u.consent(),
+        "[[grants]]\nscope = \"actions:site-fetch\"\ngranted_on = 2026-11-01\nexpires_on = 2026-12-05\nvia = \"hand\"\n",
+    )
+    .unwrap();
+    let (code, out, err) = run(&["td"]);
+    assert_ne!(code, 0, "{out}{err}");
+    assert!(
+        format!("{out}{err}").contains("consent grant actions:site-fetch"),
+        "{out}{err}"
+    );
+    assert!(
+        !dir.join("env.txt").exists(),
+        "the script ran on an expired grant"
+    );
+    let saved = std::fs::read_dir(u.inbox()).map(|d| d.count()).unwrap_or(0);
+    assert_eq!(saved, 0, "an expired grant saved a download");
+    // The last day of the grant still runs.
+    let (code, out, err) = cli(&[
+        "--user",
+        "alex",
+        "--today",
+        "2026-12-05",
+        "fetch",
+        "run",
+        "td",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(dir.join("env.txt").exists());
+    unset("CASHCAST_FETCHER");
+}

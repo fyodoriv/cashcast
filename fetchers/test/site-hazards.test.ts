@@ -37,6 +37,35 @@ function signedOut(id: string, files: Files): Files {
   };
 }
 
+/** The landmarks a step looks for renamed too: headings, labels, table and
+ * dialog names, column heads. A redesign that keeps the links but moves the
+ * names must still stop the run. */
+function landmarksRenamed(files: Files): Files {
+  const out: Files = {};
+  for (const [path, body] of Object.entries(files)) {
+    out[path] = typeof body === "string" && path.endsWith(".html")
+      ? body
+          .replace(/(<(h[1-6]|label|th)\b[^>]*>)[^<]*(<\/\2>)/g, "$1Moved$3")
+          .replace(/aria-label="[^"]*"/g, 'aria-label="Moved"')
+      : body;
+  }
+  return out;
+}
+
+/** The start page is signed out at first; the person finishes a passkey after
+ * `ms`, and the page reloads signed in (the real page, as in the fixture). */
+function passkeyLater(id: string, files: Files, ms: number): Files {
+  const url = new URL(SITES[id].start);
+  const path = `${url.host}${url.pathname === "/" ? "/index.html" : `${url.pathname}.html`}`;
+  const page = files[path];
+  assert.ok(typeof page === "string", `${id}: no fixture page at ${path}`);
+  const gate = `<script>if (!sessionStorage.getItem("passkey")) {
+    document.body.innerHTML = "<h2>Use your passkey</h2><p>Waiting for your device</p>";
+    setTimeout(() => { sessionStorage.setItem("passkey", "1"); location.reload(); }, ${ms});
+  }</script>`;
+  return { ...files, [path]: page.replace("</body>", `${gate}</body>`) };
+}
+
 async function nothingSaved(r: Awaited<ReturnType<typeof run>>) {
   assert.deepEqual(await ls(r.inbox), [], JSON.stringify(r.result));
   await assert.rejects(access(r.balances), "a stopped run wrote balances");
@@ -64,4 +93,33 @@ test("every site waits for the person when the session is signed out", { concurr
       await nothingSaved(r);
     });
   }
+});
+
+test("every site stops and saves nothing when its headings and labels are renamed", { concurrency: 4 }, async (t) => {
+  for (const id of Object.keys(BUILD)) {
+    await t.test(id, async () => {
+      const r = await run(SITES[id], landmarksRenamed(BUILD[id]()), { waitMs: 1500 });
+      assert.notEqual(r.result.status, "ok", `${id} ran with its landmarks renamed: ${JSON.stringify(r.result)}`);
+      assert.ok(["drift", "session", "unknown-popup"].includes(r.result.reason ?? ""), JSON.stringify(r.result));
+      await nothingSaved(r);
+    });
+  }
+});
+
+test("every site goes on when the person finishes a passkey during the wait", { concurrency: 4 }, async (t) => {
+  for (const id of Object.keys(BUILD)) {
+    await t.test(id, async () => {
+      const r = await run(SITES[id], passkeyLater(id, BUILD[id](), 1500), { headed: true, headless: true, waitMs: 20000 });
+      assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+      assert.ok((await ls(r.inbox)).length > 0, `${id} saved nothing after the passkey`);
+    });
+  }
+});
+
+test("a headed run that the person never finishes stops at sign in and saves nothing", async () => {
+  const r = await run(SITES.cibc, passkeyLater("cibc", BUILD.cibc(), 60000), { headed: true, headless: true, waitMs: 1500 });
+  assert.equal(r.result.status, "waiting", JSON.stringify(r.result));
+  assert.equal(r.result.reason, "session");
+  assert.equal(r.result.step, "sign in");
+  await nothingSaved(r);
 });
