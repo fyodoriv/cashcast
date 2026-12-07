@@ -136,7 +136,12 @@ consent grant and the money moves stay with the owner.
    NAME --archived no`, `moneywiz sync`, then `--archived yes`). If the quit
    fails with -128, a MoneyWiz window such as Preferences is open: ask the
    owner once to close it (never by keystrokes) and quit again. Reopen
-   MoneyWiz at the end.
+   MoneyWiz at the end. `moneywiz status` shows each account's "Net worth"
+   and "Archived" flags. A new MoneyWiz account needs both decided with the
+   owner (count own money, cards and investments; leave out an employer's
+   card, coins and closed accounts). Set many in one write with
+   `moneywiz edit --accounts-file PATH` (dry run first), one with
+   `moneywiz edit --account NAME --net-worth yes|no`.
 2c. Verify with the banks before you finish the sync (owner rule,
    2026-11-22). For every bank and card account, compare the balance the
    sync dry run reads ("matches the bank (X)") with the balance on the live
@@ -144,7 +149,10 @@ consent grant and the money moves stay with the owner.
    download it again, sync, and dry-run again until both agree. Transfers
    and card payments use only the live balances, never a download's. (A plan
    once said to pay a card in full from a 6-day-old download; the site
-   showed the card already paid.)
+   showed the card already paid.) Compare the sign too: a card the site
+   says is owed must be negative in MoneyWiz. A positive one whose amount
+   matches means its download writes the owed balance positive: list it in
+   `[moneywiz] owed_positive` (2026-12-06, TD).
 3. "Not up to date" must be empty before you call the week done. For each
    item: download that export again (step 1b) or link the account
    (`[moneywiz.accounts]` in cashcast.toml), then rerun `weekly`. "MoneyWiz
