@@ -54,6 +54,28 @@ fn owed_positive_leaves_unlisted_and_bank_accounts_alone() {
 }
 
 #[test]
+fn loading_the_inbox_flips_a_listed_card_once() {
+    let dir = std::env::temp_dir().join(format!("cashcast-owed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("card.qfx"), CARD).unwrap();
+    std::fs::write(dir.join("bank.qfx"), BANK).unwrap();
+    let cfg: cashcast_engine::config::Config =
+        toml::from_str("[moneywiz]\nowed_positive = [\"Credit card …4321\"]\n").unwrap();
+    let inbox = inbox::load_exports(&dir, &cfg).unwrap();
+    let balance = |name: &str| {
+        inbox
+            .files
+            .iter()
+            .find_map(|f| f.balances.get(name))
+            .unwrap()
+            .cents
+    };
+    assert_eq!(balance("Credit card …4321"), -25_000);
+    assert_eq!(balance("Checking …8765"), 90_000);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn owed_positive_is_read_from_the_moneywiz_config() {
     let cfg: cashcast_engine::config::Config =
         toml::from_str("[moneywiz]\nowed_positive = [\"Credit card …4321\"]\n").unwrap();
