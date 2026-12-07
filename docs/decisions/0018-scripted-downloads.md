@@ -33,7 +33,9 @@ Options:
    profile per user and service under `~/.local/state/cashcast/browser/`,
    with `--use-mock-keychain --password-store=basic`. It never solves a
    CAPTCHA or hides that it is automated. A passkey or a code waits for the
-   person in a visible window (`--headed`).
+   person in a visible window (`--headed`). In that window, a sign-in page
+   the script does not know (a passkey prompt instead of the password
+   form) is the person's to finish too; without a window it stops as drift.
 3. Passwords are `op://` references in `cashcast.toml`, read with the
    1Password CLI at the moment of the fill. A plain value is refused.
 4. Files go straight into the inbox after a first-bytes check (an HTML
