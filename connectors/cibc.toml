@@ -31,6 +31,11 @@ notes = "No public API for personal accounts. The CSV download has no header row
 login_url = "https://www.cibconline.cibc.com/"
 playbook = "playbooks/cibc.md"
 
+[fetch]
+# `bin/cashcast fetch run cibc` signs in and downloads with this script, so no AI
+# model reads the pages (decision 0018). On with setting `fetch.scripts`.
+script = "fetchers/src/sites/cibc.ts"
+
 [[actions]]
 id = "download-transactions"
 title = "Download transactions (QFX or OFX)"

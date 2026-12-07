@@ -91,3 +91,7 @@ Wealthsimple has no public API for clients. Use the CSV downloads.
 - https://help.wealthsimple.com/hc/en-ca/articles/32167106170523-View-your-TFSA-contributions
 
 Last checked: 2026-10-18
+
+## Scripted download (no AI on the page)
+
+`bin/cashcast fetch run wealthsimple` runs these steps as a script: `fetchers/src/sites/wealthsimple.ts`, tested on synthetic pages in `fetchers/test/site-fixtures.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape wealthsimple` prints a masked outline of the page where it stopped (decision 0018).

@@ -65,3 +65,7 @@ The agent does not do this. It creates a reminder for you with the amount and da
 - https://developer.paypal.com/docs/reports/online-reports/activity-download/
 
 Last checked: 2026-10-18
+
+## Scripted download (no AI on the page)
+
+`bin/cashcast fetch run paypal` runs these steps as a script: `fetchers/src/sites/paypal.ts`, tested on synthetic pages in `fetchers/test/site-fixtures.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape paypal` prints a masked outline of the page where it stopped (decision 0018).

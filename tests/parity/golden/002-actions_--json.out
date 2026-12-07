@@ -351,6 +351,7 @@
      "local:moneywiz",
      "actions:browser",
      "agent:browser-read",
+     "actions:site-fetch",
      "actions:api"
     ],
     "required": false,
@@ -1162,7 +1163,7 @@
  {
   "name": "fetch",
   "command": "bin/cashcast fetch",
-  "help": "which exports are stale and how to get each (plan), or move new downloads into the inbox unopened (collect)",
+  "help": "which exports are stale and how to get each (plan), move new downloads into the inbox unopened (collect), or download them with scripts, no AI on the page (run)",
   "args": [
    {
     "name": "action",
@@ -1170,10 +1171,21 @@
     "kind": "choice",
     "choices": [
      "plan",
-     "collect"
+     "collect",
+     "run",
+     "shape"
     ],
     "required": true,
     "help": "",
+    "default": null
+   },
+   {
+    "name": "service",
+    "flag": null,
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "run: one service (default: every service fetch.scripts turns on); shape: the service",
     "default": null
    },
    {
@@ -1193,6 +1205,24 @@
     "required": false,
     "help": "collect: files saved in the last N minutes",
     "default": 60
+   },
+   {
+    "name": "headed",
+    "flag": "--headed",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "run: show the browser, to sign in with a passkey or code",
+    "default": null
+   },
+   {
+    "name": "monthly",
+    "flag": "--monthly",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "run: also download statements",
+    "default": null
    }
   ],
   "ui": true,
@@ -1200,7 +1230,7 @@
   "terminal_only_choices": {},
   "confirm": null,
   "confirm_choices": {},
-  "agent_note": null
+  "agent_note": "agents: `fetch run` needs actions:site-fetch; it opens the bank sites with scripts, so never open or read those pages yourself"
  },
  {
   "name": "sync",

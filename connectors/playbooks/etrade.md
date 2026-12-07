@@ -96,3 +96,7 @@ The agent does not do this. It creates a reminder for you with the amount and da
 - https://traderfyles.helpscoutdocs.com/article/4-how-to-export-trade-history-from-e-trade
 
 Last checked: 2026-11-16
+
+## Scripted download (no AI on the page)
+
+`bin/cashcast fetch run etrade` runs these steps as a script: `fetchers/src/sites/etrade.ts`, tested on synthetic pages in `fetchers/test/site-fixtures.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape etrade` prints a masked outline of the page where it stopped (decision 0018).

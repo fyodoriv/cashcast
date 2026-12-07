@@ -34,6 +34,11 @@ notes = "No public API for personal accounts. ScotiaConnect (business) has file 
 login_url = "https://www.scotiaonline.scotiabank.com/"
 playbook = "playbooks/scotiabank.md"
 
+[fetch]
+# `bin/cashcast fetch run scotiabank` signs in and downloads with this script, so no AI
+# model reads the pages (decision 0018). On with setting `fetch.scripts`.
+script = "fetchers/src/sites/scotiabank.ts"
+
 [[actions]]
 id = "download-transactions"
 title = "Download transactions (CSV or QFX)"

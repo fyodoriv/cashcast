@@ -60,7 +60,13 @@ consent grant and the money moves stay with the owner.
 0. Engine: when the checkout is on `main` with a clean tree, `git pull --ff-only`
    (`bin/cashcast` rebuilds the engine). Otherwise use the clean sync worktree
    (`~/.local/state/cashcast/sync`, see the MoneyWiz playbook) and say why.
-1. Chrome first: call `tabs_context_mcp`. Only when it says Claude in Chrome is
+0b. Scripts before Chrome: when `fetch.scripts` is on, `weekly` runs
+   `bin/cashcast fetch run` as its first step (month end: run
+   `bin/cashcast fetch run --monthly` first). Services it reports done need no
+   browser at all: skip their sign-ins and pages in step 1, and run `weekly`
+   with no `--balance` for their accounts (`site-balances.json` holds the checked
+   ones). A "waiting" service gets the owner's `--headed` line (decision 0018).
+1. Chrome first, only for services `fetch run` does not cover: call `tabs_context_mcp`. Only when it says Claude in Chrome is
    not connected, ask the owner in one line to click the Claude icon in Chrome's
    toolbar and sign in (a scheduled run puts this ask in its start push). Never
    ask when it is connected (owner rule, 2026-11-22).

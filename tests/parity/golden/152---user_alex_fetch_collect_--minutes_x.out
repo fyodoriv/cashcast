@@ -1,4 +1,6 @@
-usage: bin/cashcast fetch [-h] [--all] [--minutes MINUTES] {plan,collect}
+usage: bin/cashcast fetch [-h] [--all] [--minutes MINUTES] [--headed]
+                          [--monthly]
+                          {plan,collect,run,shape} [service]
 bin/cashcast fetch: error: argument --minutes: invalid int value: 'x'
 exit 2
 == users/alex/data/api-balances.json

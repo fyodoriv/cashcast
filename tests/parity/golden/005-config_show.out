@@ -6,6 +6,7 @@
 - fetch.stale_days = 35  (default): an export older than this many days needs a refresh (`fetch plan`)
 - fetch.crypto_stale_days = 31  (default): the same for a crypto-only service (Kraken, Casa): checked once a month
 - fetch.downloads = <WORK>/private/../Downloads  (<WORK>/private/settings.toml): the folder a browser saves exports to (`fetch collect`)
+- fetch.scripts = none  (default): banks whose exports `fetch run` downloads with a script, no AI on the page: none, all, or a list such as cibc,td
 - telemetry.enabled = True  (default): send anonymous usage counts with consent net:usage-counts and a key (`telemetry`)
 - live.refresh = True  (default): refresh Bank of Canada rates and inflation once a day (`knowledge refresh`; no personal data)
 - reminders.weekly = sunday  (default): weekday of the one weekly session reminder that holds every weekly and monthly task (`off`: each task syncs on its own)

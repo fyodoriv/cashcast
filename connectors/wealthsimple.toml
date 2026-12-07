@@ -36,6 +36,11 @@ notes = "No public API for clients. Unofficial scripts exist; cashcast does not 
 login_url = "https://my.wealthsimple.com/app/login"
 playbook = "playbooks/wealthsimple.md"
 
+[fetch]
+# `bin/cashcast fetch run wealthsimple` signs in and downloads with this script, so no AI
+# model reads the pages (decision 0018). On with setting `fetch.scripts`.
+script = "fetchers/src/sites/wealthsimple.ts"
+
 [[actions]]
 id = "download-monthly-statement-csv"
 title = "Download monthly statements as CSV"

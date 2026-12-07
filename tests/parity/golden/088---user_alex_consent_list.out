@@ -10,6 +10,7 @@
 - local:moneywiz: not granted. Shares transactions from your exports (dates, amounts, payees, categories) written into MoneyWiz → MoneyWiz on this Mac, and the MoneyWiz cloud if you turned on its sync.
 - actions:browser: not granted. Shares on-screen account pages while an agent performs an approved action → the AI agent and its model provider.
 - agent:browser-read: not granted. Shares finance site pages an agent reads to check a task, and statements it saves to your private inbox → the AI agent and its model provider (files stay on this Mac).
+- actions:site-fetch: not granted. Shares your bank, card and broker sign-ins: a script (no AI) opens each site in its own Chrome profile, downloads exports to your inbox and reads balances → stays on this Mac; the agent sees only counts and fixed words.
 - actions:api: not granted. Shares API responses (balances, statements) fetched with your token → stays local; reports follow agent:aggregates.
 exit 0
 == users/alex/data/api-balances.json

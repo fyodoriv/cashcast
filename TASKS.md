@@ -738,62 +738,32 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     AwardWallet CSV export into the inbox instead of the API.
   - **Anchor**: Basili, Caldiera, Rombach 1994 (Goal Question Metric).
 
-- [ ] Scripted downloads phase 0: the `fetchers/` adapter, `fetch run`, consent and a fake site
-  - **ID**: scripted-downloads-p0
-  - **Tags**: privacy, fetch, playwright
-  - **Details**: Plan in `docs/scripted-downloads-plan.md` ("Phase 0"). A TypeScript package
-    `fetchers/` with one Playwright adapter (`src/site.ts`): a persistent profile under
-    `~/.local/state/cashcast/browser/<service>/`, Chrome started with
-    `--use-mock-keychain --password-store=basic`, named steps with one landmark each,
-    `addLocatorHandler` for known pop-ups, a first-bytes file check, writes straight into the
-    inbox, one JSON status line with no amounts. `bin/cashcast fetch run` launches it and checks
-    a new 35-day scope `actions:site-fetch`. A per-bank switch `[fetch.<service>] enabled` (off
-    in the repo default; the owner turns all on, 2026-12-06) and `op://` password references read
-    with the 1Password CLI (owner choice 2026-12-06; never logged or traced). Decision 0018 and a
-    `docs/privacy.md` exits row.
-  - **Files**: `fetchers/` (new), `engine/src/fetch_run.rs`, `engine/src/core/commands.rs`,
-    `engine/src/core/cli.rs`, `engine/src/core/consent.rs`, `docs/decisions/0018-scripted-downloads.md`,
-    `docs/privacy.md`, `.gitignore`, `README.md`
-  - **Acceptance**: a fake site fixture with canary strings runs end to end through
-    `fetch run fake`: the file lands in the inbox, the output holds no canary; drift, an unknown
-    pop-up and an HTML-instead-of-QFX variant each stop with the step name and save nothing.
-  - **Hypothesis**: the adapter runs a whole fake-site download with 0 canary strings in any
-    output the agent can see, so later phases only add site steps.
-  - **Measurement**: `cd fetchers && pnpm test` (leak test counts canaries in stdout, stderr,
-    logs, traces) and `cargo test --manifest-path engine/Cargo.toml --test fetch_run`
-  - **Success**: 0 canaries outside the inbox file; all 4 fixture variants give their expected
-    status
-  - **Pivot**: if Playwright's download or pop-up handling fails on 2 of 4 variants, try
-    `connectOverCDP` to a separate Chrome profile before any other tool
-  - **Anchor**: Playwright docs, `launchPersistentContext` and `page.addLocatorHandler`;
-    AGENTS.md rules 1, 7 and 8
-
-- [ ] Scripted downloads phase 1: CIBC and TD QFX and balances with no agent on the page
-  - **ID**: scripted-downloads-p1
-  - **Tags**: privacy, fetch, playwright, cibc, td
-  - **Details**: Plan in `docs/scripted-downloads-plan.md` ("Phase 1"). Depends on
-    `scripted-downloads-p0`. CIBC: the download form (account select, date range, Quicken).
-    TD: Accounts Overview Download QFX, e-statements through the page's own `documentlist` and
-    `documentdetail` calls with `page.request`. Known promo pop-ups on both (seen 2026-12-06) go
-    in the handler list. Balances go to `data/site-balances.json`, which `transfers` and `weekly`
-    read when no `--balance` is given. Each balance passes the cross-check in the plan
-    (equals the run's downloaded closing balance, in a sane range) or that bank gets no transfer. Hand-written fixtures from masked page shapes only.
-  - **Files**: `fetchers/src/sites/cibc.ts`, `fetchers/src/sites/td.ts`, `fetchers/test/sites/`,
-    `connectors/cibc.toml`, `connectors/td.toml`, `engine/src/transfers.rs`, `engine/src/core/cli.rs`,
-    `connectors/playbooks/cibc.md`, `connectors/playbooks/td.md`, `skills/bank-balances/SKILL.md`
-  - **Acceptance**: fixture tests for happy path, promo pop-up, drift and session timeout; on the
-    owner's Mac, `bin/cashcast fetch run cibc td` saves fresh QFX files and balances, and the
-    next `moneywiz sync --dry-run` reads both banks as matching. A fixture where the page
-    shows "available credit" in the balance spot makes `transfers` refuse that bank.
-  - **Hypothesis**: agent browser minutes on CIBC and TD in the Sunday run fall from the 2026-12-06
-    baseline (count it from that transcript before work starts) to 0, and the number of bank pages the model sees falls to 0 for these two banks.
-  - **Measurement**: `fetch_run` events in `.metrics/events.jsonl` (service, status, seconds),
-    and a count of `claude-in-chrome` calls on cibc.com and td.com in the next weekly transcript
-  - **Success**: 2 Sundays in a row with both banks "ok" and 0 agent browser calls on them
-  - **Pivot**: if a bank blocks the automated Chrome twice, mark it a hand step in
-    `connectors/<id>.toml` (no evasion) and move on to Scotiabank
-  - **Anchor**: Quicken community, "Direct Connect for Canadian banks" (no OFX Direct Connect in
-    Canada); Playwright docs, `APIRequestContext`
+- [ ] The owner's first real `fetch run` passes on each bank, card and broker site
+  - **ID**: scripted-downloads-live
+  - **Tags**: privacy, fetch, playwright, owner
+  - **Details**: The scripts in `fetchers/src/sites/` follow the playbooks and pass on synthetic
+    pages, but no script has met a real site yet. The owner runs, in Terminal:
+    `bin/cashcast config set fetch.scripts all`, `bin/cashcast consent grant actions:site-fetch`,
+    adds `[fetch.<service>]` `username`/`password` as `op://` references and
+    `[fetch.<service>.accounts]` (last 4 digits = profile id) to `cashcast.toml`, then
+    `bin/cashcast fetch run --headed` once (passkeys and codes). Each stop names the step; the
+    agent fixes the site file from `bin/cashcast fetch shape <service>` (masked shape, no text).
+    Then the weekly runs `fetch run` first and the agent's browser steps fall away.
+  - **Files**: `fetchers/src/sites/*.ts`, `fetchers/test/site-fixtures.ts`,
+    `connectors/playbooks/*.md`
+  - **Acceptance**: on the owner's Mac each of the 8 services ends "done" once, the next
+    `moneywiz sync --dry-run` reads those banks as matching, and `transfers` plans from
+    `site-balances.json` with no typed `--balance`.
+  - **Hypothesis**: bank, card and broker pages the model sees per weekly run fall from the
+    2026-12-06 baseline to 0, with at most 1 passkey touch per service per run.
+  - **Measurement**: `fetch_run` events in `logs/events.jsonl` (service, result, reason,
+    verified, refused); the count of Chrome tool calls on finance sites in the weekly transcript
+  - **Success**: 2 Sundays in a row with every enabled service "done" and 0 agent browser calls
+    on finance sites
+  - **Pivot**: if a site blocks the automated Chrome twice, mark it a hand step for the owner in
+    `connectors/<id>.toml` (no evasion); if Wealthsimple's passkey cannot run there, try the
+    unofficial GraphQL route the owner approved on 2026-12-06
+  - **Anchor**: Saltzer and Schroeder 1975, "least privilege"; `docs/decisions/0018-scripted-downloads.md`
 
 - [ ] Every inbox file is read, or named as a known gap with its cause
   - **ID**: inbox-files-not-read
@@ -822,6 +792,51 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Anchor**: ISA 500 (2009), audit evidence: completeness of the population read
 
 ## P2
+
+- [ ] Scripted downloads: harder hazard tests (headings renamed, passkey finished, fetch consent expiry)
+  - **ID**: scripted-downloads-hazard-depth
+  - **Tags**: fetch, playwright, tests
+  - **Details**: Goal judges (2026-12-06) noted three gaps. `renamed()` in
+    `fetchers/test/site-hazards.test.ts` renames only links and buttons, not the headings,
+    labels and table names every `signedIn` and `see` landmark uses. No fixture has the person
+    finish a passkey during the wait (only the timeout is tested). `actions:site-fetch` expiry
+    rides on the shared consent tests, with no `fetch run` test after expiry.
+  - **Files**: `fetchers/test/site-hazards.test.ts`, `fetchers/test/helpers.ts`,
+    `engine/tests/fetch_run.rs`
+  - **Acceptance**: per site, a renamed-landmark run stops with `drift` and saves nothing; a
+    passkey finished mid-wait resumes to "ok"; `fetch run` with an expired grant exits non-zero
+    naming `consent grant actions:site-fetch`.
+  - **Hypothesis**: the new tests catch at least one site whose landmark change today goes
+    unnoticed until a real run.
+  - **Measurement**: `cd fetchers && pnpm test` and
+    `cargo test --manifest-path engine/Cargo.toml --test fetch_run`; count of new failures found
+    before the fix.
+  - **Success**: 8 sites × 2 new cases pass, plus 1 expiry test, with every fix red first.
+  - **Pivot**: if a heading rename cannot be told apart from a real redesign, assert only that
+    nothing is saved.
+  - **Anchor**: Nygard, "Release It!" (fail fast); `docs/decisions/0018-scripted-downloads.md`
+
+- [ ] Find why the engine suite froze the GitHub runner after the fetchers tests
+  - **ID**: fetchers-ci-freeze
+  - **Tags**: ci, fetch, playwright
+  - **Details**: Found 2026-12-06 on PR 68. On a hosted `ubuntu-24.04` runner,
+    `cd fetchers && pnpm test` followed by `cargo test` (engine) froze the whole VM: no log, a
+    5-minute in-step watchdog never fired, the job ran to its limit. Each alone passes, and so
+    does the gate without the fetchers steps. Ruled out (branch `diag/fetch-hang` runs): leftover
+    Chrome processes (0), `/dev/shm` (unchanged), disk (85 GB free), memory used (under 3 GB),
+    the 122 `/tmp/cashcast-*` folders (removing them did not help), changes in the checkout
+    (none). Left behind under HOME: `~/.config/google-chrome`, `~/.local/share/pki/nssdb`,
+    font caches. CI now runs the fetchers tests in their own job (`CHECK_NO_FETCHERS=1`).
+  - **Files**: `.github/workflows/ci.yml`, `scripts/check.sh`, `fetchers/test/helpers.ts`
+  - **Acceptance**: the cause is named with a log line; the gate runs the fetchers steps again
+    with `CHECK_NO_FETCHERS` removed, and hosted CI passes 3 times in a row
+  - **Hypothesis**: one leftover from the Chrome runs (HOME state or a kernel resource) makes a
+    later engine test block the VM; removing it lets one runner do the whole gate
+  - **Measurement**: a diagnostic job that runs fetchers, removes one leftover, then the engine
+    suite; time to green per leftover tried
+  - **Success**: 3 green hosted gates with the fetchers steps back in the gate job
+  - **Pivot**: after 4 leftovers tried with no change, keep the separate job and close the task
+  - **Anchor**: Zeller, *Why Programs Fail* (2009), delta debugging
 
 - [ ] The sync warns when a card's file balance has the wrong sign
   - **ID**: card-sign-auto-check
@@ -1392,76 +1407,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     fact from the online application's own list instead
   - **Anchor**: Gawande 2009, *The Checklist Manifesto*; IRCC form CIT 0007 (10-2026)
 
-- [ ] Scripted downloads phase 2: Scotiabank downloads, statements and balances
-  - **ID**: scripted-downloads-p2
-  - **Tags**: privacy, fetch, playwright, scotiabank
-  - **Details**: Plan in `docs/scripted-downloads-plan.md` ("Phase 2"). Depends on
-    `scripted-downloads-p1`. QFX/CSV per account and period; statement PDFs from
-    `/my-accounts/api/statements` with `page.request`; Smart Investor forms posted with
-    `page.request`. Account links ignore synthetic clicks (2026-12-06): use Playwright's real
-    mouse input only. Blob-tab fallback: an init script that keeps `application/pdf` blobs.
-  - **Files**: `fetchers/src/sites/scotiabank.ts`, `fetchers/test/sites/scotiabank/`,
-    `connectors/scotiabank.toml`, `connectors/playbooks/scotiabank.md`
-  - **Acceptance**: fixture variants where `element.click()` does nothing but a real click
-    works, and where the PDF only exists as a blob; both pass. On the owner's Mac a month-end
-    run saves the newest statement for each account.
-  - **Hypothesis**: Scotiabank downloads finish with no agent on the page in 4 of 4 Sundays.
-  - **Measurement**: `fetch_run` events (status per Sunday), `cd fetchers && pnpm test scotiabank`
-  - **Success**: 4 of 4 "ok" or "waiting for you" (2FA), 0 drift stops left unfixed over 1 week
-  - **Pivot**: if trusted clicks still fail, open each account by its URL from the accounts
-    list; if the statements API changes, fall back to the blob capture
-  - **Anchor**: Playwright docs, "Actionability" (real input events); W3C UI Events `isTrusted`
-
-- [ ] Scripted downloads phase 3: Wealthsimple with the owner's passkey
-  - **ID**: scripted-downloads-p3
-  - **Tags**: privacy, fetch, playwright, wealthsimple
-  - **Details**: Plan in `docs/scripted-downloads-plan.md` ("Phase 3"). Depends on
-    `scripted-downloads-p0`. Headed run; the owner approves the passkey in the window; the script
-    waits for the signed-in landmark up to 5 minutes. Activity export: one dialog gives every
-    account's CSV (2026-12-06). Monthly statement CSVs from Profile > Documents. Account values
-    go to `site-balances.json`, replacing `api record wealthsimple` by hand.
-  - **Files**: `fetchers/src/sites/wealthsimple.ts`, `fetchers/test/sites/wealthsimple/`,
-    `connectors/wealthsimple.toml`, `connectors/playbooks/wealthsimple.md`, `engine/src/api.rs`
-    (read site balances as `api record` does)
-  - **Acceptance**: fixture with a fake passkey wait and the multi-file export dialog; on the
-    owner's Mac one Sunday run saves every account's CSV and the account values with one
-    passkey approval.
-  - **Hypothesis**: the Wealthsimple live check (owner rule 2026-11-29) runs with 0 agent page
-    reads and 1 passkey touch per run.
-  - **Measurement**: `fetch_run` events, and the weekly transcript's count of Chrome calls on
-    wealthsimple.com
-  - **Success**: 2 Sundays in a row "ok" with 1 passkey touch each
-  - **Pivot**: if the passkey flow cannot run in an automated Chrome, study the GraphQL calls
-    the unofficial `ws-api` client makes and build a TypeScript API route (owner approved
-    2026-12-06: unofficial, may break or breach terms)
-  - **Anchor**: W3C WebAuthn Level 3 (user presence needs a person); `ws-api` on PyPI
-
-- [ ] Scripted downloads phase 4: Sun Life, E*TRADE, Casa, PayPal, and the weekly switch-over
-  - **ID**: scripted-downloads-p4
-  - **Tags**: privacy, fetch, playwright, weekly, monthly
-  - **Details**: Plan in `docs/scripted-downloads-plan.md` ("Phase 4"). Sun Life: move
-    `connectors/scripts/sunlife-history.js` into the adapter as a step, plus statements.
-    E*TRADE: stock plan ZIP, Benefit History, Gains & Losses (API stays for brokerage). Casa:
-    accounting CSV and vault BTC. PayPal: Transaction Search API first, else Playwright. Then
-    the weekly section of `.claude/skills/cashcast/SKILL.md`, `skills/fetch-exports`,
-    `skills/bank-balances` and the monthly command call `fetch run` and drop the agent's browser
-    steps; `agent:browser-read` is no longer asked for downloads. A weekly canary run checks
-    each site's landmarks with no download.
-  - **Files**: `fetchers/src/sites/{sunlife,etrade,casa,paypal}.ts`, `connectors/*.toml`,
-    `.claude/skills/cashcast/SKILL.md`, `skills/fetch-exports/SKILL.md`,
-    `skills/bank-balances/SKILL.md`, `docs/privacy.md`, `tests/e2e/`
-  - **Acceptance**: an e2e story with a fake fetcher runs `weekly` with balances from
-    `site-balances.json`; the evals still pass; a real Sunday and month-end run need no
-    `agent:browser-read` grant.
-  - **Hypothesis**: bank, card and broker pages the model sees per weekly run fall from the 2026-12-06 baseline
-    (counted from that transcript before work starts) to 0, and the run's owner touches stay at or below today's.
-  - **Measurement**: count of Chrome tool calls on finance sites in the weekly and monthly
-    transcripts; `consent list`; `fetch_run` events; `evals/run.sh`
-  - **Success**: 0 finance-site Chrome calls in 2 weeklies and 1 month-end run
-  - **Pivot**: if a service needs more than 2 hand fixes a month, keep it as a named hand
-    step for the owner (still no agent on the page)
-  - **Anchor**: Saltzer and Schroeder 1975, "least privilege"; `docs/privacy.md` exits table
-
 ## P3
 
 - [ ] Let the action catalog hold web-only actions, and retire 3 CLI verbs that only mirror web views
@@ -1514,7 +1459,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: pages still render late, so keep the sleep.
   - **Anchor**: Card, Moran, Newell 1983, keystroke-level model (task time).
 
-
 - [ ] The standards score reaches 38 of 38 (`check-setup.sh --profile assistant --strict`)
   - **ID**: standards-score-full
   - **Tags**: docs, setup
@@ -1530,22 +1474,3 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: 38/38
   - **Pivot**: below 36/38 after one PR → split AGENTS.md by area first
   - **Anchor**: agentbrew `docs/agent-guide-baseline.md`
-
-- [ ] Scripted downloads phase 5: watch Canada's open-banking read access each quarter
-  - **ID**: scripted-downloads-p5
-  - **Tags**: privacy, fetch, research
-  - **Details**: Plan in `docs/scripted-downloads-plan.md` ("Phase 5"). The Consumer-Driven
-    Banking Act was replaced by Bill C-15 in 2026; read access has no date yet. Each quarter,
-    check Finance Canada and the regulator for live read access, and whether a route exists
-    where no third party keeps the owner's data. When one does, replace that bank's site script
-    behind the `fetchers/src/site.ts` adapter.
-  - **Files**: `docs/scripted-downloads-plan.md` (reuse table), `connectors/<id>.toml`
-  - **Acceptance**: a dated line in the plan's reuse table each quarter; a bank moved to an API
-    keeps the same `fetch run` output.
-  - **Hypothesis**: once read access is live, at least 1 of TD, Scotiabank and CIBC moves from a
-    site script to a standard API within 1 quarter, with 0 new privacy exits.
-  - **Measurement**: the reuse table's dated status line; `docs/privacy.md` exits rows
-  - **Success**: a checked status each quarter; a move within 1 quarter of launch
-  - **Pivot**: if every route needs an accredited third party that keeps the data, stay on
-    site scripts and record why
-  - **Anchor**: DLA Piper 2026-04, "The new Consumer-Driven Banking Act explained"

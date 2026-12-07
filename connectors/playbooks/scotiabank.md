@@ -107,3 +107,7 @@ Scotiabank has no public API for personal accounts. Use the file download.
 - https://www.scotiabank.com/ca/en/personal/credit-cards/visa/scene-card/welcome-kit/redeeming-sceneplus-points.html
 
 Last checked: 2026-10-18
+
+## Scripted download (no AI on the page)
+
+`bin/cashcast fetch run scotiabank` runs these steps as a script: `fetchers/src/sites/scotiabank.ts`, tested on synthetic pages in `fetchers/test/site-fixtures.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape scotiabank` prints a masked outline of the page where it stopped (decision 0018).

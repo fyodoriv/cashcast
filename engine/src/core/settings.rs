@@ -54,7 +54,7 @@ pub struct Setting {
     pub help: &'static str,
 }
 
-pub const SETTINGS: [Setting; 11] = [
+pub const SETTINGS: [Setting; 12] = [
     Setting {
         key: "web.autostart",
         kind: Kind::Bool,
@@ -102,6 +102,12 @@ pub const SETTINGS: [Setting; 11] = [
         kind: Kind::Str,
         default: || Value::Str("~/Downloads".into()),
         help: "the folder a browser saves exports to (`fetch collect`)",
+    },
+    Setting {
+        key: "fetch.scripts",
+        kind: Kind::Str,
+        default: || Value::Str("none".into()),
+        help: "banks whose exports `fetch run` downloads with a script, no AI on the page: none, all, or a list such as cibc,td",
     },
     Setting {
         key: "telemetry.enabled",

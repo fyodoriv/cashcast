@@ -1,0 +1,608 @@
+// The one adapter every site script runs through (docs/scripted-downloads-plan.md).
+//
+// It starts Chrome with a saved profile for one service, signs in (a saved
+// session, a 1Password reference, or the person in the window), runs the
+// site's named steps, and checks every file before it reaches the inbox.
+// What it prints is one JSON status line with counts and fixed words only:
+// never an amount, a payee, an account number, page text or a screenshot.
+//
+// Lifecycle: one Session per service run (module scope of `runSite`); it
+// owns the browser context, a staging folder that is deleted at the end, and
+// the balances list, which is written only when the whole run succeeds.
+
+import { execFile } from "node:child_process";
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { extname, join } from "node:path";
+import { chromium, type BrowserContext, type Locator, type Page } from "playwright-core";
+import { maskedShape } from "./shape.ts";
+import { unzip } from "./unzip.ts";
+
+/** Why a service stopped. A fixed list: the engine refuses any other word. */
+export type Reason =
+  | "drift"
+  | "unknown-popup"
+  | "session"
+  | "wrong-file"
+  | "blocked"
+  | "timeout"
+  | "error";
+
+export type Status = "ok" | "waiting" | "stopped";
+
+export type FileKind = "qfx" | "csv" | "pdf" | "xlsx" | "zip";
+
+export type BalanceKind = "bank" | "card" | "investment" | "crypto";
+
+/** A balance read from a page. `key` is the account's last 4 digits, or a
+ * plain name with no digits (TFSA, BTC) for investments. */
+export interface Balance {
+  key: string;
+  kind: BalanceKind;
+  /** Cents for money; satoshis for crypto. A card's value is what it owes. */
+  amount: number;
+}
+
+export interface Options {
+  service: string;
+  inbox: string;
+  balances: string;
+  profile: string;
+  today: string;
+  headed: boolean;
+  /** Monthly run: also fetch statements. */
+  monthly: boolean;
+  /** Serve every host from this folder instead of the internet (tests). */
+  fixtures?: string;
+  shapeDir?: string;
+  /** How long to wait for the person (passkey, 2FA, sign-in). */
+  waitMs: number;
+  /** How long one step may wait for its landmark. */
+  stepMs: number;
+  usernameRef?: string;
+  passwordRef?: string;
+  /** Chrome to run; default: the installed Google Chrome. */
+  chrome?: string;
+}
+
+export interface Popup {
+  /** The pop-up, when it shows. */
+  find: (p: Page) => Locator;
+  /** Its close or decline button. */
+  close: (p: Page) => Locator;
+}
+
+export interface SignIn {
+  username?: (p: Page) => Locator;
+  password: (p: Page) => Locator;
+  submit: (p: Page) => Locator;
+}
+
+export interface Site {
+  id: string;
+  start: string;
+  /** Landmark that shows the person is signed in. */
+  signedIn: (p: Page) => Locator;
+  /** Absent: the site signs in with a passkey only (the person approves). */
+  signIn?: SignIn;
+  /** Known pop-ups (promotions, surveys) the adapter closes by itself. */
+  popups: Popup[];
+  /** Names of dialogs the flow opens on purpose (an export dialog). */
+  dialogs?: RegExp[];
+  run: (s: Session) => Promise<void>;
+}
+
+export interface Result {
+  service: string;
+  status: Status;
+  step: string;
+  reason?: Reason;
+  files: { name: string; kind: FileKind }[];
+  balances: number;
+}
+
+export class Stop extends Error {
+  reason: Reason;
+  step: string;
+  status: Status;
+  constructor(reason: Reason, step: string, status: Status = "stopped") {
+    super(`${reason} at ${step}`);
+    this.reason = reason;
+    this.step = step;
+    this.status = status;
+  }
+}
+
+/** Close buttons that every known promotion uses. */
+export const DECLINE = /^(no,? thanks|not now|close|remind me later|maybe later|dismiss|skip)$/i;
+
+/** A standard promotion pop-up: a dialog whose name matches `name`. */
+export function promo(name: RegExp): Popup {
+  return {
+    find: (p) => p.getByRole("dialog", { name }),
+    close: (p) => p.getByRole("dialog", { name }).getByRole("button", { name: DECLINE }),
+  };
+}
+
+const MAGIC: Record<FileKind, (b: Buffer) => boolean> = {
+  qfx: (b) => {
+    const head = b.subarray(0, 2048).toString("latin1").toUpperCase();
+    return (head.includes("OFXHEADER") || head.includes("<OFX>")) && !head.includes("<HTML");
+  },
+  csv: (b) => {
+    const first = b.subarray(0, 4096).toString("utf8").replace(/^﻿/, "").split(/\r?\n/)[0] ?? "";
+    return first.includes(",") && !/^\s*</.test(first);
+  },
+  pdf: (b) => b.subarray(0, 5).toString("latin1") === "%PDF-",
+  xlsx: (b) => b.subarray(0, 4).toString("latin1") === "PK\u0003\u0004",
+  zip: (b) => b.subarray(0, 4).toString("latin1") === "PK\u0003\u0004",
+};
+
+/** True when `bytes` look like a file of `kind` (not an HTML error page). */
+export function looksLike(kind: FileKind, bytes: Buffer): boolean {
+  return MAGIC[kind](bytes);
+}
+
+/** Cents from text such as "$1,234.56", "-$12.00", "12.00 CR" or "(5.00)".
+ * Throws when the text holds no amount: a missing figure is drift. */
+export function parseCents(text: string): number {
+  const t = text.replace(/−/g, "-").replace(/\s+/g, " ").trim();
+  const m = t.match(/(-|\()?\s*(?:CA)?\$?\s*(-)?\s*(\d{1,3}(?:,\d{3})*|\d+)\.(\d{2})\s*(\)|CR\b)?/i);
+  if (!m) throw new Error("no amount");
+  const whole = Number(m[3].replace(/,/g, ""));
+  const cents = whole * 100 + Number(m[4]);
+  const negative = Boolean(m[1] || m[2] || m[5]);
+  return negative ? -cents : cents;
+}
+
+/** Satoshis from text such as "0.12345678 BTC". */
+export function parseSats(text: string): number {
+  const m = text.match(/(\d+)(?:\.(\d{1,8}))?\s*BTC/i);
+  if (!m) throw new Error("no BTC amount");
+  return Number(m[1]) * 1e8 + Number((m[2] ?? "").padEnd(8, "0"));
+}
+
+/** The last 4 digits in a label ("Smart Account 00123-4567" → "4567"). */
+export function lastFour(label: string): string {
+  const digits = label.replace(/\D/g, "");
+  if (digits.length < 4) throw new Error("no account digits");
+  return digits.slice(-4);
+}
+
+function opRead(ref: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile("op", ["read", "--no-newline", ref], { timeout: 120_000 }, (err, out) => {
+      // The error may quote the command line; never pass it on.
+      if (err) reject(new Error("1Password read failed"));
+      else resolve(out);
+    });
+  });
+}
+
+function say(service: string, text: string, notify: boolean) {
+  process.stderr.write(`cashcast-fetch: ${service}: ${text}\n`);
+  if (notify && process.platform === "darwin") {
+    execFile(
+      "osascript",
+      ["-e", `display notification ${JSON.stringify(text)} with title "cashcast"`],
+      () => {},
+    );
+  }
+}
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html",
+  ".json": "application/json",
+  ".js": "text/javascript",
+};
+
+const ATTACH: Record<string, string> = {
+  ".qfx": "application/vnd.intu.qfx",
+  ".csv": "text/csv",
+  ".pdf": "application/pdf",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".zip": "application/zip",
+};
+
+/** The fixture file for a URL: `dir/<host>/<path>` (or with `.html` or
+ * `.json` added; `.post` for a POST). Null when there is none. */
+async function fixture(dir: string, href: string, method: string) {
+  const url = new URL(href);
+  let path = url.pathname.endsWith("/") ? `${url.pathname}index.html` : url.pathname;
+  if (method === "POST") path = `${path}.post`;
+  for (const p of [path, `${path}.html`, `${path}.json`]) {
+    let body: Buffer;
+    try {
+      body = await readFile(join(dir, url.host, p));
+    } catch {
+      continue;
+    }
+    const ext = extname(p.replace(/\.post$/, ""));
+    const attach = ATTACH[ext] && url.searchParams.get("inline") !== "1";
+    const headers: Record<string, string> = attach
+      ? { "content-type": ATTACH[ext], "content-disposition": `attachment; filename="download${ext}"` }
+      : { "content-type": ATTACH[ext] ?? TYPES[ext] ?? "text/html" };
+    return { body, headers };
+  }
+  return null;
+}
+
+/** Serve every request from the fixtures folder and refuse any other: a test
+ * run never reaches the internet. A file named `*.qfx|csv|pdf|xlsx|zip` is
+ * sent as an attachment (a download); `?inline=1` sends a PDF to show in a tab. */
+async function routeFixtures(ctx: BrowserContext, dir: string) {
+  await ctx.route("**/*", async (route) => {
+    const req = route.request();
+    if (/^(data|blob):/.test(req.url())) return route.continue();
+    const hit = await fixture(dir, req.url(), req.method());
+    if (!hit) return route.abort("blockedbyclient");
+    return route.fulfill({ status: 200, body: hit.body, headers: hit.headers });
+  });
+}
+
+/** Keeps every PDF blob a page makes (`URL.createObjectURL`), for sites that
+ * open statements in a blob tab instead of downloading them. */
+const BLOB_HOOK = `(() => {
+  const keep = (window.__cashcastPdfs = []);
+  const make = URL.createObjectURL;
+  URL.createObjectURL = function (obj) {
+    if (obj instanceof Blob && obj.type === "application/pdf") keep.push(obj);
+    return make.call(URL, obj);
+  };
+})();`;
+
+export class Session {
+  page: Page;
+  ctx: BrowserContext;
+  opts: Options;
+  site: Site;
+  current = "start";
+  files: { name: string; kind: FileKind; staged: string }[] = [];
+  balances: Balance[] = [];
+  stage: string;
+  unknownPopup = false;
+
+  constructor(site: Site, opts: Options, ctx: BrowserContext, page: Page, stage: string) {
+    this.site = site;
+    this.opts = opts;
+    this.ctx = ctx;
+    this.page = page;
+    this.stage = stage;
+  }
+
+  /** Runs one named step; a timeout or a missing landmark stops the service. */
+  async step<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    this.current = name;
+    try {
+      const out = await fn();
+      if (this.unknownPopup) throw new Stop("unknown-popup", name);
+      return out;
+    } catch (e) {
+      throw this.classify(e);
+    }
+  }
+
+  classify(e: unknown): Stop {
+    if (e instanceof Stop) return e;
+    if (this.unknownPopup) return new Stop("unknown-popup", this.current);
+    const msg = e instanceof Error ? e.message : "";
+    if (/intercepts pointer events/.test(msg)) return new Stop("unknown-popup", this.current);
+    if (e instanceof Error && e.name === "TimeoutError") return new Stop("drift", this.current);
+    if (/Target (page|closed)|browser has been closed/i.test(msg)) {
+      return new Stop("blocked", this.current);
+    }
+    return new Stop("error", this.current);
+  }
+
+  /** Waits for a landmark; returns it. */
+  async see(locator: Locator): Promise<Locator> {
+    const first = locator.first();
+    await first.waitFor({ state: "visible", timeout: this.opts.stepMs });
+    return first;
+  }
+
+  /** A real mouse click (a trusted event) on a landmark. */
+  async click(locator: Locator) {
+    const el = await this.see(locator);
+    await el.click({ timeout: this.opts.stepMs });
+  }
+
+  /** Clicks `trigger` and saves the download it starts as `name`. */
+  async download(name: string, kind: FileKind, trigger: () => Promise<void>) {
+    const [dl] = await Promise.all([
+      this.page.waitForEvent("download", { timeout: this.opts.stepMs }),
+      trigger(),
+    ]);
+    const path = await dl.path();
+    await this.save(name, kind, await readFile(path));
+  }
+
+  /** Collects every download `trigger` starts until `names.length` arrived.
+   * A failed or cancelled download stops the step; the listener is removed. */
+  async downloads(names: string[], kind: FileKind, trigger: () => Promise<void>) {
+    const got: Buffer[] = [];
+    let listener: ((dl: import("playwright-core").Download) => void) | undefined;
+    let timer: NodeJS.Timeout | undefined;
+    const done = new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error("downloads"), { name: "TimeoutError" })), this.opts.stepMs);
+      listener = (dl) => {
+        dl.path()
+          .then((path) => readFile(path))
+          .then((bytes) => {
+            got.push(bytes);
+            if (got.length === names.length) resolve();
+          })
+          .catch(() => reject(new Stop("blocked", this.current)));
+      };
+      this.page.on("download", listener);
+    });
+    done.catch(() => {});
+    try {
+      await trigger();
+      await done;
+    } finally {
+      clearTimeout(timer);
+      if (listener) this.page.off("download", listener);
+    }
+    for (const [i, bytes] of got.entries()) await this.save(names[i], kind, bytes);
+  }
+
+  /** A request through the browser's own signed-in session (same cookies).
+   * Playwright does not route these requests, so a test run reads the same
+   * fixtures folder directly: no request leaves the computer in a test. */
+  async request(url: string, form?: Record<string, string>): Promise<Buffer> {
+    if (this.opts.fixtures) {
+      const hit = await fixture(this.opts.fixtures, url, form ? "POST" : "GET");
+      if (!hit) throw new Stop("drift", this.current);
+      return hit.body;
+    }
+    const res = form
+      ? await this.page.request.post(url, { form, timeout: this.opts.stepMs })
+      : await this.page.request.get(url, { timeout: this.opts.stepMs });
+    if (!res.ok()) throw new Stop("drift", this.current);
+    return res.body();
+  }
+
+  /** Gets a file through the page's own signed-in session. */
+  async fetch(name: string, kind: FileKind, url: string, form?: Record<string, string>) {
+    await this.save(name, kind, await this.request(url, form));
+  }
+
+  /** JSON from the page's own API. */
+  async json<T>(url: string): Promise<T> {
+    const body = await this.request(url);
+    try {
+      return JSON.parse(body.toString("utf8")) as T;
+    } catch {
+      throw new Stop("drift", this.current);
+    }
+  }
+
+  /** Clicks `trigger` and saves the PDF the page opens as a blob. */
+  async blobPdf(name: string, trigger: () => Promise<void>) {
+    const before = await this.page.evaluate(() => (window as any).__cashcastPdfs?.length ?? 0);
+    await trigger();
+    await this.page.waitForFunction((n) => ((window as any).__cashcastPdfs?.length ?? 0) > n, before, {
+      timeout: this.opts.stepMs,
+    });
+    const b64: string = await this.page.evaluate(async () => {
+      const blob: Blob = (window as any).__cashcastPdfs.at(-1);
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let s = "";
+      for (const b of bytes) s += String.fromCharCode(b);
+      return btoa(s);
+    });
+    await this.save(name, "pdf", Buffer.from(b64, "base64"));
+  }
+
+  /** Checks a file and stages it; files reach the inbox only if the run succeeds.
+   * A zip is opened here and each file inside is checked as its own kind. */
+  async save(name: string, kind: FileKind, bytes: Buffer) {
+    if (!looksLike(kind, bytes)) throw new Stop("wrong-file", this.current);
+    if (kind === "zip") {
+      // Files inside are named by their place, never by their own name, which
+      // can hold an account number; the status line lists file names.
+      let n = 0;
+      for (const f of unzip(bytes)) {
+        const ext = extname(f.name).slice(1).toLowerCase();
+        const inner = (ext === "ofx" ? "qfx" : ext) as FileKind;
+        if (!(inner in MAGIC) || inner === "zip") continue;
+        n += 1;
+        await this.save(`${name}-${n}`, inner, f.data);
+      }
+      return;
+    }
+    const safe = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const file = `${this.site.id}-${safe}-${this.opts.today}.${kind}`;
+    if (this.files.some((f) => f.name === file)) throw new Stop("error", this.current);
+    const staged = join(this.stage, file);
+    await writeFile(staged, bytes, { mode: 0o600 });
+    this.files.push({ name: file, kind, staged });
+  }
+
+  /** Notes a balance read from the page. */
+  balance(key: string, kind: BalanceKind, amount: number) {
+    if (kind === "investment" || kind === "crypto") {
+      if (/\d{4}/.test(key)) throw new Stop("error", this.current);
+    } else if (!/^\d{4}$/.test(key)) {
+      throw new Stop("drift", this.current);
+    }
+    this.balances.push({ key, kind, amount });
+  }
+
+  /** Reads a table's rows by its column headers: the label column and the
+   * balance column must both be found by name, so a balance moved to another
+   * column (for example "Available credit") stops the run instead of being
+   * read as the balance. */
+  async table(table: Locator, label: RegExp, amount: RegExp): Promise<{ label: string; amount: string }[]> {
+    const t = await this.see(table);
+    const heads = await t.locator("thead th, thead td").allInnerTexts();
+    const li = heads.findIndex((h) => label.test(h.trim()));
+    const ai = heads.findIndex((h) => amount.test(h.trim()));
+    if (li < 0 || ai < 0) throw new Stop("drift", this.current);
+    const rows = await t.locator("tbody tr").all();
+    const out: { label: string; amount: string }[] = [];
+    for (const r of rows) {
+      const cells = await r.locator("th, td").allInnerTexts();
+      if (cells.length <= Math.max(li, ai)) continue;
+      out.push({ label: cells[li], amount: cells[ai] });
+    }
+    if (out.length === 0) throw new Stop("drift", this.current);
+    return out;
+  }
+}
+
+async function watchPopups(s: Session) {
+  const { page, site } = s;
+  for (const p of site.popups) {
+    await page.addLocatorHandler(p.find(page), async () => {
+      // A known pop-up whose close button moved is an unknown pop-up now:
+      // stop the run, and never let the click fail after the browser closed.
+      await p.close(page).first().click({ timeout: s.opts.stepMs }).catch(() => {
+        s.unknownPopup = true;
+      });
+    });
+  }
+  // Any other dialog that shows over the flow is a pop-up nobody listed:
+  // stop instead of guessing which button to press.
+  const known = site.dialogs ?? [];
+  await page.addLocatorHandler(
+    page.getByRole("dialog").or(page.getByRole("alertdialog")),
+    async (d) => {
+      const name = (await d.getAttribute("aria-label")) ?? (await d.innerText().catch(() => ""));
+      if (known.some((k) => k.test(name))) return;
+      for (const p of site.popups) {
+        if (await p.find(page).first().isVisible().catch(() => false)) return;
+      }
+      s.unknownPopup = true;
+    },
+    { noWaitAfter: true },
+  );
+}
+
+async function signIn(s: Session) {
+  const { page, site, opts } = s;
+  await s.step("open sign-in", async () => {
+    await page.goto(site.start, { timeout: opts.stepMs });
+  });
+  const form = site.signIn;
+  const state = await s.step("sign in", async () => {
+    const either = form ? site.signedIn(page).or(form.password(page)) : site.signedIn(page);
+    if (!form) {
+      // Passkey-only: the person approves in the window.
+      return (await site.signedIn(page).first().isVisible()) ? "in" : "person";
+    }
+    await either.first().waitFor({ state: "visible", timeout: opts.stepMs });
+    return (await site.signedIn(page).first().isVisible()) ? "in" : "form";
+  });
+  if (state === "in") return;
+  if (state === "form" && form && opts.passwordRef) {
+    await s.step("sign in", async () => {
+      if (form.username && opts.usernameRef) {
+        const user = form.username(page).first();
+        if (await user.isVisible()) await user.fill(await opRead(opts.usernameRef).catch(() => { throw new Stop("blocked", "sign in", "waiting"); }));
+      }
+      let secret = await opRead(opts.passwordRef!).catch(() => {
+        throw new Stop("blocked", "sign in", "waiting");
+      });
+      await form.password(page).first().fill(secret);
+      secret = "";
+      await s.click(form.submit(page));
+    });
+  }
+  // Anything left (a code, a passkey, the whole sign-in) is the person's.
+  const fast = await site.signedIn(page).first().isVisible().catch(() => false);
+  if (fast) return;
+  if (!opts.headed) throw new Stop("session", "sign in", "waiting");
+  say(site.id, `finish signing in to ${site.id} in its window (passkey or code). Waiting up to ${Math.round(opts.waitMs / 60000)} minutes.`, !opts.fixtures);
+  try {
+    await site.signedIn(page).first().waitFor({ state: "visible", timeout: opts.waitMs });
+  } catch {
+    throw new Stop("session", "sign in", "waiting");
+  }
+}
+
+/** Lets sites in this profile start several downloads at once (an export
+ * dialog that saves one CSV per account). Chrome asks the person otherwise,
+ * and a script cannot answer. Only this cashcast profile changes. */
+async function allowDownloads(profile: string) {
+  const dir = join(profile, "Default");
+  const file = join(dir, "Preferences");
+  let prefs: any = {};
+  try {
+    prefs = JSON.parse(await readFile(file, "utf8"));
+  } catch {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+  }
+  prefs.profile ??= {};
+  prefs.profile.default_content_setting_values ??= {};
+  if (prefs.profile.default_content_setting_values.automatic_downloads === 1) return;
+  prefs.profile.default_content_setting_values.automatic_downloads = 1;
+  await writeFile(file, JSON.stringify(prefs), { mode: 0o600 });
+}
+
+/** Runs one site; never throws. The engine reads the returned line. */
+export async function runSite(site: Site, opts: Options): Promise<Result> {
+  const result: Result = { service: site.id, status: "ok", step: "start", files: [], balances: 0 };
+  let ctx: BrowserContext | undefined;
+  let stage: string | undefined;
+  try {
+    await mkdir(opts.profile, { recursive: true, mode: 0o700 });
+    await chmod(opts.profile, 0o700);
+    await allowDownloads(opts.profile);
+    stage = await mkdtemp(join(tmpdir(), "cashcast-fetch-"));
+    ctx = await chromium.launchPersistentContext(opts.profile, {
+      channel: opts.chrome ? undefined : "chrome",
+      executablePath: opts.chrome,
+      headless: !opts.headed,
+      acceptDownloads: true,
+      // Owner rule: Chrome started by code never touches the login keychain.
+      args: ["--use-mock-keychain", "--password-store=basic"],
+      timeout: 60_000,
+    });
+    if (opts.fixtures) await routeFixtures(ctx, opts.fixtures);
+    await ctx.addInitScript(BLOB_HOOK);
+    const page = ctx.pages()[0] ?? (await ctx.newPage());
+    page.setDefaultTimeout(opts.stepMs);
+    const s = new Session(site, opts, ctx, page, stage);
+    await watchPopups(s);
+    try {
+      await signIn(s);
+      await site.run(s);
+      result.step = "done";
+    } catch (e) {
+      const stop = s.classify(e);
+      result.status = stop.status;
+      result.reason = stop.reason;
+      result.step = stop.step;
+      if (opts.shapeDir) {
+        await mkdir(opts.shapeDir, { recursive: true, mode: 0o700 });
+        const shape = await maskedShape(page).catch(() => "");
+        if (shape) {
+          await writeFile(join(opts.shapeDir, `${site.id}-${opts.today}.txt`), `step: ${stop.step}\n${shape}`, {
+            mode: 0o600,
+          });
+        }
+      }
+      return result;
+    }
+    // Success: move every staged file into the inbox, then the balances.
+    await mkdir(opts.inbox, { recursive: true });
+    for (const f of s.files) {
+      await rename(f.staged, join(opts.inbox, f.name)).catch(async () => {
+        await writeFile(join(opts.inbox, f.name), await readFile(f.staged), { mode: 0o600 });
+      });
+      result.files.push({ name: f.name, kind: f.kind });
+    }
+    await writeFile(opts.balances, JSON.stringify(s.balances), { mode: 0o600 });
+    result.balances = s.balances.length;
+    return result;
+  } catch {
+    result.status = "stopped";
+    result.reason = "blocked";
+    return result;
+  } finally {
+    await ctx?.close().catch(() => {});
+    if (stage) await rm(stage, { recursive: true, force: true });
+  }
+}

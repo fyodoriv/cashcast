@@ -443,3 +443,16 @@ story and its tests in the same commit.
 | error | `tests/e2e/us-39-bill-cards.sh` `us39_error_withheld_without_consent` | `report_withheld` |
 | edge | `engine/tests/bills.rs` `billers_that_refuse_cards_or_charge_a_fee_are_flagged_not_switched` `a_bill_on_its_best_card_stays` `stopped_series_and_one_off_charges_are_not_bills` `one_bill_in_two_files_is_one_line_on_the_wallet_card` `two_plans_of_one_biller_get_two_reminder_ids` `the_report_lists_every_bill_and_leaks_no_canary` `merchants_toml_flags_rent_tax_and_utilities` | none |
 | agent | `skills/bill-cards/SKILL.md` (shows the switches on a private page, adds reminders only after the person confirms the list) and `evals/cases/bill-cards.yaml` | none |
+
+## US-40: Download bank exports with no AI model on the bank pages
+
+- **As** someone whose agent runs the Sunday weekly, **I want** a script on my Mac to sign in to each bank, card and broker site I turn on, download the exports into my inbox and read the balances, while the agent sees only fixed words and counts, **so that** no AI model reads my bank pages and the transfer plan uses balances that match their own download.
+- **Metric**: canary strings from the synthetic bank pages that reach any output, log or shape the agent can see (`fetchers/test/cli.test.ts` leak test, US-40 e2e), and page balances kept that disagree with their download (`engine/tests/fetch_run.rs`). **Target**: 0 and 0. In use: `fetch_run` events (`result`, `reason`, `verified`, `refused`) and the count of agent Chrome calls on finance sites in the weekly.
+- Tests named here are checked by `tests/repo/story-tests.sh`.
+
+| Case | Test | Log event |
+|---|---|---|
+| happy | `tests/e2e/us-40-scripted-fetch.sh` `us40_happy_downloads_and_keeps_balances_that_match` and `engine/tests/fetch_run.rs` `a_checked_balance_reaches_transfers_and_a_wrong_one_does_not` `transfers_use_todays_checked_balances_when_none_are_given` `investment_totals_are_recorded_and_crypto_keeps_its_unit` | `fetch_run` |
+| error | `tests/e2e/us-40-scripted-fetch.sh` `us40_error_refuses_a_balance_that_does_not_match_and_needs_consent` and `engine/tests/fetch_run.rs` `a_page_balance_that_disagrees_with_its_download_is_refused` `a_stopped_run_names_the_fix_and_exits_4` `consent_setting_and_password_values_are_enforced` | `fetch_run` |
+| edge | `engine/tests/fetch_run.rs` `a_script_that_breaks_its_contract_counts_as_stopped` `the_status_line_is_read_strictly` `each_bank_is_opt_in` `fetch_shape_prints_the_newest_masked_outline` and `fetchers/test/adapter.test.ts` (drift, unknown pop-up, signed-out session, HTML posing as QFX, blob PDF, real clicks, masked shape) | none |
+| agent | `skills/fetch-exports/SKILL.md` and `skills/bank-balances/SKILL.md` (run `fetch run` first; open a site only for a service that is off or stopped, never to read a page `fetch run` covers) | none |

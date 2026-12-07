@@ -347,6 +347,7 @@
       "local:moneywiz",
       "actions:browser",
       "agent:browser-read",
+      "actions:site-fetch",
       "actions:api"
      ],
      "default": null,
@@ -1161,12 +1162,14 @@
    "ui": true
   },
   {
-   "agent_note": null,
+   "agent_note": "agents: `fetch run` needs actions:site-fetch; it opens the bank sites with scripts, so never open or read those pages yourself",
    "args": [
     {
      "choices": [
       "plan",
-      "collect"
+      "collect",
+      "run",
+      "shape"
      ],
      "default": null,
      "flag": null,
@@ -1174,6 +1177,15 @@
      "kind": "choice",
      "name": "action",
      "required": true
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": null,
+     "help": "run: one service (default: every service fetch.scripts turns on); shape: the service",
+     "kind": "text",
+     "name": "service",
+     "required": false
     },
     {
      "choices": null,
@@ -1192,12 +1204,30 @@
      "kind": "int",
      "name": "minutes",
      "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--headed",
+     "help": "run: show the browser, to sign in with a passkey or code",
+     "kind": "flag",
+     "name": "headed",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--monthly",
+     "help": "run: also download statements",
+     "kind": "flag",
+     "name": "monthly",
+     "required": false
     }
    ],
    "command": "bin/cashcast fetch",
    "confirm": null,
    "confirm_choices": {},
-   "help": "which exports are stale and how to get each (plan), or move new downloads into the inbox unopened (collect)",
+   "help": "which exports are stale and how to get each (plan), move new downloads into the inbox unopened (collect), or download them with scripts, no AI on the page (run)",
    "name": "fetch",
    "terminal_only": null,
    "terminal_only_choices": {},
@@ -3041,6 +3071,12 @@
     "recipient": "the AI agent and its model provider (files stay on this Mac)",
     "scope": "agent:browser-read",
     "shares": "finance site pages an agent reads to check a task, and statements it saves to your private inbox"
+   },
+   {
+    "grantedUntil": null,
+    "recipient": "stays on this Mac; the agent sees only counts and fixed words",
+    "scope": "actions:site-fetch",
+    "shares": "your bank, card and broker sign-ins: a script (no AI) opens each site in its own Chrome profile, downloads exports to your inbox and reads balances"
    },
    {
     "grantedUntil": null,

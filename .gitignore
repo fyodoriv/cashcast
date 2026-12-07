@@ -35,6 +35,7 @@
 !/evals/
 !/memory/
 !/web/
+!/fetchers/
 
 # Secrets: real values never enter git. .env.example holds names only.
 .env
@@ -50,6 +51,7 @@ web/dist/
 web/dist.next/
 web/dist.old/
 web/*.tsbuildinfo
+fetchers/node_modules/
 
 # Data files are private unless listed: synthetic fixtures and shared specs only.
 *.csv
@@ -63,6 +65,8 @@ web/*.tsbuildinfo
 !web/tsconfig.json
 !web/biome.json
 !web/src/test/fixture.json
+!fetchers/package.json
+!fetchers/tsconfig.json
 !tests/parity/fixture/api-balances.json
 !docs/proof/metrics.json
 !engine/tests/fixtures/ledger-etrade-api.json

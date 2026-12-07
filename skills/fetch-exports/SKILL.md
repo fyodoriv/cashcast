@@ -19,6 +19,26 @@ service, its newest export date, and its route:
 
 Nothing stale? Say so and stop.
 
+## 1b. Scripts first: no AI on the bank pages
+
+When `bin/cashcast config show` lists `fetch.scripts` other than `none`, run
+`bin/cashcast fetch run` (add `--monthly` at month end) before anything else
+(decision 0018). A script signs in and downloads; you see only one line per
+service: done, waiting or stopped, with a count of files and balances.
+
+- **done**: that service is fetched. Never open its site to check.
+- **waiting** (sign-in needed): give the person the exact
+  `bin/cashcast fetch run SERVICE --headed` line for their own Terminal, so
+  they approve the passkey or code in the window. Never sign in for them.
+- **stopped**: the line names the step and reason. `bin/cashcast fetch shape
+  SERVICE` prints a masked outline (tags and UI words only) to fix
+  `fetchers/src/sites/<id>.ts`. Until it is fixed, that service falls back
+  to step 2.
+- Consent `actions:site-fetch` missing: give the person
+  `bin/cashcast consent grant actions:site-fetch` for their Terminal.
+
+Ask step 2 only for the stale services `fetch run` does not cover.
+
 ## 2. Ask once: export yourself, or let the agent fetch
 
 One question (the structured question tool when it exists) with the stale

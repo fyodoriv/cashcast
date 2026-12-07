@@ -18,6 +18,15 @@ You read balances; the code plans; the person sends every e-Transfer.
    per sending account) and `buffer` (a safety margin above `keep`, in
    percent: default 5, at most 20).
 
+## 1b. Scripted balances first
+
+When `fetch.scripts` is on (`bin/cashcast config show`), run
+`bin/cashcast fetch run` first (needs `actions:site-fetch`). Each balance that
+equals its own download is saved, and `bin/cashcast transfers` with no
+`--balance` uses them. Read in the browser (step 2) only the accounts the
+report says it could not use, and only with the person's OK. Never open a
+site whose service reported done.
+
 ## 2. Read each bank
 
 For each bank in the profile, one tab at a time:
