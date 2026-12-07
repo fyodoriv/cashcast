@@ -7,6 +7,30 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] Download scripts read only the bank logins from 1Password
+  - **ID**: fetch-scoped-1password
+  - **Tags**: fetch, security, 1password
+  - **Details**: Found 2026-12-07 at the first real-run setup. The 1Password desktop
+    integration asks to give the whole terminal session full access to the owner's family
+    account; the owner refused ("I will not give you full access. It must be specific").
+    Plan: the owner makes a vault holding only the 8 bank logins and a read-only service
+    account for that vault (check the Families plan allows it); its token lives in
+    `private/.env` (owner only); `fetch_run` passes it to the fetcher child only, never to
+    the agent; the `op://` references point into that vault. Until then, `fetch run --headed`
+    and the owner signs in.
+  - **Files**: `engine/src/fetch_run.rs`, `fetchers/src/site.ts` (`opRead`), `docs/decisions/0018-scripted-downloads.md`, `engine/tests/fetch_run.rs`
+  - **Acceptance**: a test shows the token reaches the fetcher's environment and no other
+    command's output; `op` is never called from an agent session; the decision names the
+    scope
+  - **Hypothesis**: a vault-scoped token lets the Sunday run sign in to the 8 banks with no
+    full-account grant
+  - **Measurement**: sign-ins filled from 1Password on the next real run, out of 8 (owner
+    counts the prompts it skipped)
+  - **Success**: 6 of 8 or more filled, 0 full-account prompts
+  - **Pivot**: if the Families plan has no service accounts, keep `--headed` and the owner
+    signs in each week
+  - **Anchor**: Saltzer and Schroeder 1975 (least privilege)
+
 - [ ] The stock plan account's negative cash matches its live site
   - **ID**: moneywiz-review-live-balances
   - **Tags**: moneywiz, net-total, owner
