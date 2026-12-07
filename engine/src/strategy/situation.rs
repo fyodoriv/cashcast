@@ -480,6 +480,24 @@ fn currency_suffix(asset: &str) -> Option<String> {
     None
 }
 
+/// Lowercase words of a name, so "Non-registered …W06" and "non registered …w06" match.
+fn name_words(name: &str) -> String {
+    name.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A broker account that holds cash, not investments: a savings or cash
+/// account outside any registered plan ("TFSA cash" stays in the TFSA).
+fn broker_cash(asset: &str) -> bool {
+    bucket(asset) == "Non-registered"
+        && name_words(asset)
+            .split(' ')
+            .any(|w| ["savings", "saving", "cash", "chequing", "hisa"].contains(&w))
+}
+
 impl Situation {
     /// Balances from the read-only APIs, one row per service and asset, valued in CAD.
     pub fn source_balances(&self) -> Result<Vec<SourceRow>, Unported> {
@@ -505,6 +523,23 @@ impl Situation {
                     .collect()
             })
             .unwrap_or_default();
+        // Accounts in the summary that a broker savings row may repeat.
+        let own: Vec<String> = self
+            .summary
+            .as_ref()
+            .map(|s| {
+                list(s, "accounts")
+                    .iter()
+                    .filter(|a| ["cash", "other"].contains(&gets(a, "class", "").as_str()))
+                    .map(|a| name_words(&gets(a, "name", "")))
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Accounts the owner keeps out on purpose (someone else's money).
+        let untracked: Vec<String> = match obj(obj(&self.config, "moneywiz"), "not_tracked") {
+            Json::Obj(items) => items.iter().map(|(k, _)| name_words(k)).collect(),
+            _ => Vec::new(),
+        };
         let rates = self.fx_rates()?;
         let rate_of = |code: &str| rates.iter().find(|(k, _)| k == code).map(|(_, r)| r);
         let mut any_price: Vec<(String, Json)> = Vec::new();
@@ -536,9 +571,27 @@ impl Situation {
                 if !amount.truthy() {
                     continue;
                 }
+                let full = name_words(&format!("{service} {asset}"));
+                if untracked
+                    .iter()
+                    .any(|u| *u == full || *u == name_words(&asset))
+                {
+                    continue;
+                }
                 let mut code = asset.to_uppercase();
                 let kind;
-                if service_kind == "investments" {
+                // A broker savings account is its own account: only a summary
+                // account of the same name holds it already.
+                let mut covered = covered;
+                if service_kind == "investments" && broker_cash(&asset) {
+                    kind = "cash".to_string();
+                    covered = own.iter().any(|n| *n == full || *n == name_words(&asset));
+                    code = match obj(entry, "currencies").get(&asset) {
+                        Some(c) => c.py_str(),
+                        None => currency_suffix(&asset).unwrap_or_else(|| "CAD".into()),
+                    }
+                    .to_uppercase();
+                } else if service_kind == "investments" {
                     kind = "investment".to_string();
                     code = match obj(entry, "currencies").get(&asset) {
                         Some(c) => c.py_str(),

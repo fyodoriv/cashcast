@@ -344,7 +344,7 @@ story and its tests in the same commit.
 
 | Case | Test | Log event |
 |---|---|---|
-| happy | `tests/e2e/us-31-net-total.sh` (crypto counted; an idea ranked; extra work refused for burnout; one trend point a day) and `engine/tests/app_strategy_sections.rs` (Wise USD in full, Kraken crypto, Wealthsimple, a card as debt; no account names; it leads the strategy) | `section_built` |
+| happy | `tests/e2e/us-31-net-total.sh` (crypto counted; an idea ranked; extra work refused for burnout; one trend point a day) and `engine/tests/app_strategy_sections.rs` (Wise USD in full, Kraken crypto, Wealthsimple, a card as debt; no account names; it leads the strategy; `other` accounts in Cash once and out of the forecast's cash; a broker savings account as cash; a `[moneywiz.not_tracked]` account adds 0) and `engine/tests/moneywiz.rs` (only MoneyWiz bank and card types mark an account bank or card) | `section_built` |
 | error | `tests/e2e/us-31-net-total.sh` (a margin above 20 % names the fix; withheld without `agent:strategy`) and `engine/tests/net_total.rs` (bad input is an error, not a panic) | `report_withheld` |
 | edge | `engine/tests/net_total.rs` (unknown work hours refuse extra work; investing cash is sized to stay above the floor plus margin; home, debt, risk and refused tags; the trend vs 30 and 365 days ago) and `tests/e2e/us-31-net-total.sh` (`bin/cashcast` prints the net total first; `start.net_total` hides it) | none |
 

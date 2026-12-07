@@ -230,9 +230,11 @@ see `forecast/cashcast.example.toml`.
 ## How the strategy works
 
 - **Net total (the main number):** the sum of every balance cashcast knows,
-  in CAD: bank accounts, Wise in every currency (USD counted in full at the
-  Bank of Canada rate), investments at market, crypto at the exchange price,
-  minus card balances and your own debts. Every other section offers options;
+  in CAD: bank accounts, wallets and other accounts classed `other` (once:
+  Wise from its API), Wise in every currency (USD counted in full at the
+  Bank of Canada rate), a broker savings account as cash, investments at
+  market, crypto at the exchange price, minus card balances and your own
+  debts. Accounts in `[moneywiz.not_tracked]` add nothing. Every other section offers options;
   each option's effect a year on the net total ranks it. Before ranking, each
   option is checked against your `[boundaries]` in `profile.toml`:
 
