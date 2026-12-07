@@ -74,8 +74,8 @@ jobs:
         env:
           NO_CACHE: "1"
           # The download-script tests run in the `fetchers` job below: run
-          # before the engine suite on one runner, they froze it (task
-          # fetchers-ci-freeze).
+          # before the engine suite on one runner, they froze it, and no
+          # leftover we removed helped (AGENTS.md gotchas, 2026-12-06).
           CHECK_NO_FETCHERS: "1"
         # A watchdog: after 25 minutes (a full gate takes about 7) it lists the
         # busiest processes and stops the gate, so the job ends with its log.

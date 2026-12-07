@@ -96,7 +96,7 @@ if [ -f web/package.json ] && command -v pnpm >/dev/null 2>&1; then
   step web-build sh -c 'cd web && pnpm -s build'
 fi
 # CHECK_NO_FETCHERS=1 skips them: hosted CI runs them in their own job, because
-# the engine suite after them froze the GitHub runner (task fetchers-ci-freeze).
+# the engine suite after them froze the GitHub runner (AGENTS.md gotchas, 2026-12-06).
 if [ -f fetchers/package.json ] && command -v pnpm >/dev/null 2>&1 && [ "${CHECK_NO_FETCHERS:-0}" != 1 ]; then
   # The bank download scripts: types, then their tests on synthetic pages (needs Chrome).
   [ -d fetchers/node_modules ] || (cd fetchers && pnpm install --frozen-lockfile)
