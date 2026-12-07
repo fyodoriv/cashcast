@@ -66,6 +66,15 @@ consent grant and the money moves stay with the owner.
    browser at all: skip their sign-ins and pages in step 1, and run `weekly`
    with no `--balance` for their accounts (`site-balances.json` holds the checked
    ones). A "waiting" service gets the owner's `--headed` line (decision 0018).
+   Before the first real scripted run, check both prerequisites and ask the
+   owner for each missing one in one message (2026-12-07): `bin/cashcast
+   consent list` shows `actions:site-fetch` granted (the owner runs
+   `bin/cashcast consent grant actions:site-fetch` in Terminal), and
+   `op account list` lists an account (1Password app → Settings → Developer →
+   "Integrate with 1Password CLI"; `brew install --cask 1password-cli` when
+   `op` is missing). A rehearsal with no sign-in and no writes is
+   `weekly --dry-run` plus the `--dry-run` forms in step 2b, `diagnose`,
+   `coverage`, `backtest` and `cards missed`.
 1. Chrome first, only for services `fetch run` does not cover: call `tabs_context_mcp`. Only when it says Claude in Chrome is
    not connected, ask the owner in one line to click the Claude icon in Chrome's
    toolbar and sign in (a scheduled run puts this ask in its start push). Never
