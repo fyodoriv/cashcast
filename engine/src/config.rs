@@ -133,6 +133,11 @@ pub struct MoneyWiz {
     /// account's own files do not cover, so overlapping downloads count once.
     #[serde(default)]
     pub export_aliases: BTreeMap<String, String>,
+    /// Card export accounts whose QFX download writes the owed balance as a
+    /// positive `<LEDGERBAL>` (TD did, 2026-12-06); OFX and other banks write
+    /// it negative. The inbox flips their file balance (rows keep their sign).
+    #[serde(default)]
+    pub owed_positive: Vec<String>,
     /// MoneyWiz account name to the account its rows belong in, such as an
     /// old cash account renamed to make room for a new investment account
     /// ("Kraken old" = "Kraken"). `edit --fixes` moves every row in the

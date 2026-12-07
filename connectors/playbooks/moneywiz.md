@@ -215,7 +215,16 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
     "td-credit-accountactivity*" = "Credit card …1234"
     ```
 
-    Alias rows fill only the days the account's own files (the QFX) do not cover, so overlapping downloads count once. A Kraken ledger's `balance` column is the bank balance for `Kraken CAD` (and each fiat asset).
+    Alias rows fill only the days the account's own files (the QFX) do not cover, so overlapping downloads count once.
+
+    **A card whose QFX writes the owed balance positive.** OFX writes a card's owed balance negative; TD's QFX writes it positive, so the sync made MoneyWiz show the card as money owed to you. List such card accounts and the inbox flips their file balance (rows keep their sign; test `owed_positive_card_balance_is_flipped_to_owed`):
+
+    ```toml
+    [moneywiz]
+    owed_positive = ["Credit card …1234"]
+    ```
+
+    Use the export account name the QFX gives (as `moneywiz status` lists it under "Follows export"), not an alias target. The flip is unconditional: if the bank starts writing the balance negative, the card reads as money owed to you again, so remove the entry then. Check a card's sign against the live site ("owed") after its first sync. A Kraken ledger's `balance` column is the bank balance for `Kraken CAD` (and each fiat asset).
 
     **The bank always wins.** When your MoneyWiz entries are rough, add `bank_wins = true` under `[moneywiz]` (with `match = "loose"`). Every MoneyWiz row that no bank row pairs with in a synced period is then offset by the sync, and `edit --fixes` deletes the pair. A row you typed for several purchases (2 to 6 bank rows within a week that sum to it) also goes, and the bank's own rows are added, so every day's balance and every cent match the bank (test `bank_wins_replaces_a_lump_with_the_bank_rows_it_sums`). Without it, rows go only when the bank balance proves they stood in. A bank balance dated before the export's last row is still checked once nothing is left to change. An account that `[moneywiz.investments]` also maps leaves a ledger's trade legs to the investments fix, so trades never count twice. A stock plan account whose cash comes from E*TRADE statements keeps every correction instead (see the `etrade` playbook, `download-statements`); `edit --fixes` moves each kept correction to the day of the row it fixes (test `edit_fixes_dates_a_kept_correction_on_the_day_of_its_row`).
 

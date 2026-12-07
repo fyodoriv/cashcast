@@ -214,6 +214,9 @@ fn load(dir: &Path, cfg: &Config, with_moneywiz: bool) -> Result<Inbox, String> 
             dir.display()
         ));
     }
+    if let Some(owed) = cfg.moneywiz.as_ref().map(|m| &m.owed_positive) {
+        flip_owed_positive(&mut files, owed);
+    }
     let mut set_aside = Vec::new();
     if !with_moneywiz {
         if let Some(aliases) = cfg.moneywiz.as_ref().map(|m| &m.export_aliases) {
@@ -267,6 +270,24 @@ pub fn drop_reversal_pairs(txns: &mut Vec<Txn>) -> Vec<SetAside> {
         !gone[n - 1]
     });
     out
+}
+
+/// Flips the QFX statement balance of each listed card account
+/// (`[moneywiz] owed_positive`): its bank writes the owed amount positive.
+/// Only a card's "statement balance" flips; rows and other balances keep
+/// their sign. Returns how many balances flipped.
+pub fn flip_owed_positive(files: &mut [Export], accounts: &[String]) -> usize {
+    let mut flipped = 0;
+    for f in files.iter_mut() {
+        for (account, b) in f.balances.iter_mut() {
+            let card = f.account_kinds.get(account) == Some(&export::AccountKind::Card);
+            if card && b.source == "statement balance" && accounts.iter().any(|a| a == account) {
+                b.cents = -b.cents;
+                flipped += 1;
+            }
+        }
+    }
+    flipped
 }
 
 /// Renames alias export accounts to their target (`[moneywiz.export_aliases]`).
