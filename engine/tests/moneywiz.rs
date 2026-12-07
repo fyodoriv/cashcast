@@ -498,6 +498,65 @@ fn a_stale_csv_keeps_the_forecast_accounts_named_in_the_config() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// The import marked every MoneyWiz account that is not a card as a bank,
+/// so a hand-kept wallet or a broker account with a plain name was guessed
+/// `cash` and joined the forecast's cash flow (2026-12-06). Only MoneyWiz's
+/// bank and card types say what the account is; the rest go by name.
+#[test]
+fn only_moneywiz_bank_and_card_accounts_are_marked_bank_or_card() {
+    use cashcast_engine::detect::{Class, guess_class};
+    use cashcast_engine::export::AccountKind;
+    let (home, db, _) = setup("kinds");
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch(
+        "INSERT INTO Z_PRIMARYKEY VALUES (15,'InvestmentAccount',10,0);
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME,ZCURRENCYNAME,ZOPENINGBALANCE) VALUES
+           (8,15,'Growth CANARYINV1','CAD',0.0),(9,13,'Pocket CANARYPKT1','CAD',0.0);",
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (110,48,8,-5.0,?1,'FEE CANARYINV2')",
+        rusqlite::params![ts("2026-09-20")],
+    )
+    .unwrap();
+    drop(c);
+    // A stale CSV names the broker account, so the database replaces it.
+    std::fs::write(
+        home.join("inbox").join("moneywiz-export.csv"),
+        "sep=,\n\"Name\",\"Current balance\",\"Account\",\"Transfers\",\"Description\",\"Payee\",\"Category\",\"Date\",\"Time\",\"Memo\",\"Amount\",\"Currency\",\"Check #\",\"Tags\"\n\
+\"\",\"\",\"Growth CANARYINV1\",\"\",\"OLD ROW CANARYINV3\",\"\",\"\",\"2026-08-20\",\"09:00\",\"\",\"-5.00\",\"CAD\",\"\",\"\"\n\
+\"\",\"\",\"Chequing\",\"\",\"OLD ROW CANARYINV4\",\"\",\"\",\"2026-08-20\",\"09:00\",\"\",\"-5.00\",\"CAD\",\"\",\"\"\n",
+    )
+    .unwrap();
+    let cfg = config::parse(&CONFIG.replace("DB", &db.display().to_string())).unwrap();
+    let kind_of = |name: &str| {
+        let all = inbox::load_dir(&home.join("inbox"), &cfg).unwrap();
+        let f = all
+            .files
+            .iter()
+            .find(|f| f.format == "MoneyWiz database")
+            .expect("the database is read");
+        assert!(f.balances.contains_key(name), "{name} is read");
+        f.account_kinds.get(name).copied()
+    };
+    let growth = kind_of("Growth CANARYINV1");
+    assert_eq!(growth, None, "an investment account is not a bank");
+    assert_ne!(
+        guess_class("Growth CANARYINV1", growth, "CAD", "CAD").0,
+        Class::Cash
+    );
+    assert_eq!(kind_of("Chequing"), Some(AccountKind::Bank));
+    // The plain import (no CSV) reads hand-kept cash accounts.
+    std::fs::remove_file(home.join("inbox").join("moneywiz-export.csv")).unwrap();
+    let pocket = kind_of("Pocket CANARYPKT1");
+    assert_eq!(pocket, None, "a hand-kept wallet is not a bank");
+    assert_ne!(
+        guess_class("Pocket CANARYPKT1", pocket, "CAD", "CAD").0,
+        Class::Cash
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
 #[test]
 fn a_cash_account_follows_an_export_only_when_named_in_the_config() {
     let (home, db, cfg) = setup("cash-name");
@@ -2828,11 +2887,17 @@ fn bank_wins_adds_only_the_missing_trade_when_the_rest_pair() {
     )]
     .into();
     let rows = moneywiz_invest::compare(&store, &[trade(1, 2.0), trade(20, 1.0)], &map);
-    assert_eq!((rows[0].missing, rows[0].off_rows), (1, 0), "one trade is new");
+    assert_eq!(
+        (rows[0].missing, rows[0].off_rows),
+        (1, 0),
+        "one trade is new"
+    );
     let (adds, deletes) = moneywiz_invest::trade_fixes(&store, &rows, true);
     assert!(deletes.is_empty(), "the paired row stays");
     assert_eq!(
-        adds.iter().map(|a| (a.date.as_str(), a.shares)).collect::<Vec<_>>(),
+        adds.iter()
+            .map(|a| (a.date.as_str(), a.shares))
+            .collect::<Vec<_>>(),
         [("2026-09-20", 1.0)]
     );
     let _ = std::fs::remove_dir_all(home);

@@ -1403,7 +1403,7 @@
     "kind": "text",
     "choices": null,
     "required": false,
-    "help": "resync: only this MoneyWiz or export account; edit: the account --archived changes",
+    "help": "resync: only this MoneyWiz or export account; edit: the account --archived or --net-worth changes",
     "default": null
    },
    {
@@ -1416,6 +1416,27 @@
     ],
     "required": false,
     "help": "edit: archive the --account in MoneyWiz (yes), or show it again so the sync can add rows (no)",
+    "default": null
+   },
+   {
+    "name": "net_worth",
+    "flag": "--net-worth",
+    "kind": "choice",
+    "choices": [
+     "yes",
+     "no"
+    ],
+    "required": false,
+    "help": "edit: count the --account in MoneyWiz's net worth (yes) or leave it out (no)",
+    "default": null
+   },
+   {
+    "name": "accounts_file",
+    "flag": "--accounts-file",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "edit: a TOML file of [[account]] tables (name, net_worth, archived) to set in one MoneyWiz write",
     "default": null
    },
    {
@@ -2516,6 +2537,11 @@ deposit groups and recurring payments apart. It stays in private/ and the app ne
       "name": "own-account transfer pairs that do not net to zero",
       "count": 0,
       "detail": "total gap 0.00"
+    },
+    {
+      "name": "rows passed through an other account (income and the same amount out within days; counted as neither)",
+      "count": 0,
+      "detail": ""
     },
     {
       "name": "salary rows outside cash accounts (income type salary_other_accounts)",

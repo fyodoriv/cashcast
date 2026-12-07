@@ -39,6 +39,7 @@ fn store(txns: Vec<MwTxn>) -> Store {
             opening_cents: 0,
             gid: "ga".into(),
             archived: false,
+            net_worth: true,
         }],
         txns,
         categories: Vec::new(),
@@ -107,6 +108,7 @@ fn income_skips_a_currency_with_no_row_in_the_window() {
         opening_cents: 0,
         gid: "gb".into(),
         archived: false,
+        net_worth: true,
     });
     let out = render(&s, "Employer", day("2026-11-20"), 2);
     assert!(!out.contains("RUB"), "{out}");

@@ -141,7 +141,7 @@ Run once a week: `bin/cashcast moneywiz weekly`. It does the same as `moneywiz s
 
 ### edit-in-place
 
-Changes existing rows (amount, category, payee, memo), opening balances, whether an account is archived, and categories (add, rename, delete) through MoneyWiz's own Core Data model ([decision 0007](../../docs/decisions/0007-moneywiz-edits.md)).
+Changes existing rows (amount, category, payee, memo), opening balances, whether an account is archived or counted in net worth, and categories (add, rename, delete) through MoneyWiz's own Core Data model ([decision 0007](../../docs/decisions/0007-moneywiz-edits.md)).
 
 1. Write the edits into `private/users/<you>/inbox/moneywiz-edits.toml`. Name each row the way you see it in MoneyWiz; add `text` (part of the payee) when two rows share a date and amount:
 
@@ -215,13 +215,32 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
     "td-credit-accountactivity*" = "Credit card …1234"
     ```
 
-    Alias rows fill only the days the account's own files (the QFX) do not cover, so overlapping downloads count once. A Kraken ledger's `balance` column is the bank balance for `Kraken CAD` (and each fiat asset).
+    Alias rows fill only the days the account's own files (the QFX) do not cover, so overlapping downloads count once.
+
+    **A card whose QFX writes the owed balance positive.** OFX writes a card's owed balance negative; TD's QFX writes it positive, so the sync made MoneyWiz show the card as money owed to you. List such card accounts and the inbox flips their file balance (rows keep their sign; test `owed_positive_card_balance_is_flipped_to_owed`):
+
+    ```toml
+    [moneywiz]
+    owed_positive = ["Credit card …1234"]
+    ```
+
+    Use the export account name the QFX gives (as `moneywiz status` lists it under "Follows export"), not an alias target. The flip is unconditional: if the bank starts writing the balance negative, the card reads as money owed to you again, so remove the entry then. Check a card's sign against the live site ("owed") after its first sync. A Kraken ledger's `balance` column is the bank balance for `Kraken CAD` (and each fiat asset).
 
     **The bank always wins.** When your MoneyWiz entries are rough, add `bank_wins = true` under `[moneywiz]` (with `match = "loose"`). Every MoneyWiz row that no bank row pairs with in a synced period is then offset by the sync, and `edit --fixes` deletes the pair. A row you typed for several purchases (2 to 6 bank rows within a week that sum to it) also goes, and the bank's own rows are added, so every day's balance and every cent match the bank (test `bank_wins_replaces_a_lump_with_the_bank_rows_it_sums`). Without it, rows go only when the bank balance proves they stood in. A bank balance dated before the export's last row is still checked once nothing is left to change. An account that `[moneywiz.investments]` also maps leaves a ledger's trade legs to the investments fix, so trades never count twice. A stock plan account whose cash comes from E*TRADE statements keeps every correction instead (see the `etrade` playbook, `download-statements`); `edit --fixes` moves each kept correction to the day of the row it fixes (test `edit_fixes_dates_a_kept_correction_on_the_day_of_its_row`).
 
     **MoneyWiz is a mirror.** Every MoneyWiz row may be changed, moved or deleted to match the banks and brokers; hand-typed rows are never trusted (owner rule, 2026-11-08). To retire an old account, rename it (for example "Kraken old"), create the new one, and add `[moneywiz.merge]` with `"Kraken old" = "Kraken"`: `edit --fixes` moves every row in the new account's currency into it (both sides of a transfer stay linked) and deletes the old account's hand-typed trades when the new account shows a broker file. A forex account keeps its own currency on a holding; those rows count as cash. A coin transfer to another account goes with its other side (the broker file already has the old account's deposit or withdrawal); the other account keeps the movement as a plain row: a buy or sell with no cash in an investment or forex account, a deposit or withdrawal in a cash account. When the old account has no rows left, delete it in MoneyWiz. An account with no new home (for example an old EUR wallet) goes with `[moneywiz.retire]` `"Kraken old" = "EUR"`: every row is deleted, and each transfer leaves its other account a plain row. Broker trades write cash only in the account's own currency: coins moved in, out or swapped, and trades paid in USD or EUR, move no CAD (`trade_cash`); when a symbol's cash in MoneyWiz differs from that, the bank-wins fix replaces the symbol's trades (tests `merge_moves_rows_in_the_targets_currency_and_drops_hand_trades`, `trade_cash_moves_only_the_accounts_own_currency`).
 11. **Archived accounts.** MoneyWiz drops every link sent to an archived account (Preferences, Archived Accounts), with no alert, so `moneywiz sync` warns "Archived in MoneyWiz, so MoneyWiz drops their links". Show the account first, sync, then archive it again: `bin/cashcast moneywiz edit --account NAME --archived no`, `bin/cashcast moneywiz sync`, then `--archived yes` (test `sync_warns_when_links_go_to_an_archived_account`).
-12. If anything looks wrong: quit MoneyWiz, copy the newest folder in `data/moneywiz-backups/` back over the database, and open MoneyWiz. Before you do, turn off MoneyWiz sync on other devices, or they may send the edits back.
+12. **Net worth and archive flags for many accounts.** `bin/cashcast moneywiz status` shows each account's "Net worth" (MoneyWiz's "Include in Net Worth") and "Archived" flags. For one account: `bin/cashcast moneywiz edit --account NAME --net-worth no` (or `yes`; it combines with `--archived`). For many, list them in a TOML file outside the inbox and run `bin/cashcast moneywiz edit --accounts-file PATH --dry-run`, then without `--dry-run`. Every change goes in one plan and one MoneyWiz write:
+
+    ```toml
+    [[account]]
+    name = "Old Wallet"   # the exact MoneyWiz account name
+    net_worth = false     # leave it out of net worth (true counts it)
+    archived = true       # optional; either key is enough
+    ```
+
+    A flag already as asked is counted ("N account flags already so"), not changed. A name MoneyWiz lacks or holds twice, a name listed twice, an entry with no flag, or any other key fails the whole file, and nothing is planned (tests `accounts_file_*` in `engine/tests/moneywiz_edit.rs`).
+13. If anything looks wrong: quit MoneyWiz, copy the newest folder in `data/moneywiz-backups/` back over the database, and open MoneyWiz. Before you do, turn off MoneyWiz sync on other devices, or they may send the edits back.
 
 ### manage-categories
 

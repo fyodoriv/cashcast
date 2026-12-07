@@ -44,7 +44,7 @@
 - `bin/cashcast api {balances|download|etrade-auth|record} SERVICE? TARGET? GID? [--set SET] [--currency CURRENCY]`: read balances or download exports through a service's API, or record balances read in the browser (etrade-auth: terminal only)
 - `bin/cashcast fetch {plan|collect|run|shape} SERVICE? [--all] [--minutes MINUTES] [--headed] [--monthly]`: which exports are stale and how to get each (plan), move new downloads into the inbox unopened (collect), or download them with scripts, no AI on the page (run) (agents: `fetch run` needs actions:site-fetch; it opens the bank sites with scripts, so never open or read those pages yourself)
 - `bin/cashcast sync {all|status|install|uninstall|sheets} DEST? [--allow-removals] RANGE?`: keep Reminders, Calendar and Notion in step (all, status, install hourly), or write the forecast to a Google Sheet (all: confirm (writes your tasks to Reminders, Calendar and Notion, and records the ones you ticked done); install: confirm (adds a LaunchAgent that runs sync all every hour); uninstall: confirm (removes the hourly sync); sheets: confirm (writes the forecast to your Google Sheet); agents: run `sync status`; the owner runs `sync all` and `sync install` in Terminal (the sandbox blocks osascript and launchctl))
-- `bin/cashcast moneywiz {status|coverage|diagnose|categorize|sync|weekly|resync|edit|probe|categories|income|budgets} [--dry-run] {list|suggest|new|migrate|rollback}? [--name NAME] [--ops OPS] [--yes] [--ui] [--fixes] [--no-download] [--account ACCOUNT] [--archived ARCHIVED] [--from FROM] [--to TO] [--check] [--list] [--resend] [--record-since RECORD_SINCE] [--category CATEGORY] [--cut CUT]`: compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category; budgets proposes monthly rollover budgets below the last 12 months (sync: confirm (adds rows to MoneyWiz); edit: confirm (changes rows in MoneyWiz))
+- `bin/cashcast moneywiz {status|coverage|diagnose|categorize|sync|weekly|resync|edit|probe|categories|income|budgets} [--dry-run] {list|suggest|new|migrate|rollback}? [--name NAME] [--ops OPS] [--yes] [--ui] [--fixes] [--no-download] [--account ACCOUNT] [--archived ARCHIVED] [--net-worth NET_WORTH] [--accounts-file ACCOUNTS_FILE] [--from FROM] [--to TO] [--check] [--list] [--resend] [--record-since RECORD_SINCE] [--category CATEGORY] [--cut CUT]`: compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category; budgets proposes monthly rollover budgets below the last 12 months (sync: confirm (adds rows to MoneyWiz); edit: confirm (changes rows in MoneyWiz))
 - `bin/cashcast notion {import} SOURCE [--delete-source]`: import a Notion Markdown & CSV export, offline (import: confirm (imports documents (with delete_source it deletes the export)))
 - `bin/cashcast web [--port PORT]`: run the web app in this terminal (terminal only: it is the web app itself)
 - `bin/cashcast knowledge {check|list|propose|refresh} FILE?`: check, list, propose or refresh (live rates) the sourced facts
@@ -918,6 +918,11 @@ deposit groups and recurring payments apart. It stays in private/ and the app ne
       "name": "own-account transfer pairs that do not net to zero",
       "count": 0,
       "detail": "total gap 0.00"
+    },
+    {
+      "name": "rows passed through an other account (income and the same amount out within days; counted as neither)",
+      "count": 0,
+      "detail": ""
     },
     {
       "name": "salary rows outside cash accounts (income type salary_other_accounts)",

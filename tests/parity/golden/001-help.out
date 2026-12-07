@@ -27,7 +27,7 @@ Groceries (prices you read on store pages; carts filled in your browser, you che
   grocery order STORE --total N | grocery orders | grocery prefs | grocery import --from OLD.sqlite
 MoneyWiz (record cash by hand; one command adds and fixes the rest):
   moneywiz status | moneywiz coverage | moneywiz sync [--dry-run] [--no-download] [--resend]
-  moneywiz edit [--dry-run] [--fixes] [--account NAME --archived yes|no] | moneywiz probe [--ui]
+  moneywiz edit [--dry-run] [--fixes] [--account NAME --archived yes|no --net-worth yes|no] [--accounts-file FILE] | moneywiz probe [--ui]
   moneywiz income [--category NAME]          money in per month under one category (default Employer)
   moneywiz budgets [--category A,B] [--cut N]  spend per category, monthly rollover budgets N% lower
 Documents (private notes, for example moved from Notion):
@@ -917,6 +917,11 @@ deposit groups and recurring payments apart. It stays in private/ and the app ne
       "name": "own-account transfer pairs that do not net to zero",
       "count": 0,
       "detail": "total gap 0.00"
+    },
+    {
+      "name": "rows passed through an other account (income and the same amount out within days; counted as neither)",
+      "count": 0,
+      "detail": ""
     },
     {
       "name": "salary rows outside cash accounts (income type salary_other_accounts)",

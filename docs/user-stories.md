@@ -141,6 +141,7 @@ story and its tests in the same commit.
 | happy | `tests/e2e/us-14-moneywiz.sh` (one sync adds rows and one transfer and corrects an amount and the opening balance; `fixes = "list"` only lists) and `engine/tests/moneywiz.rs` | `moneywiz_sync` |
 | happy | `tests/e2e/us-14-moneywiz.sh` (the sync collects an export from Downloads first and lists rows with no category) | `fetch_collect`, `moneywiz_sync` |
 | happy | `tests/e2e/us-14-moneywiz.sh` (`moneywiz edit` changes a row and adds, renames and deletes categories after a test on a copy; `fixes = "edit"` edits a wrong amount and the opening balance in place) and `engine/tests/moneywiz_edit.rs` | `moneywiz_edit` |
+| happy | `tests/e2e/us-14-moneywiz.sh` (`moneywiz status` shows each account's net worth and archived flags; `moneywiz edit --accounts-file` sets both for many accounts in one write and counts the ones already so; `--account NAME --net-worth` sets one; a wrong name or key plans nothing) and `engine/tests/moneywiz_edit.rs` (`net_worth_*`, `accounts_file_*`) | `moneywiz_edit` |
 | happy | `tests/e2e/us-14-moneywiz.sh` (`moneywiz categories` lists the tree, `suggest` writes a migration, `migrate` applies it after a test on a copy, `rollback` undoes it and stops on drift; without consent it writes nothing; the web app's picks become a migration that applies only with `--yes`) and `engine/tests/moneywiz_categories.rs`; the Categories view in `web/src/test/views.test.tsx` | `moneywiz_migrate` |
 | happy | `tests/e2e/us-14-moneywiz.sh` (the web app's Bank sync view lists every row to add, one confirmed send saves them, then nothing is left; the engine refuses the view outside the owner's web app) and the Bank sync cases in `web/src/test/views.test.tsx` | `moneywiz_sync` |
 | happy | `tests/e2e/us-14-moneywiz.sh` (`moneywiz probe` names the ways in for edits) and `engine/tests/app_probe.rs` | `moneywiz_probe` |
@@ -343,7 +344,7 @@ story and its tests in the same commit.
 
 | Case | Test | Log event |
 |---|---|---|
-| happy | `tests/e2e/us-31-net-total.sh` (crypto counted; an idea ranked; extra work refused for burnout; one trend point a day) and `engine/tests/app_strategy_sections.rs` (Wise USD in full, Kraken crypto, Wealthsimple, a card as debt; no account names; it leads the strategy) | `section_built` |
+| happy | `tests/e2e/us-31-net-total.sh` (crypto counted; an idea ranked; extra work refused for burnout; one trend point a day) and `engine/tests/app_strategy_sections.rs` (Wise USD in full, Kraken crypto, Wealthsimple, a card as debt; no account names; it leads the strategy; `other` accounts in Cash once and out of the forecast's cash; a broker savings account as cash; a `[moneywiz.not_tracked]` account adds 0) and `engine/tests/moneywiz.rs` (only MoneyWiz bank and card types mark an account bank or card) | `section_built` |
 | error | `tests/e2e/us-31-net-total.sh` (a margin above 20 % names the fix; withheld without `agent:strategy`) and `engine/tests/net_total.rs` (bad input is an error, not a panic) | `report_withheld` |
 | edge | `engine/tests/net_total.rs` (unknown work hours refuse extra work; investing cash is sized to stay above the floor plus margin; home, debt, risk and refused tags; the trend vs 30 and 365 days ago) and `tests/e2e/us-31-net-total.sh` (`bin/cashcast` prints the net total first; `start.net_total` hides it) | none |
 

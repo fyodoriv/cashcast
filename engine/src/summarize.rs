@@ -431,6 +431,8 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         }
     }
 
+    let passed_through = mark_pass_through(txns, &classes, &mut kinds_of);
+
     let mut income: BTreeMap<String, Vec<i64>> = BTreeMap::new();
     let mut income_by_category: BTreeMap<String, Vec<i64>> = BTreeMap::new();
     let mut spending: BTreeMap<String, Vec<i64>> = BTreeMap::new();
@@ -806,6 +808,11 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
                 "total gap {}",
                 fmt_cents(unbalanced.iter().map(|v| v.abs()).sum())
             ),
+        ),
+        check(
+            "rows passed through an other account (income and the same amount out within days; counted as neither)",
+            passed_through,
+            String::new(),
         ),
         check(
             &format!("salary rows outside cash accounts (income type {SALARY_OTHER})"),
@@ -1231,6 +1238,61 @@ fn classify(t: &Txn, class: Class, partner: Option<&Txn>, ctx: &Ctx) -> Kind {
         return Kind::UncategorizedIn;
     }
     Kind::Spend(spend_key(t, ctx.separate))
+}
+
+/// Days between money arriving in an `other` account and leaving it again
+/// for the pair to count as passing through.
+const PASS_THROUGH_DAYS: i64 = 3;
+
+/// Money that only passes through an `other` account (a wallet that is not
+/// cash): an income row and a spending row in the same account, at most
+/// `PASS_THROUGH_DAYS` apart, whose outflow is the inflow plus at most 1 %
+/// (a transfer fee). Counting both inflates the spending history the forecast
+/// projects, while that income never reaches the forecast (decision 0010:
+/// extra income comes from config). Both rows become internal. Returns the
+/// number of rows paired.
+fn mark_pass_through(txns: &[Txn], classes: &BTreeMap<String, Class>, kinds: &mut [Kind]) -> usize {
+    let mut outs: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut ins: Vec<usize> = Vec::new();
+    for (i, t) in txns.iter().enumerate() {
+        if classes.get(t.account.as_str()) != Some(&Class::Other) {
+            continue;
+        }
+        match &kinds[i] {
+            Kind::Income { .. } if t.cents > 0 => ins.push(i),
+            Kind::Spend(_) if t.cents < 0 => outs.entry(t.account.as_str()).or_default().push(i),
+            _ => {}
+        }
+    }
+    ins.sort_by_key(|&i| (txns[i].date, i));
+    let mut used = vec![false; txns.len()];
+    let mut paired = 0;
+    for i in ins {
+        let t = &txns[i];
+        let Some(candidates) = outs.get(t.account.as_str()) else {
+            continue;
+        };
+        let best = candidates
+            .iter()
+            .copied()
+            .filter(|&o| {
+                let out = &txns[o];
+                let gap = (out.date - t.date).num_days();
+                let amount = -out.cents;
+                !used[o]
+                    && (0..=PASS_THROUGH_DAYS).contains(&gap)
+                    && amount >= t.cents
+                    && amount * 100 <= t.cents * 101
+            })
+            .min_by_key(|&o| ((txns[o].date - t.date).num_days(), -txns[o].cents - t.cents));
+        if let Some(o) = best {
+            used[o] = true;
+            kinds[i] = Kind::Internal { counterpart: None };
+            kinds[o] = Kind::Internal { counterpart: None };
+            paired += 2;
+        }
+    }
+    paired
 }
 
 fn lookup_role(ctx: &Ctx, t: &Txn) -> Option<Rule> {

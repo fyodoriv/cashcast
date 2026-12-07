@@ -76,6 +76,9 @@ pub struct Account {
     /// Archived in MoneyWiz (Preferences, Archived Accounts): MoneyWiz drops
     /// every link sent to it, so the sync cannot add rows there.
     pub archived: bool,
+    /// MoneyWiz's "Include in Net Worth" (`includeInNetworth`). On when the
+    /// column is missing or empty: MoneyWiz counts a new account.
+    pub net_worth: bool,
 }
 
 impl Account {
@@ -416,14 +419,21 @@ fn read(conn: &Connection) -> Result<Store, String> {
     let gid_col = |ids: &[i64]| schema.column(conn, ids, &["ZGID"], "ZGID");
     let account_gid = gid_col(&account_ids)?;
     let archived_col = schema.column(conn, &account_ids, &["ZARCHIVED"], "ZARCHIVED")?;
+    let net_worth_col = schema.column(
+        conn,
+        &account_ids,
+        &["ZINCLUDEINNETWORTH"],
+        "ZINCLUDEINNETWORTH",
+    )?;
     let mut accounts = Vec::new();
     {
         let sql = format!(
-            "SELECT Z_PK, Z_ENT, {name_col}, {}, {}, {}, {} FROM ZSYNCOBJECT WHERE Z_ENT IN ({})",
+            "SELECT Z_PK, Z_ENT, {name_col}, {}, {}, {}, {}, {} FROM ZSYNCOBJECT WHERE Z_ENT IN ({})",
             cur_col.as_deref().unwrap_or("NULL"),
             open_col.as_deref().unwrap_or("NULL"),
             account_gid.as_deref().unwrap_or("NULL"),
             archived_col.as_deref().unwrap_or("NULL"),
+            net_worth_col.as_deref().unwrap_or("NULL"),
             join_ids(&account_ids)
         );
         let mut stmt = conn.prepare(&sql).map_err(sql_err)?;
@@ -437,11 +447,13 @@ fn read(conn: &Connection) -> Result<Store, String> {
                     r.get::<_, Option<f64>>(4)?,
                     r.get::<_, Option<String>>(5)?,
                     r.get::<_, Option<i64>>(6)?,
+                    r.get::<_, Option<i64>>(7)?,
                 ))
             })
             .map_err(sql_err)?;
         for row in rows {
-            let (pk, ent, name, currency, opening, gid, archived) = row.map_err(sql_err)?;
+            let (pk, ent, name, currency, opening, gid, archived, net_worth) =
+                row.map_err(sql_err)?;
             accounts.push(Account {
                 pk,
                 name: name.unwrap_or_default().trim().to_string(),
@@ -450,6 +462,7 @@ fn read(conn: &Connection) -> Result<Store, String> {
                 opening_cents: to_cents(opening.unwrap_or(0.0)),
                 gid: gid.unwrap_or_default(),
                 archived: archived.unwrap_or(0) != 0,
+                net_worth: net_worth.unwrap_or(1) != 0,
             });
         }
     }
@@ -2760,17 +2773,20 @@ pub fn render_status(store: &Store, inbox: Option<&Inbox>, cfg: Option<&MoneyWiz
         "# MoneyWiz\n\nDatabase: {} (read from a copy; never written)\nLayout: {}\n\n",
         store.file_name, store.layout
     );
-    out.push_str("| Account | Type | Currency | Transactions | Last | Balance | Follows export |\n|---|---|---|---|---|---|---|\n");
+    out.push_str("| Account | Type | Currency | Transactions | Last | Balance | Net worth | Archived | Follows export |\n|---|---|---|---|---|---|---|---|---|\n");
+    let yes_no = |b: bool| if b { "yes" } else { "no" };
     for a in &store.accounts {
         let rows: Vec<&MwTxn> = store.txns.iter().filter(|t| t.account == a.pk).collect();
         out.push_str(&format!(
-            "| {} | {} | {} | {} | {} | {} | {} |\n",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
             a.name,
             a.kind.trim_end_matches("Account"),
             a.currency,
             rows.len(),
             rows.last().map_or("-".into(), |t| t.date.to_string()),
             fmt_cents(store.balance(a.pk)),
+            yes_no(a.net_worth),
+            yes_no(a.archived),
             links
                 .get(&a.pk)
                 .map_or("none: recorded by hand".to_string(), |e| e.clone()),
@@ -3746,14 +3762,16 @@ fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
                 source: "MoneyWiz balance",
             },
         );
-        export.account_kinds.insert(
-            a.name.clone(),
-            if a.is_card() {
-                AccountKind::Card
-            } else {
-                AccountKind::Bank
-            },
-        );
+        // Only MoneyWiz's bank and card types say what an account is: a
+        // wallet or a broker account goes by its name and `[accounts]`.
+        let kind = match a.kind.as_str() {
+            _ if a.is_card() => Some(AccountKind::Card),
+            "BankChequeAccount" | "BankSavingAccount" => Some(AccountKind::Bank),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            export.account_kinds.insert(a.name.clone(), kind);
+        }
     }
     export.notes.push(format!(
         "{} MoneyWiz accounts recorded by hand, read from the MoneyWiz database",

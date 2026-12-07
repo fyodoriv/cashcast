@@ -57,7 +57,7 @@ Groceries (prices you read on store pages; carts filled in your browser, you che
   grocery order STORE --total N | grocery orders | grocery prefs | grocery import --from OLD.sqlite
 MoneyWiz (record cash by hand; one command adds and fixes the rest):
   moneywiz status | moneywiz coverage | moneywiz sync [--dry-run] [--no-download] [--resend]
-  moneywiz edit [--dry-run] [--fixes] [--account NAME --archived yes|no] | moneywiz probe [--ui]
+  moneywiz edit [--dry-run] [--fixes] [--account NAME --archived yes|no --net-worth yes|no] [--accounts-file FILE] | moneywiz probe [--ui]
   moneywiz income [--category NAME]          money in per month under one category (default Employer)
   moneywiz budgets [--category A,B] [--cut N]  spend per category, monthly rollover budgets N% lower
 Documents (private notes, for example moved from Notion):
@@ -223,6 +223,8 @@ pub struct Mw {
     resend: bool,
     account: Option<String>,
     archived: Option<String>,
+    net_worth: Option<String>,
+    accounts_file: Option<String>,
     from: Option<String>,
     to: Option<String>,
     check: bool,
@@ -517,6 +519,8 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             resend: ns.flag("resend"),
             account: s("account"),
             archived: s("archived"),
+            net_worth: s("net_worth"),
+            accounts_file: s("accounts_file"),
             from: s("from"),
             to: s("to"),
             check: ns.flag("check"),
@@ -2538,8 +2542,18 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
     match mw.action.as_str() {
         "probe" => return Ok(app::probe_command(user, mw.ui)),
         "edit" => {
-            let archive = mw.account.as_deref().zip(mw.archived.as_deref());
-            return app::edit(user, &run, mw.dry_run, mw.fixes, archive, day);
+            // The engine may run in another folder: pass the file's full path.
+            let file = mw.accounts_file.as_deref().map(|f| {
+                std::path::absolute(f)
+                    .map_or_else(|_| f.to_string(), |p| p.to_string_lossy().to_string())
+            });
+            let flags = app::AccountFlags {
+                account: mw.account.as_deref(),
+                archived: mw.archived.as_deref(),
+                net_worth: mw.net_worth.as_deref(),
+                accounts_file: file.as_deref(),
+            };
+            return app::edit(user, &run, mw.dry_run, mw.fixes, flags, day);
         }
         "categories" => {
             return app::categories(
@@ -2675,7 +2689,7 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
         && code == 0
         && app::settings(user)?.get("fixes").and_then(|f| f.as_str()) == Some("edit")
     {
-        return app::edit(user, &run, true, true, None, day);
+        return app::edit(user, &run, true, true, Default::default(), day);
     }
     Ok(code)
 }

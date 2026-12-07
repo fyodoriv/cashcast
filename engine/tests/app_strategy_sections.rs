@@ -910,6 +910,75 @@ fn net_total_counts_every_source() {
     assert_eq!(h.len(), 1);
 }
 
+/// Adds a summary account like the first one, with its class and balance.
+fn add_account(u: &UserHome, name: &str, class: &str, cents: i64, currency: &str) {
+    let mut s: serde_json::Value = serde_json::from_str(&read(&summary_path(u))).unwrap();
+    let mut a = s["accounts"][0].clone();
+    a["name"] = json!(name);
+    a["class"] = json!(class);
+    a["balance_cents"] = json!(cents);
+    a["currency"] = json!(currency);
+    s["accounts"].as_array_mut().unwrap().push(a);
+    write_json(&summary_path(u), &s);
+}
+
+/// Accounts classed `other` (hand-held cash, a savings account kept out of
+/// the forecast, foreign wallets) were in no part of the net total, so Cash
+/// was low (2026-12-06). They count in Cash once, and stay out of the
+/// forecast's cash (the reserve's figure).
+#[test]
+fn net_total_counts_other_accounts_in_cash_once() {
+    let env = Env::new();
+    let u = worth(&env);
+    let reserve_cash = cash(&u, today());
+    add_account(&u, "Pocket money CANARYOTH1", "other", 50_000, "CAD");
+    // The Wise API balance already holds this wallet: counted once, from the API.
+    add_account(&u, "Wise USD CANARYOTH2", "other", 100_000, "USD");
+    let ctx = run(&u, today());
+    let by = net(&ctx).get("by_kind").unwrap();
+    assert!(
+        approx(
+            num(by.get("cash")),
+            20000.0 + py::round(1000.0 * usd(), 2) + 500.0
+        ),
+        "{by:?}"
+    );
+    assert!(md(&ctx, "net_total").contains("Wallets and other accounts"));
+    assert!(approx(cash(&u, today()), reserve_cash), "not forecast cash");
+    let input = read(&u.data().join("net-total-input.json"));
+    assert!(!input.contains("CANARY"));
+}
+
+/// A broker savings account was a "Non-registered" investment, and an
+/// account the owner keeps out of MoneyWiz on purpose (someone else's)
+/// still counted once a balance for it was recorded (2026-12-06).
+#[test]
+fn net_total_counts_broker_savings_as_cash_and_skips_untracked_accounts() {
+    let env = Env::new();
+    let u = worth(&env);
+    set_balances(
+        &u,
+        json!({
+            "wealthsimple": {"balances": {
+                "TFSA": 30000.0,
+                "Savings CANARYSAV1": 4000.0,
+                "Non-registered CANARYNT1": 7000.0,
+            }, "fetched_on": "2026-10-17"},
+        }),
+    );
+    append(
+        &u.config(),
+        "\n[moneywiz.not_tracked]\n\"Wealthsimple Non-registered CANARYNT1\" = \"someone else's\"\n",
+    );
+    let ctx = run(&u, today());
+    let by = net(&ctx).get("by_kind").unwrap();
+    assert!(approx(num(by.get("investment")), 30000.0), "{by:?}");
+    assert!(approx(num(by.get("cash")), 20000.0 + 4000.0), "{by:?}");
+    let invest = rows(&u, "investment");
+    assert!(invest.iter().all(|r| !r.account.contains("CANARYNT1")));
+    assert!(invest.iter().all(|r| !r.account.contains("CANARYSAV1")));
+}
+
 #[test]
 fn net_total_items_never_carry_account_names() {
     let env = Env::new();

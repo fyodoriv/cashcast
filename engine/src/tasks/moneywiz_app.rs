@@ -174,7 +174,7 @@ pub fn sync_apply(
         ],
     );
     if code == 0 && setting(&settings(user)?, "fixes") == Some("edit") {
-        let (code, transfers) = edit_run(user, engine, false, true, None, today)?;
+        let (code, transfers) = edit_run(user, engine, false, true, Default::default(), today)?;
         // The edit deleted plain sides of transfers: a second sync adds
         // each pair back as one transfer now, not a week later.
         if code == 0 && transfers {
@@ -193,16 +193,26 @@ pub fn sync_apply(
 /// The line `moneywiz edits` prints when it deletes plain sides of transfers.
 const TRANSFER_LINE: &str = "transfers between your accounts:";
 
+/// Account flags `moneywiz edit` sets: `--account NAME` with `--archived`
+/// and `--net-worth` (yes or no), or many accounts from `--accounts-file`.
+#[derive(Default, Clone, Copy)]
+pub struct AccountFlags<'a> {
+    pub account: Option<&'a str>,
+    pub archived: Option<&'a str>,
+    pub net_worth: Option<&'a str>,
+    pub accounts_file: Option<&'a str>,
+}
+
 /// `moneywiz edit`: resolve the edits, then (not a dry run) write them.
 pub fn edit(
     user: &UserHome,
     engine: Engine,
     dry_run: bool,
     fixes: bool,
-    archive: Option<(&str, &str)>,
+    flags: AccountFlags,
     today: NaiveDate,
 ) -> Result<i32, AppError> {
-    Ok(edit_run(user, engine, dry_run, fixes, archive, today)?.0)
+    Ok(edit_run(user, engine, dry_run, fixes, flags, today)?.0)
 }
 
 /// `edit`, and whether the plan it wrote deleted plain sides of transfers.
@@ -211,17 +221,26 @@ fn edit_run(
     engine: Engine,
     dry_run: bool,
     fixes: bool,
-    archive: Option<(&str, &str)>,
+    flags: AccountFlags,
     today: NaiveDate,
 ) -> Result<(i32, bool), AppError> {
     let mut args = vec!["moneywiz", "edits"];
     if fixes {
         args.push("--fixes");
     }
-    // Archive an account, or show it again (MoneyWiz drops links to an
-    // archived account).
-    if let Some((account, archived)) = archive {
-        args.extend(["--account", account, "--archived", archived]);
+    // Archive an account or show it again (MoneyWiz drops links to an
+    // archived account), and count it in net worth or leave it out.
+    if let Some(account) = flags.account {
+        args.extend(["--account", account]);
+    }
+    if let Some(v) = flags.archived {
+        args.extend(["--archived", v]);
+    }
+    if let Some(v) = flags.net_worth {
+        args.extend(["--net-worth", v]);
+    }
+    if let Some(f) = flags.accounts_file {
+        args.extend(["--accounts-file", f]);
     }
     let (code, out) = engine(&args)?;
     say(user, &out, today)?;

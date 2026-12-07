@@ -40,6 +40,7 @@ fn account(pk: i64, name: &str, cur: &str) -> Account {
         opening_cents: 0,
         gid: format!("ga{pk}"),
         archived: false,
+        net_worth: true,
     }
 }
 
