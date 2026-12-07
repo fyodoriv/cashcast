@@ -92,11 +92,27 @@ fn items(sit: &Situation) -> Result<(Vec<Json>, Vec<String>), Unported> {
         .collect();
     let empty = Json::Obj(Vec::new());
     let summary = sit.summary.as_ref().unwrap_or(&empty);
+    let rows = sit.source_balances()?;
     for a in list(summary, "accounts") {
         let cls = a.get("class").map(Json::py_str).unwrap_or_default();
         let name = a.get("name").map_or(String::new(), Json::py_str);
-        if (cls != "cash" && cls != "card") || (cls == "card" && by_record.contains(&name)) {
+        if !["cash", "card", "other"].contains(&cls.as_str())
+            || (cls == "card" && by_record.contains(&name))
+        {
             continue;
+        }
+        // An `other` account (a wallet, hand-held cash, a savings account kept
+        // out of the forecast) counts in Cash, unless an API balance of the
+        // same service already holds it.
+        let other = cls == "other";
+        if other {
+            let low = name.to_lowercase();
+            if rows
+                .iter()
+                .any(|r| r.kind == "cash" && low.contains(r.service.as_str()))
+            {
+                continue;
+            }
         }
         let cad = if let Some(v) = given.get(&name) {
             py::num(Some(v)).unwrap_or(0.0)
@@ -114,16 +130,20 @@ fn items(sit: &Situation) -> Result<(Vec<Json>, Vec<String>), Unported> {
                 }
             }
         } else {
-            missing.push("a bank or card account: no balance in the export".into());
+            // A wallet with no balance in any file is usually an old one.
+            if !other {
+                missing.push("a bank or card account: no balance in the export".into());
+            }
             continue;
         };
-        let cash = cls == "cash";
+        let (label, kind) = match cls.as_str() {
+            "cash" => ("Bank accounts", "cash"),
+            "other" => ("Wallets and other accounts", "cash"),
+            _ => ("Cards", "debt"),
+        };
         out.push(Json::Obj(vec![
-            (
-                "label".into(),
-                s(if cash { "Bank accounts" } else { "Cards" }),
-            ),
-            ("kind".into(), s(if cash { "cash" } else { "debt" })),
+            ("label".into(), s(label)),
+            ("kind".into(), s(kind)),
             ("cad".into(), Json::Float(py::round(cad, 2))),
             (
                 "as_of".into(),
@@ -147,7 +167,6 @@ fn items(sit: &Situation) -> Result<(Vec<Json>, Vec<String>), Unported> {
             ("source".into(), r.source.clone()),
         ]));
     }
-    let rows = sit.source_balances()?;
     for r in &rows {
         let label = format!(
             "{} {}",

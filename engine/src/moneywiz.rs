@@ -3762,14 +3762,16 @@ fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
                 source: "MoneyWiz balance",
             },
         );
-        export.account_kinds.insert(
-            a.name.clone(),
-            if a.is_card() {
-                AccountKind::Card
-            } else {
-                AccountKind::Bank
-            },
-        );
+        // Only MoneyWiz's bank and card types say what an account is: a
+        // wallet or a broker account goes by its name and `[accounts]`.
+        let kind = match a.kind.as_str() {
+            _ if a.is_card() => Some(AccountKind::Card),
+            "BankChequeAccount" | "BankSavingAccount" => Some(AccountKind::Bank),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            export.account_kinds.insert(a.name.clone(), kind);
+        }
     }
     export.notes.push(format!(
         "{} MoneyWiz accounts recorded by hand, read from the MoneyWiz database",

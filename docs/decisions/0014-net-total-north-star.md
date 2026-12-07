@@ -18,6 +18,14 @@ make, such as more work hours or selling the home.
   in every currency, investments at market (at cost when no market value is
   recorded), crypto at the exchange price, and `[[net_total.items]]`. Python
   only gathers these aggregates, with group labels and never account names.
+- Every account the owner holds counts once, in the right part (2026-12-06).
+  Accounts classed `other` in `[accounts]` (hand-held cash, wallets, a savings
+  account kept out of the forecast) count in Cash as "Wallets and other
+  accounts", and stay out of the forecast's cash; one an API balance of the
+  same service holds (Wise) counts once, from the API. A recorded broker
+  savings or cash account outside a registered plan counts as cash, not as a
+  "Non-registered" investment. A recorded balance for an account in
+  `[moneywiz.not_tracked]` (someone else's money) adds nothing.
 - Each run saves one point a day in `data/net-total-history.json`. The trend
   compares with the newest point at least 30 and 365 days old.
 - Every section can offer options (`sec.data["net_options"]`); each has an
