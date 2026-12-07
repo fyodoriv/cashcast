@@ -75,6 +75,57 @@ fn loading_the_inbox_flips_a_listed_card_once() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The card file from `CARD` with its `<LEDGERBAL>` set to `amount`.
+fn card_with_balance(amount: &str) -> Vec<Export> {
+    let text = CARD.replace("<BALAMT>250.00", &format!("<BALAMT>{amount}"));
+    vec![ofx::parse(&text, "card.qfx", &LoadOptions::default()).unwrap()]
+}
+
+#[test]
+fn owed_positive_keeps_a_zero_balance_at_zero() {
+    let mut files = card_with_balance("0.00");
+    inbox::flip_owed_positive(&mut files, &["Credit card …4321".to_string()]);
+    assert_eq!(files[0].balances["Credit card …4321"].cents, 0);
+}
+
+#[test]
+fn owed_positive_reads_a_negative_balance_as_a_credit() {
+    // Under the bank's convention a negative balance is money it owes you
+    // (an overpaid card), so the flip is unconditional. If the bank ever
+    // switches to the OFX sign, the entry must go (playbook item 10).
+    let mut files = card_with_balance("-12.34");
+    inbox::flip_owed_positive(&mut files, &["Credit card …4321".to_string()]);
+    assert_eq!(files[0].balances["Credit card …4321"].cents, 1_234);
+}
+
+#[test]
+fn owed_positive_leaves_a_card_balance_from_another_source_alone() {
+    let mut files = card_with_balance("250.00");
+    files[0]
+        .balances
+        .get_mut("Credit card …4321")
+        .unwrap()
+        .source = "site balance";
+    let flipped = inbox::flip_owed_positive(&mut files, &["Credit card …4321".to_string()]);
+    assert_eq!(
+        flipped, 0,
+        "only the QFX statement balance has the wrong sign"
+    );
+    assert_eq!(files[0].balances["Credit card …4321"].cents, 25_000);
+}
+
+#[test]
+fn owed_positive_flips_once_when_an_account_is_listed_twice() {
+    let mut files = card_with_balance("250.00");
+    let listed = [
+        "Credit card …4321".to_string(),
+        "Credit card …4321".to_string(),
+    ];
+    let flipped = inbox::flip_owed_positive(&mut files, &listed);
+    assert_eq!(flipped, 1);
+    assert_eq!(files[0].balances["Credit card …4321"].cents, -25_000);
+}
+
 #[test]
 fn owed_positive_is_read_from_the_moneywiz_config() {
     let cfg: cashcast_engine::config::Config =
