@@ -4,7 +4,9 @@
 // step, and leave nothing in the inbox or the balances file.
 
 import assert from "node:assert/strict";
-import { access } from "node:fs/promises";
+import { access, chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { SITES } from "../src/sites/index.ts";
 import { ls, run, type Files } from "./helpers.ts";
@@ -135,6 +137,33 @@ test("every site goes on when the person finishes a passkey during the wait", { 
       assert.equal(r.result.status, "ok", JSON.stringify(r.result));
       assert.ok((await ls(r.inbox)).length > 0, `${id} saved nothing after the passkey`);
     });
+  }
+});
+
+test("1Password is read only with the scoped token the engine passes, never the desktop app", async () => {
+  // A stub `op` that records each call and the unlock setting it was given.
+  const bin = await mkdtemp(join(tmpdir(), "cashcast-op-"));
+  const calls = join(bin, "calls.txt");
+  await writeFile(join(bin, "op"), `#!/bin/sh\necho "bio=$OP_BIOMETRIC_UNLOCK_ENABLED" >> "${calls}"\nprintf x\n`);
+  await chmod(join(bin, "op"), 0o755);
+  const saved = { path: process.env.PATH, token: process.env.OP_SERVICE_ACCOUNT_TOKEN };
+  process.env.PATH = `${bin}:${saved.path}`;
+  try {
+    delete process.env.OP_SERVICE_ACCOUNT_TOKEN;
+    const without = await run(SITES.td, signedOut("td", BUILD.td()), { passwordRef: "op://cashcast-banks/td/password", waitMs: 1500 });
+    assert.equal(without.result.status, "waiting", JSON.stringify(without.result));
+    assert.equal(without.result.reason, "blocked", JSON.stringify(without.result));
+    assert.equal(without.result.step, "sign in");
+    await assert.rejects(access(calls), "op ran with no scoped token");
+    await nothingSaved(without);
+
+    process.env.OP_SERVICE_ACCOUNT_TOKEN = "ops_CANARY-TEST";
+    await run(SITES.td, signedOut("td", BUILD.td()), { passwordRef: "op://cashcast-banks/td/password", waitMs: 1500 });
+    assert.equal((await readFile(calls, "utf8")).trim(), "bio=false");
+  } finally {
+    process.env.PATH = saved.path;
+    if (saved.token === undefined) delete process.env.OP_SERVICE_ACCOUNT_TOKEN;
+    else process.env.OP_SERVICE_ACCOUNT_TOKEN = saved.token;
   }
 });
 

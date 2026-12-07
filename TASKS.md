@@ -7,6 +7,31 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] Download scripts read only the bank logins from 1Password
+  - **ID**: fetch-scoped-1password
+  - **Tags**: fetch, security, 1password
+  - **Details**: Found 2026-12-07 at the first real-run setup. The 1Password desktop
+    integration asks to give the whole terminal session full access to the owner's family
+    account; the owner refused ("I will not give you full access. It must be specific").
+    The code side is done (2026-12-07): `fetch run` passes `CASHCAST_FETCH_OP_TOKEN` from
+    `private/.env` to the script only, strips every other `OP_` variable, and `op` never
+    falls back to the desktop app (decision 0018). Left for the owner: in 1Password make a
+    vault (for example `cashcast-banks`) with only the 8 bank logins, then a service account
+    with read-only access to that vault (Developer → Service accounts; the token shows
+    once), and add `CASHCAST_FETCH_OP_TOKEN=<token>` to `private/.env`. Then an agent adds
+    `[fetch.<service>] username`/`password` references into that vault in `cashcast.toml`.
+  - **Files**: `private/.env` (owner), `private/cashcast.toml` (`[fetch.<service>]`)
+  - **Acceptance**: the next real `fetch run` fills sign-ins from the vault with no
+    full-account prompt
+  - **Hypothesis**: a vault-scoped token lets the Sunday run sign in to the 8 banks with no
+    full-account grant
+  - **Measurement**: sign-ins filled from 1Password on the next real run, out of 8 (owner
+    counts the prompts it skipped)
+  - **Success**: 6 of 8 or more filled, 0 full-account prompts
+  - **Pivot**: if the Families plan has no service accounts, keep `--headed` and the owner
+    signs in each week
+  - **Anchor**: Saltzer and Schroeder 1975 (least privilege)
+
 - [ ] The stock plan account's negative cash matches its live site
   - **ID**: moneywiz-review-live-balances
   - **Tags**: moneywiz, net-total, owner

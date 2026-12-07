@@ -173,7 +173,11 @@ export function lastFour(label: string): string {
 
 function opRead(ref: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile("op", ["read", "--no-newline", ref], { timeout: 120_000 }, (err, out) => {
+    // Only the scoped service account the engine passes (one read-only vault);
+    // never the desktop app, which asks for the whole account (decision 0018).
+    if (!process.env.OP_SERVICE_ACCOUNT_TOKEN) return reject(new Error("no scoped 1Password token"));
+    const env = { ...process.env, OP_BIOMETRIC_UNLOCK_ENABLED: "false" };
+    execFile("op", ["read", "--no-newline", ref], { timeout: 120_000, env }, (err, out) => {
       // The error may quote the command line; never pass it on.
       if (err) reject(new Error("1Password read failed"));
       else resolve(out);

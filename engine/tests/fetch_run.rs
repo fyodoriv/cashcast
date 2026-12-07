@@ -52,7 +52,7 @@ done
 mkdir -p "$inbox"
 [ -f "$FAKE_DIR/file.qfx" ] && cp "$FAKE_DIR/file.qfx" "$inbox/$svc-all-accounts-$day.qfx"
 [ -f "$FAKE_DIR/balances.json" ] && cp "$FAKE_DIR/balances.json" "$bal"
-echo "user=${CASHCAST_FETCH_USERNAME_REF:-} pass=${CASHCAST_FETCH_PASSWORD_REF:-} profile=$prof" > "$FAKE_DIR/env.txt"
+echo "user=${CASHCAST_FETCH_USERNAME_REF:-} pass=${CASHCAST_FETCH_PASSWORD_REF:-} profile=$prof token=${OP_SERVICE_ACCOUNT_TOKEN:-} session=${OP_SESSION_canary:-} bio=${OP_BIOMETRIC_UNLOCK_ENABLED:-}" > "$FAKE_DIR/env.txt"
 echo "Traceback: page text CANARY-PAGE" >&2
 echo "cashcast-fetch: $svc: finish signing in" >&2
 [ -f "$FAKE_DIR/hang" ] && sleep 60
@@ -117,9 +117,18 @@ fn a_checked_balance_reaches_transfers_and_a_wrong_one_does_not() {
     std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
     app::append(
         &u.config(),
-        "\n[fetch.td]\npassword = \"op://Private/td/password\"\n\n[fetch.td.accounts]\n\"8901\" = \"td-chequing\"\n\"4321\" = \"td-visa\"\n",
+        "\n[fetch.td]\npassword = \"op://cashcast-banks/td/password\"\n\n[fetch.td.accounts]\n\"8901\" = \"td-chequing\"\n\"4321\" = \"td-visa\"\n",
     );
+    std::fs::write(
+        u.home.join(".env"),
+        "CASHCAST_FETCH_OP_TOKEN=ops_CANARY-TOKEN\n",
+    )
+    .unwrap();
     let (code, out, err) = run(&["td"]);
+    assert!(
+        !out.contains("CANARY-TOKEN") && !err.contains("CANARY-TOKEN"),
+        "{out}{err}"
+    );
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("- td: done. 1 file (qfx) in the inbox; 2 of 3 bank and card balances match the download."), "{out}");
     // A refused balance is named by its profile id, never by account digits.
@@ -146,7 +155,13 @@ fn a_checked_balance_reaches_transfers_and_a_wrong_one_does_not() {
     assert!(!u.data().join("fetch").join("td-balances.json").exists());
     // The password reference (never a value) reached the script.
     let seen = read(&dir.join("env.txt"));
-    assert!(seen.contains("pass=op://Private/td/password"), "{seen}");
+    assert!(
+        seen.contains("pass=op://cashcast-banks/td/password"),
+        "{seen}"
+    );
+    // The scoped token reaches the script, and `op` may not ask the desktop app.
+    assert!(seen.contains("token=ops_CANARY-TOKEN "), "{seen}");
+    assert!(seen.contains("bio=false"), "{seen}");
     assert!(seen.contains("user= "), "{seen}");
     assert!(
         seen.contains("/.local/state/cashcast/browser/alex/td"),
@@ -533,5 +548,39 @@ fn an_expired_site_fetch_grant_stops_the_run_before_any_script() {
     ]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(dir.join("env.txt").exists());
+    unset("CASHCAST_FETCHER");
+}
+
+#[test]
+fn without_a_scoped_token_no_1password_reference_or_session_reaches_the_script() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td");
+    std::fs::write(
+        dir.join("file.qfx"),
+        qfx(&[("STMTRS", "1234-5678901", "1.00")]),
+    )
+    .unwrap();
+    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    app::append(
+        &u.config(),
+        "\n[fetch.td]\nusername = \"op://cashcast-banks/td/username\"\npassword = \"op://cashcast-banks/td/password\"\n",
+    );
+    // A 1Password session or token in the caller's shell must not leak in:
+    // with it, `op` could read the whole account.
+    set("OP_SESSION_canary", "CANARY-SESSION");
+    set("OP_SERVICE_ACCOUNT_TOKEN", "ops_CANARY-SHELL");
+    let (code, out, err) = run(&["td"]);
+    unset("OP_SESSION_canary");
+    unset("OP_SERVICE_ACCOUNT_TOKEN");
+    assert_eq!(code, 0, "{out}{err}");
+    let seen = read(&dir.join("env.txt"));
+    assert!(seen.contains("user= pass= "), "{seen}");
+    assert!(seen.contains("token= session= bio=false"), "{seen}");
+    assert!(
+        err.contains(
+            "cashcast-fetch: td: no CASHCAST_FETCH_OP_TOKEN in .env, so 1Password is not used"
+        ),
+        "{err}"
+    );
     unset("CASHCAST_FETCHER");
 }

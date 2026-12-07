@@ -66,6 +66,19 @@ consent grant and the money moves stay with the owner.
    browser at all: skip their sign-ins and pages in step 1, and run `weekly`
    with no `--balance` for their accounts (`site-balances.json` holds the checked
    ones). A "waiting" service gets the owner's `--headed` line (decision 0018).
+   Before the first real scripted run, check both prerequisites and ask the
+   owner for each missing one in one message (2026-12-07): `bin/cashcast
+   consent list` shows `actions:site-fetch` granted (the owner runs
+   `bin/cashcast consent grant actions:site-fetch` in Terminal). Never run
+   `op` from the agent's session: the desktop integration asks for full
+   access to the whole 1Password account, and the owner refused it
+   (2026-12-07). The scripts read logins only through a service account
+   with read-only access to one vault of bank logins: its token is
+   `CASHCAST_FETCH_OP_TOKEN` in `private/.env` (the owner stores it;
+   decision 0018). With no token, `fetch run` uses no 1Password at all: run
+   `bin/cashcast fetch run --headed` and the owner signs in in each window. A rehearsal with no sign-in and no writes is
+   `weekly --dry-run` plus the `--dry-run` forms in step 2b, `diagnose`,
+   `coverage`, `backtest` and `cards missed`.
 1. Chrome first, only for services `fetch run` does not cover: call `tabs_context_mcp`. Only when it says Claude in Chrome is
    not connected, ask the owner in one line to click the Claude icon in Chrome's
    toolbar and sign in (a scheduled run puts this ask in its start push). Never
