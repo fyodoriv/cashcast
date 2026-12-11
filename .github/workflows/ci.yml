@@ -12,6 +12,7 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   push:
     branches: [main]
@@ -21,8 +22,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}
+  cancel-in-progress: true
 
 env:
   GITLEAKS_VERSION: "8.30.1"
@@ -115,6 +116,7 @@ jobs:
   # Someone else's Mac: a clean macOS runner, a fresh HOME and a missing tool,
   # then the README one-line install and a first use (scripts/fresh-mac.sh).
   fresh-mac:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
