@@ -139,6 +139,7 @@ Run from the repo root.
 
 | Date | Symptom | Fix |
 |---|---|---|
+| 2026-12-10 | `fresh-mac` is skipped on a draft PR | Draft PRs run Linux only. Mark ready to get macOS. Use one manual repro run per branch. |
 | 2026-10-18 | `git switch -c X origin/main` half-fails ("could not lock config file") | the sandbox blocks the upstream-tracking write to `.git/config`; run `git switch --no-track -c X origin/main`, or switch outside it. Never `git symbolic-ref HEAD refs/heads/X` alone: on a missing branch it makes an unborn branch, and it leaves the index at the old commit |
 | 2026-10-18 | `numbers` / `reminders sync` / `calendar sync` fail (-600, -10822); judge evals see no Ollama | the sandbox blocks `osascript` and local ports; run them in Terminal |
 | 2026-10-18 | `consent grant` says it needs a real terminal | by design: agents cannot grant; the owner runs it in Terminal |

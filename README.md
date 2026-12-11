@@ -385,4 +385,7 @@ scripts/check.sh          # plus end-to-end tests
 
 Tests use synthetic data only. Leak tests put canary strings in every
 description and fail if one reaches any output. CI runs the gate on every
-pull request.
+pull request. Draft PRs run the Linux jobs only. Mark a PR ready for review
+to run the fresh Mac install check. Pushes to main and manual runs also test
+both platforms. Use one manual repro run per branch. A newer CI run on the
+same branch cancels the older run, including on main.
