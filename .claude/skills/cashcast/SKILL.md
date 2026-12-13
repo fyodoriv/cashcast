@@ -66,6 +66,12 @@ consent grant and the money moves stay with the owner.
    browser at all: skip their sign-ins and pages in step 1, and run `weekly`
    with no `--balance` for their accounts (`site-balances.json` holds the checked
    ones). A "waiting" service gets the owner's `--headed` line (decision 0018).
+   In every session, if the owner sees accounts but the script still waits,
+   check `bin/cashcast fetch shape SERVICE` before asking for another sign-in.
+   Check the step and date. A signed-in account summary can mean the script
+   missed a changed page. Reproduce it with synthetic controls, fix the
+   detector and test a signed-out page too. Retry the service and verify the
+   download and balances. Never treat a heading alone as a verified balance.
    Before the first real scripted run, check both prerequisites and ask the
    owner for each missing one in one message (2026-12-07): `bin/cashcast
    consent list` shows `actions:site-fetch` granted (the owner runs

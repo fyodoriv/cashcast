@@ -19,10 +19,16 @@ function bucket(label: string): string {
   return "Personal";
 }
 
+function dashboard(p: Parameters<Site["signedIn"]>[0]) {
+  return p.locator("body")
+    .filter({ has: p.getByRole("menuitem", { name: /^activity$/i }) })
+    .filter({ has: p.getByRole("button", { name: /^add account$/i }) });
+}
+
 export const wealthsimple: Site = {
   id: "wealthsimple",
   start: "https://my.wealthsimple.com/app/login",
-  signedIn: (p) => p.getByRole("heading", { name: /^home$/i }),
+  signedIn: (p) => p.getByRole("heading", { name: /^home$/i }).or(dashboard(p)),
   // Passkey only: no password form; the person approves in the window.
   popups: [promo(/new|introducing|offer/i)],
   dialogs: [/export|download/i],
@@ -30,6 +36,9 @@ export const wealthsimple: Site = {
     const p = s.page;
     await s.step("read balances", async () => {
       const items = p.getByRole("list", { name: /^accounts$/i }).getByRole("listitem");
+      // The grouped dashboard omits account digits. Export activity without
+      // assigning balances to accounts by position or display name.
+      if (await dashboard(p).isVisible() && !(await items.first().isVisible())) return;
       await s.see(items);
       const investments = new Map<string, number>();
       for (const item of await items.all()) {
@@ -58,7 +67,8 @@ export const wealthsimple: Site = {
       for (const [b, cents] of investments) s.balance(b, "investment", cents);
     });
     await s.step("open activity", async () => {
-      await s.click(p.getByRole("link", { name: /^activity$/i }));
+      await s.click(p.getByRole("link", { name: /^activity$/i })
+        .or(p.getByRole("menuitem", { name: /^activity$/i })));
       await s.see(p.getByRole("heading", { name: /^activity$/i }));
     });
     await s.step("export activity", async () => {

@@ -90,3 +90,15 @@ Options:
   accepts this per bank by turning it on (2026-12-06).
 - When open-banking read access arrives, a bank moves to an API behind the
   same adapter and the same `fetch run` output.
+
+## TD account summary · 2026-12-13
+
+EasyWeb may show account rows instead of the Accounts Overview heading.
+Recognize the rows inside the summary table. Ignore group totals and convert
+negative card debt to the amount owed. Keep the same per-account comparison
+with the QFX. A sign-in page can also say My Accounts.
+
+Wealthsimple can show a greeting and grouped lists without account digits.
+Use Activity and Add account together to detect this page. Export activity
+without mapping an unlabeled list by its order. The original labeled list
+still supplies balances for cross-checking.

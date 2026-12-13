@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { SITES } from "../src/sites/index.ts";
-import { balances, ls, PDF, run } from "./helpers.ts";
+import { balances, ls, PDF, promoDialog, run } from "./helpers.ts";
 import { casa, cibc, etrade, paypal, scotiabank, sunlife, td, wealthsimple } from "./site-fixtures.ts";
 
 const D = "2026-12-06";
@@ -24,14 +24,41 @@ test("cibc: balances and one QFX per account, past a promotion", async () => {
   assert.match(await readFile(join(r.inbox, `cibc-account-2-${D}.qfx`), "utf8"), /<ACCTID>0001234/);
 });
 
-test("td: balances and the all-accounts QFX (weekly)", async () => {
-  const r = await run(SITES.td, td());
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-  assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
-  assert.deepEqual(await balances(r.balances), [
-    { key: "8901", kind: "bank", amount: 200000 },
-    { key: "4321", kind: "card", amount: 7510 },
-  ]);
+for (const summary of [false, true]) {
+  test(`td: balances and the all-accounts QFX (${summary ? "summary" : "overview"})`, async () => {
+    const r = await run(SITES.td, td(summary));
+    assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+    assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
+    assert.deepEqual(await balances(r.balances), [
+      { key: "8901", kind: "bank", amount: 200000 },
+      { key: "4321", kind: "card", amount: 7510 },
+    ]);
+  });
+}
+
+test("td: a signed-out page with a My Accounts heading stays at sign in", async () => {
+  const files = td();
+  files["easyweb.td.com/index.html"] = '<h1>My Accounts</h1><label>Password<input type="password"></label>';
+  const r = await run(SITES.td, files);
+  assert.equal(r.result.step, "sign in");
+  assert.equal(r.result.status, "waiting");
+  assert.deepEqual(await ls(r.inbox), []);
+});
+
+test("td: dismiss an offer alert but stop for an unfamiliar alert", async () => {
+  for (const title of ["Special offer", "Security check"]) {
+    const files = td(true);
+    const path = "easyweb.td.com/index.html";
+    const alert = promoDialog(title).replace('role="dialog"', 'role="alertdialog"');
+    files[path] = String(files[path]).replace("</body>", alert + "</body>");
+    const r = await run(SITES.td, files);
+    if (title === "Special offer") {
+      assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+    } else {
+      assert.equal(r.result.reason, "unknown-popup");
+      assert.deepEqual(await ls(r.inbox), []);
+    }
+  }
 });
 
 test("td: monthly adds the newest e-statement of each account", async () => {
@@ -79,6 +106,18 @@ test("wealthsimple: balances, investment totals and every account's CSV", async 
     { key: "Crypto", kind: "investment", amount: 200 },
     { key: "Personal", kind: "investment", amount: 500 },
   ]);
+});
+
+test("wealthsimple: dashboard with no account digits exports without guessing balances", async () => {
+  const files = wealthsimple();
+  files["my.wealthsimple.com/app/login.html"] = `<h1>Welcome CANARY-NAME</h1>
+    <button aria-label="Add account"></button>
+    <ul role="list"><li><span>Chequing</span><span>$8.00</span></li></ul>
+    <a role="menuitem" aria-label="Activity" href="/app/activity"></a>`;
+  const r = await run(SITES.wealthsimple, files);
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.equal((await ls(r.inbox)).length, 2);
+  assert.deepEqual(await balances(r.balances), []);
 });
 
 test("wealthsimple: monthly adds the statement CSVs", async () => {

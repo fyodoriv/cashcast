@@ -33,6 +33,8 @@ echo "ok /cashcast-weekly lists the owner's 7 results in order"
 
 skill="$(awk '/^## Weekly session/{on=1; next} on && /^## /{exit} on' .claude/skills/cashcast/SKILL.md)"
 has "$skill" '`commands/cashcast-weekly.md`' "skill Weekly session"
+has "$skill" 'bin/cashcast fetch shape SERVICE' "skill Weekly session"
+has "$skill" 'before asking for another sign-in' "skill Weekly session"
 has "$skill" "never pass it before the owner confirms" "skill Weekly session"
 has "$skill" '"write away"' "skill Weekly session"
 has "$skill" "Results page first" "skill Weekly session"
