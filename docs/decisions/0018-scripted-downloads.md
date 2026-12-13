@@ -116,3 +116,10 @@ Run each service separately. The owner handles prompts during manual login.
 Once signed in, the script stops on unknown dialogs. Inspect the masked
 outline and test a repair before retrying that service. Finish with
 `weekly --after-fetch` to keep the freshness check without a second login.
+
+## Account selection · 2026-12-13
+
+Some download dialogs have a heading but no accessible dialog name.
+Identify the heading inside the dialog. Choose the export format, select
+all account groups, and wait for every requested file. A partial download
+must stop the service before importing any of its new files.
