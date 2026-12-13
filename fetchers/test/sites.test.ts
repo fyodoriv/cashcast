@@ -113,7 +113,7 @@ test("wealthsimple: dashboard with no account digits exports without guessing ba
   files["my.wealthsimple.com/app/login.html"] = `<h1>Welcome CANARY-NAME</h1>
     <button aria-label="Add account"></button>
     <ul role="list"><li><span>Chequing</span><span>$8.00</span></li></ul>
-    <a role="menuitem" aria-label="Activity" href="/app/activity"></a>`;
+    <a role="menuitem" aria-label="Activity" href="/app/activity">Activity</a>`;
   const r = await run(SITES.wealthsimple, files);
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.equal((await ls(r.inbox)).length, 2);
