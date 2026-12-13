@@ -120,7 +120,13 @@ consent grant and the money moves stay with the owner.
    2023-09-30 to 2024-11-03". Use the site's custom date range, in the longest
    pieces it allows. A site that keeps less history: get its statements for
    those months, or tell the owner which months it cannot give.
-1c. Balances: with `agent:browser-read` granted, read today's balance of each
+1c. In every session, check every bank, card and investment account, even
+   with no recent activity. Compare the account list from `moneywiz status`,
+   the profile and live providers. Check each current balance or investment
+   market value in its own currency. A service total, an export or an old
+   quote cannot verify an individual account. Name every missing live value,
+   the reason and the next step. Keep the session open while any are missing.
+   With `agent:browser-read` granted, read today's balance of each
    bank account and card while signed in (`skills/bank-balances`). `bin/cashcast
    consent list` shows the grant; it lasts 35 days, and `weekly` warns under
    "Bank site access" a week before it ends. When it is missing, skip
@@ -222,7 +228,8 @@ consent grant and the money moves stay with the owner.
 4d. Verdict: can this weekly replace typing into MoneyWiz, except cash? Yes
    only when `moneywiz coverage` reads 100 % and 0 bank rows missing, and
    `diagnose` reads "Last day off: none" (or each exception has a cause).
-5. Results page first: one self-contained HTML file in
+5. Use short bullet lists and emoji headings. Lead with decisions and dates.
+   Results page first: one self-contained HTML file in
    `~/.local/state/cashcast/reports/sunday-YYYY-MM-DD.html` (private, never an
    Artifact) covering the 7 results of `commands/cashcast-weekly.md`: data per
    bank, MoneyWiz state, the fewest moves with dates (cashcast never moves
