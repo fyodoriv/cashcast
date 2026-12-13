@@ -18,3 +18,6 @@ it gives `false` when it cannot tell, so UNKNOWN counts as a fail.
 For weekly sessions, check each service before starting the next. Investigate
 stops and refused balances immediately. A missing active account must be
 reported as unverified even if the command exited successfully.
+
+For attended sign-in, a login form alone does not prove the owner can see
+the window. Verify the browser runs in visible mode before handoff.

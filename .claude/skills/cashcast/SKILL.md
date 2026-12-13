@@ -72,7 +72,11 @@ consent grant and the money moves stay with the owner.
    A stopped step, wrong file, refused balance or missing account needs
    immediate investigation. Check the masked outline, reproduce the failure
    with synthetic data, fix and test the step, then retry only that service.
-   Keep a working session open during browser fallback. Never guess at a
+   For attended fallback, verify a visible window before asking the owner to
+   sign in. A title or login form in a headless session is insufficient. On
+   a Mac with `temp-browser`, use its locked `--headed` mode if the shared
+   browser is headless. Check the launch mode, site and sign-in controls.
+   Keep the window open for retries. Release it when finished. Never guess at a
    security prompt or accept an offer. If a step needs the owner or site
    access, record the blocker and continue independent sites. Skip a site's
    browser fallback only when all expected files and values were verified.
