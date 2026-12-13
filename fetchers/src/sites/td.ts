@@ -13,6 +13,7 @@ interface Doc {
 const summary = 'tduf-balance-summary[role="table"]';
 const accountRow = 'tduf-balance-summary-account-row-content [role="row"]';
 const offer = /offer|special|pre-approved|did you know|limited time/i;
+const radar = 'ezw-radar-container [role="dialog"]';
 
 // My Accounts groups rows under a total. Only individual rows have account IDs.
 async function readSummary(s: Session, title: RegExp, kind: "bank" | "card") {
@@ -45,6 +46,9 @@ export const td: Site = {
   popups: [promo(offer), {
     find: (p) => p.getByRole("alertdialog", { name: offer }),
     close: (p) => p.getByRole("alertdialog", { name: offer }).getByRole("button", { name: DECLINE }),
+  }, {
+    find: (p) => p.locator(radar),
+    close: (p) => p.locator(radar).getByText(/^close$/i),
   }],
   dialogs: [/download/i],
   async run(s) {

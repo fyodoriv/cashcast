@@ -61,6 +61,19 @@ test("td: dismiss an offer alert but stop for an unfamiliar alert", async () => 
   }
 });
 
+test("td: close the unnamed Radar offer without taking the offer", async () => {
+  const files = td(true);
+  const path = "easyweb.td.com/index.html";
+  const offer = `<ezw-radar-container><div role="dialog">
+    <a href="/unexpected">Accept</a>
+    <a href="#" onclick="this.parentElement.remove();return false">Close</a>
+  </div></ezw-radar-container>`;
+  files[path] = String(files[path]).replace("</body>", offer + "</body>");
+  const r = await run(SITES.td, files);
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.equal((await ls(r.inbox)).length, 1);
+});
+
 test("td: monthly adds the newest e-statement of each account", async () => {
   const r = await run(SITES.td, td(), { monthly: true });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));

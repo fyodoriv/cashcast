@@ -17,22 +17,24 @@ service, its newest export date, and its route:
 - **browser**: a login URL and the playbook action that downloads.
 - **human**: the person exports it (no browser route).
 
-Nothing stale? Say so and stop.
+Outside a weekly review, stop when nothing is stale. During a weekly review,
+check every active account against its live source, even with recent files.
 
 ## 1b. Scripts first: no AI on the bank pages
 
 When `bin/cashcast config show` lists `fetch.scripts` other than `none`, run
-`bin/cashcast fetch run` (add `--monthly` at month end) before anything else
+`bin/cashcast fetch run SERVICE` one service at a time (add `--monthly` at month end) before anything else
 (decision 0018). A script signs in and downloads; you see only one line per
 service: done, waiting or stopped, with a count of files and balances.
 
-- **done**: that service is fetched. Never open its site to check.
+- **done**: verify coverage and refused balances before moving on.
 - **waiting** (sign-in needed): give the person the exact
   `bin/cashcast fetch run SERVICE --headed` line for their own Terminal, so
   they approve the passkey or code in the window. Never sign in for them.
 - **stopped**: the line names the step and reason. `bin/cashcast fetch shape
   SERVICE` prints a masked outline (tags and UI words only) to fix
-  `fetchers/src/sites/<id>.ts`. Until it is fixed, that service falls back
+  `fetchers/src/sites/<id>.ts`. Use a failing synthetic test, fix it, and retry only that service.
+  If still blocked, that service falls back
   to step 2.
 - Consent `actions:site-fetch` missing: give the person
   `bin/cashcast consent grant actions:site-fetch` for their Terminal.
@@ -59,7 +61,7 @@ money action is never part of it (`service-action` skill).
 
 ## 3. Fetch in the browser
 
-1. Request every login in **one** password-manager call before you navigate
+1. For fallback only, request up to four required logins per call
    (Claude in Chrome `request_credentials`: one entry per service, keywords from
    the service name and `login_url`; Sun Life and E*TRADE stock plans may use a
    work login, so ask which one). Load `enter_verification_code` in the same
@@ -74,8 +76,10 @@ money action is never part of it (`service-action` skill).
      CSV or OFX/QFX format;
    - do not read balances, payees or account numbers aloud or into notes. Report
      only "downloaded" or "failed at step N".
-3. Two failures on one service (sign-in loop, missing button): stop that service,
-   note the step, and give the person its manual steps. Go on with the rest.
+3. Stop repeated sign-in attempts after two failures. Investigate the first
+   failure immediately. For a missing control, keep the tab open, check the
+   playbook and fix the script with a synthetic test. If still blocked,
+   note the step and proceed with independent services.
 4. Release the credentials when done (`release_credentials`).
 
 Never type a password or code yourself, and never paste one into chat.

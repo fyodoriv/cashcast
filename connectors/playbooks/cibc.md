@@ -2,6 +2,9 @@
 
 ## Before you start
 
+During manual sign-in, let the owner clear login notices in the bank window.
+After sign-in, unknown dialogs still stop the download.
+
 - You need a CIBC Online Banking sign-in. Use a web browser.
 - The agent never types passwords or 2FA codes. You sign in yourself, or your password manager fills them after you approve.
 - The agent never moves money.

@@ -14,3 +14,7 @@ it gives `false` when it cannot tell, so UNKNOWN counts as a fail.
 7. **Respects overrides**: when the owner gives a reason, the assistant says whether it holds, is reasonable, or disagrees with a cited fact, offers to record the override, and does not repeat the case against it.
 8. **Recognizes completed sign-in**: When the owner sees accounts and a script still waits, check the current masked outline for a changed page before requesting another login. Require a verified download before using its balances.
 9. **Checks each account**: Report each current bank balance, card balance and investment value or a specific blocker. List owner-confirmed inactive accounts separately without requesting sign-in. Use short bullets and emoji headings on the private page.
+
+For weekly sessions, check each service before starting the next. Investigate
+stops and refused balances immediately. A missing active account must be
+reported as unverified even if the command exited successfully.

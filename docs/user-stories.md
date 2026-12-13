@@ -382,6 +382,9 @@ story and its tests in the same commit.
 
 ## US-35: Do the whole Sunday session with one command
 
+After separate site checks, `weekly --after-fetch` skips scripted logins, keeps the freshness check and reports each command and exit code on stderr.
+
+
 - **As** a person with weekly money tasks, **I want** one command to run every check, the forecast and the investing review, and to list this week's moves without duplicates, **so that** Sunday takes one step and no two reminders ask for the same work.
 - **Metric**: overlaps in the open task list after the run (`bin/cashcast weekly`, the `weekly` event's `overlaps`). **Target**: 0 once the listed tasks are removed.
 

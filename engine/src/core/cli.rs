@@ -84,8 +84,8 @@ Web app (the main view; this computer only):
 enum Cmd {
     Actions(bool),
     /// `weekly [--dry-run] [--balance ID=AMOUNT ...]`: the Sunday session in one run.
-    /// `--dry-run`, balances, `--sync` (write Reminders and Calendar).
-    Weekly(bool, Vec<String>, bool),
+    /// `--dry-run`, balances, `--sync` (write Reminders and Calendar), `--after-fetch`.
+    Weekly(bool, Vec<String>, bool, bool),
     /// `api record SERVICE --set NAME=AMOUNT,... [--currency CAD]`
     ApiRecord {
         service: Option<String>,
@@ -408,7 +408,12 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
         "spending" => Cmd::Section("spending"),
         "net-total" => Cmd::NetTotal,
         "invest-plan" => Cmd::InvestPlan,
-        "weekly" => Cmd::Weekly(ns.flag("dry_run"), ns.list("balance"), ns.flag("sync")),
+        "weekly" => Cmd::Weekly(
+            ns.flag("dry_run"),
+            ns.list("balance"),
+            ns.flag("sync"),
+            ns.flag("after_fetch"),
+        ),
         "rrsp" => Cmd::Rrsp,
         "reminders" => Cmd::Preview(if action == "sync" {
             "reminders-sync"
@@ -912,8 +917,8 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
             );
         }
         Cmd::Start(who) => return crate::tasks::start::run(who.as_deref(), day),
-        Cmd::Weekly(dry_run, balances, sync) => {
-            return weekly(user, day, *dry_run, balances, *sync);
+        Cmd::Weekly(dry_run, balances, sync, after_fetch) => {
+            return weekly(user, day, *dry_run, balances, *sync, *after_fetch);
         }
         Cmd::Moneywiz(mw) => return moneywiz(user, mw),
         Cmd::Notion { source, delete } => return notion(user, source, *delete),
@@ -1158,6 +1163,7 @@ fn weekly(
     dry_run: bool,
     balances: &[String],
     sync_tasks: bool,
+    after_fetch: bool,
 ) -> Result<i32, AppError> {
     use crate::tasks::{changes, weekly as wk};
     let back = |e: crate::strategy::situation::Unported| AppError::new("crash", e.0);
@@ -1188,7 +1194,12 @@ fn weekly(
         if let Some(OwnerRun(t)) = &owner_run {
             cmd.env("CASHCAST_OWNER_RUN", t);
         }
-        match cmd
+        // Only fixed command names may reach progress output. Arguments can contain balances.
+        let name = args[0];
+        if after_fetch {
+            eprintln!("weekly: starting {name}");
+        }
+        let result = match cmd
             .args(&base)
             .args(args)
             .stdin(std::process::Stdio::null())
@@ -1200,7 +1211,11 @@ fn weekly(
                 (o.status.code().unwrap_or(1), out)
             }
             Err(e) => (1, format!("error: {e}\n")),
+        };
+        if after_fetch {
+            eprintln!("weekly: finished {name} (exit {})", result.0);
         }
+        result
     };
     let mw: &[&str] = if dry_run {
         &["moneywiz", "sync", "--dry-run"]
@@ -1244,7 +1259,8 @@ fn weekly(
         .and_then(|v| crate::fetch_run::enabled(&v.py_str()).ok())
         .is_some_and(|on| !on.is_empty());
     let mut steps: Vec<(&str, &[&str])> = Vec::new();
-    if scripted && !dry_run {
+    let run_scripts = scripted && !dry_run && !after_fetch;
+    if run_scripts {
         steps.push((
             "Scripted downloads (no AI on the bank pages)",
             &["fetch", "run"],
@@ -1273,7 +1289,7 @@ fn weekly(
         .is_some_and(|t| t.get("moneywiz").and_then(|m| m.get("since")).is_some());
     if since_set {
         steps.insert(
-            3 + usize::from(scripted && !dry_run),
+            3 + usize::from(run_scripts),
             (
                 "MoneyWiz history since your start day",
                 &["moneywiz", "coverage"][..],
@@ -1284,6 +1300,9 @@ fn weekly(
         "# Weekly cashcast session, {}",
         day.format("%a %b %-d, %Y")
     )];
+    if after_fetch {
+        page.push("Site downloads were handled separately. Check each service's result before using the plan.".into());
+    }
     let mut failed = Vec::new();
     let mut step = |page: &mut Vec<String>, title: &str, args: &[&str]| -> String {
         let (code, out) = run(args);

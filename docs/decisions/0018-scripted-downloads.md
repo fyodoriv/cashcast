@@ -109,3 +109,10 @@ An agent needs the result of one service before starting the next. A
 separate weekly continuation should reuse that work without launching
 the same browser scripts again. It must still check freshness, consent
 and the date of each verified balance.
+
+## Attended weekly runs
+
+Run each service separately. The owner handles prompts during manual login.
+Once signed in, the script stops on unknown dialogs. Inspect the masked
+outline and test a repair before retrying that service. Finish with
+`weekly --after-fetch` to keep the freshness check without a second login.

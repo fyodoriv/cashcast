@@ -112,4 +112,5 @@ When EasyWeb shows accounts but the script still requests sign-in, check the mas
 
 The summary view can hide Download at narrow widths. The script tries the
 desktop layout. It declines known offers in dialogs and alert dialogs, and
-stops for unfamiliar prompts.
+stops for unfamiliar prompts. The unnamed Radar offer uses a Close link
+inside its own panel. Never select an offer action to get past it.

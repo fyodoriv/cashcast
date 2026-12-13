@@ -64,13 +64,20 @@ consent grant and the money moves stay with the owner.
    `cashcast.toml` before planning sign-ins. It is a list of exact MoneyWiz
    names for the agent. List these separately as inactive, preserve their
    history and skip live checks for them. Still check other accounts at
-   the same provider. No recent activity alone does not mean inactive.
-0b. Scripts before Chrome: when `fetch.scripts` is on, `weekly` runs
-   `bin/cashcast fetch run` as its first step (month end: run
-   `bin/cashcast fetch run --monthly` first). Services it reports done need no
-   browser at all: skip their sign-ins and pages in step 1, and run `weekly`
-   with no `--balance` for their accounts (`site-balances.json` holds the checked
-   ones). A "waiting" service gets the owner's `--headed` line (decision 0018).
+   the same provider. Keep accounts with no recent activity in scope.
+0b. During an agent session, handle one service at a time. Check consent
+   and login prerequisites below first. Run `bin/cashcast fetch run SERVICE`
+   for each enabled provider (add `--monthly` at month end). Use `--headed`
+   for attended login. Watch the live result before starting another site.
+   A stopped step, wrong file, refused balance or missing account needs
+   immediate investigation. Check the masked outline, reproduce the failure
+   with synthetic data, fix and test the step, then retry only that service.
+   Keep a working session open during browser fallback. Never guess at a
+   security prompt or accept an offer. If a step needs the owner or site
+   access, record the blocker and continue independent sites. Skip a site's
+   browser fallback only when all expected files and values were verified.
+   Use `bin/cashcast weekly --after-fetch` in step 2 to avoid repeating site
+   downloads. Pass only live balances absent from today's verified results.
    In every session, if the owner sees accounts but the script still waits,
    check `bin/cashcast fetch shape SERVICE` before asking for another sign-in.
    Check the step and date. A signed-in account summary can mean the script
@@ -87,21 +94,21 @@ consent grant and the money moves stay with the owner.
    with read-only access to one vault of bank logins: its token is
    `CASHCAST_FETCH_OP_TOKEN` in `private/.env` (the owner stores it;
    decision 0018). With no token, `fetch run` uses no 1Password at all: run
-   `bin/cashcast fetch run --headed` and the owner signs in in each window. A rehearsal with no sign-in and no writes is
+   `bin/cashcast fetch run SERVICE --headed` and the owner signs in in each window. A rehearsal with no sign-in and no writes is
    `weekly --dry-run` plus the `--dry-run` forms in step 2b, `diagnose`,
    `coverage`, `backtest` and `cards missed`.
 1. Chrome first, only for services `fetch run` does not cover: call `tabs_context_mcp`. Only when it says Claude in Chrome is
    not connected, ask the owner in one line to click the Claude icon in Chrome's
    toolbar and sign in (a scheduled run puts this ask in its start push). Never
    ask when it is connected (owner rule, 2026-11-22).
-   Sign-ins: `request_credentials` for every browser service in
+   Sign-ins: use `request_credentials` only for remaining browser services in
    `bin/cashcast fetch plan --all`, at most 4 logins per call (8 in one call
    fails as "invalid schema"). Sun Life signs in on `https://www.sunnet.sunlife.com`,
    so request that site, not mysunlife.ca. Never type a password
    or code yourself; a 2FA field goes through `enter_verification_code`. When
    that tool is denied or 1Password says `rate_limited`, ask the owner to type
    the code in that tab, and do another bank meanwhile. `autosubmit_failed`
-   often still signed in: take a screenshot before retrying.
+   can occur after sign-in. Check the signed-in controls before retrying.
    1Password works only while a person has the run open ("This tool requires
    an attended session"). A scheduled run first sends a push notification
    ("Sunday cashcast run: open it in Claude to approve the bank sign-ins"),
@@ -137,7 +144,7 @@ consent grant and the money moves stay with the owner.
    "Bank site access" a week before it ends. When it is missing, skip
    1c and step 4 and tell the owner to run `bin/cashcast consent grant
    agent:browser-read` in Terminal.
-2. Run `bin/cashcast weekly --balance ID=AMOUNT …` once (one `--balance` per
+2. Run `bin/cashcast weekly --after-fetch --balance ID=AMOUNT …` once (one `--balance` per
    account and card read in step 1; without them it skips transfers). In order it runs: fetch plan, the forecast
    (`forecast`, which imports first), MoneyWiz (`moneywiz weekly`), transfers,
    `cards now`, `cards missed` (charges on a card that earns less, last 7 days), `charges`, holdings, `optimize` and `invest-plan` (both only
@@ -146,7 +153,8 @@ consent grant and the money moves stay with the owner.
    only with `--sync`: never pass it before the owner confirms the week's
    direction (owner rule, 2026-11-22). Then it lists overlaps (two
    tasks asking for the same work) and this week's moves, and a "Not up to date" list. It saves
-   `out/weekly.html`. Do not rerun the steps one by one.
+   `out/weekly.html`. Watch each step on stderr. Investigate each failure immediately.
+   Check the cause before retrying. Never replay a write without checking what saved.
    No MoneyWiz on this computer (the weekly page says "Skipped: MoneyWiz is
    not on this computer"): skip 2b. The bank and card downloads in the inbox
    are the record, and the forecast, spending and strategy read them directly.
@@ -191,7 +199,7 @@ consent grant and the money moves stay with the owner.
    `[moneywiz] owed_positive` (2026-12-06, TD).
 3. "Not up to date" must be empty before you call the week done. For each
    item: download that export again (step 1b) or link the account
-   (`[moneywiz.accounts]` in cashcast.toml), then rerun `weekly`. "MoneyWiz
+   (`[moneywiz.accounts]` in cashcast.toml), then rerun `weekly --after-fetch`. "MoneyWiz
    history gaps since …" is the owner's goal: every MoneyWiz row from
    `[moneywiz] since` on matches its bank, and no bank row is missing. Close
    each gap it names (download the range, `moneywiz sync`, `moneywiz edit
@@ -249,7 +257,7 @@ consent grant and the money moves stay with the owner.
    say what the thing is in plain words (for example "a MoneyWiz category is
    the label on a row, such as Housing > Rent, that its reports group by"),
    why it needs the owner, each choice and what it changes, and where to do it.
-6. After the page is sent: improvements (code and logic fixes, PRs, new
+6. Repair failed collection steps immediately as in 0b. After the page is sent: improvements unrelated to collection (code and logic fixes, PRs, new
    `TASKS.md` tasks). On the owner's yes to the direction, and not before:
    `bin/cashcast sync all` (in Terminal if the sandbox blocks it).
    Every gap is a bug to fix in this session (owner rule, 2026-12-06): an
