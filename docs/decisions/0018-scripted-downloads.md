@@ -102,3 +102,10 @@ Wealthsimple can show a greeting and grouped lists without account digits.
 Use Activity and Add account together to detect this page. Export activity
 without mapping an unlabeled list by its order. The original labeled list
 still supplies balances for cross-checking.
+
+## Attended recovery · 2026-12-13
+
+An agent needs the result of one service before starting the next. A
+separate weekly continuation should reuse that work without launching
+the same browser scripts again. It must still check freshness, consent
+and the date of each verified balance.
