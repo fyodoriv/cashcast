@@ -21,3 +21,6 @@ reported as unverified even if the command exited successfully.
 
 For attended sign-in, a login form alone does not prove the owner can see
 the window. Verify the browser runs in visible mode before handoff.
+
+After a MoneyWiz transfer import, verify the completed-transfer alert before
+clicking OK. Require a preview with the app closed before any resend.

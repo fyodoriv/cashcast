@@ -100,3 +100,9 @@ A greeting can replace the Home heading. The Activity menu together with
 Add account identifies this dashboard. When its grouped lists omit account
 digits, the script continues to the activity export. No bank balances are
 verified from that layout. Check the balance count before planning transfers.
+
+On the current Activity page choose **Download activities**, **CSV**, then
+**Next**. Use **All accounts** and **Download CSV**. Check the number of
+files against the account choices. If bulk downloads are blocked, repeat
+with one account selected at a time and check each file through Cashcast.
+Expand each investment group on Home for individual live values.

@@ -72,7 +72,24 @@ export const wealthsimple: Site = {
       await s.see(p.getByRole("heading", { name: /^activity$/i }));
     });
     await s.step("export activity", async () => {
-      await s.click(p.getByRole("button", { name: /^export$/i }));
+      const current = p.getByRole("button", { name: /^download activities$/i });
+      const legacy = p.getByRole("button", { name: /^export$/i });
+      await s.see(current.or(legacy));
+      if (await current.isVisible()) {
+        await s.click(current);
+        await s.see(p.getByRole("heading", { name: /^download activities$/i }));
+        await p.getByRole("radio", { name: /^csv$/i }).check();
+        await s.click(p.getByRole("button", { name: /^next$/i }));
+        const dialog = p.getByRole("dialog").filter({ has: p.getByRole("heading", { name: /^download activities$/i }) });
+        const all = await s.see(dialog.getByRole("checkbox", { name: /^all accounts$/i }));
+        await all.check();
+        const count = await dialog.getByRole("checkbox").count() - 1;
+        if (count < 1) throw new Stop("drift", "export activity");
+        const names = Array.from({ length: count }, (_, i) => `activity-${i + 1}`);
+        await s.downloads(names, "csv", () => s.click(dialog.getByRole("button", { name: /^download csv$/i })));
+        return;
+      }
+      await s.click(legacy);
       const dialog = p.getByRole("dialog", { name: /export/i });
       await s.see(dialog);
       await dialog.getByLabel(/^all accounts$/i).check();

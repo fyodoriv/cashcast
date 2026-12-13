@@ -162,7 +162,15 @@ consent grant and the money moves stay with the owner.
    No MoneyWiz on this computer (the weekly page says "Skipped: MoneyWiz is
    not on this computer"): skip 2b. The bank and card downloads in the inbox
    are the record, and the forecast, spending and strategy read them directly.
-2b. MoneyWiz on disk: quit MoneyWiz (its menu, Quit), then `bin/cashcast
+2b. MoneyWiz on disk: after sync, inspect MoneyWiz for a confirmation before
+   Quit. Repeat this check if Quit returns -128 or an edit cannot quit.
+   Only after an imported ledger transfer, look for a MoneyWiz alert starting
+   "Successful transfer between" with two Open buttons and one OK button.
+   Click only OK in that alert. Check that the alert disappeared. Use the
+   MoneyWiz menu to quit and verify the app exited. Never dismiss an unknown alert,
+   confirm a proposed transfer, use blind keys or force quit. If the app still
+   cannot quit, ask the owner once and keep working on independent checks.
+   With the app closed, verify the saved rows with `bin/cashcast
    moneywiz sync --dry-run`. Rows still listed "to add" were not kept: reopen
    MoneyWiz, run `moneywiz sync --resend`, quit, and dry-run again until it
    shows 0 to add. Then `moneywiz edit --fixes` and `moneywiz categorize`
@@ -175,15 +183,11 @@ consent grant and the money moves stay with the owner.
    the plan deletes a start row or sets an opening balance in an account that
    already equals its live balance (Wise: `api balances wise`, in the
    account's own currency), skip that account: the files are the wrong side
-   (2026-12-06, task `wise-live-balance-gap`). When
-   `edit --fixes` says "MoneyWiz did not quit", a MoneyWiz window is open:
-   ask the owner once to quit MoneyWiz, keep working, and rerun it after. Done means its "Balance
+   (2026-12-06, task `wise-live-balance-gap`). After clearing a quit blocker, repeat the preview before applying edits. Done means its "Balance
    over time" table reads "Last day off: none" for every account. A sync line
    "Archived in MoneyWiz, so MoneyWiz drops their links: NAME" means MoneyWiz
    threw those rows away: run the commands it prints (`moneywiz edit --account
-   NAME --archived no`, `moneywiz sync`, then `--archived yes`). If the quit
-   fails with -128, a MoneyWiz window such as Preferences is open: ask the
-   owner once to close it (never by keystrokes) and quit again. Reopen
+   NAME --archived no`, `moneywiz sync`, then `--archived yes`). Reopen
    MoneyWiz at the end. `moneywiz status` shows each account's "Net worth"
    and "Archived" flags. A new MoneyWiz account needs both decided with the
    owner (count own money, cards and investments; leave out an employer's

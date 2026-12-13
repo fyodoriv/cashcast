@@ -44,3 +44,9 @@ The agent does not do this. It creates a reminder for you with the amount and da
 ## Scripted download (no AI on the page)
 
 `bin/cashcast fetch run cibc` runs these steps as a script: `fetchers/src/sites/cibc.ts`, tested on synthetic pages in `fetchers/test/site-fixtures.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape cibc` prints a masked outline of the page where it stopped (decision 0018).
+
+The grouped Home page shows **Deposit accounts** and **Download
+Transactions**. On a digital offer use **Remind me later**. Check each
+balance separately when there is no reliable account identifier. For each
+account in the menu choose **All available**, **Quicken**, then **Download
+Transactions**. Verify the selected period before saving.

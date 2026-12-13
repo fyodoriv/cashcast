@@ -139,6 +139,7 @@ Run from the repo root.
 
 | Date | Symptom | Fix |
 |---|---|---|
+| 2026-12-13 | MoneyWiz Quit failed with -128 after saving the final transfer | Check for the completed ledger transfer alert in the MoneyWiz playbook. Acknowledge only that alert, quit via the menu and verify with a fresh dry run. |
 | 2026-12-13 | A fallback tab showed a login form but the owner had no window | Check for a headed browser process before handing over sign-in. The shared browser can be headless. |
 | 2026-12-13 | Weekly retries reopened completed sites and hid failures until the end | Watch `fetch run SERVICE --headed` one service at a time. Inspect the masked shape, repair and retry that service. Use `weekly --after-fetch` to watch subsequent commands without restarting the sites. |
 | 2026-12-10 | `fresh-mac` is skipped on a draft PR | Draft PRs run Linux only. Mark ready to get macOS. Use one manual repro run per branch. |

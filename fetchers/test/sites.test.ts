@@ -186,3 +186,55 @@ test("paypal: requests the activity report and waits for it", async () => {
 test("every service in SITES has a happy-path test here", () => {
   assert.deepEqual(Object.keys(SITES).sort(), ["casa", "cibc", "etrade", "paypal", "scotiabank", "sunlife", "td", "wealthsimple"]);
 });
+
+test("td: choose Quicken and select each group in Download Account Activity", async () => {
+  const files = td(true);
+  const path = "easyweb.td.com/index.html";
+  files[path] = String(files[path]).replace(/<div role="dialog" aria-label="Download transactions"[^]*?<\/div>/,
+    `<div role="dialog" id="dl" hidden>
+      <h1>Download Account Activity</h1>
+      <button role="combobox" aria-label="Download format" onclick="opt.hidden=false"></button>
+      <button role="option" id="opt" hidden onclick="this.hidden=true;this.dataset.chosen='yes'">Quicken</button>
+      <input type="checkbox" id="bank" aria-label="Select all">
+      <input type="checkbox" id="cards" aria-label="Select all">
+      <button onclick="if (opt.dataset.chosen && bank.checked && cards.checked) location.href='/all.qfx'">Download</button>
+    </div>`);
+  const r = await run(SITES.td, files);
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.equal((await ls(r.inbox)).length, 1);
+});
+
+test("wealthsimple: Download activities lists accounts without account in their names", async () => {
+  const files = wealthsimple();
+  const path = "my.wealthsimple.com/app/activity.html";
+  files[path] = String(files[path])
+    .replace('>Export</button>', '>Download activities</button>')
+    .replace('aria-label="Export activity"', '')
+    .replace('id="ex" hidden>', `id="ex" hidden>
+      <h2>Download activities</h2>
+      <label><input type="radio" checked>CSV</label>
+      <button onclick="this.hidden=true;document.getElementById('list').hidden=false">Next</button>
+      <section id="list" hidden>`)
+    .replace('Chequing account', 'Chequing').replace('TFSA account', 'TFSA')
+    .replace('Download CSV</button>', 'Download CSV</button></section>');
+  const r = await run(SITES.wealthsimple, files);
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.equal((await ls(r.inbox)).length, 2);
+});
+
+test("cibc: grouped home and all available transactions use the Quicken menu", async () => {
+  const files = cibc();
+  const root = "www.cibconline.cibc.com/";
+  files[root + "index.html"] = `<h2>DEPOSIT ACCOUNTS</h2><h3>Chequing</h3>
+    <a href="/download.html">Download Transactions</a>`;
+  files[root + "download.html"] = `<h1>DOWNLOAD TRANSACTIONS</h1>
+    <label>Account:<select id="acct"><option value="empty">Choose an account</option>
+    <option value="a1">Chequing</option><option value="a2">Visa</option></select></label>
+    <label><input type="radio" id="range">All available</label>
+    <label>Financial management software:<select id="fmt"><option>CSV</option><option>Quicken</option></select></label>
+    <button onclick="if (range.checked && fmt.value==='Quicken') location.href='/export-'+acct.value+'.qfx'">Download Transactions</button>`;
+  const r = await run(SITES.cibc, files);
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.equal((await ls(r.inbox)).length, 2);
+  assert.deepEqual(await balances(r.balances), []);
+});

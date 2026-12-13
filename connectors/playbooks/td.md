@@ -114,3 +114,8 @@ The summary view can hide Download at narrow widths. The script tries the
 desktop layout. It declines known offers in dialogs and alert dialogs, and
 stops for unfamiliar prompts. The unnamed Radar offer uses a Close link
 inside its own panel. Never select an offer action to get past it.
+
+On the grouped overview, **Download Account Activity** has a **Download
+format** menu. Choose **Quicken**, check **Select all** under each
+account group and use the dialog's **Download** button. If a footer covers
+it, enlarge the window. Leave cookie choices unchanged.

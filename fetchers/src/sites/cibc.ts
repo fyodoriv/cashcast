@@ -2,13 +2,17 @@
 // the Download transactions form (account, date range, Quicken format).
 // connectors/playbooks/cibc.md describes the same steps by hand.
 
-import { promo, type Site } from "../site.ts";
+import { promo, Stop, type Site } from "../site.ts";
 import { daysBefore, readAccounts } from "./common.ts";
+
+const grouped = (p: Parameters<Site["signedIn"]>[0]) => p.locator("body")
+  .filter({ has: p.getByRole("heading", { name: /^deposit accounts$/i }) })
+  .filter({ has: p.getByRole("link", { name: /^download transactions$/i }) });
 
 export const cibc: Site = {
   id: "cibc",
   start: "https://www.cibconline.cibc.com/",
-  signedIn: (p) => p.getByRole("heading", { name: /^my accounts$/i }),
+  signedIn: (p) => p.getByRole("heading", { name: /^my accounts$/i }).or(grouped(p)),
   signIn: {
     username: (p) => p.getByLabel(/card number/i),
     password: (p) => p.getByLabel(/^password$/i),
@@ -18,7 +22,10 @@ export const cibc: Site = {
   popups: [promo(/offer|special|pre-approved|new for you|limited time/i)],
   async run(s) {
     const p = s.page;
+    const account = p.getByRole("combobox", { name: /^account:?$/i });
     await s.step("read balances", async () => {
+      // Grouped cards need a separate live check. Never infer IDs from order.
+      if (await grouped(p).isVisible()) return;
       await readAccounts(s, p.getByRole("table", { name: /bank accounts/i }), "bank", /^account$/i, /^balance$/i);
       await readAccounts(s, p.getByRole("table", { name: /credit cards/i }), "card", /^account$/i, /^balance$/i);
     });
@@ -27,16 +34,25 @@ export const cibc: Site = {
       await s.see(p.getByRole("heading", { name: /^download transactions$/i }));
     });
     const accounts = await s.step("list accounts", async () => {
-      const select = await s.see(p.getByLabel(/^account$/i));
+      const select = await s.see(account);
       const values = await select.locator("option").evaluateAll((os) =>
-        os.map((o) => (o as HTMLOptionElement).value).filter((v) => v !== ""),
+        os.filter((o) => !/^choose an account$/i.test(o.textContent?.trim() ?? "")).map((o) => (o as HTMLOptionElement).value).filter((v) => v !== ""),
       );
       if (values.length === 0) throw Object.assign(new Error("no accounts"), { name: "TimeoutError" });
       return values;
     });
     for (const [i, value] of accounts.entries()) {
       await s.step(`download account ${i + 1}`, async () => {
-        await p.getByLabel(/^account$/i).selectOption(value);
+        await account.selectOption(value);
+        const software = p.getByRole("combobox", { name: /^financial management software:?$/i });
+        if (await software.isVisible()) {
+          const all = p.getByRole("radio", { name: /^all available$/i });
+          if (!(await all.isChecked())) await s.click(p.getByText(/^all available$/i));
+          if (!(await all.isChecked())) throw new Stop("drift", s.current);
+          await software.selectOption({ label: "Quicken" });
+          await s.download(`account-${i + 1}`, "qfx", () => s.click(p.getByRole("button", { name: /^download transactions$/i })));
+          return;
+        }
         await p.getByLabel(/^from$/i).fill(daysBefore(s.opts.today, 90));
         await p.getByLabel(/^to$/i).fill(s.opts.today);
         await p.getByLabel(/^format$/i).selectOption({ label: "Quicken (QFX)" });

@@ -54,7 +54,7 @@ export const td: Site = {
   async run(s) {
     const p = s.page;
     await s.step("read balances", async () => {
-      if (await p.locator(summary).first().isVisible()) {
+      if (await p.locator(`${summary} ${accountRow}`).first().isVisible()) {
         await readSummary(s, /^banking$/i, "bank");
         await readSummary(s, /^credit cards$/i, "card");
         return;
@@ -69,9 +69,24 @@ export const td: Site = {
         await p.setViewportSize({ width: 1600, height: 1000 });
       }
       await s.click(download);
-      const dialog = p.getByRole("dialog", { name: /download/i });
+      const dialog = p.getByRole("dialog", { name: /download/i }).or(
+        p.getByRole("dialog").filter({ has: p.getByRole("heading", { name: /^download account activity$/i }) }),
+      );
       await s.see(dialog);
-      await dialog.getByLabel(/quicken/i).check();
+      const format = dialog.getByRole("combobox", { name: /^download format$/i });
+      if (await format.isVisible()) {
+        // Leave room for the footer banner without changing cookie preferences.
+        await p.setViewportSize({ width: 1600, height: 1300 });
+        await s.click(format);
+        await s.click(p.getByRole("option", { name: /\bquicken$/i }));
+        const groups = dialog.getByRole("checkbox", { name: /^(?:de)?select all\s*$/i });
+        await s.see(groups);
+        // Each group changes its label to Deselect all after selection.
+        const count = await groups.count();
+        for (let i = 0; i < count; i++) await groups.nth(i).check();
+      } else {
+        await dialog.getByLabel(/quicken/i).check();
+      }
       await s.download("all-accounts", "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
     });
     if (!s.opts.monthly) return;

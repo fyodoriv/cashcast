@@ -380,3 +380,13 @@ A holding whose listing gives no right price (Wealthsimple's `GOLD` is gold by t
 `bin/cashcast moneywiz categorize --dry-run --list` first shows each row it would categorize (day, account, amount, payee, suggested category, where the guess came from), so an agent can ask about one row at a time. It also lists the synced rows with no category found (day, account, amount, payee; private, only on your screen) and each row's possible other side: a row in another account with the opposite amount (within 1 %) within 10 days. A row with an other side is a transfer and needs no category. A row that reads like a transfer ("TRANSFER", "E-TRANSFER", "WITHDRAWAL", a card payment) gets no category from `categorize`, its best guess, or the sync (test `transfer_rows_get_no_spending_category`). To set a category on one of two identical rows, add `nth = 1` (or 2, …) to its `[[row]]` block in `moneywiz-edits.toml`.
 
 When every pick is skipped (two rows that look the same, or a name like "Other" that several categories share), `categorize` writes no edits file and says so; set those rows in MoneyWiz.
+
+### Quit after a completed ledger transfer
+
+When the last imported entry is a transfer, MoneyWiz can leave a success
+alert open and refuse to quit (-128). Check the app and the alert together.
+Only acknowledge **Successful transfer between …** with two **Open** choices
+and one **OK**. Click **OK** and confirm the alert is gone. Choose MoneyWiz →
+Quit MoneyWiz. Check that the process exited before running
+`bin/cashcast moneywiz sync --dry-run`. Never resend based on a quit error.
+Leave warnings, edit prompts and unrecognized dialogs for the owner.
