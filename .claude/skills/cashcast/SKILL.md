@@ -60,6 +60,11 @@ consent grant and the money moves stay with the owner.
 0. Engine: when the checkout is on `main` with a clean tree, `git pull --ff-only`
    (`bin/cashcast` rebuilds the engine). Otherwise use the clean sync worktree
    (`~/.local/state/cashcast/sync`, see the MoneyWiz playbook) and say why.
+0a. Read the owner's private `[weekly]` list `inactive_accounts` in
+   `cashcast.toml` before planning sign-ins. It is a list of exact MoneyWiz
+   names for the agent. List these separately as inactive, preserve their
+   history and skip live checks for them. Still check other accounts at
+   the same provider. No recent activity alone does not mean inactive.
 0b. Scripts before Chrome: when `fetch.scripts` is on, `weekly` runs
    `bin/cashcast fetch run` as its first step (month end: run
    `bin/cashcast fetch run --monthly` first). Services it reports done need no
@@ -120,7 +125,7 @@ consent grant and the money moves stay with the owner.
    2023-09-30 to 2024-11-03". Use the site's custom date range, in the longest
    pieces it allows. A site that keeps less history: get its statements for
    those months, or tell the owner which months it cannot give.
-1c. In every session, check every bank, card and investment account, even
+1c. In every session, check every bank, card and investment account in scope, even
    with no recent activity. Compare the account list from `moneywiz status`,
    the profile and live providers. Check each current balance or investment
    market value in its own currency. A service total, an export or an old
