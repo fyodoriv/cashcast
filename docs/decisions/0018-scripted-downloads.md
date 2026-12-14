@@ -123,3 +123,11 @@ Some download dialogs have a heading but no accessible dialog name.
 Identify the heading inside the dialog. Choose the export format, select
 all account groups, and wait for every requested file. A partial download
 must stop the service before importing any of its new files.
+
+### Scotia Quicken freshness · 2026-12-14
+
+- Hypothesis: Recognizing the default deposit and card filename prefixes in the connector will remove false stale warnings when the export lacks an institution tag.
+- Measurement: `cargo test --manifest-path engine/Cargo.toml --test app_tasks scotia_qfx`, then `bin/cashcast fetch plan`.
+- Success: both synthetic downloads count as fresh, with zero false matches on unrelated exports. A dated live download must clear the stale warning.
+- Pivot: one false match or one missed download requires a narrower rule or explicit mapping.
+- Anchor: US-40, decision 0018 and the shared-format lookup in `engine/src/tasks/fetch.rs`.
