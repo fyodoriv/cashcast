@@ -139,3 +139,11 @@ must stop the service before importing any of its new files.
 - Success. Both weekly and monthly exports pass and the attended route shows one sign-in form.
 - Pivot. If either test fails or the form is absent, inspect the Canadian sign-in link again.
 - Anchor. [Sun Life Canada](https://www.sunlife.ca/en/) client sign-in and the Sun Life playbook.
+
+### Login dialog test timing (2026-12-14)
+
+- Hypothesis. A one-second fixture step budget misclassifies a slow download after a cleared dialog. The standard fixture budget will allow both files while keeping the passkey delay longer than a step.
+- Measurement. Run `cd fetchers && node --test --test-name-pattern "login dialog" test/site-hazards.test.ts` with a 1.2 second fixture download.
+- Success. Three of three runs save both files after the dialog clears. No production timeout changes.
+- Pivot. If any repeat stops, inspect the download listener before changing test timing again.
+- Anchor. The login dialog case in site-hazards.test.ts and the shared defaults in helpers.ts.
