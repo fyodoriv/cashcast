@@ -123,3 +123,11 @@ Some download dialogs have a heading but no accessible dialog name.
 Identify the heading inside the dialog. Choose the export format, select
 all account groups, and wait for every requested file. A partial download
 must stop the service before importing any of its new files.
+
+### Member sign-in route (2026-12-14)
+
+- Hypothesis. Starting on the member sign-in page avoids the generic error at the Sun Life host root.
+- Measurement. Run `cd fetchers && node --test --test-name-pattern sunlife test/sites.test.ts` with a fixture that serves the dashboard only at the member route.
+- Success. Both weekly and monthly exports pass and the attended route shows one sign-in form.
+- Pivot. If either test fails or the form is absent, inspect the Canadian sign-in link again.
+- Anchor. [Sun Life Canada](https://www.sunlife.ca/en/) client sign-in and the Sun Life playbook.
