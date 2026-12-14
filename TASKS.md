@@ -1429,6 +1429,17 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if a stop confirm slows real practice runs, drop it and save a stopped run as "not finished" instead.
   - **Anchor**: Nielsen 1994, heuristic 5 (error prevention); WCAG 2.2 SC 2.4.3 (focus order).
 
+- [ ] Citizenship after the AOR: read the community test-date estimate
+  - **ID**: citizenship-aor-test-estimate
+  - **Tags**: citizenship, paperwork, research
+  - **Details**: The AOR came on 2026-12-14. The owner asked to check the myimmitracker citizenship test date estimator and similar trackers. The estimator and every analytics page on that site show only a log-in form to a signed-out reader, and agents never sign in. Two things are still open. (1) Read the estimator in the owner's signed-in Chrome once the Claude extension is connected, or take the estimate the owner pastes, and move the Jan 14 test-invite check reminder if the estimate points earlier. (2) Two judges (round 2, scores 6, 6 and 6) asked for the invite dates of the canadavisa anecdotes and a list of the trackers searched with read or not-read status. IRCC's own figures were read on canada.ca: about 11 months left for a Nov 2026 grant, updated 2026-12-07; most test invites come 1 to 3 months after the AOR.
+  - **Files**: the private plan page under `private/goal-reports/` (local only); Apple Reminders list "Citizenship"
+  - **Hypothesis**: the Jan 14 check lands within 2 weeks of the community median for AOR to test invite.
+  - **Measurement**: the estimator's date for an AOR of 2026-12-14, compared with the Jan 14, 2027 reminder date.
+  - **Success**: the reminder date is within 14 days of the estimate, or it is moved to the estimate.
+  - **Pivot**: if the estimator has fewer than 20 cases for that AOR month, keep IRCC's 1 to 3 month window.
+  - **Anchor**: IRCC test invitation page (most invites 1 to 3 months after the AOR, modified 2026-03-31).
+
 - [ ] Grocery browser steps wait for product cards, not a fixed sleep
   - **ID**: grocery-wait-for-cards
   - **Tags**: grocery, speed
