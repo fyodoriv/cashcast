@@ -243,3 +243,5 @@ A behavior change updates its doc in the same PR (routing table above). A
 gotcha that cost time gets a dated row in `## Gotchas`, or becomes a test.
 New `docs/*.md` files get a row in [`docs/README.md`](docs/README.md);
 `scripts/check-docs.sh` enforces it.
+
+Scotia Quicken files can omit the institution. If the MoneyWiz preview matches but `fetch plan` is stale, check the default filename prefixes in the connector and run the `scotia_qfx` regression test.
