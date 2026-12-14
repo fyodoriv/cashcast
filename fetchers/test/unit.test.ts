@@ -2,8 +2,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lastFour, looksLike, parseCents, parseSats } from "../src/site.ts";
-import { mask, uiWord } from "../src/shape.ts";
+import { Session, lastFour, looksLike, parseCents, parseSats } from "../src/site.ts";
+import { mask, maskedShape, uiWord } from "../src/shape.ts";
 import { daysBefore } from "../src/sites/common.ts";
 import { unzip } from "../src/unzip.ts";
 import { CSV, HTML_ERROR, PDF, qfx, zip } from "./helpers.ts";
@@ -68,4 +68,30 @@ test("the mask keeps UI words only", () => {
 test("daysBefore", () => {
   assert.equal(daysBefore("2026-03-01", 1), "2026-02-28");
   assert.equal(daysBefore("2026-12-06", 90), "2026-09-07");
+});
+
+test("a stalled page cannot hide the failed step", async () => {
+  const page = { evaluate: () => new Promise(() => {}) } as unknown as Parameters<typeof maskedShape>[0];
+  const result = await Promise.race([
+    maskedShape(page, 20),
+    new Promise((resolve) => setTimeout(() => resolve("stalled"), 250)),
+  ]);
+  assert.equal(result, "");
+});
+
+test("an attended step reports a stop before diagnostics without page text", async (t) => {
+  const messages: string[] = [];
+  t.mock.method(process.stderr, "write", (message: string) => {
+    messages.push(message);
+    return true;
+  });
+  const session = Object.assign(Object.create(Session.prototype) as Session, {
+    site: { id: "cibc" }, opts: { headed: true },
+  });
+  await assert.rejects(session.step("open download form", async () => {
+    assert.match(messages.join(""), /starting open download form/);
+    throw new Error("CANARY-PAGE");
+  }));
+  assert.match(messages.join(""), /starting open download form.*stopped at open download form/s);
+  assert.doesNotMatch(messages.join(""), /CANARY/);
 });

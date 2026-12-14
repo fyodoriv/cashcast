@@ -90,3 +90,36 @@ Options:
   accepts this per bank by turning it on (2026-12-06).
 - When open-banking read access arrives, a bank moves to an API behind the
   same adapter and the same `fetch run` output.
+
+## TD account summary · 2026-12-13
+
+EasyWeb may show account rows instead of the Accounts Overview heading.
+Recognize the rows inside the summary table. Ignore group totals and convert
+negative card debt to the amount owed. Keep the same per-account comparison
+with the QFX. A sign-in page can also say My Accounts.
+
+Wealthsimple can show a greeting and grouped lists without account digits.
+Use Activity and Add account together to detect this page. Export activity
+without mapping an unlabeled list by its order. The original labeled list
+still supplies balances for cross-checking.
+
+## Attended recovery · 2026-12-13
+
+An agent needs the result of one service before starting the next. A
+separate weekly continuation should reuse that work without launching
+the same browser scripts again. It must still check freshness, consent
+and the date of each verified balance.
+
+## Attended weekly runs
+
+Run each service separately. The owner handles prompts during manual login.
+Once signed in, the script stops on unknown dialogs. Inspect the masked
+outline and test a repair before retrying that service. Finish with
+`weekly --after-fetch` to keep the freshness check without a second login.
+
+## Account selection · 2026-12-13
+
+Some download dialogs have a heading but no accessible dialog name.
+Identify the heading inside the dialog. Choose the export format, select
+all account groups, and wait for every requested file. A partial download
+must stop the service before importing any of its new files.

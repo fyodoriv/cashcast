@@ -333,6 +333,8 @@ fn command_args(name: &str) -> Vec<Arg> {
         ],
         "invest" => vec![Arg::switch("--market").help(MARKET)],
         "weekly" => vec![
+            Arg::switch("--after-fetch")
+                .help("continue after checking sites individually; skip only the browser downloads"),
             Arg::switch("--dry-run")
                 .help("show what MoneyWiz and the task list would change; change neither"),
             Arg::switch("--sync").help(

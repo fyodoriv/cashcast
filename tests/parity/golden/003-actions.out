@@ -2,7 +2,7 @@
 
 - `bin/cashcast start`: set up, start the web app, refresh, and print what matters now (also: no command) (terminal only: it starts the web app you are using; run `bin/cashcast` in a terminal)
 - `bin/cashcast stop`: stop the web app that `bin/cashcast` started (terminal only: it stops the web app you are using; run `bin/cashcast stop` in a terminal)
-- `bin/cashcast weekly [--dry-run] [--sync] [--balance BALANCE]`: the Sunday session in one run: fresh data, MoneyWiz, forecast, transfers, cards, charges, investing, tasks, and this week's moves (confirm: adds and fixes MoneyWiz rows, marks resolved tasks done and writes them to Reminders, Calendar and Notion (--dry-run changes nothing))
+- `bin/cashcast weekly [--after-fetch] [--dry-run] [--sync] [--balance BALANCE]`: the Sunday session in one run: fresh data, MoneyWiz, forecast, transfers, cards, charges, investing, tasks, and this week's moves (confirm: adds and fixes MoneyWiz rows, marks resolved tasks done and writes them to Reminders, Calendar and Notion (--dry-run changes nothing))
 - `bin/cashcast help`: print the command overview
 - `bin/cashcast init`: create your data folder
 - `bin/cashcast import`: read the exports in your inbox

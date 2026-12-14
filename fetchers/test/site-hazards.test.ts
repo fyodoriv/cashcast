@@ -127,6 +127,15 @@ test("every site stops after sign in when its labels, column heads, test ids and
   }
 });
 
+test("a login dialog the owner cleared cannot block the account page", async () => {
+  const files = passkeyLater("cibc", BUILD.cibc(), 1500);
+  const path = "www.cibconline.cibc.com/index.html";
+  files[path] = String(files[path]).replace("<h2>Use your passkey</h2>",
+    "<div role=dialog>Privacy choices</div><h2>Use your passkey</h2>");
+  const r = await run(SITES.cibc, files, { headed: true, headless: true, stepMs: 1000, waitMs: 8000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+});
+
 test("every site goes on when the person finishes a passkey during the wait", { concurrency: 4 }, async (t) => {
   for (const id of Object.keys(BUILD)) {
     await t.test(id, async () => {

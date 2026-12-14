@@ -110,6 +110,18 @@ us35_owner_terminal_sees_every_step() {
   [ ! -e "$PRIVATE/out/owner-run.token" ] || fail "the owner-run token file was left behind"
 }
 
+us35_after_fetch_skips_only_the_scripted_downloads() {
+  person agent:aggregates agent:strategy
+  ok config set fetch.scripts td
+  export HOME="$T"
+  ok weekly --after-fetch --today 2026-11-17
+  lacks 'bin/cashcast fetch run'
+  has 'bin/cashcast fetch plan' 'bin/cashcast forecast' 'bin/cashcast sync status'
+  has 'Site downloads were handled separately'
+  has "weekly: starting forecast" "weekly: starting sync" "weekly: finished sync (exit "
+}
+
+run_test us35_after_fetch_skips_only_the_scripted_downloads
 run_test us35_happy_one_run_checks_overlaps_and_moves
 run_test us35_error_moves_withheld_without_consent
 run_test us35_owner_terminal_sees_every_step

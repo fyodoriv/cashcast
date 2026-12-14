@@ -107,3 +107,15 @@ Last checked: 2026-10-18
 ## Scripted download (no AI on the page)
 
 `bin/cashcast fetch run td` runs these steps as a script: `fetchers/src/sites/td.ts`, tested on synthetic pages in `fetchers/test/site-fixtures.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape td` prints a masked outline of the page where it stopped (decision 0018).
+
+When EasyWeb shows accounts but the script still requests sign-in, check the masked outline for the account summary and Download button. Test both layouts and an expired session before retrying. A recognized page alone never verifies a balance.
+
+The summary view can hide Download at narrow widths. The script tries the
+desktop layout. It declines known offers in dialogs and alert dialogs, and
+stops for unfamiliar prompts. The unnamed Radar offer uses a Close link
+inside its own panel. Never select an offer action to get past it.
+
+On the grouped overview, **Download Account Activity** has a **Download
+format** menu. Choose **Quicken**, check **Select all** under each
+account group and use the dialog's **Download** button. If a footer covers
+it, enlarge the window. Leave cookie choices unchanged.

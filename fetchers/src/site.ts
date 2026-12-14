@@ -279,12 +279,16 @@ export class Session {
   /** Runs one named step; a timeout or a missing landmark stops the service. */
   async step<T>(name: string, fn: () => Promise<T>): Promise<T> {
     this.current = name;
+    // Names come from the script. Never send page text or an exception message.
+    if (this.opts.headed) say(this.site.id, `starting ${name}`, false);
     try {
       const out = await fn();
       if (this.unknownPopup) throw new Stop("unknown-popup", name);
       return out;
     } catch (e) {
-      throw this.classify(e);
+      const stop = this.classify(e);
+      if (this.opts.headed) say(this.site.id, `stopped at ${name} (${stop.reason})`, false);
+      throw stop;
     }
   }
 
@@ -578,9 +582,13 @@ export async function runSite(site: Site, opts: Options): Promise<Result> {
     const page = ctx.pages()[0] ?? (await ctx.newPage());
     page.setDefaultTimeout(opts.stepMs);
     const s = new Session(site, opts, ctx, page, stage);
-    await watchPopups(s);
+    // During manual sign-in the person handles login dialogs. A prompt they
+    // already cleared must not mark the following account page as blocked.
+    const manual = opts.headed && !opts.passwordRef;
+    if (!manual) await watchPopups(s);
     try {
       await signIn(s);
+      if (manual) await watchPopups(s);
       await site.run(s);
       result.step = "done";
     } catch (e) {

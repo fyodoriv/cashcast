@@ -1,5 +1,5 @@
 ---
-description: Run the Sunday cashcast weekly in full, without questions, then show one results page before any improvements
+description: Run the Sunday weekly, fix each failed step immediately and show one results page
 allowed-tools: Bash(bin/cashcast:*)
 ---
 
@@ -14,8 +14,8 @@ The owner expects exactly these 7 results, in this order:
    (Wealthsimple, Scotiabank, TD and CIBC as QFX, Wise, E*TRADE, Sun Life, Kraken, Casa, PayPal), and
    today's balances. Investments too: Kraken daily prices and the Sun Life history (their playbooks
    in `connectors/playbooks/`). Name each one you could not get and why. When `fetch.scripts` is
-   on, `bin/cashcast fetch run` gets these first with no AI on the bank pages (decision 0018);
-   open a site in the browser only for a service it does not cover.
+   on, run `bin/cashcast fetch run SERVICE` one service at a time (decision 0018).
+   Use consented browser fallback for missing coverage only.
 2. **MoneyWiz matches the banks from the last analyzed row on. Write it, do not ask.** Run
    `moneywiz sync`, then `moneywiz edit --fixes` (each after its dry run) and `moneywiz categorize`.
    Done when a dry run shows 0 to add and `moneywiz diagnose` reads "Last day off: none" per account,
@@ -45,8 +45,8 @@ in plain words (for example "a MoneyWiz category is the label on a row, such as 
 that its reports group by"), why it needs the owner, each choice and what it changes, and where to
 do it.
 
-Closing a data gap (a download, a sync, an edit) is part of the results. Only after the owner has
-the page: work on improvements (code and logic fixes, PRs, new tasks). Results first,
+Closing a data gap (a download, a sync, an edit) is part of the results. Observe each service separately and fix failures immediately. Retry that service before moving on when possible. Use `weekly --after-fetch` after separate site checks. Only after the owner has
+the page: work on other improvements (code and logic fixes, PRs, new tasks). Results first,
 improvements second (owner rule, 2026-11-22).
 
 Every gap is a bug to fix in this session (owner rule, 2026-12-06): an account off its live

@@ -33,7 +33,20 @@ export function uiWord(text: string): boolean {
   return words.length > 0 && words.length <= 5 && words.every((w) => VOCAB.has(w));
 }
 
-export async function maskedShape(page: Page): Promise<string> {
+export async function maskedShape(page: Page, timeoutMs = 3000): Promise<string> {
+  // Navigation can stall page evaluation. Preserve the original stop reason.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      readShape(page),
+      new Promise<string>((resolve) => { timer = setTimeout(() => resolve(""), timeoutMs); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readShape(page: Page): Promise<string> {
   return page.evaluate((vocab: string[]) => {
     const V = new Set(vocab);
     const KEEP = new Set(["A", "BUTTON", "TH", "LEGEND", "TABLE"]);

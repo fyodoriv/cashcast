@@ -29,6 +29,15 @@
   "help": "the Sunday session in one run: fresh data, MoneyWiz, forecast, transfers, cards, charges, investing, tasks, and this week's moves",
   "args": [
    {
+    "name": "after_fetch",
+    "flag": "--after-fetch",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "continue after checking sites individually; skip only the browser downloads",
+    "default": null
+   },
+   {
     "name": "dry_run",
     "flag": "--dry-run",
     "kind": "flag",
