@@ -59,3 +59,5 @@ Quick local check:
 ```sh
 bin/cashcast doctor   # the last lines check every connector spec
 ```
+
+Scotiabank Quicken exports can omit the institution. The default file prefixes identify the provider for freshness checks. Compare each account with its own live balance before using it.

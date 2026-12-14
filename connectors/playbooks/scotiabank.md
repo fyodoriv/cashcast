@@ -8,6 +8,8 @@
 
 ## Export your data
 
+Cashcast recognizes Scotia Momentum and Ultimate Package download names even when Quicken omits the institution. Keep the default filename. Verify each live balance separately.
+
 1. Sign in at https://www.scotiaonline.scotiabank.com/.
 2. On the Accounts page, select the account.
 3. Pick the statement period from the dropdown.
