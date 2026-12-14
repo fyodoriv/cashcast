@@ -1356,3 +1356,25 @@ fn cli_telemetry_status_off_and_dry_run() {
 fn unused() -> NaiveDate {
     today()
 }
+
+#[test]
+fn scotia_qfx_without_an_institution_counts_only_known_download_names() {
+    for (name, expected) in [
+        ("Ultimate_Package_CANARY.qfx", true),
+        ("Scotia_Momentum_CANARY (1).QFX", true),
+        ("Package_CANARY.qfx", false),
+        ("ScotiaOther_CANARY.qfx", false),
+    ] {
+        let env = Env::new();
+        let home = fetch_home(
+            &env,
+            Some(json!([
+                {"format":"scotiabank-csv", "date_max":"2025-01-01"},
+                {"name":name, "format":"ofx", "date_max":FETCH_DAY, "notes":[]}
+            ])),
+        );
+        let plan = needs(&home, false);
+        let scotia = plan.iter().find(|n| n.service == "scotiabank").unwrap();
+        assert_eq!(!scotia.stale, expected, "{name}");
+    }
+}
