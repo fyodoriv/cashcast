@@ -11,7 +11,7 @@ const HISTORY = fileURLToPath(new URL("../../../connectors/scripts/sunlife-histo
 
 export const sunlife: Site = {
   id: "sunlife",
-  start: "https://www.sunnet.sunlife.com/",
+  start: "https://www.sunnet.sunlife.com/signin/mysunlife/home.wca",
   signedIn: (p) => p.getByRole("heading", { name: /^my financial centre|^welcome/i }),
   signIn: {
     username: (p) => p.getByLabel(/access id|username/i),

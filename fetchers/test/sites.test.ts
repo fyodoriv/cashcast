@@ -139,6 +139,10 @@ test("wealthsimple: monthly adds the statement CSVs", async () => {
   assert.ok((await ls(r.inbox)).includes(`wealthsimple-statement-1-${D}.csv`));
 });
 
+test("sunlife: member route bypasses the generic error at the host root", () => {
+  assert.equal(new URL(SITES.sunlife.start).pathname, "/signin/mysunlife/home.wca");
+});
+
 test("sunlife: plan value and the history CSV built in the page", async () => {
   const r = await run(SITES.sunlife, sunlife());
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));

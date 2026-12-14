@@ -160,7 +160,7 @@ export function sunlife(): Files {
   const row = (d: string, fund: string) =>
     `<tr><td>${d}</td><td>Group RRSP</td><td><strong>Contribution</strong><div>${fund}</div><div>1.5 units at $10.00</div></td><td>$15.00</td></tr>`;
   return {
-    [`${h}/index.html`]: html(
+    [`${h}/signin/mysunlife/home.wca.html`]: html(
       `<h1>My Financial Centre</h1><p data-testid="plan-total">$12,345.67</p><a href="/manage.html">Manage plan</a>`,
     ),
     [`${h}/manage.html`]: html(`<a href="/history.html">View transaction history</a>`),
