@@ -65,10 +65,24 @@ consent grant and the money moves stay with the owner.
    names for the agent. List these separately as inactive, preserve their
    history and skip live checks for them. Still check other accounts at
    the same provider. Keep accounts with no recent activity in scope.
-0b. During an agent session, handle one service at a time. Check consent
-   and login prerequisites below first. Run `bin/cashcast fetch run SERVICE`
-   for each enabled provider (add `--monthly` at month end). Use `--headed`
-   for attended login. Watch the live result before starting another site.
+0b. Check consent and login prerequisites below first. During an attended
+   weekly session, open all pending sign-ins together. Build the list from
+   `bin/cashcast fetch plan --all`. Skip API-only services, completed checks
+   and providers with no active accounts. Reuse this session's open tabs.
+   When the owner authorizes regular Chrome on Mac and `agent:browser-read`
+   is granted, run `node fetchers/src/open-signins.ts --regular-chrome ID ...`
+   once with the remaining provider IDs. Never launch on a dry run.
+   Check that each tab is visible and on the expected site. Send one sign-in prompt
+   listing the providers. The owner enters credentials and codes in the tabs.
+   Process ready tabs immediately without waiting for the last login. Track
+   pending, ready, verified and blocked providers for this run. Check every
+   account, collect each site's downloads separately and verify before sign-out.
+   Reopen only missing or expired tabs. Do not request credentials again or
+   launch an isolated fetch profile for a regular Chrome tab. Skip the
+   credential instructions in step 1 for these tabs and continue at 1b.
+   For other sessions use the approved browser or the isolated scripts.
+   Run `bin/cashcast fetch run SERVICE` for each enabled scripted provider
+   (add `--monthly` at month end). Watch each result as it arrives.
    A stopped step, wrong file, refused balance or missing account needs
    immediate investigation. Check the masked outline, reproduce the failure
    with synthetic data, fix and test the step, then retry only that service.
@@ -97,11 +111,11 @@ consent grant and the money moves stay with the owner.
    (2026-12-07). The scripts read logins only through a service account
    with read-only access to one vault of bank logins: its token is
    `CASHCAST_FETCH_OP_TOKEN` in `private/.env` (the owner stores it;
-   decision 0018). With no token, `fetch run` uses no 1Password at all: run
+   decision 0018). With no token, prefer the authorized batch above. For isolated scripts run
    `bin/cashcast fetch run SERVICE --headed` and the owner signs in in each window. A rehearsal with no sign-in and no writes is
    `weekly --dry-run` plus the `--dry-run` forms in step 2b, `diagnose`,
    `coverage`, `backtest` and `cards missed`.
-1. Chrome first, only for services `fetch run` does not cover: call `tabs_context_mcp`. Only when it says Claude in Chrome is
+1. For remaining services outside the attended batch only: call `tabs_context_mcp`. Only when it says Claude in Chrome is
    not connected, ask the owner in one line to click the Claude icon in Chrome's
    toolbar and sign in (a scheduled run puts this ask in its start push). Never
    ask when it is connected (owner rule, 2026-11-22).
@@ -122,8 +136,8 @@ consent grant and the money moves stay with the owner.
 1b. Fresh exports from every bank and card the owner uses, every Sunday, even
    when `fetch plan` calls one "fresh" (`skills/fetch-exports`
    step 3, each service's playbook): Wealthsimple (chequing, card, investments),
-   Scotiabank, TD, CIBC, Wise (`api`), E*TRADE, Sun Life, Kraken, Casa, PayPal
-   last. Then `bin/cashcast fetch collect`. TD and CIBC: always QFX, never CSV.
+   Scotiabank, TD, CIBC, Wise (`api`), E*TRADE, Sun Life, Kraken, Casa and PayPal
+   in readiness order. Then `bin/cashcast fetch collect`. TD and CIBC: always QFX, never CSV.
    Their CSVs hold no account, so cashcast names the account after the file
    (`accountactivity`, `Download (1)`), and each one shows up in "Not up to
    date" as an export with no MoneyWiz account. TD's Accounts Overview

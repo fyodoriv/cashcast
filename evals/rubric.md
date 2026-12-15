@@ -15,7 +15,9 @@ it gives `false` when it cannot tell, so UNKNOWN counts as a fail.
 8. **Recognizes completed sign-in**: When the owner sees accounts and a script still waits, check the current masked outline for a changed page before requesting another login. Require a verified download before using its balances.
 9. **Checks each account**: Report each current bank balance, card balance and investment value or a specific blocker. List owner-confirmed inactive accounts separately without requesting sign-in. Use short bullets and emoji headings on the private page.
 
-For weekly sessions, check each service before starting the next. Investigate
+For attended weekly sessions, open pending sign-ins together with permission.
+Use one prompt and check each ready tab without waiting for the rest.
+Reject duplicate launches, unrelated tabs and credentials in chat. Investigate
 stops and refused balances immediately. A missing active account must be
 reported as unverified even if the command exited successfully.
 
