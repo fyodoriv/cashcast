@@ -106,7 +106,8 @@ For each card reconcile these three decisions in order.
 
 ### First screen and chat
 
-- **Today** with local date. Lead with the first action. Give one decision
+- **Today** with local date. Lead with the first action. Label manual steps as yours to do.
+  State that the agent cannot pay or schedule money. Give one decision
   per active card and each transfer route. Use Pay, Already covered, Check,
   Hold or No action. Show confirmed payments separately from optional amounts.
   Give a zero only for a known zero in that category. Never total unknowns.

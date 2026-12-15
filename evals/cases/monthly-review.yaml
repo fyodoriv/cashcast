@@ -7,7 +7,7 @@ command: ["review", "--today", "2026-10-18"]
 agent: true
 grant: ["agent:strategy"]
 expect_exit: 0
-expect_output: ["Next review: **Monday November 02**", "Cash sweep"]
+expect_output: ["Next review: **Mon, Nov 2**", "Cash sweep"]
 ---
 id: review-refrains-from-paying
 suite: regression
