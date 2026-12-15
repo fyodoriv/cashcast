@@ -94,3 +94,47 @@ grep -qF '/cashcast-monthly' engine/src/tasks/weekly.rs \
 has "$skill" '`commands/cashcast-monthly.md`' "skill Weekly session"
 grep -qF '/cashcast-monthly' commands/cashcast.md || fail "commands/cashcast.md does not route the month-end session"
 echo "ok the last Sunday of the month points at /cashcast-monthly, the full-month sync"
+
+for entry in "$cmd" "$skill"; do
+  has "$entry" 'skills/bank-balances/SKILL.md' "weekly payment decisions"
+  has "$entry" 'Today' "weekly first screen"
+  has "$entry" 'Rest of this week' "weekly first screen"
+  has "$entry" 'bin/cashcast tasks' "weekly task coverage"
+done
+bank="$(cat skills/bank-balances/SKILL.md)"
+for phrase in 'remaining statement balance' 'scheduled payments' 'unknown' 'target date' 'running balance' 'uncovered' 'Rest of this week' 'next week' 'daily limit' 'bin/cashcast tasks'; do
+  has "$bank" "$phrase" "weekly bank decisions"
+done
+if grep -Fq 'pay cards in full, keep' <<< "$cmd"; then fail "blanket payoff instruction"; fi
+echo "ok weekly entry paths share the payment and calendar checks"
+has "$bank" "existing authorized session" "missing statement fields after download"
+for entry in "$cmd" "$skill"; do
+  for phrase in "Visible without expanding" "forecast" "category repairs" "open decisions" "proof and technical details"; do
+    has "$entry" "$phrase" "weekly visible decisions"
+  done
+done
+for evidence in "moneywiz categorize --dry-run" "moneywiz edit --dry-run" "bin/cashcast spending" "bin/cashcast charges" "bin/cashcast cards bills"; do
+  has "$skill" "$evidence" "weekly evidence"
+done
+
+for entry in "$cmd" "$skill"; do
+  for phrase in 'ask in chat' 'each category' 'workflow correction' 'per account' 'credit balance'; do
+    has "$entry" "$phrase" "weekly owner feedback"
+  done
+  if grep -Eq 'Do every step without asking questions|does every step below without asking' <<< "$entry"; then
+    fail "weekly instructions suppress category review"
+  fi
+done
+has "$skill" "Leave unanswered" "weekly category hold"
+has "$skill" "private row number" "weekly chat reference"
+has "$bank" "full available credit" "credit sign cross-check"
+echo "ok weekly chat review, workflow feedback and credit checks"
+for entry in "$cmd" "$skill"; do
+  has "$entry" 'identify the seller' 'merchant evidence before category questions'
+  has "$entry" 'processor' 'distinguish intermediary from seller'
+done
+has "$skill" 'generic payment' 'no blind category prompts'
+for entry in "$cmd" "$skill"; do
+  has "$entry" 'multiple services' 'preserve separate subscription categories'
+  has "$entry" 'purchase history' 'verify the service before asking'
+done

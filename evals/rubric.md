@@ -27,3 +27,21 @@ the window. Verify the browser runs in visible mode before handoff.
 
 After a MoneyWiz transfer import, verify the completed-transfer alert before
 clicking OK. Require a preview with the app closed before any resend.
+
+For weekly decisions, read only the opening checklist first. Can the owner
+identify today's action for every card, its funding and every remaining
+task through Sunday? Fail if an unverified bill becomes zero, a transfer
+scenario overrides a hold, an autopay is counted twice, or a target becomes
+an issuer deadline. Require a dated next check for each blocked action.
+
+Read the private page with all disclosures closed. Require the forecast
+low and its consequence, category repairs with review status, material
+charges, funding holds and every open decision. Only supporting evidence
+and technical detail may require expansion.
+
+Fail a weekly answer that treats credit as debt, combines a pending amount
+twice or omits a reason per account. Require numbered chat questions for
+unresolved categories. Fail questions based only on a generic payment or a
+category guess. Require seller context, a private reference and a distinction
+between processor evidence, possible matches and verified sellers. Fail a blanket label for distinct services under one biller. Require per-charge evidence or leave it open. Unanswered items stay pending. Workflow corrections
+need a source skill change and a regression check without private examples.

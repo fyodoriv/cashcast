@@ -594,7 +594,12 @@ fn run() -> Result<(), String> {
                     };
                     print!("{}", moneywiz_categorize::render(&picks, &left, written));
                     if args.iter().any(|a| a == "--list") {
-                        print!("{}", moneywiz_categorize::render_picks(&store, &picks));
+                        print!(
+                            "{}",
+                            moneywiz_categorize::render_picks(
+                                &store, &picks, &exports, &plan, &record
+                            )
+                        );
                         print!("{}", moneywiz_categorize::render_left(&store, &left));
                     }
                 }

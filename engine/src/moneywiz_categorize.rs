@@ -686,22 +686,135 @@ pub fn check_misses(
     (out, top)
 }
 
-/// The rows with no category found, for the owner only (`--list`): day,
-/// account, amount and payee text. Never part of the counts report.
-/// Each guessed row, so the owner can answer row by row (`categorize --list`).
-pub fn render_picks(store: &Store, picks: &[Pick]) -> String {
+/// Owner-only hint. A processor debit can settle after the merchant payment.
+/// Never feed this tentative link into the sync or category learner.
+fn paypal_candidate<'a>(store: &Store, inbox: &'a Inbox, row: &MwTxn) -> Option<&'a str> {
+    if row.cents >= 0 || !row.text.to_ascii_lowercase().contains("paypal") {
+        return None;
+    }
+    let currency = &store.account(row.account)?.currency;
+    if currency.is_empty() {
+        return None;
+    }
+    let mut matches = inbox.txns.iter().filter(|b| {
+        b.cents == row.cents
+            && &b.currency == currency
+            && (0..=5).contains(&(row.date - b.date).num_days())
+            && inbox
+                .files
+                .get(b.file)
+                .is_some_and(|f| f.format == "paypal-activity-csv")
+            && !b.text.trim().is_empty()
+    });
+    let first = matches.next()?;
+    if matches.next().is_some()
+        || store.txns.iter().any(|other| {
+            other.pk != row.pk
+                && other.cents == first.cents
+                && (0..=5).contains(&(other.date - first.date).num_days())
+                && other.text.to_ascii_lowercase().contains("paypal")
+                && store
+                    .account(other.account)
+                    .is_some_and(|a| &a.currency == currency)
+        })
+    {
+        return None;
+    }
+    Some(first.text.as_str())
+}
+
+/// Owner-only review. Only the sync's one-to-one pairs count as matched.
+pub fn render_picks(
+    store: &Store,
+    picks: &[Pick],
+    inbox: &Inbox,
+    plan: &Plan,
+    record: &Record,
+) -> String {
+    let mine = ours(store, record);
+    let biller = |text: &str| {
+        text.split_whitespace()
+            .map(|s| s.to_ascii_lowercase())
+            .find(|s| s.ends_with(".com/bill"))
+    };
+    let matched = bank_rows(inbox, plan);
+    let cell = |s: &str| s.replace('|', "/").replace(['\r', '\n'], " ");
     let mut out = String::from(
-        "\n## Rows with a suggested category\n\n| Day | Account | Amount | Payee and description | Suggested category | From |\n|---|---|---:|---|---|---|\n",
+        "\n## Rows with a suggested category\n\n| Day | Account | Amount | Payee and description | Suggested category | From | Bank description or possible match | Earlier categories for billing domain |\n|---|---|---:|---|---|---|---|---|\n",
     );
     for p in picks {
         let t = p.row;
         let account = store.account(t.account).map_or("?", |a| a.name.as_str());
+        let evidence = matched
+            .get(&t.pk)
+            .filter(|b| b.cents == t.cents && !b.text.trim().is_empty())
+            .map(|b| {
+                let merchant = inbox
+                    .files
+                    .get(b.file)
+                    .and_then(|file| file.review_merchants.get(&(b.date, b.cents, b.payee_key)))
+                    .and_then(Option::as_deref);
+                match merchant {
+                    Some(name) => format!("{} · {}", cell(name), cell(&b.text)),
+                    None => cell(&b.text),
+                }
+            })
+            .or_else(|| {
+                paypal_candidate(store, inbox, t)
+                    .map(|name| format!("Possible PayPal match: {}", cell(name)))
+            })
+            .unwrap_or_else(|| "No verified description".to_string());
+        let mut history = BTreeMap::new();
+        if let Some(domain) = biller(&t.text)
+            && let Some(a) = store.account(t.account).filter(|a| !a.currency.is_empty())
+        {
+            for prior in &store.txns {
+                if prior.date < t.date
+                    && !prior.category.is_empty()
+                    && !mine.contains(&prior.pk)
+                    && prior.other_account.is_none()
+                    && prior.is_cash()
+                    && !prior.is_correction()
+                    && prior.cents.signum() == t.cents.signum()
+                    && store
+                        .account(prior.account)
+                        .is_some_and(|b| b.currency == a.currency)
+                    && biller(&prior.text)
+                        .or_else(|| {
+                            matched
+                                .get(&prior.pk)
+                                .filter(|b| b.cents == prior.cents)
+                                .and_then(|b| biller(&b.text))
+                        })
+                        .as_ref()
+                        == Some(&domain)
+                {
+                    let counts = history
+                        .entry(cell(&prior.category.join(" > ")))
+                        .or_insert((0, 0));
+                    counts.0 += 1;
+                    counts.1 += usize::from(t.cents == prior.cents);
+                }
+            }
+        }
+        let labels = history
+            .into_iter()
+            .map(|(name, (count, equal))| {
+                if equal == 0 {
+                    format!("{name} ({count})")
+                } else {
+                    format!("{name} ({count}, {equal} same amount)")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         out.push_str(&format!(
-            "| {} | {account} | {} | {} | {} | {} |\n",
+            "| {} | {} | {} | {} | {} | {} | {evidence} | {labels} |\n",
             t.date,
+            cell(account),
             crate::money::fmt_cents(t.cents),
-            t.text.replace('|', "/"),
-            p.path.join(" > "),
+            cell(&t.text),
+            cell(&p.path.join(" > ")),
             if p.source == "payee" {
                 "your rows"
             } else {

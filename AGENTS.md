@@ -141,6 +141,14 @@ Use weekly step 0b for one Playwright batch. Concurrent CLI runs would race on t
 
 ## Gotchas
 
+For category review, a generic ledger label can hide a merchant in the bank
+export. Use the private review in weekly step 2d. A processor match is a clue
+only. Keep merchant evidence out of counts, logs and committed examples.
+
+When the owner corrects the weekly workflow, update its source skill and regression check during that session. Keep personal answers private.
+
+For weekly reports, apply `skills/bank-balances/SKILL.md` while signed in. The transfer scenario can exceed a dated paydown or duplicate autopay. Check each decision against the task list before sharing.
+
 | Date | Symptom | Fix |
 |---|---|---|
 | 2026-12-14 | Cleared-dialog test stopped on the first download in CI | Keep the simulated passkey longer than the shared step timeout. A one-second override also cuts off valid downloads. |
