@@ -72,7 +72,7 @@ Options:
   browser steps remain only for a service that is off or stopped.
 - Site changes cost upkeep: a `drift` stop names the step, and
   `fetch shape` shows what changed. Tests use synthetic pages built from the
-  playbooks (`fetchers/test/site-fixtures.ts`, e2e US-40).
+  playbooks (`fetchers/test/sites/<id>/fixture.ts`, e2e US-40).
   `fetchers/test/site-hazards.test.ts` renames every link and button and
   signs every site out: each run must stop and save nothing.
 - The synthetic pages copy the playbooks, not the real sites. Expect the
@@ -162,3 +162,11 @@ must stop the service before importing any of its new files.
 - Success. One launch per nonempty valid batch, one tab per distinct provider, zero launches for empty or invalid input. A single retry opens only its own tab.
 - Pivot. Any extra tab, unlisted URL or serialized sign-in prompt fails the change.
 - Anchor. The weekly attended workflow and the service registry in `fetchers/src/sites/index.ts`.
+
+### Per-bank checks and CIBC form readiness · 2026-12-14
+
+- Hypothesis. A test folder per bank and a registry check will make a missing fixture or untested adapter fail before a browser starts. CIBC currently chooses a form from a single visibility check. Waiting for either supported form should let late controls load on each account.
+- Measurement. Run `node --test fetchers/test/registry.test.ts` and `heavy-run node --test --test-name-pattern 'cibc:' fetchers/test/sites.test.ts` using synthetic pages.
+- Success. All eight scripts match their connector, playbook, test folder and start page. Each CIBC layout saves both exports, even if each account change delays the controls. Zero balances inferred from grouped accounts.
+- Pivot. Any missing bank, partial export, wrong format or guessed balance fails this approach. Keep the current time limits and inspect the selected account and form before retrying.
+- Anchor. The CIBC playbook requires a separate Quicken export per account. US-40 requires canary and drift checks on every scripted site.

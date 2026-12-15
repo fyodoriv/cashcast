@@ -99,4 +99,4 @@ Last checked: 2026-11-16
 
 ## Scripted download (no AI on the page)
 
-`bin/cashcast fetch run etrade` runs these steps as a script: `fetchers/src/sites/etrade.ts`, tested on synthetic pages in `fetchers/test/site-fixtures.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape etrade` prints a masked outline of the page where it stopped (decision 0018).
+`bin/cashcast fetch run etrade` runs these steps as a script: `fetchers/src/sites/etrade.ts`, tested on synthetic pages in `fetchers/test/sites/etrade/fixture.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape etrade` prints a masked outline of the page where it stopped (decision 0018).

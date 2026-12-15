@@ -1,0 +1,47 @@
+import { accounts, field, html, PDF, qfx, reveal, type Files } from "../../helpers.ts";
+
+const TRUSTED = `document.querySelectorAll("a[data-trusted]").forEach((a) => a.addEventListener("click", (e) => { if (!e.isTrusted) e.preventDefault(); }));`;
+
+export function scotiabank(): Files {
+  const h = "www.scotiaonline.scotiabank.com";
+  const account = (n: number) =>
+    html(
+      `<h1>Account details</h1><a href="/">Accounts</a>
+      <button type="button" onclick="${reveal("dl")}">Download transactions</button>
+      <div role="dialog" aria-label="Download transactions" id="dl" hidden>
+        ${field("Quicken (QFX)", `<input type="checkbox">`, "q")}
+        <button type="button" onclick="if (document.getElementById('q').checked) location.href='/export-${n}.qfx'">Download</button>
+      </div>`,
+    );
+  return {
+    [`${h}/index.html`]: html(
+      `<h1>Accounts</h1>
+      ${accounts("Banking", [
+        ["Preferred Package CANARY-ACCOUNT 12345 01234 56", "$10.00"],
+        ["Momentum Savings 98765 00011 22", "$10.00"],
+      ])}
+      ${accounts("Credit cards", [["Scene+ Visa 4538 *** 6789", "-$20.00"]])}
+      <a data-trusted href="/account-1.html?accountKey=S1">Open account Preferred Package</a>
+      <a data-trusted href="/account-2.html?accountKey=S2">Open account Momentum Savings</a>
+      <a href="/si.html">Smart Investor RRSP</a>`,
+      TRUSTED,
+    ),
+    [`${h}/account-1.html`]: account(1),
+    [`${h}/account-2.html`]: account(2),
+    [`${h}/export-1.qfx`]: qfx("3456"),
+    [`${h}/export-2.qfx`]: qfx("1122"),
+    [`${h}/si.html`]: html(
+      `<h1>Smart Investor</h1><a href="/">Accounts</a>
+      <button type="button" onclick="${reveal("menu")}">More options</button>
+      <div role="menu" id="menu" hidden><div role="menuitem" tabindex="0" onclick="${reveal("list")}">View statements</div></div>
+      <div id="list" hidden><a href="#" id="st">Statement November 2026</a></div>`,
+      `document.getElementById("st").onclick = (e) => { e.preventDefault();
+        window.open(URL.createObjectURL(new Blob([new Uint8Array(${JSON.stringify([...PDF])})], { type: "application/pdf" }))); };`,
+    ),
+    "secure.scotiabank.com/my-accounts/api/statements.json": JSON.stringify([
+      { key: "D1", documentDate: "2026-11-15" },
+      { key: "D0", documentDate: "2026-10-15" },
+    ]),
+    "secure.scotiabank.com/my-accounts/api/statements/D1": PDF,
+  };
+}

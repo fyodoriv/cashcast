@@ -12,10 +12,7 @@ import { SITES } from "../src/sites/index.ts";
 import { ls, run, type Files } from "./helpers.ts";
 import * as fx from "./site-fixtures.ts";
 
-const BUILD: Record<string, () => Files> = {
-  cibc: fx.cibc, td: fx.td, scotiabank: fx.scotiabank, wealthsimple: fx.wealthsimple,
-  sunlife: fx.sunlife, etrade: fx.etrade, casa: fx.casa, paypal: fx.paypal,
-};
+const BUILD: Record<string, () => Files> = fx;
 
 /** Every link and button label on every page renamed, as after a site redesign. */
 function renamed(files: Files): Files {
