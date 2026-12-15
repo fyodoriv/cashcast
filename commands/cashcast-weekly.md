@@ -9,6 +9,10 @@ before applying labels (weekly step 2d). Other owner steps include
 money move (cashcast never moves money). Follow `.claude/skills/cashcast/SKILL.md` "Weekly session"
 for the exact commands of each step.
 
+Before asking, identify the seller behind each processor when possible.
+Give merchant context and a private item link. Mark tentative matches clearly.
+Leave unresolved payments open instead of asking for blind guesses.
+
 Apply every workflow correction to the source Cashcast skill, test it and
 refresh the installed command. Keep private data out of the skill. Report one
 decision per account, with the reason and next date. Never pay a credit balance.

@@ -41,5 +41,7 @@ and technical detail may require expansion.
 
 Fail a weekly answer that treats credit as debt, combines a pending amount
 twice or omits a reason per account. Require numbered chat questions for
-unresolved categories. Unanswered items stay pending. Workflow corrections
+unresolved categories. Fail questions based only on a generic payment or a
+category guess. Require seller context, a private reference and a distinction
+between processor evidence, possible matches and verified sellers. Unanswered items stay pending. Workflow corrections
 need a source skill change and a regression check without private examples.

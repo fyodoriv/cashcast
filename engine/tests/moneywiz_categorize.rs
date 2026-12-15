@@ -128,7 +128,7 @@ fn categorize_writes_an_edits_file_and_never_overwrites_one() {
 fn categorize_list_shows_each_guessed_row_for_the_owner_to_answer() {
     let (home, store, exports, plan) = setup("list");
     let (picks, _) = moneywiz_categorize::picks(&store, &exports, &plan);
-    let out = moneywiz_categorize::render_picks(&store, &picks);
+    let out = moneywiz_categorize::render_picks(&store, &picks, &exports, &plan);
     assert!(
         out.contains(
             "| Day | Account | Amount | Payee and description | Suggested category | From |"
@@ -137,6 +137,14 @@ fn categorize_list_shows_each_guessed_row_for_the_owner_to_answer() {
     );
     assert!(out.contains("| 2026-09-02 | Chequing | -40.00 |"), "{out}");
     assert!(out.contains("Food > Groceries"), "{out}");
+    assert_eq!(out.matches("BISTRO MOON CANARY02").count(), 1);
+    let report = moneywiz_categorize::render(&picks, &Default::default(), None);
+    assert!(!report.contains("CANARY02"));
+    let mut changed = exports;
+    changed.txns.iter_mut().for_each(|t| t.cents += 1);
+    let mismatched = moneywiz_categorize::render_picks(&store, &picks, &changed, &plan);
+    assert!(!mismatched.contains("CANARY02"));
+    assert!(mismatched.contains("No verified description"));
     assert_eq!(
         out.lines().filter(|l| l.starts_with("| 20")).count(),
         picks.len(),
@@ -605,5 +613,76 @@ fn an_expense_category_is_left_off_an_income_link() {
         .collect();
     assert_eq!(income.len(), 1, "{urls:?}");
     assert!(!income[0].contains("category="), "{}", income[0]);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn categorize_list_uses_card_merchant_without_changing_transaction_text() {
+    let (home, store, mut exports, plan) = setup("card-detail");
+    let path = home.join("card.csv");
+    std::fs::write(&path, "transaction_date,transaction_type,status,merchant,amount,currency\n2026-09-03,Purchase,posted,CANARYMARKET,-22.00,CAD\n").unwrap();
+    let mut card = cashcast_engine::export::load(&path, &Default::default()).unwrap();
+    let mut txn = card.txns.remove(0);
+    assert_eq!(txn.text, "Purchase");
+    let index = plan.accounts[0]
+        .pairs
+        .iter()
+        .find(|(pk, _)| *pk == 201)
+        .unwrap()
+        .1;
+    txn.file = exports.files.len();
+    exports.files.push(card);
+    exports.txns[index] = txn;
+    let (picks, left) = moneywiz_categorize::picks(&store, &exports, &plan);
+    let out = moneywiz_categorize::render_picks(&store, &picks, &exports, &plan);
+    assert!(out.contains("CANARYMARKET"));
+    assert!(!moneywiz_categorize::render(&picks, &left, None).contains("CANARYMARKET"));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn paypal_candidate_is_private_unique_and_currency_checked() {
+    let (home, mut store, mut exports, mut plan) = setup("processor");
+    let t = store.txns.iter_mut().find(|t| t.pk == 201).unwrap();
+    t.text = "PAYPAL PAYMENT".into();
+    let t = store.txns.iter().find(|t| t.pk == 201).unwrap();
+    let pick = moneywiz_categorize::Pick {
+        row: t,
+        path: vec!["Example".into()],
+        source: "guess",
+    };
+    let mut b = exports.txns[plan.accounts[0]
+        .pairs
+        .iter()
+        .find(|(pk, _)| *pk == 201)
+        .unwrap()
+        .1]
+        .clone();
+    plan.accounts[0].pairs.clear();
+    b.text = "CANARYSELLER".into();
+    b.currency = "CAD".into();
+    exports.files[b.file].format = "paypal-activity-csv".into();
+    exports.txns = vec![b.clone()];
+    let show = |inbox: &inbox::Inbox| {
+        moneywiz_categorize::render_picks(&store, std::slice::from_ref(&pick), inbox, &plan)
+    };
+    assert!(show(&exports).contains("Possible PayPal match: CANARYSELLER"));
+    let mut duplicate = store.clone();
+    let mut other = t.clone();
+    other.pk += 10000;
+    duplicate.txns.push(other);
+    assert!(
+        !moneywiz_categorize::render_picks(
+            &duplicate,
+            std::slice::from_ref(&pick),
+            &exports,
+            &plan,
+        )
+        .contains("CANARYSELLER")
+    );
+    exports.txns[0].currency = "USD".into();
+    assert!(!show(&exports).contains("CANARYSELLER"));
+    exports.txns = vec![b.clone(), b];
+    assert!(!show(&exports).contains("CANARYSELLER"));
     let _ = std::fs::remove_dir_all(home);
 }

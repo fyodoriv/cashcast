@@ -129,3 +129,8 @@ has "$skill" "Leave unanswered" "weekly category hold"
 has "$skill" "private row number" "weekly chat reference"
 has "$bank" "full available credit" "credit sign cross-check"
 echo "ok weekly chat review, workflow feedback and credit checks"
+for entry in "$cmd" "$skill"; do
+  has "$entry" 'identify the seller' 'merchant evidence before category questions'
+  has "$entry" 'processor' 'distinguish intermediary from seller'
+done
+has "$skill" 'generic payment' 'no blind category prompts'

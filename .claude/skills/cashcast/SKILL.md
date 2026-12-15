@@ -254,6 +254,14 @@ While each site is open in step 1, collect statement and payment evidence
    the private report. Use the same private row number throughout this review.
    Never print raw rows in chat or logs. If the list is withheld, respect
    the gate and explain why specific questions are blocked.
+   - First identify the seller from matched bank details. For a processor,
+     look for the underlying merchant in its activity. Distinguish a possible
+     match from a verified one. Never infer a category from a generic payment
+     or purchase label. If evidence is missing, investigate and leave it open.
+   - Give the merchant and useful context with each question when permitted.
+     Link to the private item for date, amount, account and evidence. Explain
+     what remains uncertain. A store name alone cannot identify the product.
+     Apply an answer only to the named items unless the owner gives a rule.
    - For each category ask in chat during the session. Offer a proposed label,
      a different label or skip. Ask separately about each ambiguous item.
      Batch a few questions at a time. A shared label alone cannot justify
