@@ -533,8 +533,10 @@ async function signIn(s: Session) {
   const fast = await site.signedIn(page).first().isVisible().catch(() => false);
   if (fast) return;
   if (!opts.headed) throw new Stop("session", "sign in", "waiting");
-  if (opts.onWait) opts.onWait();
-  else say(site.id, `finish signing in to ${site.id} in its window (passkey or code). Waiting up to ${Math.round(opts.waitMs / 60000)} minutes.`, !opts.fixtures);
+  if (opts.onWait) {
+    say(site.id, "finish signing in", false);
+    opts.onWait();
+  } else say(site.id, `finish signing in to ${site.id} in its window (passkey or code). Waiting up to ${Math.round(opts.waitMs / 60000)} minutes.`, !opts.fixtures);
   try {
     await site.signedIn(page).first().waitFor({ state: "visible", timeout: opts.waitMs });
   } catch {

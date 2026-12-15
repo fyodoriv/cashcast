@@ -27,10 +27,11 @@ test("invalid batches fail before launching or echoing input", async () => {
   }
 });
 
-test("the batch CLI saves a ready export while another sign-in waits", async t => {
+test("the batch CLI saves a ready export while two other sign-ins wait", async t => {
   const work = await mkdtemp(join(tmpdir(), "cashcast-attended-"));
   const fixtures = await serve({
     ...td(true),
+    "www.scotiaonline.scotiabank.com/index.html": signInPage("CANARY-PAGE", "Sign in"),
     "www.cibconline.cibc.com/index.html": signInPage("CANARY-PAGE", "Sign in"),
   });
   t.after(async () => {
@@ -39,16 +40,20 @@ test("the batch CLI saves a ready export while another sign-in waits", async t =
   const inbox = join(work, "inbox");
   const balances = join(work, "balances");
   const { stdout, stderr } = await promisify(execFile)(process.execPath, [
-    cli, "batch", "cibc,td", "--headed", "--fixtures", fixtures,
+    cli, "batch", "cibc,td,scotiabank", "--headed", "--fixtures", fixtures,
     "--today", TODAY, "--inbox", inbox, "--balances", balances,
     "--shape-dir", join(work, "shapes"), "--wait-seconds", "5",
   ], { timeout: 180_000, env: { ...process.env, CASHCAST_FETCH_PASSWORD_REF: "CANARY-PAGE" } });
   for (const canary of CANARIES) assert.ok(!(stdout + stderr).includes(canary));
-  assert.equal(stderr.match(/Finish signing in/g)?.length, 1);
+  assert.equal(stderr.match(/^cashcast-fetch: batch: Finish signing in/gm)?.length, 1);
+  assert.deepEqual(stderr.match(/^cashcast-fetch: \w+: finish signing in$/gm)?.sort(), [
+    "cashcast-fetch: cibc: finish signing in",
+    "cashcast-fetch: scotiabank: finish signing in",
+  ]);
   const results = stdout.trim().split("\n").map(line => JSON.parse(line));
-  assert.equal(results.length, 2);
+  assert.equal(results.length, 3);
   assert.deepEqual(results.map(r => [r.service, r.status, r.reason]).sort(), [
-    ["cibc", "waiting", "session"], ["td", "ok", undefined],
+    ["cibc", "waiting", "session"], ["scotiabank", "waiting", "session"], ["td", "ok", undefined],
   ]);
   assert.deepEqual(await readdir(balances), ["td-balances.json"]);
   const files = await readdir(inbox);
