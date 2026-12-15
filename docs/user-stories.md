@@ -453,6 +453,7 @@ The download tests cover grouped account selection and the two-step CSV dialog.
 
 
 - **As** someone whose agent runs the Sunday weekly, **I want** a script on my Mac to sign in to each bank, card and broker site I turn on, download the exports into my inbox and read the balances, while the agent sees only fixed words and counts, **so that** no AI model reads my bank pages and the transfer plan uses balances that match their own download.
+- Sun Life opens its member sign-in page directly. The public host root can return an error before sign-in.
 - **Metric**: canary strings from the synthetic bank pages that reach any output, log or shape the agent can see (`fetchers/test/cli.test.ts` leak test, US-40 e2e), and page balances kept that disagree with their download (`engine/tests/fetch_run.rs`). **Target**: 0 and 0. In use: `fetch_run` events (`result`, `reason`, `verified`, `refused`) and the count of agent Chrome calls on finance sites in the weekly.
 - Wealthsimple can export from the grouped dashboard without assuming which balance belongs to a profile.
 - TD supports Accounts Overview and My Accounts. The latter uses individual summary rows and displays debt as negative. A My Accounts heading alone cannot establish sign-in. See `fetchers/test/sites.test.ts`.

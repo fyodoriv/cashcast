@@ -5,6 +5,10 @@ and often a TFSA, a DPSP or a pension plan next to it.
 
 ## Before you start
 
+Use the [member sign-in page](https://www.sunnet.sunlife.com/signin/mysunlife/home.wca).
+If the site cannot process the request, open [Sun Life Canada](https://www.sunlife.ca/en/)
+and choose **Sign in** from the menu. Verify the form is visible before handoff.
+
 - You need a my Sun Life sign-in (mysunlife.ca, your plan's own link such as
   mysunlife.ca/<plan>, or the my Sun Life app).
 - The agent never types passwords or 2FA codes. You sign in yourself, or your

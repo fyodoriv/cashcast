@@ -8,7 +8,7 @@ const b64 = PDF.toString("base64");
 const reveal = (id: string) => `document.getElementById('${id}').hidden=false`;
 const TRUSTED = `document.querySelectorAll("a[data-trusted]").forEach((a) => a.addEventListener("click", (e) => { if (!e.isTrusted) e.preventDefault(); }));`;
 
-export function cibc(): Files {
+export function cibc(downloadDelayMs = 0): Files {
   const h = "www.cibconline.cibc.com";
   return {
     [`${h}/index.html`]: html(
@@ -23,8 +23,9 @@ export function cibc(): Files {
       ${field("From", `<input>`, "from")}${field("To", `<input>`, "to")}
       ${field("Format", `<select><option>CSV</option><option>Quicken (QFX)</option></select>`, "fmt")}
       <button type="button" id="dl">Download</button>`,
-      `document.getElementById("dl").onclick = () => {
+      `document.getElementById("dl").onclick = async () => {
         if (document.getElementById("fmt").value !== "Quicken (QFX)" || !document.getElementById("from").value) return;
+        if (${downloadDelayMs}) await new Promise(resolve => setTimeout(resolve, ${downloadDelayMs}));
         location.href = "/export-" + document.getElementById("acct").value + ".qfx";
       };`,
     ),
@@ -160,7 +161,7 @@ export function sunlife(): Files {
   const row = (d: string, fund: string) =>
     `<tr><td>${d}</td><td>Group RRSP</td><td><strong>Contribution</strong><div>${fund}</div><div>1.5 units at $10.00</div></td><td>$15.00</td></tr>`;
   return {
-    [`${h}/index.html`]: html(
+    [`${h}/signin/mysunlife/home.wca.html`]: html(
       `<h1>My Financial Centre</h1><p data-testid="plan-total">$12,345.67</p><a href="/manage.html">Manage plan</a>`,
     ),
     [`${h}/manage.html`]: html(`<a href="/history.html">View transaction history</a>`),
