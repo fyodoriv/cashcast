@@ -19,3 +19,12 @@ Measurement. Run bash tests/repo/weekly-expectations.sh and inspect the
 collapsed view of the local report. Success means four of four topics are
 visible and zero actions require expansion. Pivot on any hidden decision.
 Anchor. The weekly command, results 4–7.
+
+## Chat review and account actions
+
+Hypothesis. Conflicting automatic writes and unsigned card values produce
+unreviewed categories and false payment instructions. Test both weekly entry
+paths with bash tests/repo/weekly-expectations.sh. Require two of two paths
+to ask about each decision, preserve unanswered items, capture workflow
+corrections and reject a paydown on credit. Pivot on any missing safeguard.
+Anchor. Weekly steps 2b and 2c and bank-balances section 4.
