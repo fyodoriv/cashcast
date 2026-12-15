@@ -38,3 +38,11 @@ Success: the paired synthetic merchant appears once in the owner list,
 zero times in aggregate output. Pivot if a mismatched amount supplies
 evidence, the order changes or a canary leaks. Anchor: bank_rows and
 render_picks in engine/src/moneywiz_categorize.rs.
+
+## Multiple services per merchant
+
+Hypothesis. A single question per merchant loses distinct service categories.
+Measurement: bash tests/repo/weekly-expectations.sh and cargo test --manifest-path engine/Cargo.toml --test moneywiz_categorize
+Success: both manual labels visible for a two-service canary in private review,
+zero auto-recorded entries counted and no change to picks. Pivot on any false
+attribution or leak. Anchor: moneywiz_categorize::ours and weekly step 2d.
