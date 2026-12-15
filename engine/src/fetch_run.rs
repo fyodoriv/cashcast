@@ -825,6 +825,7 @@ pub fn render(outcomes: &[Outcome]) -> String {
         );
         return s;
     }
+    let history_only = |o: &Outcome| o.verified == 0 && o.refused.is_empty() && o.totals == 0;
     for o in outcomes {
         if o.status == "ok" {
             let mut kinds: Vec<&str> = o.files.iter().map(|(_, k)| k.as_str()).collect();
@@ -854,6 +855,9 @@ pub fn render(outcomes: &[Outcome]) -> String {
                 ));
             }
             s.push_str(".\n");
+            if history_only(o) {
+                s.push_str("  - No live balance from this script. Verify it separately.\n");
+            }
             for (profile, r) in &o.refused {
                 let why = match r {
                     Refusal::NoFile => "no download from this run holds its closing balance",
@@ -880,7 +884,11 @@ pub fn render(outcomes: &[Outcome]) -> String {
         }
     }
     let done = outcomes.iter().filter(|o| o.status == "ok").count();
-    if done != outcomes.len() || outcomes.iter().any(|o| !o.refused.is_empty()) {
+    if done != outcomes.len()
+        || outcomes
+            .iter()
+            .any(|o| !o.refused.is_empty() || history_only(o) || o.unmapped > 0)
+    {
         s.push_str(&format!(
             "\n{done} of {} done. Check missing and refused balances before planning transfers.\n",
             outcomes.len()

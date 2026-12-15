@@ -693,3 +693,16 @@ fn overlapping_attempts_cannot_clear_each_others_results() {
     assert!(err.contains("another download"), "{err}");
     assert!(!dir.join("env.txt").exists());
 }
+
+#[test]
+fn history_without_balances_is_not_a_live_check() {
+    let o = fetch_run::Outcome {
+        service: "casa".into(),
+        status: "ok".into(),
+        files: vec![("fixture".into(), "csv".into())],
+        ..Default::default()
+    };
+    let report = fetch_run::render(&[o]);
+    assert!(report.contains("No live balance"), "{report}");
+    assert!(!report.contains("then `bin/cashcast transfers`"));
+}

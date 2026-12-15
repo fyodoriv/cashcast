@@ -449,6 +449,8 @@ After separate site checks, `weekly --after-fetch` skips scripted logins, keeps 
 
 ## US-40: Download bank exports with no AI model on the bank pages
 
+A history-only download requires a separate balance check. Casa can export from Vaults without showing a total. An ambiguous or malformed total stops that script.
+
 The attended batch tests cover isolated sign-ins, partial completion, stale retries and simultaneous runs.
 The download tests cover grouped account selection and the two-step CSV dialog. For CIBC the Quicken menu can load after each account selection. Test both form layouts in `fetchers/test/sites/cibc/cases.ts`.
 

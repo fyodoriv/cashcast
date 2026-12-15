@@ -76,7 +76,10 @@ consent grant and the money moves stay with the owner.
    dry run or unattended schedule. Send one sign-in prompt for the visible
    windows. The owner enters credentials and codes directly. Watch progress
    as each result arrives. Check files, refused balances and coverage. Retry
-   only failed providers. Never start a second fetch while one is running.
+   only failed providers. For a history-only result, check the live balance
+   separately. Use the provider API where available. When a vault has no web
+   total, ask for a phone match without requesting a screenshot or keys.
+   Never start a second fetch while one is running.
    Use regular Chrome only for an approved fallback or an explicit preference.
    When the owner authorizes regular Chrome on Mac and `agent:browser-read`
    is granted, run `node fetchers/src/open-signins.ts --regular-chrome ID ...`
