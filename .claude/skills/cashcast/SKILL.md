@@ -53,9 +53,20 @@ reads "Monthly cashcast session (full month)": follow
 month to 100 % (statements, history gaps, units, live balances).
 
 The Sunday run on this Mac (a scheduled task, or the owner typing "weekly")
-does every step below without asking. Its standing answer to `fetch-exports`
+handles routine checks independently. For category decisions ask in chat. Its standing answer to `fetch-exports`
 step 2 is "Fetch them for me". Only the 1Password approvals, 2FA codes, the
-consent grant and the money moves stay with the owner.
+consent grant, category choices and money moves stay with the owner.
+
+For each workflow correction in chat, fix the current result and the rule
+in this source skill during the same session. Replace conflicting instructions
+in the command or specialist skill. Add a synthetic regression check, run it,
+sync the affected command and verify the installed copy. Keep private examples,
+one-off answers, balances and authentication out of these files. A preference
+about the workflow never grants consent or authorizes a financial action.
+
+Give one dated decision per account with the latest balance, action, reason
+and next trigger. Cover savings, investments and zero balances too. A credit
+balance needs no paydown. Check card signs before recommending transfers.
 
 0. Engine: when the checkout is on `main` with a clean tree, `git pull --ff-only`
    (`bin/cashcast` rebuilds the engine). Otherwise use the clean sync worktree
@@ -204,9 +215,9 @@ While each site is open in step 1, collect statement and payment evidence
    With the app closed, verify the saved rows with `bin/cashcast
    moneywiz sync --dry-run`. Rows still listed "to add" were not kept: reopen
    MoneyWiz, run `moneywiz sync --resend`, quit, and dry-run again until it
-   shows 0 to add. Then `moneywiz edit --fixes` and `moneywiz categorize`
-   (each `--dry-run` first, then the write, without asking: the owner's
-   standing answer is "write away") and `moneywiz diagnose`. Before the
+   shows 0 to add. Then preview `moneywiz edit --fixes` and run
+   `moneywiz diagnose`. The standing "write away" instruction covers routine
+   sync only. Hold category changes for the chat review below. Before the
    `edit --fixes` write, read the per-account table at the end of its dry
    run: trades to add should equal `diagnose`'s "Broker trades missing", and
    deletes should be few. Hundreds of deletes for a handful of new trades is
@@ -232,10 +243,28 @@ While each site is open in step 1, collect statement and payment evidence
    download it again, sync, and dry-run again until both agree. Transfers
    and card payments use only the live balances, never a download's. (A plan
    once said to pay a card in full from a 6-day-old download; the site
-   showed the card already paid.) Compare the sign too: a card the site
-   says is owed must be negative in MoneyWiz. A positive one whose amount
-   matches means its download writes the owed balance positive: list it in
-   `[moneywiz] owed_positive` (2026-12-06, TD).
+   showed the card already paid.) A credit balance is positive in MoneyWiz
+   and negative for the transfer planner. Reconcile signs with the issuer
+   and posted activity. An absolute match cannot confirm debt. Hold any
+   conflicting correction or transfer. Never infer a settings change from it.
+2d. **Category review in chat.** Before writing, run
+   `bin/cashcast moneywiz categorize --dry-run` and `bin/cashcast moneywiz edit --dry-run`.
+   Keep the owner-only `--dry-run --list` output on the owner's screen.
+   Number the private list once per review, with guesses first. Link it in
+   the private report. Use the same private row number throughout this review.
+   Never print raw rows in chat or logs. If the list is withheld, respect
+   the gate and explain why specific questions are blocked.
+   - For each category ask in chat during the session. Offer a proposed label,
+     a different label or skip. Ask separately about each ambiguous item.
+     Batch a few questions at a time. A shared label alone cannot justify
+     applying an answer to multiple rows. Accept an explicit numbered range
+     with exceptions. Ask about possible transfers before treating them as spending.
+   - Leave unanswered, skipped and unmatched rows untouched. Continue unrelated
+     checks. On resume, reconcile with the original list before reusing answers.
+     If identity or the proposal changed, ask again. Never overwrite pending edits.
+   - Preview only confirmed choices. If the writer cannot isolate them, hold
+     the batch. Verify on disk before reporting a change. Distinguish answered,
+     applied, blocked and pending counts. Do not send the owner to fix a count.
 3. "Not up to date" must be empty before you call the week done. For each
    item: download that export again (step 1b) or link the account
    (`[moneywiz.accounts]` in cashcast.toml), then rerun `weekly --after-fetch`. "MoneyWiz
@@ -413,8 +442,7 @@ Tell the user:
   rollover targets, check outliers in "Where the money went" with them, and
   set the budgets in MoneyWiz only after they confirm (playbook `set-budgets`).
 - "Categorize my transactions" / "rows have no category": run
-  `bin/cashcast moneywiz categorize --dry-run`, then without `--dry-run`, then
-  `bin/cashcast moneywiz edit --dry-run` and `bin/cashcast moneywiz edit`.
+  the weekly category review in step 2d, including the chat questions.
 - Other formats: CSV from any bank or budgeting app (YNAB, Mint, Monarch,
   Copilot and others), and OFX or QFX downloads ("Quicken" or "Money").
 - More history is better: at least 12 months, ideally 24 to 36.

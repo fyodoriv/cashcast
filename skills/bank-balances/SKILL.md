@@ -55,7 +55,13 @@ For each bank in the profile:
    check often blocks an embedded browser: prefer
    `bin/cashcast api balances wise` (needs `actions:api` and
    `CASHCAST_WISE_TOKEN`), and pass its CAD line as the profile's Wise account.
-3. Note each balance against its profile id. A card balance is what is owed
+3. Verify the issuer's sign. A negative or parenthesized amount with full available credit
+   can be a credit balance. Check the latest payment, purchase and running balance.
+   A purchase that makes the negative balance less negative uses up credit.
+   Never convert a credit to debt by taking the absolute value. If signs disagree,
+   hold the payment and any related funding. Offset a verified existing credit
+   against planned prepayments. Do not add pending amounts twice.
+   Note each balance against its profile id. A card balance is what is owed
    now. Do not copy account or card numbers anywhere.
 4. A bank that will not load after two tries: skip it and say so. The plan
    lists it under "Not checked".

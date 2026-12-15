@@ -116,3 +116,16 @@ done
 for evidence in "moneywiz categorize --dry-run" "moneywiz edit --dry-run" "bin/cashcast spending" "bin/cashcast charges" "bin/cashcast cards bills"; do
   has "$skill" "$evidence" "weekly evidence"
 done
+
+for entry in "$cmd" "$skill"; do
+  for phrase in 'ask in chat' 'each category' 'workflow correction' 'per account' 'credit balance'; do
+    has "$entry" "$phrase" "weekly owner feedback"
+  done
+  if grep -Eq 'Do every step without asking questions|does every step below without asking' <<< "$entry"; then
+    fail "weekly instructions suppress category review"
+  fi
+done
+has "$skill" "Leave unanswered" "weekly category hold"
+has "$skill" "private row number" "weekly chat reference"
+has "$bank" "full available credit" "credit sign cross-check"
+echo "ok weekly chat review, workflow feedback and credit checks"

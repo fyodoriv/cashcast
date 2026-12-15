@@ -3,10 +3,16 @@ description: Run the Sunday weekly, fix each failed step immediately and show on
 allowed-tools: Bash(bin/cashcast:*)
 ---
 
-The owner's Sunday weekly. Do every step without asking questions. Only these stay with the owner:
+The owner's Sunday weekly. Run routine checks independently. For each category ask in chat
+before applying labels (weekly step 2d). Other owner steps include
 1Password approvals, 2FA codes, consent grants, closing a MoneyWiz window you cannot close, and every
 money move (cashcast never moves money). Follow `.claude/skills/cashcast/SKILL.md` "Weekly session"
 for the exact commands of each step.
+
+Apply every workflow correction to the source Cashcast skill, test it and
+refresh the installed command. Keep private data out of the skill. Report one
+decision per account, with the reason and next date. Never pay a credit balance.
+Verify the sign using the card detail page before proposing funding.
 
 The owner expects exactly these 7 results, in this order:
 
@@ -22,7 +28,8 @@ The owner expects exactly these 7 results, in this order:
    Send one sign-in prompt. Check ready tabs independently and retry only failures.
    For other enabled services use `bin/cashcast fetch run SERVICE` (decision 0018).
 2. **MoneyWiz matches the banks from the last analyzed row on. Write it, do not ask.** Run
-   `moneywiz sync`, then `moneywiz edit --fixes` (each after its dry run) and `moneywiz categorize`.
+   `moneywiz sync`, then preview `moneywiz edit --fixes`. The standing instruction
+   covers routine sync only. Hold category writes until the numbered chat review.
    Done when a dry run shows 0 to add and `moneywiz diagnose` reads "Last day off: none" per account,
    or each exception is named with its cause. Verify with the banks before you finish: each
    account's balance in the dry run must equal its live site balance read today; a difference

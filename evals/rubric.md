@@ -38,3 +38,8 @@ Read the private page with all disclosures closed. Require the forecast
 low and its consequence, category repairs with review status, material
 charges, funding holds and every open decision. Only supporting evidence
 and technical detail may require expansion.
+
+Fail a weekly answer that treats credit as debt, combines a pending amount
+twice or omits a reason per account. Require numbered chat questions for
+unresolved categories. Unanswered items stay pending. Workflow corrections
+need a source skill change and a regression check without private examples.

@@ -141,6 +141,8 @@ Use weekly step 0b for one Playwright batch. Concurrent CLI runs would race on t
 
 ## Gotchas
 
+When the owner corrects the weekly workflow, update its source skill and regression check during that session. Keep personal answers private.
+
 For weekly reports, apply `skills/bank-balances/SKILL.md` while signed in. The transfer scenario can exceed a dated paydown or duplicate autopay. Check each decision against the task list before sharing.
 
 | Date | Symptom | Fix |
