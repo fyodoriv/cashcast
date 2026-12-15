@@ -277,6 +277,22 @@ While each site is open in step 1, collect statement and payment evidence
    - Leave unanswered, skipped and unmatched rows untouched. Continue unrelated
      checks. On resume, reconcile with the original list before reusing answers.
      If identity or the proposal changed, ask again. Never overwrite pending edits.
+   - For an authorized batch, use `CASHCAST_MONEYWIZ_EDITS` to select a
+     private, mode 600 answers file outside the inbox for each preview, write
+     and verification. Keep it under the private root. Build it locally from
+     the same numbered review. Verify one unique identity per choice. Use
+     exact category paths and disambiguate income and expense names.
+     Stop on unexpected rows or fields. Never mix in `--fixes`.
+   - Diagnose stale edits separately through Cashcast. For a suspected
+     reciprocal transfer, verify both account directions, opposite amounts,
+     currency and bank posting dates. Leave the transfer outside income and
+     spending. Preserve the original instructions. Only retire them through
+     Cashcast after confirming every other edit was completed or superseded.
+   - After the copy test, backup and live verification, repeat the isolated
+     dry run. Require every reviewed row to be already correct. Check the
+     default preview separately. Check for automatic suggestions that would
+     undo owner decisions. Never reapply them or include new rows silently.
+     Remove temporary answer files after verification.
    - Preview only confirmed choices. If the writer cannot isolate them, hold
      the batch. Verify on disk before reporting a change. Distinguish answered,
      applied, blocked and pending counts. Do not send the owner to fix a count.

@@ -46,3 +46,13 @@ Measurement: bash tests/repo/weekly-expectations.sh and cargo test --manifest-pa
 Success: both manual labels visible for a two-service canary in private review,
 zero auto-recorded entries counted and no change to picks. Pivot on any false
 attribution or leak. Anchor: moneywiz_categorize::ours and weekly step 2d.
+
+## Isolated owner answers
+
+Hypothesis. A pending batch can cause an agent to defer unrelated confirmed
+choices or reuse an obsolete transfer label. A separate review plan allows
+the owner to finish without overwriting pending work.
+Measurement: bash tests/repo/weekly-expectations.sh
+Success: all four checks for isolation, transfer evidence, manual ownership
+and verification pass. Pivot on any missing check or an unverified change.
+Anchor: engine/src/main.rs moneywiz edits and weekly review step 2d.
