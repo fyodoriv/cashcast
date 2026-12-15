@@ -13,9 +13,11 @@ The owner expects exactly these 7 results, in this order:
 1. **Real data from every bank today.** Fresh downloads of all accounts, cards and investments
    (Wealthsimple, Scotiabank, TD and CIBC as QFX, Wise, E*TRADE, Sun Life, Kraken, Casa, PayPal), and
    today's balances. Investments too: Kraken daily prices and the Sun Life history (their playbooks
-   in `connectors/playbooks/`). Name each one you could not get and why. When `fetch.scripts` is
-   on, run `bin/cashcast fetch run SERVICE` one service at a time (decision 0018).
-   Use consented browser fallback for missing coverage only.
+   in `connectors/playbooks/`). Name each one you could not get and why. For attended Mac sessions with
+   regular Chrome approved and browser-read consent, open all pending sign-ins together
+   (`node fetchers/src/open-signins.ts --regular-chrome ID ...`, skill step 0b).
+   Send one sign-in prompt. Check ready tabs independently and retry only failures.
+   For other enabled services use `bin/cashcast fetch run SERVICE` (decision 0018).
 2. **MoneyWiz matches the banks from the last analyzed row on. Write it, do not ask.** Run
    `moneywiz sync`, then `moneywiz edit --fixes` (each after its dry run) and `moneywiz categorize`.
    Done when a dry run shows 0 to add and `moneywiz diagnose` reads "Last day off: none" per account,

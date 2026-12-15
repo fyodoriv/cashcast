@@ -37,7 +37,12 @@ has "$skill" 'bin/cashcast fetch shape SERVICE' "skill Weekly session"
 has "$skill" 'before asking for another sign-in' "skill Weekly session"
 has "$skill" 'every bank, card and investment account' "skill Weekly session"
 has "$skill" 'inactive_accounts' "skill Weekly session"
-has "$skill" 'one service at a time' "skill Weekly session"
+for flow in "$skill" "$cmd" "$(cat skills/fetch-exports/SKILL.md)"; do
+  has "$flow" "open-signins.ts --regular-chrome" "attended weekly"
+  has "$flow" "one sign-in prompt" "attended weekly"
+done
+has "$skill" "ready tabs" "attended weekly"
+has "$skill" "retry only that service" "attended weekly"
 has "$skill" 'weekly --after-fetch' "skill Weekly session"
 has "$skill" "Watch each step" "skill Weekly session"
 has "$skill" "Successful transfer between" "skill Weekly session"
