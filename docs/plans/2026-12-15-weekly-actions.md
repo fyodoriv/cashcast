@@ -28,3 +28,13 @@ paths with bash tests/repo/weekly-expectations.sh. Require two of two paths
 to ask about each decision, preserve unanswered items, capture workflow
 corrections and reject a paydown on credit. Pivot on any missing safeguard.
 Anchor. Weekly steps 2b and 2c and bank-balances section 4.
+
+## Merchant evidence
+
+Hypothesis. Generic ledger labels obscure the merchant even when the paired
+export names it. Include the paired description on the owner-only list.
+Measurement: cargo test --manifest-path engine/Cargo.toml --test moneywiz_categorize categorize_list
+Success: the paired synthetic merchant appears once in the owner list,
+zero times in aggregate output. Pivot if a mismatched amount supplies
+evidence, the order changes or a canary leaks. Anchor: bank_rows and
+render_picks in engine/src/moneywiz_categorize.rs.
