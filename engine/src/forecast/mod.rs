@@ -524,11 +524,7 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
 fn pct(v: Option<Decimal>) -> String {
     match v {
         None => "n/a".into(),
-        Some(x) => format!(
-            "{:.1}%",
-            (x * Decimal::from(100))
-                .round_dp_with_strategy(1, rust_decimal::RoundingStrategy::MidpointNearestEven)
-        ),
+        Some(x) => format!("{:.1}%", backtest::percent(x)),
     }
 }
 
@@ -661,10 +657,36 @@ fn cmd_backtest(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
         fmt(qs.bias, 0, true),
         pct(qs.wape)
     );
-    say!(o, "\nNet cash flow WAPE by method (set `forecast.method` to the lowest):");
-    for (m, wape) in backtest::by_method(&inputs, &hist) {
-        let mark = if m == inputs.method { " (now)" } else { "" };
-        say!(o, "- {m}: {}{mark}", pct(wape));
+    say!(
+        o,
+        "\nNet cash flow WAPE by method and month end (cumulative net) WAPE:"
+    );
+    let scores = backtest::method_scores(&inputs, &hist, &misses);
+    for s in &scores {
+        let mark = if s.method == inputs.method {
+            " (now)"
+        } else {
+            ""
+        };
+        say!(
+            o,
+            "- {}: {}{mark}, month end {}",
+            s.method,
+            pct(s.net),
+            pct(s.month_end)
+        );
+    }
+    if let Some(method) = backtest::better_method(&scores, &inputs.method) {
+        say!(
+            o,
+            "Method check: consider {method}. Monthly error fell and cumulative error did not rise."
+        );
+    } else {
+        say!(
+            o,
+            "Method check: keep {}. No alternative shows lower monthly error without higher cumulative error.",
+            inputs.method
+        );
     }
     let mut exact = backtest::if_exact(&misses);
     // "(untracked)" is only the baseline padding (forecast side only), not a line to fix.

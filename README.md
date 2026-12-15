@@ -298,9 +298,12 @@ licensed financial advice.
   `cashcast.toml` as `[forecast] method = "trailing-12 median"`. The median
   ignores one-off spike months; the average spreads them over every month.
   Before you switch, read "Net cash flow WAPE by method" in `bin/cashcast backtest`:
-  it scores all four methods on your own history, and the lowest misses least.
-  Also check the month-end line: a method can lower the monthly miss and still
-  drift further off the running balance. "Net cash flow WAPE if one line were
+  it scores all four methods over the same months. Each row shows the error for
+  monthly net cash flow and cumulative net cash flow. Lower is better.
+  "Method check" suggests a switch only when monthly error falls at the
+  displayed precision and cumulative error does not rise at full precision.
+  Ties and unavailable scores cannot justify a switch. The command leaves
+  your settings unchanged. "Net cash flow WAPE if one line were
   exact" shows where accuracy is lost: the line or category whose number falls
   most is the one to fix.
 - **Money that passes through:** in an `other` account (a wallet such as Wise),

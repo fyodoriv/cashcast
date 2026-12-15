@@ -37,3 +37,32 @@ make the real forecast worse.
   in a history rule.
 - `backtest.py` stays Python next to the model until `rust-3-forecast` ports
   `forecast/` as a whole (decision 0010).
+
+## Test plan for recurring income (2026-12-14)
+
+- **Hypothesis**. A fixed half-year pay rate can lag a sustained pay change.
+  Test an optional forecast that uses the median observed pay per scheduled
+  cheque over three complete months. Cap any change at 20% of the configured
+  rate. Keep the existing category medians and never switch settings automatically.
+- **Measurement**. Compare `bin/cashcast backtest` against trailing-12 median
+  on the same rolling origins. Check net cash flow and cumulative month end.
+  Run `cargo test --manifest-path engine/Cargo.toml --test forecast_model`
+  for missing months, spikes and independence from future data.
+- **Success**. Net cash flow WAPE falls by at least one percentage point,
+  cumulative WAPE does not rise, and zero future months enter a forecast.
+- **Pivot**. If either score misses the threshold, discard that candidate.
+  Test a separate optional estimate of recurring unplanned income instead.
+  Use the lower quartile of the last twelve monthly extra-income totals
+  after subtracting known scheduled extras and flooring residuals at zero.
+  Apply the same gates. If both fail, improve the method comparison to flag
+  cumulative regressions and avoid recommending a switch on a tie.
+- **Anchor**. Hyndman and Athanasopoulos, Forecasting: Principles and Practice,
+  third edition, sections 5.4 and 5.10. Use rolling origins and robust estimates.
+
+### Outcome
+
+Neither candidate passed both gates on the same rolling origins. Recent pay
+increased both errors. Recurring extras tied the active method. Both changes
+were discarded. The backtest now compares cumulative and monthly error side
+by side for each method. A visible monthly improvement is eligible only if
+the unrounded cumulative error does not rise. No pay or spending rule changed.
