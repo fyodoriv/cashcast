@@ -262,6 +262,13 @@ While each site is open in step 1, collect statement and payment evidence
      Link to the private item for date, amount, account and evidence. Explain
      what remains uncertain. A store name alone cannot identify the product.
      Apply an answer only to the named items unless the owner gives a rule.
+   - When a biller covers multiple services, keep separate manual labels.
+     Check purchase history and subscriptions with authorized read-only access.
+     Compare each charge with its receipt, date, currency and previous labels.
+     Amount or a spending threshold alone cannot identify a service. Flag bundled
+     bills and unknowns separately. Ask before creating a new category unless the
+     owner already confirmed its exact path. Never silently substitute a parent.
+
    - For each category ask in chat during the session. Offer a proposed label,
      a different label or skip. Ask separately about each ambiguous item.
      Batch a few questions at a time. A shared label alone cannot justify

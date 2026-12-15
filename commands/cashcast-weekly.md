@@ -13,6 +13,13 @@ Before asking, identify the seller behind each processor when possible.
 Give merchant context and a private item link. Mark tentative matches clearly.
 Leave unresolved payments open instead of asking for blind guesses.
 
+When a biller covers multiple services, keep separate manual labels.
+Check purchase history and subscriptions with authorized read-only access.
+Compare each charge with its receipt, date, currency and previous labels.
+Amount or a spending threshold alone cannot identify a service. Flag bundled
+bills and unknowns separately. Ask before creating a new category unless the
+owner already confirmed its exact path. Never silently substitute a parent.
+
 Apply every workflow correction to the source Cashcast skill, test it and
 refresh the installed command. Keep private data out of the skill. Report one
 decision per account, with the reason and next date. Never pay a credit balance.

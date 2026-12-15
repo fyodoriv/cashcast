@@ -43,5 +43,5 @@ Fail a weekly answer that treats credit as debt, combines a pending amount
 twice or omits a reason per account. Require numbered chat questions for
 unresolved categories. Fail questions based only on a generic payment or a
 category guess. Require seller context, a private reference and a distinction
-between processor evidence, possible matches and verified sellers. Unanswered items stay pending. Workflow corrections
+between processor evidence, possible matches and verified sellers. Fail a blanket label for distinct services under one biller. Require per-charge evidence or leave it open. Unanswered items stay pending. Workflow corrections
 need a source skill change and a regression check without private examples.

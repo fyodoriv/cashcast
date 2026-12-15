@@ -724,11 +724,23 @@ fn paypal_candidate<'a>(store: &Store, inbox: &'a Inbox, row: &MwTxn) -> Option<
 }
 
 /// Owner-only review. Only the sync's one-to-one pairs count as matched.
-pub fn render_picks(store: &Store, picks: &[Pick], inbox: &Inbox, plan: &Plan) -> String {
+pub fn render_picks(
+    store: &Store,
+    picks: &[Pick],
+    inbox: &Inbox,
+    plan: &Plan,
+    record: &Record,
+) -> String {
+    let mine = ours(store, record);
+    let biller = |text: &str| {
+        text.split_whitespace()
+            .map(|s| s.to_ascii_lowercase())
+            .find(|s| s.ends_with(".com/bill"))
+    };
     let matched = bank_rows(inbox, plan);
     let cell = |s: &str| s.replace('|', "/").replace(['\r', '\n'], " ");
     let mut out = String::from(
-        "\n## Rows with a suggested category\n\n| Day | Account | Amount | Payee and description | Suggested category | From | Bank description or possible match |\n|---|---|---:|---|---|---|---|\n",
+        "\n## Rows with a suggested category\n\n| Day | Account | Amount | Payee and description | Suggested category | From | Bank description or possible match | Earlier categories for billing domain |\n|---|---|---:|---|---|---|---|---|\n",
     );
     for p in picks {
         let t = p.row;
@@ -752,8 +764,52 @@ pub fn render_picks(store: &Store, picks: &[Pick], inbox: &Inbox, plan: &Plan) -
                     .map(|name| format!("Possible PayPal match: {}", cell(name)))
             })
             .unwrap_or_else(|| "No verified description".to_string());
+        let mut history = BTreeMap::new();
+        if let Some(domain) = biller(&t.text)
+            && let Some(a) = store.account(t.account).filter(|a| !a.currency.is_empty())
+        {
+            for prior in &store.txns {
+                if prior.date < t.date
+                    && !prior.category.is_empty()
+                    && !mine.contains(&prior.pk)
+                    && prior.other_account.is_none()
+                    && prior.is_cash()
+                    && !prior.is_correction()
+                    && prior.cents.signum() == t.cents.signum()
+                    && store
+                        .account(prior.account)
+                        .is_some_and(|b| b.currency == a.currency)
+                    && biller(&prior.text)
+                        .or_else(|| {
+                            matched
+                                .get(&prior.pk)
+                                .filter(|b| b.cents == prior.cents)
+                                .and_then(|b| biller(&b.text))
+                        })
+                        .as_ref()
+                        == Some(&domain)
+                {
+                    let counts = history
+                        .entry(cell(&prior.category.join(" > ")))
+                        .or_insert((0, 0));
+                    counts.0 += 1;
+                    counts.1 += usize::from(t.cents == prior.cents);
+                }
+            }
+        }
+        let labels = history
+            .into_iter()
+            .map(|(name, (count, equal))| {
+                if equal == 0 {
+                    format!("{name} ({count})")
+                } else {
+                    format!("{name} ({count}, {equal} same amount)")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         out.push_str(&format!(
-            "| {} | {} | {} | {} | {} | {} | {evidence} |\n",
+            "| {} | {} | {} | {} | {} | {} | {evidence} | {labels} |\n",
             t.date,
             cell(account),
             crate::money::fmt_cents(t.cents),

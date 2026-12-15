@@ -596,7 +596,9 @@ fn run() -> Result<(), String> {
                     if args.iter().any(|a| a == "--list") {
                         print!(
                             "{}",
-                            moneywiz_categorize::render_picks(&store, &picks, &exports, &plan)
+                            moneywiz_categorize::render_picks(
+                                &store, &picks, &exports, &plan, &record
+                            )
                         );
                         print!("{}", moneywiz_categorize::render_left(&store, &left));
                     }

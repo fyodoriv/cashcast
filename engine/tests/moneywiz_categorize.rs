@@ -128,7 +128,8 @@ fn categorize_writes_an_edits_file_and_never_overwrites_one() {
 fn categorize_list_shows_each_guessed_row_for_the_owner_to_answer() {
     let (home, store, exports, plan) = setup("list");
     let (picks, _) = moneywiz_categorize::picks(&store, &exports, &plan);
-    let out = moneywiz_categorize::render_picks(&store, &picks, &exports, &plan);
+    let out =
+        moneywiz_categorize::render_picks(&store, &picks, &exports, &plan, &Default::default());
     assert!(
         out.contains(
             "| Day | Account | Amount | Payee and description | Suggested category | From |"
@@ -142,7 +143,8 @@ fn categorize_list_shows_each_guessed_row_for_the_owner_to_answer() {
     assert!(!report.contains("CANARY02"));
     let mut changed = exports;
     changed.txns.iter_mut().for_each(|t| t.cents += 1);
-    let mismatched = moneywiz_categorize::render_picks(&store, &picks, &changed, &plan);
+    let mismatched =
+        moneywiz_categorize::render_picks(&store, &picks, &changed, &plan, &Default::default());
     assert!(!mismatched.contains("CANARY02"));
     assert!(mismatched.contains("No verified description"));
     assert_eq!(
@@ -634,7 +636,8 @@ fn categorize_list_uses_card_merchant_without_changing_transaction_text() {
     exports.files.push(card);
     exports.txns[index] = txn;
     let (picks, left) = moneywiz_categorize::picks(&store, &exports, &plan);
-    let out = moneywiz_categorize::render_picks(&store, &picks, &exports, &plan);
+    let out =
+        moneywiz_categorize::render_picks(&store, &picks, &exports, &plan, &Default::default());
     assert!(out.contains("CANARYMARKET"));
     assert!(!moneywiz_categorize::render(&picks, &left, None).contains("CANARYMARKET"));
     let _ = std::fs::remove_dir_all(home);
@@ -664,7 +667,13 @@ fn paypal_candidate_is_private_unique_and_currency_checked() {
     exports.files[b.file].format = "paypal-activity-csv".into();
     exports.txns = vec![b.clone()];
     let show = |inbox: &inbox::Inbox| {
-        moneywiz_categorize::render_picks(&store, std::slice::from_ref(&pick), inbox, &plan)
+        moneywiz_categorize::render_picks(
+            &store,
+            std::slice::from_ref(&pick),
+            inbox,
+            &plan,
+            &Default::default(),
+        )
     };
     assert!(show(&exports).contains("Possible PayPal match: CANARYSELLER"));
     let mut duplicate = store.clone();
@@ -677,6 +686,7 @@ fn paypal_candidate_is_private_unique_and_currency_checked() {
             std::slice::from_ref(&pick),
             &exports,
             &plan,
+            &Default::default()
         )
         .contains("CANARYSELLER")
     );
@@ -684,5 +694,33 @@ fn paypal_candidate_is_private_unique_and_currency_checked() {
     assert!(!show(&exports).contains("CANARYSELLER"));
     exports.txns = vec![b.clone(), b];
     assert!(!show(&exports).contains("CANARYSELLER"));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn billed_services_preserve_prior_categories_in_private_review() {
+    let (home, mut store, mut exports, mut plan) = setup("services");
+    let mut earlier = exports.txns[0].clone();
+    earlier.text = "CANARYSHOP.COM/BILL".into();
+    earlier.cents = store.txns.iter().find(|t| t.pk == 101).unwrap().cents;
+    earlier.date = store.txns.iter().find(|t| t.pk == 101).unwrap().date;
+    plan.accounts[0].pairs.push((101, exports.txns.len()));
+    exports.txns.push(earlier);
+    for t in &mut store.txns {
+        if [100, 102, 200].contains(&t.pk) {
+            t.text = "CANARYSHOP.COM/BILL".into();
+            t.gid = t.pk.to_string();
+        }
+    }
+    let (picks, _) = moneywiz_categorize::picks(&store, &exports, &plan);
+    let out =
+        moneywiz_categorize::render_picks(&store, &picks, &exports, &plan, &Default::default());
+    assert!(out.contains("Food > Dining (1), Food > Groceries (2)"));
+    let record = [("102".into(), vec!["Food".into(), "Dining".into()])]
+        .into_iter()
+        .collect();
+    let revised = moneywiz_categorize::render_picks(&store, &picks, &exports, &plan, &record);
+    assert!(!revised.contains("Food > Dining (1)"));
+    assert!(revised.contains("Food > Groceries (2)"));
     let _ = std::fs::remove_dir_all(home);
 }

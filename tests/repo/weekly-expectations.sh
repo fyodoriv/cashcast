@@ -134,3 +134,7 @@ for entry in "$cmd" "$skill"; do
   has "$entry" 'processor' 'distinguish intermediary from seller'
 done
 has "$skill" 'generic payment' 'no blind category prompts'
+for entry in "$cmd" "$skill"; do
+  has "$entry" 'multiple services' 'preserve separate subscription categories'
+  has "$entry" 'purchase history' 'verify the service before asking'
+done
