@@ -8,7 +8,7 @@ const b64 = PDF.toString("base64");
 const reveal = (id: string) => `document.getElementById('${id}').hidden=false`;
 const TRUSTED = `document.querySelectorAll("a[data-trusted]").forEach((a) => a.addEventListener("click", (e) => { if (!e.isTrusted) e.preventDefault(); }));`;
 
-export function cibc(): Files {
+export function cibc(downloadDelayMs = 0): Files {
   const h = "www.cibconline.cibc.com";
   return {
     [`${h}/index.html`]: html(
@@ -23,8 +23,9 @@ export function cibc(): Files {
       ${field("From", `<input>`, "from")}${field("To", `<input>`, "to")}
       ${field("Format", `<select><option>CSV</option><option>Quicken (QFX)</option></select>`, "fmt")}
       <button type="button" id="dl">Download</button>`,
-      `document.getElementById("dl").onclick = () => {
+      `document.getElementById("dl").onclick = async () => {
         if (document.getElementById("fmt").value !== "Quicken (QFX)" || !document.getElementById("from").value) return;
+        if (${downloadDelayMs}) await new Promise(resolve => setTimeout(resolve, ${downloadDelayMs}));
         location.href = "/export-" + document.getElementById("acct").value + ".qfx";
       };`,
     ),
