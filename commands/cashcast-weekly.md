@@ -49,6 +49,11 @@ The owner expects exactly these 7 results, in this order:
    every open item in `bin/cashcast tasks` through Sunday, including non-money
    tasks. Show card payments alongside their funding. Put evidence below. Never append rounds or corrections (owner rule, 2026-11-30).
 
+**Visible without expanding** · After the checklist show the forecast,
+category repairs, charge review, investment holds and open decisions.
+Apply weekly skill step 4e. Collapse only proof and technical details.
+Verify the main page still answers what to do and why with all details closed.
+
 Every question and every hand step explains itself (owner rule, 2026-11-22): say what the thing is
 in plain words (for example "a MoneyWiz category is the label on a row, such as Housing > Rent,
 that its reports group by"), why it needs the owner, each choice and what it changes, and where to

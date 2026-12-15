@@ -33,3 +33,8 @@ identify today's action for every card, its funding and every remaining
 task through Sunday? Fail if an unverified bill becomes zero, a transfer
 scenario overrides a hold, an autopay is counted twice, or a target becomes
 an issuer deadline. Require a dated next check for each blocked action.
+
+Read the private page with all disclosures closed. Require the forecast
+low and its consequence, category repairs with review status, material
+charges, funding holds and every open decision. Only supporting evidence
+and technical detail may require expansion.

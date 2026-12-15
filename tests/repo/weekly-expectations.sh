@@ -108,3 +108,11 @@ done
 if grep -Fq 'pay cards in full, keep' <<< "$cmd"; then fail "blanket payoff instruction"; fi
 echo "ok weekly entry paths share the payment and calendar checks"
 has "$bank" "existing authorized session" "missing statement fields after download"
+for entry in "$cmd" "$skill"; do
+  for phrase in "Visible without expanding" "forecast" "category repairs" "open decisions" "proof and technical details"; do
+    has "$entry" "$phrase" "weekly visible decisions"
+  done
+done
+for evidence in "moneywiz categorize --dry-run" "moneywiz edit --dry-run" "bin/cashcast spending" "bin/cashcast charges" "bin/cashcast cards bills"; do
+  has "$skill" "$evidence" "weekly evidence"
+done

@@ -276,6 +276,26 @@ While each site is open in step 1, collect statement and payment evidence
 4d. Verdict: can this weekly replace typing into MoneyWiz, except cash? Yes
    only when `moneywiz coverage` reads 100 % and 0 bank rows missing, and
    `diagnose` reads "Last day off: none" (or each exception has a cause).
+4e. Investigate before writing. Use aggregate output only.
+   - Compare forecast with `bin/cashcast spending`, status, backtest and
+     the previous verified forecast if available. Show the next three
+     month ends and the low point against the floor. Explain the largest
+     change, one downside scenario, the decision and when to revisit it.
+     Separate account minimums from total cash. Flag conflicting sources.
+   - Compare `bin/cashcast moneywiz categorize --dry-run` with
+     `bin/cashcast moneywiz edit --dry-run`. Separate payee history from
+     guesses. Rank categories by review need. For each blocker identify
+     the safe correction, who can do it and the verification still needed.
+     A suggestion is not a saved change. Never replace pending edits.
+   - Check `bin/cashcast charges`, `bin/cashcast cards bills` and dated,
+     overdue and undated tasks. Match overlapping alerts before counting
+     savings. A repeated label alone does not prove duplicate billing.
+   - **Visible without expanding** · Show forecast, category repairs,
+     charge review, rewards, investment holds, sync gaps and open decisions
+     in the main page after the dated checklist. Give each a consequence
+     and next action or state why no action is needed. Collapse only
+     proof and technical details. Read the finished page with all details
+     closed. If any action, blocker or deadline disappears, move it out.
 5. Use short bullet lists and emoji headings. Lead with decisions and dates.
    Results page first: one self-contained HTML file in
    `~/.local/state/cashcast/reports/sunday-YYYY-MM-DD.html` (private, never an
