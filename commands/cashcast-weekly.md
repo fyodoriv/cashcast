@@ -27,8 +27,9 @@ The owner expects exactly these 7 results, in this order:
    or each exception is named with its cause. Verify with the banks before you finish: each
    account's balance in the dry run must equal its live site balance read today; a difference
    means an old download, so download again and sync.
-3. **The fewest transfers, with easy-to-type amounts**, between all accounts
-   (`bin/cashcast transfers --balance …`): pay cards in full, keep each bank at its keep amount.
+3. **The fewest transfers, with easy-to-type amounts** between accounts.
+   Use `bin/cashcast transfers --balance …` as a scenario. Follow
+   `skills/bank-balances/SKILL.md` sections 2–4 for bills, targets and funding.
    Use only the live site balances read today, never a download's balance.
 4. **Charges on the wrong card**: `bin/cashcast cards missed` (totals per card and category, never one
    charge), plus the 30-day view (`--since`), so the owner learns which card to use.
@@ -43,7 +44,10 @@ The owner expects exactly these 7 results, in this order:
 7. **One results page** that covers 1 to 6 in full: a self-contained HTML file in
    `~/.local/state/cashcast/reports/` (private, never published), sent to the owner. Then ask which
    next actions to take. On every later update, rewrite the page from the top: current state only,
-   each fact once, in the order above. Never append rounds or corrections (owner rule, 2026-11-30).
+   each fact once. The seven results above are work order. Lead the page
+   and chat with **Today** and **Rest of this week** in local dates. Reconcile
+   every open item in `bin/cashcast tasks` through Sunday, including non-money
+   tasks. Show card payments alongside their funding. Put evidence below. Never append rounds or corrections (owner rule, 2026-11-30).
 
 Every question and every hand step explains itself (owner rule, 2026-11-22): say what the thing is
 in plain words (for example "a MoneyWiz category is the label on a row, such as Housing > Rent,

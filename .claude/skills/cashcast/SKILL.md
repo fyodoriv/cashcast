@@ -65,6 +65,11 @@ consent grant and the money moves stay with the owner.
    names for the agent. List these separately as inactive, preserve their
    history and skip live checks for them. Still check other accounts at
    the same provider. Keep accounts with no recent activity in scope.
+While each site is open in step 1, collect statement and payment evidence
+   using `skills/bank-balances/SKILL.md` section 2. After the last refresh,
+   reconcile `bin/cashcast tasks` with the transfer scenario using sections 3–4.
+   Apply this on partial runs and follow-up questions too.
+
 0b. Check consent and login prerequisites below first. During an attended
    weekly session, open all pending sign-ins together. Build the list from
    `bin/cashcast fetch plan --all`. Skip API-only services, completed checks
@@ -241,7 +246,7 @@ consent grant and the money moves stay with the owner.
    gaps since …: none". Leave out only accounts in `[moneywiz.out_of_scope]`. A file downloaded in the last week counts as current
    even when its newest row is older (no activity since). A pinned forecast
    `start_month` or `[window] last_month`: remove it from cashcast.toml. Report what is left and why.
-   Then relay, answer first: a floor dip; MoneyWiz held accounts and why; steps
+   Below the actions, summarize a floor dip; MoneyWiz held accounts and why; steps
    that stopped (each says why); each overlap with the task to remove from
    the profile (a question on the results page; edit `profile.toml` after the
    owner's yes). Closing a data gap (download, sync, edit) is part of the
@@ -277,7 +282,11 @@ consent grant and the money moves stay with the owner.
    Artifact) covering the 7 results of `commands/cashcast-weekly.md`: data per
    bank, MoneyWiz state, the fewest moves with dates (cashcast never moves
    money), card lesson, forecast with suggestions and pivots, and the verdict.
-   Send it with SendUserFile, then ask which next actions to take.
+   Lead the private page and chat with **Today** and **Rest of this week**.
+   Use the local date of the last update. Keep the task dates, decision and
+   next check visible without expanding diagnostics. Check coverage against
+   the final task list and each active card before sharing the local link.
+   Keep the page private. Ask only about unresolved owner decisions.
    On every update, rewrite the whole page from the top (owner rule,
    2026-11-30): current state only, each fact once, in the fixed order
    (answers and asks, moves, sync, prices, cards, forecast, open items).

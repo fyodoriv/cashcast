@@ -141,6 +141,8 @@ Use weekly step 0b for one Playwright batch. Concurrent CLI runs would race on t
 
 ## Gotchas
 
+For weekly reports, apply `skills/bank-balances/SKILL.md` while signed in. The transfer scenario can exceed a dated paydown or duplicate autopay. Check each decision against the task list before sharing.
+
 | Date | Symptom | Fix |
 |---|---|---|
 | 2026-12-14 | Cleared-dialog test stopped on the first download in CI | Keep the simulated passkey longer than the shared step timeout. A one-second override also cuts off valid downloads. |

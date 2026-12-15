@@ -94,3 +94,17 @@ grep -qF '/cashcast-monthly' engine/src/tasks/weekly.rs \
 has "$skill" '`commands/cashcast-monthly.md`' "skill Weekly session"
 grep -qF '/cashcast-monthly' commands/cashcast.md || fail "commands/cashcast.md does not route the month-end session"
 echo "ok the last Sunday of the month points at /cashcast-monthly, the full-month sync"
+
+for entry in "$cmd" "$skill"; do
+  has "$entry" 'skills/bank-balances/SKILL.md' "weekly payment decisions"
+  has "$entry" 'Today' "weekly first screen"
+  has "$entry" 'Rest of this week' "weekly first screen"
+  has "$entry" 'bin/cashcast tasks' "weekly task coverage"
+done
+bank="$(cat skills/bank-balances/SKILL.md)"
+for phrase in 'remaining statement balance' 'scheduled payments' 'unknown' 'target date' 'running balance' 'uncovered' 'Rest of this week' 'next week' 'daily limit' 'bin/cashcast tasks'; do
+  has "$bank" "$phrase" "weekly bank decisions"
+done
+if grep -Fq 'pay cards in full, keep' <<< "$cmd"; then fail "blanket payoff instruction"; fi
+echo "ok weekly entry paths share the payment and calendar checks"
+has "$bank" "existing authorized session" "missing statement fields after download"
