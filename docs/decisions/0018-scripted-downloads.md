@@ -147,3 +147,11 @@ must stop the service before importing any of its new files.
 - Success. Three of three runs save both files after the dialog clears. No production timeout changes.
 - Pivot. If any repeat stops, inspect the download listener before changing test timing again.
 - Anchor. The login dialog case in site-hazards.test.ts and the shared defaults in helpers.ts.
+
+### Attended weekly sign-ins · 2026-12-14
+
+- Hypothesis. One Chrome launch for the pending providers lets the owner sign in without waiting for each export.
+- Measurement. Run `node --test fetchers/test/open-signins.test.ts` with a fake launcher and `bash tests/repo/weekly-expectations.sh`.
+- Success. One launch per nonempty valid batch, one tab per distinct provider, zero launches for empty or invalid input. A single retry opens only its own tab.
+- Pivot. Any extra tab, unlisted URL or serialized sign-in prompt fails the change.
+- Anchor. The weekly attended workflow and the service registry in `fetchers/src/sites/index.ts`.
