@@ -138,3 +138,6 @@ for entry in "$cmd" "$skill"; do
   has "$entry" 'multiple services' 'preserve separate subscription categories'
   has "$entry" 'purchase history' 'verify the service before asking'
 done
+for phrase in 'CASHCAST_MONEYWIZ_EDITS' 'reciprocal transfer' 'automatic suggestions' 'every reviewed row'; do
+  has "$skill" "$phrase" 'verified category batch'
+done
