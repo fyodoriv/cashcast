@@ -22,6 +22,16 @@ check every active account against its live source, even with recent files.
 
 ## 1b. Attended weekly sign-ins
 
+Prefer Playwright for pending, enabled providers with `actions:site-fetch`.
+Use a single command such as `bin/cashcast fetch run td,cibc --headed`.
+Replace the example with the active pending IDs. Skip completed, already open,
+inactive and API-only services. Add `--monthly` when due. Never launch on a
+dry run or unattended schedule. Send one sign-in prompt for the visible
+windows. The owner enters credentials and codes directly. Watch progress
+as each result arrives. Check files, refused balances and coverage. Retry
+only failed providers. Never start a second fetch while one is running.
+Use regular Chrome only for an approved fallback or an explicit preference.
+
 With the owner's regular Chrome approval and `agent:browser-read` consent,
 follow weekly step 0b. On Mac use `node fetchers/src/open-signins.ts --regular-chrome ID ...`
 once for all pending browser providers without an open tab. Verify visibility

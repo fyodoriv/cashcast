@@ -19,7 +19,7 @@ The Sunday session ("weekly", "do the weekly", `/cashcast-weekly`, `/cashcast we
 follow `commands/cashcast-weekly.md` (the 7 results the owner expects) and the
 "Weekly session" section of `.claude/skills/cashcast/SKILL.md` from step 0 without asking: fresh exports from every
 bank, today's balances, `bin/cashcast weekly --balance …` once, MoneyWiz checked on disk, agent checks, and end with
-this week's moves.
+this week's moves. For attended refreshes, use weekly step 0b to open all eligible Playwright windows together.
 
 The month-end session ("monthly", "full month sync", `/cashcast-monthly`, the "Monthly cashcast session (full
 month)" reminder, or the scheduled run on the last Sunday of a month): follow `commands/cashcast-monthly.md`. It

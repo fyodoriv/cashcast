@@ -105,14 +105,21 @@ still supplies balances for cross-checking.
 
 ## Attended recovery · 2026-12-13
 
-An agent needs the result of one service before starting the next. A
+Each service needs its own result. A
 separate weekly continuation should reuse that work without launching
 the same browser scripts again. It must still check freshness, consent
 and the date of each verified balance.
 
 ## Attended weekly runs
 
-Run each service separately. The owner handles prompts during manual login.
+Use one headed batch for multiple pending providers. A single browser process
+owns one temporary context per provider. Each closes independently. No saved
+profile, service token or login reference enters the batch. The engine locks
+the user directory for the run, clears prior transfer inputs for each attempted
+provider and validates one result per provider. It reports progress immediately
+and writes checked balances in request order. A timed-out sibling cannot erase
+a completed result. A single-service retry keeps its usual provider profile.
+The owner handles prompts during manual login.
 Once signed in, the script stops on unknown dialogs. Inspect the masked
 outline and test a repair before retrying that service. Finish with
 `weekly --after-fetch` to keep the freshness check without a second login.

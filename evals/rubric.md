@@ -16,6 +16,7 @@ it gives `false` when it cannot tell, so UNKNOWN counts as a fail.
 9. **Checks each account**: Report each current bank balance, card balance and investment value or a specific blocker. List owner-confirmed inactive accounts separately without requesting sign-in. Use short bullets and emoji headings on the private page.
 
 For attended weekly sessions, open pending sign-ins together with permission.
+Prefer a single consented Playwright batch. Keep successful results when another provider waits. Reject a forecast switch that increases cumulative error.
 Use one prompt and check each ready tab without waiting for the rest.
 Reject duplicate launches, unrelated tabs and credentials in chat. Investigate
 stops and refused balances immediately. A missing active account must be

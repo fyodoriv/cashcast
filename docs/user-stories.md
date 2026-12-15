@@ -449,7 +449,7 @@ After separate site checks, `weekly --after-fetch` skips scripted logins, keeps 
 
 ## US-40: Download bank exports with no AI model on the bank pages
 
-The download tests cover grouped account selection and the two-step CSV dialog.
+The attended batch tests cover isolated sign-ins, partial completion, stale retries and simultaneous runs. The download tests cover grouped account selection and the two-step CSV dialog.
 
 
 - **As** someone whose agent runs the Sunday weekly, **I want** a script on my Mac to sign in to each bank, card and broker site I turn on, download the exports into my inbox and read the balances, while the agent sees only fixed words and counts, **so that** no AI model reads my bank pages and the transfer plan uses balances that match their own download.

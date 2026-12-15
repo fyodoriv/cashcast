@@ -1,12 +1,12 @@
 // The one adapter every site script runs through (docs/scripted-downloads-plan.md).
 //
-// It starts Chrome with a saved profile for one service, signs in (a saved
+// It uses an isolated browser context for one service, signs in (a saved
 // session, a 1Password reference, or the person in the window), runs the
 // site's named steps, and checks every file before it reaches the inbox.
 // What it prints is one JSON status line with counts and fixed words only:
 // never an amount, a payee, an account number, page text or a screenshot.
 //
-// Lifecycle: one Session per service run (module scope of `runSite`); it
+// Lifecycle: one Session per service run (one `runContext` call); it
 // owns the browser context, a staging folder that is deleted at the end, and
 // the balances list, which is written only when the whole run succeeds.
 
@@ -66,6 +66,8 @@ export interface Options {
   /** Chrome to run; default: the installed Google Chrome. */
   chrome?: string;
 }
+
+type SessionOptions = Omit<Options, "profile"> & { onWait?: () => void };
 
 export interface Popup {
   /** The pop-up, when it shows. */
@@ -185,7 +187,7 @@ function opRead(ref: string): Promise<string> {
   });
 }
 
-function say(service: string, text: string, notify: boolean) {
+export function say(service: string, text: string, notify: boolean) {
   process.stderr.write(`cashcast-fetch: ${service}: ${text}\n`);
   if (notify && process.platform === "darwin") {
     execFile(
@@ -260,7 +262,7 @@ const BLOB_HOOK = `(() => {
 export class Session {
   page: Page;
   ctx: BrowserContext;
-  opts: Options;
+  opts: SessionOptions;
   site: Site;
   current = "start";
   files: { name: string; kind: FileKind; staged: string }[] = [];
@@ -268,7 +270,7 @@ export class Session {
   stage: string;
   unknownPopup = false;
 
-  constructor(site: Site, opts: Options, ctx: BrowserContext, page: Page, stage: string) {
+  constructor(site: Site, opts: SessionOptions, ctx: BrowserContext, page: Page, stage: string) {
     this.site = site;
     this.opts = opts;
     this.ctx = ctx;
@@ -531,7 +533,8 @@ async function signIn(s: Session) {
   const fast = await site.signedIn(page).first().isVisible().catch(() => false);
   if (fast) return;
   if (!opts.headed) throw new Stop("session", "sign in", "waiting");
-  say(site.id, `finish signing in to ${site.id} in its window (passkey or code). Waiting up to ${Math.round(opts.waitMs / 60000)} minutes.`, !opts.fixtures);
+  if (opts.onWait) opts.onWait();
+  else say(site.id, `finish signing in to ${site.id} in its window (passkey or code). Waiting up to ${Math.round(opts.waitMs / 60000)} minutes.`, !opts.fixtures);
   try {
     await site.signedIn(page).first().waitFor({ state: "visible", timeout: opts.waitMs });
   } catch {
@@ -560,15 +563,11 @@ async function allowDownloads(profile: string) {
 
 /** Runs one site; never throws. The engine reads the returned line. */
 export async function runSite(site: Site, opts: Options): Promise<Result> {
-  const result: Result = { service: site.id, status: "ok", step: "start", files: [], balances: 0 };
-  let ctx: BrowserContext | undefined;
-  let stage: string | undefined;
-  try {
+  return runContext(site, opts, async () => {
     await mkdir(opts.profile, { recursive: true, mode: 0o700 });
     await chmod(opts.profile, 0o700);
     await allowDownloads(opts.profile);
-    stage = await mkdtemp(join(tmpdir(), "cashcast-fetch-"));
-    ctx = await chromium.launchPersistentContext(opts.profile, {
+    return chromium.launchPersistentContext(opts.profile, {
       channel: opts.chrome ? undefined : "chrome",
       executablePath: opts.chrome,
       headless: opts.headless ?? !opts.headed,
@@ -577,6 +576,17 @@ export async function runSite(site: Site, opts: Options): Promise<Result> {
       args: ["--use-mock-keychain", "--password-store=basic"],
       timeout: 60_000,
     });
+  });
+}
+
+/** The service owns its context and staging directory until this call ends. */
+export async function runContext(site: Site, opts: SessionOptions, open: () => Promise<BrowserContext>): Promise<Result> {
+  const result: Result = { service: site.id, status: "ok", step: "start", files: [], balances: 0 };
+  let ctx: BrowserContext | undefined;
+  let stage: string | undefined;
+  try {
+    stage = await mkdtemp(join(tmpdir(), "cashcast-fetch-"));
+    ctx = await open();
     if (opts.fixtures) await routeFixtures(ctx, opts.fixtures);
     await ctx.addInitScript(BLOB_HOOK);
     const page = ctx.pages()[0] ?? (await ctx.newPage());

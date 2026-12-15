@@ -135,6 +135,10 @@ Run from the repo root.
     clearly work better, offer once to report it (`CONTRIBUTING.md`, "Report
     problems and ideas"; the `report-upstream` skill). Post only after a yes.
 
+## Attended refreshes
+
+Use weekly step 0b for one Playwright batch. Concurrent CLI runs would race on the same balance store. Check the result for each provider before retrying it.
+
 ## Gotchas
 
 | Date | Symptom | Fix |

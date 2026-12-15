@@ -38,6 +38,7 @@ has "$skill" 'before asking for another sign-in' "skill Weekly session"
 has "$skill" 'every bank, card and investment account' "skill Weekly session"
 has "$skill" 'inactive_accounts' "skill Weekly session"
 for flow in "$skill" "$cmd" "$(cat skills/fetch-exports/SKILL.md)"; do
+  has "$flow" "fetch run td,cibc --headed" "Playwright first"
   has "$flow" "open-signins.ts --regular-chrome" "attended weekly"
   has "$flow" "one sign-in prompt" "attended weekly"
 done
