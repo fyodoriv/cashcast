@@ -72,7 +72,7 @@ Options:
   browser steps remain only for a service that is off or stopped.
 - Site changes cost upkeep: a `drift` stop names the step, and
   `fetch shape` shows what changed. Tests use synthetic pages built from the
-  playbooks (`fetchers/test/site-fixtures.ts`, e2e US-40).
+  playbooks (`fetchers/test/sites/<id>/fixture.ts`, e2e US-40).
   `fetchers/test/site-hazards.test.ts` renames every link and button and
   signs every site out: each run must stop and save nothing.
 - The synthetic pages copy the playbooks, not the real sites. Expect the
@@ -105,14 +105,21 @@ still supplies balances for cross-checking.
 
 ## Attended recovery · 2026-12-13
 
-An agent needs the result of one service before starting the next. A
+Each service needs its own result. A
 separate weekly continuation should reuse that work without launching
 the same browser scripts again. It must still check freshness, consent
 and the date of each verified balance.
 
 ## Attended weekly runs
 
-Run each service separately. The owner handles prompts during manual login.
+Use one headed batch for multiple pending providers. A single browser process
+owns one temporary context per provider. Each closes independently. No saved
+profile, service token or login reference enters the batch. The engine locks
+the user directory for the run, clears prior transfer inputs for each attempted
+provider and validates one result per provider. It reports progress immediately
+and writes checked balances in request order. A timed-out sibling cannot erase
+a completed result. A single-service retry keeps its usual provider profile.
+The owner handles prompts during manual login.
 Once signed in, the script stops on unknown dialogs. Inspect the masked
 outline and test a repair before retrying that service. Finish with
 `weekly --after-fetch` to keep the freshness check without a second login.
@@ -155,3 +162,11 @@ must stop the service before importing any of its new files.
 - Success. One launch per nonempty valid batch, one tab per distinct provider, zero launches for empty or invalid input. A single retry opens only its own tab.
 - Pivot. Any extra tab, unlisted URL or serialized sign-in prompt fails the change.
 - Anchor. The weekly attended workflow and the service registry in `fetchers/src/sites/index.ts`.
+
+### Per-bank checks and CIBC form readiness · 2026-12-14
+
+- Hypothesis. A test folder per bank and a registry check will make a missing fixture or untested adapter fail before a browser starts. CIBC currently chooses a form from a single visibility check. Waiting for either supported form should let late controls load on each account.
+- Measurement. Run `node --test fetchers/test/registry.test.ts` and `heavy-run node --test --test-name-pattern 'cibc:' fetchers/test/sites.test.ts` using synthetic pages.
+- Success. All eight scripts match their connector, playbook, test folder and start page. Each CIBC layout saves both exports, even if each account change delays the controls. Zero balances inferred from grouped accounts.
+- Pivot. Any missing bank, partial export, wrong format or guessed balance fails this approach. Keep the current time limits and inspect the selected account and form before retrying.
+- Anchor. The CIBC playbook requires a separate Quicken export per account. US-40 requires canary and drift checks on every scripted site.

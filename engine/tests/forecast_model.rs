@@ -582,17 +582,19 @@ fn month_end_ranges_use_backtest_percentiles_then_widen() {
 #[test]
 fn by_method_scores_every_method_on_the_same_history() {
     let h = long_history(30);
-    let all = backtest::by_method(&inputs(), &h);
+    let now = backtest::backtest(&inputs(), &h).unwrap();
+    let all = backtest::method_scores(&inputs(), &h, &now);
     assert_eq!(
-        all.iter().map(|(m, _)| *m).collect::<Vec<_>>(),
+        all.iter().map(|s| s.method).collect::<Vec<_>>(),
         cashcast_engine::forecast::model::METHODS.to_vec()
     );
-    let now = backtest::backtest(&inputs(), &h).unwrap();
+    let end: Vec<_> = now.iter().filter(|m| m.line == "month_end").collect();
     let net: Vec<_> = now.iter().filter(|m| m.line == "net_cash_flow").collect();
     let current = inputs().method;
-    let row = all.iter().find(|(m, _)| *m == current).unwrap();
-    assert_eq!(row.1, backtest::score(&net).wape);
-    assert!(all.iter().all(|(_, w)| w.is_some()));
+    let row = all.iter().find(|s| s.method == current).unwrap();
+    assert_eq!(row.net, backtest::score(&net).wape);
+    assert_eq!(row.month_end, backtest::score(&end).wape);
+    assert!(all.iter().all(|s| s.net.is_some() && s.month_end.is_some()));
 }
 
 #[test]
@@ -639,4 +641,32 @@ fn history_that_ends_before_last_month_still_gives_twelve_months() {
     let rows = run(&i, &h).unwrap();
     let sept = rows.iter().find(|r| r.month == d(2027, 9, 1)).unwrap();
     assert_eq!(spend(sept, "Food"), n(120), "September 2025 is in the lookup");
+}
+
+#[test]
+fn method_check_requires_a_visible_gain_and_no_cumulative_regression() {
+    use backtest::{MethodScore, better_method};
+    let point = |name, monthly, cumulative| MethodScore {
+        method: name,
+        net: Some(Decimal::new(monthly, 4)),
+        month_end: Some(Decimal::new(cumulative, 4)),
+    };
+    let current = point("current", 4300, 3500);
+    let worse = point("drift", 2500, 3501);
+    let tie = point("display tie", 4299, 3100);
+    let unknown = MethodScore {
+        month_end: None,
+        ..point("missing", 2200, 0)
+    };
+    assert_eq!(
+        better_method(&[current, worse, tie, unknown], "current"),
+        None
+    );
+    let better = point("better", 3600, 3500);
+    assert_eq!(
+        better_method(&[current, worse, better, tie], "current"),
+        Some("better")
+    );
+    assert_eq!(better_method(&[unknown, better], "missing"), None);
+    assert_eq!(better_method(&[current, better], "absent"), None);
 }

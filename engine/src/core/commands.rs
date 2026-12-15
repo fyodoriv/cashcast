@@ -469,7 +469,7 @@ fn command_args(name: &str) -> Vec<Arg> {
             Arg::positional("action").choices(&["plan", "collect", "run", "shape"]),
             Arg::positional("service")
                 .maybe()
-                .help("run: one service (default: every service fetch.scripts turns on); shape: the service"),
+                .help("run: one service or a comma-separated list with --headed (default: all enabled); shape: the service"),
             Arg::switch("--all")
                 .help("plan: every service with an export, not only those in the inbox"),
             Arg::option("--minutes")

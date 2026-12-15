@@ -1191,7 +1191,7 @@
      "choices": null,
      "default": null,
      "flag": null,
-     "help": "run: one service (default: every service fetch.scripts turns on); shape: the service",
+     "help": "run: one service or a comma-separated list with --headed (default: all enabled); shape: the service",
      "kind": "text",
      "name": "service",
      "required": false

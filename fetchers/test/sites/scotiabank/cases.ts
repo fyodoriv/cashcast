@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { SITES } from "../../../src/sites/index.ts";
+import { balances, ls, run, TODAY as D } from "../../helpers.ts";
+import { scotiabank } from "./fixture.ts";
+
+test("scotiabank: real clicks open each account and download its QFX", async () => {
+  const r = await run(SITES.scotiabank, scotiabank());
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`scotiabank-account-1-${D}.qfx`, `scotiabank-account-2-${D}.qfx`]);
+  assert.deepEqual(await balances(r.balances), [
+    { key: "3456", kind: "bank", amount: 1000 },
+    { key: "1122", kind: "bank", amount: 1000 },
+    { key: "6789", kind: "card", amount: -2000 },
+  ]);
+});
+
+test("scotiabank: monthly adds statements and the Smart Investor blob PDF", async () => {
+  const r = await run(SITES.scotiabank, scotiabank(), { monthly: true });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [
+    `scotiabank-account-1-${D}.qfx`,
+    `scotiabank-account-2-${D}.qfx`,
+    `scotiabank-smart-investor-1-${D}.pdf`,
+    `scotiabank-statement-1-2026-11-15-${D}.pdf`,
+    `scotiabank-statement-2-2026-11-15-${D}.pdf`,
+  ]);
+});

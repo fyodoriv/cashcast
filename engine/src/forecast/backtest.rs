@@ -292,19 +292,55 @@ pub fn score(misses: &[&Miss]) -> Score {
     }
 }
 
-/// Net cash flow WAPE for each forecast method on the same history, so the
-/// owner can pick the method that misses least (`forecast.method`).
-pub fn by_method(inputs: &Inputs, hist: &History) -> Vec<(&'static str, Option<Decimal>)> {
-    crate::forecast::model::METHODS
+#[derive(Clone, Copy)]
+pub struct MethodScore {
+    pub method: &'static str,
+    pub net: Option<Decimal>,
+    pub month_end: Option<Decimal>,
+}
+
+/// All methods use the same origins. The caller already scored the active method.
+pub fn method_scores(inputs: &Inputs, hist: &History, current: &[Miss]) -> Vec<MethodScore> {
+    super::model::METHODS
         .iter()
-        .map(|&m| {
-            let mut i = inputs.clone();
-            i.method = m.to_string();
-            let misses = backtest(&i, hist).unwrap_or_default();
-            let net: Vec<&Miss> = misses.iter().filter(|x| x.line == "net_cash_flow").collect();
-            (m, score(&net).wape)
+        .map(|&method| {
+            let alternative;
+            let misses = if method == inputs.method {
+                current
+            } else {
+                let mut trial = inputs.clone();
+                trial.method = method.into();
+                alternative = backtest(&trial, hist).unwrap_or_default();
+                &alternative
+            };
+            let wape = |line: &str| {
+                score(&misses.iter().filter(|m| m.line == line).collect::<Vec<_>>()).wape
+            };
+            MethodScore {
+                method,
+                net: wape("net_cash_flow"),
+                month_end: wape("month_end"),
+            }
         })
         .collect()
+}
+
+pub fn percent(value: Decimal) -> Decimal {
+    (value * Decimal::from(100)).round_dp_with_strategy(1, RoundingStrategy::MidpointNearestEven)
+}
+
+/// Require a visible monthly gain and guard cumulative error at full precision.
+pub fn better_method(scores: &[MethodScore], current: &str) -> Option<&'static str> {
+    let now = scores.iter().find(|s| s.method == current)?;
+    let (monthly, cumulative) = (percent(now.net?), now.month_end?);
+    scores
+        .iter()
+        .filter_map(|s| {
+            let (net, end) = (s.net?, s.month_end?);
+            (percent(net) < monthly && end <= cumulative).then_some((net, end, s.method))
+        })
+        .min()
+        .map(|(_, _, method)| method)
 }
 
 /// Net cash flow WAPE if one line (or one spending category, "cat:<name>")

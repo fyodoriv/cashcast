@@ -213,6 +213,7 @@ Full detail: [docs/privacy.md](docs/privacy.md).
 | `bin/cashcast action SERVICE ACTION` | Plans a browser/API action by its risk |
 | `bin/cashcast api balances SERVICE` / `api download SERVICE` | Read-only API calls with your token |
 | `bin/cashcast api record SERVICE --set NAME=AMOUNT,…` | Save balances read in the browser, for services with no API (Wealthsimple, Casa, Sun Life) |
+| `bin/cashcast fetch run td,cibc --headed` | Sign in to several enabled banks at once. Replace the example with a comma-separated list. Omit the list to run all enabled scripts. Two or more providers share one temporary Chrome browser with isolated windows. Sign in directly within ten minutes. Each script starts downloading as soon as its login succeeds. The batch receives no password references. Watch progress, check refusals, then retry only the missing services. A retry clears that service’s previous transfer inputs. |
 | `bin/cashcast fetch run [SERVICE] [--headed] [--monthly]` / `fetch shape SERVICE` | Download exports and read balances with a script, so no AI model sees the bank pages (decision 0018). With `--headed`, each step reports its start and any stop on stderr before masked diagnostics run. Each bank is opt-in: `config set fetch.scripts all` (or a list such as `cibc,td`), and consent `actions:site-fetch`. In `cashcast.toml`, `[fetch.<service>]` holds `username` and `password` as `op://` 1Password references into a vault that a read-only service account can see (its token `CASHCAST_FETCH_OP_TOKEN` in `private/.env`; without it the script uses no 1Password and you sign in with `--headed`), and `[fetch.<service>.accounts]` maps an account's last 4 digits to a profile id. A balance is kept only when it equals the same run's download; `transfers` and `weekly` then use it with no `--balance`. `--headed` shows the window for a passkey or code; `--monthly` adds statements. A stop names the step; `fetch shape` prints a masked outline of the page to fix the script. Needs `scripts/setup.sh` (installs `fetchers/`) and Google Chrome |
 | `bin/cashcast fetch plan [--all]` / `fetch collect [--minutes N]` | Which exports are stale (newest row and newest download both older than `fetch.stale_days`, or `fetch.crypto_stale_days` for a crypto-only service) and how to get each (API, browser, or by hand); move new downloads from `~/Downloads` into the inbox unopened. Export yourself, or approve and an agent fetches them (`skills/fetch-exports`) |
 | `bin/cashcast sync sheets SHEET_ID [RANGE]` | Publish the forecast table to your Google Sheet (needs consent) |
@@ -297,9 +298,12 @@ licensed financial advice.
   `cashcast.toml` as `[forecast] method = "trailing-12 median"`. The median
   ignores one-off spike months; the average spreads them over every month.
   Before you switch, read "Net cash flow WAPE by method" in `bin/cashcast backtest`:
-  it scores all four methods on your own history, and the lowest misses least.
-  Also check the month-end line: a method can lower the monthly miss and still
-  drift further off the running balance. "Net cash flow WAPE if one line were
+  it scores all four methods over the same months. Each row shows the error for
+  monthly net cash flow and cumulative net cash flow. Lower is better.
+  "Method check" suggests a switch only when monthly error falls at the
+  displayed precision and cumulative error does not rise at full precision.
+  Ties and unavailable scores cannot justify a switch. The command leaves
+  your settings unchanged. "Net cash flow WAPE if one line were
   exact" shows where accuracy is lost: the line or category whose number falls
   most is the one to fix.
 - **Money that passes through:** in an `other` account (a wallet such as Wise),

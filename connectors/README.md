@@ -61,3 +61,26 @@ bin/cashcast doctor   # the last lines check every connector spec
 ```
 
 Scotiabank Quicken exports can omit the institution. The default file prefixes identify the provider for freshness checks. Compare each account with its own live balance before using it.
+
+## Maintain a Playwright download
+
+Each scripted service has a single ID. Start with its playbook and edit the matching files.
+
+| File | Responsibility |
+|---|---|
+| `connectors/<id>.toml` | The browser playbook and the script path under `[fetch]` |
+| `fetchers/src/sites/<id>.ts` | Start URL, sign-in markers, known dialogs, balances and downloads |
+| `fetchers/test/sites/<id>/fixture.ts` | A function named after the service that builds synthetic offline pages |
+| `fetchers/test/sites/<id>/cases.ts` | Checks for each supported layout and expected file |
+
+For a new script, add the service to `fetchers/src/sites/index.ts` and to
+`SERVICES` in `engine/src/fetch_run.rs` in the same order. Export its fixture
+from `fetchers/test/site-fixtures.ts`. The browser suite loads its cases
+automatically. The privacy and page-change tests share the fixture registry.
+
+Run these checks from the repository root. Replace `cibc` with the provider ID.
+
+```sh
+node --test fetchers/test/registry.test.ts
+heavy-run node --test fetchers/test/sites/cibc/cases.ts
+```

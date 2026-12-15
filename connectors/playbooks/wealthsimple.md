@@ -94,7 +94,7 @@ Last checked: 2026-10-18
 
 ## Scripted download (no AI on the page)
 
-`bin/cashcast fetch run wealthsimple` runs these steps as a script: `fetchers/src/sites/wealthsimple.ts`, tested on synthetic pages in `fetchers/test/site-fixtures.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape wealthsimple` prints a masked outline of the page where it stopped (decision 0018).
+`bin/cashcast fetch run wealthsimple` runs these steps as a script: `fetchers/src/sites/wealthsimple.ts`, tested on synthetic pages in `fetchers/test/sites/wealthsimple/fixture.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape wealthsimple` prints a masked outline of the page where it stopped (decision 0018).
 
 A greeting can replace the Home heading. The Activity menu together with
 Add account identifies this dashboard. When its grouped lists omit account

@@ -170,3 +170,5 @@ export function zip(entries: Record<string, string | Buffer>, deflate = true): B
 }
 
 export const XLSX = zip({ "[Content_Types].xml": "<Types/>", "xl/workbook.xml": "<workbook/>" });
+
+export const reveal = (id: string) => `document.getElementById('${id}').hidden=false`;

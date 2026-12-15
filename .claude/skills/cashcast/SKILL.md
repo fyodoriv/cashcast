@@ -69,6 +69,18 @@ consent grant and the money moves stay with the owner.
    weekly session, open all pending sign-ins together. Build the list from
    `bin/cashcast fetch plan --all`. Skip API-only services, completed checks
    and providers with no active accounts. Reuse this session's open tabs.
+   Prefer Playwright for pending, enabled providers with `actions:site-fetch`.
+   Use a single command such as `bin/cashcast fetch run td,cibc --headed`.
+   Replace the example with the active pending IDs. Skip completed, already open,
+   inactive and API-only services. Add `--monthly` when due. Never launch on a
+   dry run or unattended schedule. Send one sign-in prompt for the visible
+   windows. The owner enters credentials and codes directly. Watch progress
+   as each result arrives. Check files, refused balances and coverage. Retry
+   only failed providers. For a history-only result, check the live balance
+   separately. Use the provider API where available. When a vault has no web
+   total, ask for a phone match without requesting a screenshot or keys.
+   Never start a second fetch while one is running.
+   Use regular Chrome only for an approved fallback or an explicit preference.
    When the owner authorizes regular Chrome on Mac and `agent:browser-read`
    is granted, run `node fetchers/src/open-signins.ts --regular-chrome ID ...`
    once with the remaining provider IDs. Never launch on a dry run.
@@ -102,16 +114,16 @@ consent grant and the money moves stay with the owner.
    missed a changed page. Reproduce it with synthetic controls, fix the
    detector and test a signed-out page too. Retry the service and verify the
    download and balances. Never treat a heading alone as a verified balance.
-   Before the first real scripted run, check both prerequisites and ask the
-   owner for each missing one in one message (2026-12-07): `bin/cashcast
+   Before scripting a download, check that `bin/cashcast
    consent list` shows `actions:site-fetch` granted (the owner runs
    `bin/cashcast consent grant actions:site-fetch` in Terminal). Never run
    `op` from the agent's session: the desktop integration asks for full
    access to the whole 1Password account, and the owner refused it
-   (2026-12-07). The scripts read logins only through a service account
+   (2026-12-07). Multi-provider attended runs use temporary isolated windows and no token.
+   Only single-provider or unattended scripts can read logins through a service account
    with read-only access to one vault of bank logins: its token is
    `CASHCAST_FETCH_OP_TOKEN` in `private/.env` (the owner stores it;
-   decision 0018). With no token, prefer the authorized batch above. For isolated scripts run
+   decision 0018). With no token, prefer the attended Playwright batch. For isolated scripts run
    `bin/cashcast fetch run SERVICE --headed` and the owner signs in in each window. A rehearsal with no sign-in and no writes is
    `weekly --dry-run` plus the `--dry-run` forms in step 2b, `diagnose`,
    `coverage`, `backtest` and `cards missed`.
@@ -248,14 +260,10 @@ consent grant and the money moves stay with the owner.
    on the results page and fix it (see "Every gap is a bug" in step 6). When
    the import report's months end before last month, the history is stale:
    `import` reads the MoneyWiz database once it is newer than a MoneyWiz CSV in
-   the inbox, so a stale history is a bug, not an owner step. When "Net cash
-   flow WAPE by method" lists a lower method than "(now)", set
-   `[forecast] method` in the user's `cashcast.toml` to it, rerun
-   `bin/cashcast forecast` and `backtest`, and say on the page which method
-   you chose, both misses, and how to switch back (a reversible setting, so
-   do not ask first). Compare the month-end line too: a method that lowers
-   the monthly miss but raises the month-end miss is not better; keep the
-   current one and say why. To explain a large miss, name the top line in
+   the inbox, so a stale history is a bug, not an owner step. Read "Method check" in the backtest.
+   Keep the method on ties or if cumulative error would rise. For a better
+   candidate, show both error measures and ask before changing the setting.
+   After approval, rerun forecast and backtest. Report both results. To explain a large miss, name the top line in
    "if one line were exact" and what would make it smaller (for example
    categories for uncategorized rows).
 4c. Card lesson: `bin/cashcast cards missed` (this week) and `cards missed

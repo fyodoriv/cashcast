@@ -13,7 +13,10 @@ The owner expects exactly these 7 results, in this order:
 1. **Real data from every bank today.** Fresh downloads of all accounts, cards and investments
    (Wealthsimple, Scotiabank, TD and CIBC as QFX, Wise, E*TRADE, Sun Life, Kraken, Casa, PayPal), and
    today's balances. Investments too: Kraken daily prices and the Sun Life history (their playbooks
-   in `connectors/playbooks/`). Name each one you could not get and why. For attended Mac sessions with
+   in `connectors/playbooks/`). Name each one you could not get and why. For attended runs, prefer one Playwright batch with
+   `actions:site-fetch` and enabled pending providers only. Example for two banks
+   `bin/cashcast fetch run td,cibc --headed`. Watch progress, retry only failures,
+   and continue with `weekly --after-fetch`. For fallback on Mac with
    regular Chrome approved and browser-read consent, open all pending sign-ins together
    (`node fetchers/src/open-signins.ts --regular-chrome ID ...`, skill step 0b).
    Send one sign-in prompt. Check ready tabs independently and retry only failures.
@@ -30,9 +33,9 @@ The owner expects exactly these 7 results, in this order:
 4. **Charges on the wrong card**: `bin/cashcast cards missed` (totals per card and category, never one
    charge), plus the 30-day view (`--since`), so the owner learns which card to use.
 5. **Forecast and what to do next**: `forecast` and `backtest`, suggestions and pivots. Learn from
-   forecast vs reality each time: read the `backtest` miss per method and per group, set
-   `[forecast] method` in `cashcast.toml` to the method with the lowest miss, rerun `forecast`, and
-   name the biggest misses on the page with what will make them smaller. Put nothing
+   forecast vs reality each time: read the `backtest` miss per method and per group. Follow the Method check.
+   Keep ties. Only propose a switch if monthly error falls and cumulative error
+   does not rise. Confirm before changing settings. Name the biggest misses on the page with what will make them smaller. Put nothing
    into Reminders or Calendar until the owner confirms the direction: `weekly` without `--sync` only
    reads the task sync. After the owner's yes, run `bin/cashcast sync all`.
 6. **Verdict: can this weekly replace typing into MoneyWiz, except cash?** Answer yes or no with
