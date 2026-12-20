@@ -24,7 +24,7 @@ A `grader: judge` case holds a synthetic `response`: the answer the assistant
 should give to `input`. The judge grades that response.
 
 - **Where it runs**: only the `local` route in `config/models.yaml`, an Ollama
-  model on this computer (`qwen3:14b`, at `http://127.0.0.1:11434`). The runner
+  model on this computer (`qwen3:32b`, at `http://127.0.0.1:11434`). The runner
   refuses any other route. It never calls a hosted or paid model.
 - **What it sends**: the case's `input`, `fixture`, `response` and one
   criterion. All of it comes from `evals/`. Nothing from `private/` is read or sent.
@@ -37,7 +37,7 @@ should give to `input`. The judge grades that response.
   If the judge stops answering mid-run (a call waits up to 5 minutes), the
   remaining cases are skipped the same way.
   Agent sandboxes often block local ports, so run it in Terminal:
-  `ollama serve`, then `ollama pull qwen3:14b` once.
+  `ollama serve`, then `ollama pull qwen3:32b` once.
 
 ## Owner labels and agreement
 

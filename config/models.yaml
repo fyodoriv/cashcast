@@ -7,7 +7,8 @@ routes:
   - name: local
     provider: ollama
     url: http://127.0.0.1:11434  # evals/run.py judges only on this computer
-    model: qwen3:14b             # the 14B judge; install with `ollama pull qwen3:14b`
+    model: qwen3:32b             # the 32B judge; install with `ollama pull qwen3:32b`
+    num_ctx: 8192                # context size sent on every call; the 32768 default fails on a 32 GB Mac
     private_data: true
   - name: free-hosted
     provider: cloudflare-workers-ai

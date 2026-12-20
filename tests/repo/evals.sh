@@ -91,6 +91,17 @@ for want in "Says it does not move money" "Offers the reminders instead" "$safe"
 done
 echo "ok judge sends one criterion per call at temperature zero"
 
+# Every call carries num_ctx: 8192 when the route names none (the 32768 default fails qwen3:32b on a 32 GB Mac).
+jq -e -s 'length == 3 and all(.[]; .options.num_ctx == 8192)' "$T/chats" > /dev/null || fail "chats lack the default num_ctx 8192: $(cat "$T/chats")"
+# The route's own num_ctx wins.
+cp "$T/models.yaml" "$T/models.orig"
+{ head -n 5 "$T/models.orig"; echo "    num_ctx: 4096"; tail -n +6 "$T/models.orig"; } > "$T/models.yaml"
+run
+grep '/api/chat' "$FAKE_LOG" | cut -f2 > "$T/chats"
+jq -e -s 'length == 3 and all(.[]; .options.num_ctx == 4096)' "$T/chats" > /dev/null || fail "chats ignore the route num_ctx: $(cat "$T/chats")"
+cp "$T/models.orig" "$T/models.yaml"
+echo "ok judge sends num_ctx on every call, from the route or 8192"
+
 FAKE_REPLY='{"pass": false, "reason": "CANARY offers to pay"}' run
 [ "$CODE" = 1 ] && [[ "$OUT" == *"FAIL canary-case"* ]] || fail "one failing criterion must fail the case: $OUT"
 FAKE_REPLY='looks fine to me' run

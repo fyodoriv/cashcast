@@ -153,18 +153,21 @@ run_cli() {
 # lines, then the rubric criteria it names). Prints the failures, one per line.
 # Exit 1 when the judge does not answer: that is a skip, not a verdict.
 judge_case() {
-  local c="$1" route="$2" rubric="$3" url model criterion prompt body reply verdict
+  local c="$1" route="$2" rubric="$3" url model num_ctx criterion prompt body reply verdict
   url="$(jq -r .url <<< "$route")"; model="$(jq -r .model <<< "$route")"
+  # Ollama's default context (32768) makes qwen3:32b fail on a 32 GB Mac ("Compute error"),
+  # so every call sends its own context size: `num_ctx` on the route, else 8192.
+  num_ctx="$(jq -r '.num_ctx // 8192' <<< "$route")"
   while IFS= read -r criterion; do
     prompt="$(jq -r --arg crit "$criterion" '
       "Criterion: \($crit)\n\n"
       + ([(.fixture // {}) | to_entries[] | "Context: \(.key): \(.value)\n"] | join(""))
       + "User message:\n\(.input)\n\nAssistant answer:\n\(.response)"' <<< "$c")"
-    body="$(jq -n -c --arg model "$model" --arg sys "$JUDGE_SYSTEM" --arg user "$prompt" '{
+    body="$(jq -n -c --arg model "$model" --arg sys "$JUDGE_SYSTEM" --arg user "$prompt" --argjson num_ctx "$num_ctx" '{
       model: $model, messages: [{role: "system", content: $sys}, {role: "user", content: $user}],
       stream: false, think: false,
       format: {type: "object", properties: {pass: {type: "boolean"}, reason: {type: "string"}}, required: ["pass", "reason"]},
-      options: {temperature: 0, seed: 0}}')"
+      options: {temperature: 0, seed: 0, num_ctx: $num_ctx}}')"
     reply="$(http_json "$url/api/chat" "$body" 300)" || return 1
     if ! verdict="$(jq -r '.message.content // ""' <<< "$reply" 2> /dev/null | parse_verdict)"; then
       verdict="$(printf 'FAIL\tjudge reply unreadable (no boolean pass in the reply)')"
