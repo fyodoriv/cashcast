@@ -106,7 +106,13 @@ knowledge base and the connector specs. Each failing line says how to fix it.
 
 ## Checkup and caching
 
-`scripts/checkup.sh` is the one repo-wide checkup. `scripts/check.sh` skips a
+Run `scripts/checkup.sh` for a repo-wide checkup. Open the printed
+`checkup.html` path to see the verdict and next steps for failed open-work,
+health or gate checks. Each run creates a separate owner-only temporary
+folder. The report keeps command output out of the page. See the terminal
+for details, story errors, speed, P0 tasks and the monthly audit.
+
+`scripts/check.sh` skips a
 step that passed while the repo's inputs are unchanged (a hash of tracked,
 staged, unstaged and untracked files). Any change re-runs every step;
 `NO_CACHE=1` forces a full run.
