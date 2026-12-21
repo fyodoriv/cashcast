@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, type Browser } from "playwright-core";
 import { assignTabs, connectBrowser, handOver, launchSignInChrome, ownPages, openTab, passwordManagerInstalled, runningPort, SIGNED_IN_URL, tabList, urlsOf } from "./real-chrome.ts";
-import { serveLauncher } from "./signin-launcher.ts";
+import { LABELS, serveLauncher } from "./signin-launcher.ts";
 import { allowDownloads, type Options, prepareContext, type Result, runContext, say, type Site } from "./site.ts";
 import { chmod } from "node:fs/promises";
 
@@ -20,7 +20,7 @@ type BatchOptions = Pick<Options, "inbox" | "balances" | "today" | "monthly" | "
  * connection runs every provider. The window stays open when the batch ends
  * (sessions and the password manager stay usable). */
 async function runReal(sites: Site[], opts: BatchOptions & { profile: string }, emit: (result: Result) => void) {
-  const launcher = await serveLauncher(sites.map(s => ({ id: s.id, label: s.id, start: s.start })))
+  const launcher = await serveLauncher(sites.map(s => ({ id: s.id, label: LABELS[s.id] ?? s.id, start: s.start })))
     .catch(() => undefined);
   let connection: Awaited<ReturnType<typeof connectBrowser>> | undefined;
   try {

@@ -7,6 +7,12 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
+/** Names the person knows the services by. Others show their id. */
+export const LABELS: Record<string, string> = {
+  td: "TD", cibc: "CIBC", scotiabank: "Scotiabank", paypal: "PayPal", wealthsimple: "Wealthsimple",
+  etrade: "E*TRADE", sunlife: "Sun Life", casa: "Casa",
+};
+
 export interface LauncherSite { id: string; label: string; start: string }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);

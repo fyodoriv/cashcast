@@ -264,7 +264,7 @@ export async function attachWhenReady<T>(
 /** The batch's one Playwright connection. Call `browser.close()` to
  * disconnect; over a CDP connection it does not quit Chrome. */
 export async function connectBrowser(port: number): Promise<{ browser: Browser; context: BrowserContext }> {
-  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 120_000 });
   const context = browser.contexts()[0];
   if (!context) {
     await browser.close().catch(() => {});
@@ -365,7 +365,9 @@ export async function launchSignInChrome(opts: {
 }): Promise<SignInChrome> {
   if (await profileInUse(opts.profile)) throw new Error("profile in use");
   const child: ChildProcess = spawn(opts.executable ?? CHROME_APP,
-    chromeArgv({ profile: opts.profile, urls: opts.urls, port: false }), { stdio: "ignore" });
+    chromeArgv({ profile: opts.profile, urls: opts.urls, port: false }), { stdio: "ignore", detached: true });
+  // The window outlives this process: node must not wait for it.
+  child.unref();
   let exited = false;
   child.once("exit", () => { exited = true; });
   child.once("error", () => { exited = true; });
@@ -394,7 +396,9 @@ export async function handOver(signIn: SignInChrome, opts: {
   await signIn.quit();
   await rm(join(opts.profile, "DevToolsActivePort"), { force: true });
   const child: ChildProcess = spawn(opts.executable ?? CHROME_APP,
-    chromeArgv({ profile: opts.profile, urls: [], restore: true }), { stdio: "ignore" });
+    chromeArgv({ profile: opts.profile, urls: [], restore: true }), { stdio: "ignore", detached: true });
+  // The window outlives this process (the batch leaves it open for the next run).
+  child.unref();
   let exited = false;
   child.once("exit", () => { exited = true; });
   child.once("error", () => { exited = true; });
@@ -406,6 +410,7 @@ export async function handOver(signIn: SignInChrome, opts: {
     await sleep(200);
   }
   if (!port) { if (!exited) child.kill("SIGTERM"); throw new Error("Chrome did not start"); }
+  await loadRestoredTabs(port);
   return {
     port,
     close: async () => {
@@ -426,4 +431,27 @@ export async function openInWindow(opts: { profile: string; urls: string[]; exec
     chromeArgv({ profile: opts.profile, urls: opts.urls, port: false }), { stdio: "ignore", detached: true });
   child.once("error", () => {});
   child.unref();
+}
+
+/** Restored tabs start asleep, and Playwright's one attach waits for every
+ * tab: a sleeping background tab stalls it until the timeout (measured: two
+ * restored tabs never attached in 120 s). Show each page tab once, in turn,
+ * until it has a title. HTTP only: no DevTools session starts. */
+export async function loadRestoredTabs(port: number, perTabMs = 15_000): Promise<void> {
+  const base = `http://127.0.0.1:${port}`;
+  const list = async () => ((await (await fetch(`${base}/json/list`)).json()) as
+    { id?: string; type?: string; url?: string; title?: string }[]).filter(t => t.type === "page" && t.id);
+  const tabs = (await list().catch(() => [])).filter(t => /^https?:/.test(t.url ?? ""));
+  for (const t of tabs) {
+    await fetch(`${base}/json/activate/${t.id}`).catch(() => {});
+    const started = Date.now();
+    while (Date.now() - started < perTabMs) {
+      await sleep(250);
+      const cur = (await list().catch(() => [])).find(x => x.id === t.id);
+      if (!cur) break;
+      // A tab that has not loaded shows its URL as its title (with or without the scheme).
+      const bare = (cur.url ?? "").replace(/^https?:\/\//, "");
+      if (cur.title && cur.title !== cur.url && cur.title !== bare && Date.now() - started >= 1000) break;
+    }
+  }
 }

@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-  CHROME_APP, chromeArgv, handOver, KEYCHAIN_FLAGS, launchRealChrome, launchSignInChrome, openTab,
+  CHROME_APP, chromeArgv, connectBrowser, handOver, KEYCHAIN_FLAGS, launchRealChrome, launchSignInChrome, openTab,
 } from "../src/real-chrome.ts";
 import { launcherHtml, serveLauncher } from "../src/signin-launcher.ts";
 import { diffProbes, serveProbe } from "../src/signin-probe.ts";
@@ -117,6 +117,28 @@ test("hand-over keeps the session cookie, the device cookie and the profile; a l
     assert.deepEqual(seen("r2"), ["probe_kept", "probe_session"], "session and device cookies survive the hand-over");
     assert.ok((seen("r3") ?? []).includes("probe_kept"), "a device cookie from run 1 is read in run 3");
     assert.equal(await readFile(marker, "utf8"), "kept", "nothing clears the profile folder");
+  } finally {
+    await srv.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test("hand-over with several restored tabs still attaches (a sleeping tab stalled the attach)", { timeout: 90_000, ...chrome }, async () => {
+  const srv = await serveProbe();
+  const profile = await mkdtemp(join(tmpdir(), "cashcast-restore-"));
+  try {
+    const win = await launchSignInChrome({
+      profile, urls: [`${srv.origin}/?run=t1`, `${srv.origin}/?run=t2`, `${srv.origin}/?run=t3`],
+    });
+    await new Promise(r => setTimeout(r, 3000));
+    const over = await handOver(win, { profile });
+    const started = Date.now();
+    const { browser, context } = await connectBrowser(over.port);
+    const ms = Date.now() - started;
+    assert.ok(ms < 20_000, `attached in ${ms} ms`);
+    assert.ok(context.pages().length >= 3, "the restored tabs are there");
+    await browser.close();
+    await over.close();
   } finally {
     await srv.close();
     await rm(profile, { recursive: true, force: true });

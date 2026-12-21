@@ -605,6 +605,8 @@ fn launch(
                         || line
                             == "cashcast-fetch: batch: Finish signing in on each tab of the Cashcast browser window."
                         || line
+                            == "cashcast-fetch: batch: In the Cashcast window: click each bank, sign in, then click Done."
+                        || line
                             == "cashcast-fetch: batch: No password manager in this window yet: install 1Password in it once (Chrome Web Store), sign in to it, then rerun."
                     {
                         eprintln!("{line}");
