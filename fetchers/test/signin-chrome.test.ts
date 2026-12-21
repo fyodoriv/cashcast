@@ -50,6 +50,26 @@ test("launcher page lists each bank as a link and holds nothing else", () => {
   assert.ok(!/<script/i.test(html), "no script: nothing runs on the page");
 });
 
+test("launcher: a bank link records the click and redirects without a referrer", async () => {
+  const l = await serveLauncher([
+    { id: "td", label: "TD", start: "https://easyweb.td.com/" },
+    { id: "cibc", label: "CIBC", start: "https://www.cibconline.cibc.com/" },
+  ]);
+  try {
+    const hit = await fetch(`${l.url}go/td`, { redirect: "manual" });
+    assert.equal(hit.status, 302);
+    assert.equal(hit.headers.get("location"), "https://easyweb.td.com/");
+    assert.equal(hit.headers.get("referrer-policy"), "no-referrer");
+    assert.deepEqual([...l.evidence.clicks.keys()], ["td"], "only the clicked bank is recorded");
+    assert.equal(l.evidence.doneAt, undefined);
+    assert.equal((await fetch(`${l.url}go/unknown`, { redirect: "manual" })).status, 200, "an unknown id shows the page");
+    await fetch(`${l.url}done`, { method: "POST" });
+    assert.ok(l.evidence.doneAt, "Done is timed");
+  } finally {
+    await l.close();
+  }
+});
+
 test("launcher: Done resolves once, from a click on the local page", async () => {
   const l = await serveLauncher([{ id: "td", label: "TD", start: "https://easyweb.td.com/" }]);
   let done = false;

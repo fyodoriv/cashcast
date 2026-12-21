@@ -59,6 +59,27 @@ async function runReal(sites: Site[], opts: BatchOptions & { profile: string }, 
       await page.bringToFront().catch(() => {});
       await page.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => {});
     }
+    // Evidence for one pass, before any script runs: per service, was its link
+    // clicked, and does its tab show the signed-in landmark right after the
+    // restart. Service ids and yes/no only: no address, title or amount.
+    const clicked = launcher.evidence.clicks;
+    const picks0 = assignTabs(pages.map(p => p.url()),
+      sites.map(s => ({ id: s.id, start: s.start, pattern: SIGNED_IN_URL[s.id] })));
+    say("batch", `evidence done=${launcher.evidence.doneAt ? "click" : "late"}`, false);
+    await Promise.all(sites.map(async (site, i) => {
+      // Evidence must never stop the run.
+      try {
+      const page = picks0[i] === undefined ? undefined : pages[picks0[i]!];
+      const pattern = SIGNED_IN_URL[site.id];
+      let signedIn = "no";
+      if (page) {
+        const byUrl = pattern?.test(page.url()) ?? false;
+        const byLandmark = await site.signedIn(page).first().isVisible({ timeout: 3_000 }).catch(() => false);
+        signedIn = byUrl || byLandmark ? "yes" : "no";
+      }
+      say("batch", `evidence ${site.id} clicked=${clicked.has(site.id) ? "yes" : "no"} tab=${page ? "yes" : "no"} signedin=${signedIn}`, false);
+      } catch { /* no evidence line for this service */ }
+    }));
     const picks = assignTabs(pages.map(p => p.url()),
       sites.map(s => ({ id: s.id, start: s.start, pattern: SIGNED_IN_URL[s.id] })));
     await Promise.all(sites.map(async (site, i) => {

@@ -604,6 +604,9 @@ fn launch(
                         == "cashcast-fetch: batch: Finish signing in directly in each Cashcast browser window."
                         || line
                             == "cashcast-fetch: batch: Finish signing in on each tab of the Cashcast browser window."
+                        // Evidence lines hold service ids and yes/no only.
+                        || (line.starts_with("cashcast-fetch: batch: evidence ")
+                            && line.chars().all(|c| c.is_ascii_alphanumeric() || " :-=".contains(c)))
                         || line
                             == "cashcast-fetch: batch: In the Cashcast window: click each bank, sign in, then click Done."
                         || line
