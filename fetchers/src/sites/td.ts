@@ -98,16 +98,24 @@ export const td: Site = {
       await s.step(`download activity ${i + 1}`, async () => {
         await s.click(p.locator(`${summary} ${accountRow} a`).nth(i));
         const none = p.getByText(/no transactions found/i);
-        await s.see(p.getByRole("link", { name: /filter by date range/i }).or(none));
+        // A bank account shows a date-range filter; a card shows its statement period.
+        const download = p.getByRole("button", { name: /^download$/i }).first();
+        await s.see(download.or(none));
         if (await none.isVisible()) {
           // An account with no activity has no Download button: nothing to save.
           await s.click(p.getByRole("link", { name: /^my accounts$/i }).first());
           await s.see(p.locator(`${summary} ${accountRow}`).first());
           return;
         }
-        await s.click(p.getByRole("button", { name: /^download$/i }).first());
+        await s.click(download);
         const dialog = p.getByRole("dialog").first();
         await s.see(dialog);
+        // A card downloads one statement period at a time: the rows since the last statement.
+        const period = dialog.getByRole("combobox", { name: /select period/i });
+        if (await period.count()) {
+          await s.click(period);
+          await s.click(p.getByRole("option", { name: /since last statement/i }));
+        }
         const format = dialog.getByRole("combobox", { name: /download format/i });
         // TD remembers the last format: the list option and the shown value would both match.
         if (!/\bquicken\b/i.test(await format.innerText())) {
