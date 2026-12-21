@@ -151,6 +151,22 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     stop and write a decision note on which design wins
   - **Anchor**: decision 0018 (scripted downloads); PR 94
 
+- [ ] TD card activity stalls on the legacy card page in the kept window
+  - **ID**: td-card-activity-servlet
+  - **Tags**: fetchers, td, attended
+  - **Details**: Seen 2026-12-21 on the live window: the TD script saves the all-accounts file and the
+    chequing activity, but the card link stops on `/waw/ezw/servlet/OCATransferInServlet` with an
+    almost empty body for over a minute, so step `download activity 3` stops as drift and nothing is
+    moved to the inbox. The card's Download panel (Select Period, then format) works when opened by hand.
+    The script already picks "since last statement" there (fixture `card.html`).
+  - **Files**: `fetchers/src/sites/td.ts`, `fetchers/test/sites/td/fixture.ts`
+  - **Acceptance**: a live TD run saves one file per account with activity and the card's rows after the last statement
+  - **Hypothesis**: the stall comes from the click path (script click versus a person's), not from the page
+  - **Measurement**: live `bin/cashcast fetch run td --headed`; newest TD row day in `fetch plan` is within 2 days of today
+  - **Success**: newest TD row day is today minus at most 2 days for all three accounts
+  - **Pivot**: if the stall persists after trying a plain `href` navigation, add the card's own export from the card page URL as a manual step in the playbook
+  - **Anchor**: decision 0018; PR 110
+
 - [ ] Close the open items of the review-1220b follow-up
   - **ID**: review-1220b-followups
   - **Tags**: review, moneywiz, weekly
