@@ -481,7 +481,7 @@ async function watchPopups(s: Session) {
   await page.addLocatorHandler(
     page.getByRole("dialog").or(page.getByRole("alertdialog")),
     async (d) => {
-      const name = (await d.getAttribute("aria-label")) ?? (await d.innerText().catch(() => ""));
+      const name = (await d.getAttribute("aria-label").catch(() => null)) ?? (await d.innerText().catch(() => ""));
       if (known.some((k) => k.test(name))) return;
       for (const p of site.popups) {
         if (await p.find(page).first().isVisible().catch(() => false)) return;

@@ -58,7 +58,7 @@ export async function runOwnerBatch(sites: Site[], opts: OwnerOptions, emit: (re
       return;
     }
     say("owner-chrome", "Allow the connection in Chrome if it asks. Each bank opens in its own new tab.", !opts.fixtures);
-    browser = await chromium.connectOverCDP(endpoint, { timeout: 60_000 });
+    browser = await chromium.connectOverCDP(endpoint, { timeout: 120_000 });
   } catch {
     say("owner-chrome", "Chrome refused the connection. Allow it in Chrome, then run again.", !opts.fixtures);
     for (const site of sites) emit(blocked(site.id));
