@@ -120,20 +120,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if an edge fails, fix it first with the test as the failing reproduction
   - **Anchor**: Myers, *The Art of Software Testing* (boundary values); judge findings 2026-12-21
 
-- [ ] Settle the open data-health items the weekly status lists
-  - **ID**: status-data-check-items
-  - **Tags**: weekly, data, status
-  - **Details**: Found 2026-12-21. The weekly status lists 8 open data-health items: unreadable
-    rows, unreadable files, own-move pairs that do not net to zero, and others. An agent settles
-    each item or names the owner step. Counts only; no names, amounts or payees in notes.
-  - **Files**: `engine/src/web_reports/`, `connectors/playbooks/moneywiz.md`
-  - **Acceptance**: the data check reads pass, or each remaining item names its owner step
-  - **Hypothesis**: each item has a cause the agent can settle or name, so the count falls to 0
-  - **Measurement**: `bin/cashcast weekly --status` shows the data check as pass (8 open items on 2026-12-21)
-  - **Success**: 8 open items -> 0
-  - **Pivot**: if an item has no fix, accept it through a named config entry with a reason and a date
-  - **Anchor**: ISO 8000-8 (data quality); judge findings 2026-12-21
-
 - [ ] Re-apply the fetcher behaviours left out of the weekly views PR after PR 94
   - **ID**: fetchers-reapply-after-pr94
   - **Tags**: fetchers, attended, weekly
@@ -1106,6 +1092,23 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P2
 
+- [ ] Fix categories first read takes seconds after every change
+  - **ID**: fix-categories-cold-read
+  - **Tags**: web, fix-categories, speed
+  - **Details**: Found 2026-12-21. On the owner's data `moneywiz history --check` took 13.6 to 18.1 s (median
+    16.7 s). One profiled run: open store 890 ms, `coverage` 10,230 ms, `add_trades` 9,134 ms, context and rates
+    1,342 ms, `check` 27 ms. The page now keeps the read until MoneyWiz, the inbox or the config changes, so
+    only the first read after a change is slow. `check` needs only which rows a bank export backs
+    (`bank_backed`), not the whole coverage report.
+  - **Files**: `engine/src/main.rs` (`history`), `engine/src/moneywiz_coverage.rs`, `engine/src/moneywiz_history.rs`
+  - **Acceptance**: `moneywiz history --check` on the owner's data takes under 5 s with the same counts
+  - **Hypothesis**: computing only `bank_backed` instead of the full coverage report removes about 19 of 21 s
+  - **Measurement**: time `moneywiz history --check --today DAY` three times on the owner's data, output discarded;
+    the parity row and `engine/tests/moneywiz_history.rs` still pass
+  - **Success**: median under 5 s and 0 count differences against the full path
+  - **Pivot**: if `bank_backed` needs most of the coverage work, keep the cache and warm it at app start in the background
+  - **Anchor**: profile of 2026-12-21 in this task; Nielsen 1993 (0.1, 1 and 10 s response limits)
+
 - [ ] The sync warns when a card's file balance has the wrong sign
   - **ID**: card-sign-auto-check
   - **Tags**: moneywiz, sync, cards, safety
@@ -1726,19 +1729,3 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: under 2 min.
   - **Pivot**: pages still render late, so keep the sleep.
   - **Anchor**: Card, Moran, Newell 1983, keystroke-level model (task time).
-
-- [ ] The standards score reaches 38 of 38 (`check-setup.sh --profile assistant --strict`)
-  - **ID**: standards-score-full
-  - **Tags**: docs, setup
-  - **Details**: Found 2026-11-15 at 34/38 on `main`. Failing: AGENTS.md is 15.4 kB (limit
-    10 kB: move tables to linked docs); `scripts/setup.sh` is not first in the README quickstart
-    with a `docs/README.md` link in the first 60 lines; `scripts/checkup.sh` does not end with a
-    local HTML page; CONTRIBUTING.md has no "Report problems and ideas" section linked from
-    AGENTS.md, and `Agentfile.yaml` does not install `report-upstream`.
-  - **Files**: `AGENTS.md`, `README.md`, `scripts/checkup.sh`, `CONTRIBUTING.md`, `Agentfile.yaml`
-  - **Acceptance**: the checker prints `score: 38/38`.
-  - **Hypothesis**: the score rises from 34/38 to 38/38 with no lost AGENTS.md rule.
-  - **Measurement**: `bash ~/.claude/skills/new-project/scripts/check-setup.sh . --profile assistant --strict`
-  - **Success**: 38/38
-  - **Pivot**: below 36/38 after one PR → split AGENTS.md by area first
-  - **Anchor**: agentbrew `docs/agent-guide-baseline.md`

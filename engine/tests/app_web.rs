@@ -106,6 +106,9 @@ fn plan_payload_has_every_view_and_no_free_text() {
         assert!(truthy(&plan[k]), "{k}");
     }
     assert!(truthy(&plan["cashback"]["routes"]));
+    // The forecast views draw the floor the forecast itself used, not the
+    // reserve section's "invest above" line.
+    assert!(plan["headline"]["forecastFloor"].is_number());
     let body = String::from_utf8_lossy(&r.2);
     assert!(!body.contains("CANARY") && !body.contains("section failed"));
 }

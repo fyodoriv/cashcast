@@ -3357,6 +3357,7 @@
   "headline": {
    "canInvest": 5362.5,
    "emergencyFund": 5767.5,
+   "forecastFloor": 5800.0,
    "investAbove": 7690.0,
    "lowestMonth": "2027-12",
    "lowestMonthEnd": 5800.0,

@@ -157,6 +157,8 @@ export interface Plan {
     pivot: boolean;
     emergencyFund: number | null;
     investAbove: number | null;
+    /** The cash floor the forecast used (it can differ from `investAbove`, the reserve line). */
+    forecastFloor: number | null;
     marginalRate: number | null;
   };
   sections: Section[];
@@ -352,6 +354,64 @@ export interface Groceries {
   rules: string[];
 }
 
+/** Personal estimates are monthly CAD. A null amount uses the selected price source. */
+export interface RelocationEstimate {
+  rent: number | null;
+  spending: number | null;
+  source: string;
+  date: string;
+}
+
+/** Amounts are in CAD. Salary and tax overrides are annual. Living costs are monthly. */
+export interface RelocationScenario {
+  name: string;
+  gross: number | null;
+  rent: number | null;
+  spending: number | null;
+  baseline: string;
+  restriction: "ON" | "CA" | "any";
+  provider: "official" | "numbeo" | "livingcost";
+  mode: "cities" | "countries";
+  updated?: string;
+  gbTax?: number | null;
+  gbPayroll?: number | null;
+  auTax?: number | null;
+  auPayroll?: number | null;
+  estimates?: Record<string, RelocationEstimate>;
+}
+
+interface RelocationPlace {
+  id: string;
+  place: string;
+  region: string;
+}
+
+/** All comparison amounts are monthly CAD. */
+export interface RelocationRow extends RelocationPlace {
+  allowed: boolean;
+  tax: number | null;
+  payroll: number | null;
+  net: number | null;
+  rent: number | null;
+  spending: number | null;
+  total: number | null;
+  savings: number | null;
+  delta: number | null;
+  sources: string[];
+  notes: string[];
+}
+
+export type RelocationAction = "compare" | "save" | "sync";
+
+export interface RelocationData {
+  scenario: RelocationScenario;
+  saved: RelocationScenario[];
+  cities: RelocationPlace[];
+  rows: RelocationRow[];
+  notes: string[];
+  asOf: string;
+}
+
 // GET /api/fix-categories (engine/src/web_fix.rs over `moneywiz history --check --rows-json`): private rows, for the owner's page only.
 export interface FixGroup {
   word: string;
@@ -359,6 +419,17 @@ export interface FixGroup {
   count: number;
   status: "needs-decision" | "explained";
   note: string;
+  /** Rows per year in the group: {"2024": 3}. */
+  years?: Record<string, number>;
+}
+
+/** The row a flagged row was matched with: the other side of a pair, or the purchase a refund undoes. */
+export interface FixMatch {
+  day: string;
+  account: string;
+  text: string;
+  cents: number;
+  currency: string;
 }
 
 export interface FixRow {
@@ -376,6 +447,7 @@ export interface FixRow {
   suggested: string | null;
   why: string | null;
   group: string;
+  matched?: FixMatch | null;
 }
 
 export interface FixRows {
@@ -477,6 +549,15 @@ export interface CalendarStep {
 }
 
 /** One engine command's text, or why it could not run. */
+export interface BudgetsBlock {
+  error?: string;
+  headers?: string[];
+  rows?: string[][];
+  summary?: string;
+  notes?: string[];
+  empty?: string | null;
+}
+
 export interface TextBlock {
   text?: string;
   error?: string;
@@ -534,9 +615,15 @@ export interface Weekly {
   netTotal: NetTotal | null;
   cards: CashBack | null;
   tasks: PlanTask[];
-  moneywiz: { error?: string; accounts?: number; toAdd?: number; coverage?: number | null; rows?: AccountRow[] };
-  transfers: { rows: TransferRow[]; text?: string; error?: string };
-  budgets: TextBlock;
+  moneywiz: {
+    error?: string;
+    accounts?: number;
+    toAdd?: number;
+    coverage?: { percent: number; since: string } | null;
+    rows?: AccountRow[];
+  };
+  transfers: { rows: TransferRow[]; text?: string; error?: string; notRead?: string };
+  budgets: BudgetsBlock;
   fiveDay: { allVerified: boolean; rows: FiveDayRow[] };
 }
 

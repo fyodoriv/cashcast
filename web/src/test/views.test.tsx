@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { Shell, VIEWS } from "../App";
 import { ticks } from "../Chart";
@@ -43,6 +43,7 @@ const EXPECT: Record<string, RegExp> = {
   credit: /Target at close/,
   reserve: /Emergency fund/,
   tax: /marginal/,
+  relocation: /Compare what you could save after a move/,
   payments: /avoidable fee/,
   budget: /Budget proposals/,
   alternatives: /Test Costly/,
@@ -62,14 +63,16 @@ const EXPECT: Record<string, RegExp> = {
 };
 
 describe("every view renders the synthetic plan", () => {
-  it("has 25 views, each with an expectation", () => {
-    expect(VIEWS).toHaveLength(25);
+  it("has 26 views, each with an expectation", () => {
+    expect(VIEWS).toHaveLength(26);
     expect(Object.keys(EXPECT).sort()).toEqual(VIEWS.map((v) => v.id).sort());
   });
 
   for (const view of VIEWS) {
-    it(`renders ${view.label}`, () => {
-      render(<Shell plan={plan} users={users} user="alex" setUser={() => {}} initialView={view.id} />);
+    it(`renders ${view.label}`, async () => {
+      await act(async () => {
+        render(<Shell plan={plan} users={users} user="alex" setUser={() => {}} initialView={view.id} />);
+      });
       const main = screen.getByRole("main");
       expect(main.textContent).toMatch(EXPECT[view.id]);
       expect(main.textContent).not.toMatch(/CANARY/);
@@ -131,6 +134,14 @@ describe("markdown", () => {
     expect(container.querySelector("b")).toBeNull();
     expect(container.querySelector("strong")?.textContent).toBe("bold");
     expect(container.querySelector("td")?.textContent).toBe("<b>x</b>");
+  });
+});
+
+describe("markdown strikethrough", () => {
+  it("renders ~~refused~~ as struck text, never as literal tildes", () => {
+    const { container } = render(<Markdown text={"A ~~refused option~~ (+$0 a year)"} />);
+    expect(container.querySelector("del")?.textContent).toBe("refused option");
+    expect(container.textContent).not.toContain("~~");
   });
 });
 
@@ -851,7 +862,7 @@ function weeklyData(checks: SyncCheck[], over: Partial<WeeklyData> = {}): Weekly
     moneywiz: {},
     transfers: { rows: [] },
     pastBaseline: null,
-    budgets: { text: "" },
+    budgets: { rows: [] },
     fiveDay: { allVerified: true, rows: [] },
     ...over,
   } as WeeklyData;
@@ -984,6 +995,51 @@ describe("weekly report view", () => {
     expect(within(table).getByText("$400")).toBeTruthy();
   });
 
+  it("says a transfer plan was not read, in plain words, when no live balance exists", async () => {
+    const data = weeklyData([check("a", "pass")], {
+      transfers: { rows: [], notRead: "Not read this week: the transfer plan needs live balances. Read each balance." },
+    } as unknown as Partial<WeeklyData>);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    await screen.findByRole("status");
+    const today = document.getElementById("report-today") as HTMLElement;
+    expect(within(today).getByText(/needs live balances/)).toBeTruthy();
+    expect(screen.queryByText(/Could not read/)).toBeNull();
+    expect(screen.queryByText(/--balance/)).toBeNull();
+  });
+
+  it("names each empty note section once and says what fills it", async () => {
+    const data = weeklyData([check("a", "pass")]);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    await screen.findByRole("status");
+    expect(screen.queryByText(/Nothing was written/)).toBeNull();
+    for (const t of [/^Today has no note yet/, /^Rest of this week has no note yet/, /^What changed has no note yet/]) {
+      expect(screen.getAllByText(t).length).toBe(1);
+    }
+  });
+
+  it("shows the budgets check as a table and the coverage on the status check's measure", async () => {
+    const data = weeklyData([check("a", "pass")], {
+      moneywiz: { accounts: 2, toAdd: 0, coverage: { percent: 99.9, since: "2026-01-01" }, rows: [] },
+      budgets: {
+        headers: ["Budget", "Check"],
+        rows: [
+          ["CANARY A", "counts every row"],
+          ["CANARY B", "no category ticked"],
+        ],
+        summary: "1 of 2 budgets count every row of their categories.",
+        notes: ["CANARY B: no category is ticked."],
+      },
+    } as unknown as Partial<WeeklyData>);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    await screen.findByRole("status");
+    const table = screen.getByRole("table", { name: "Budgets check" });
+    expect(within(table).getByRole("columnheader", { name: "Budget" })).toBeTruthy();
+    expect(within(table).getByText("no category ticked")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("\\n");
+    expect(document.body.textContent).toContain("99.9 % of MoneyWiz rows since");
+    expect(document.body.textContent).not.toContain("coverage 96");
+  });
+
   it("shows each MoneyWiz account against the bank, and the category count as a link", async () => {
     const data = weeklyData(
       [check("category-decisions", "open", { value: "12", link: "/#/fixcategories" }), check("b", "pass")],
@@ -991,7 +1047,7 @@ describe("weekly report view", () => {
         moneywiz: {
           accounts: 1,
           toAdd: 0,
-          coverage: 100,
+          coverage: { percent: 99.9, since: "2026-01-01" },
           rows: [
             {
               account: "Test Chequing",

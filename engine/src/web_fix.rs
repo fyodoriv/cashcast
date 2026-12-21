@@ -332,6 +332,66 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
     Ok(out)
 }
 
+/// How long a read stays kept at most (seconds). The key already follows
+/// every input; this only bounds a change the key cannot see.
+const KEPT_SECS: u64 = 3600;
+
+/// Modification time and size of a file as text, or `-` when it is missing.
+fn stamp(path: &std::path::Path) -> String {
+    std::fs::metadata(path)
+        .map(|m| format!("{}:{:?}", m.len(), m.modified().ok()))
+        .unwrap_or_else(|_| "-".into())
+}
+
+/// What the slow read depends on, as one key: the person, the engine build,
+/// the day, MoneyWiz's database (and its write-ahead files), the inbox's
+/// files (names, sizes and times only: nothing in them is read) and the
+/// config. `None` when the database cannot be found: such a read is never kept.
+fn read_key(user: &UserHome, today: NaiveDate) -> Option<String> {
+    let cfg = std::fs::read_to_string(user.config()).unwrap_or_default();
+    let parsed = crate::config::parse(&cfg).ok()?;
+    let db = crate::moneywiz::find_db(parsed.moneywiz.as_ref()).ok()?;
+    let exe = std::env::current_exe().ok()?;
+    let mut inbox: Vec<String> = std::fs::read_dir(user.inbox())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| format!("{}={}", e.file_name().to_string_lossy(), stamp(&e.path())))
+        .collect();
+    inbox.sort();
+    let wal = |ext: &str| {
+        let mut name = db.clone().into_os_string();
+        name.push(ext);
+        stamp(std::path::Path::new(&name))
+    };
+    Some(format!(
+        "fix-categories|{}|{today}|{}|{}|{}|{}|{}|{}|{}",
+        user.home.display(),
+        stamp(&exe),
+        stamp(&db),
+        wal("-wal"),
+        wal("-shm"),
+        stamp(&user.config()),
+        inbox.len(),
+        inbox.join(";"),
+    ))
+}
+
+/// The engine's rows text from `run`, kept while MoneyWiz, the inbox and the
+/// config stay as they were (the first read takes seconds, a kept one none).
+/// A failure is never kept. Lifecycle scope: the process-scope read cache in
+/// `web_reports::cache`, which an applied action or a stage empties.
+pub fn cached_read(
+    user: &UserHome,
+    today: NaiveDate,
+    run: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    match read_key(user, today) {
+        Some(key) => crate::web_reports::cache::get_or_run(&key, KEPT_SECS, run),
+        None => run(),
+    }
+}
+
 /// The list as the view shows it: engine rows minus remembered ones.
 pub fn rows_payload(user: &UserHome, raw: &str) -> Option<Value> {
     let v: Value = serde_json::from_str(raw).ok()?;

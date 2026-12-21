@@ -5,9 +5,11 @@ One row per doc: the question it answers and who reads it.
 | Doc | Answers | Audience |
 |---|---|---|
 | [VISION.md](VISION.md) | Why does this exist, what is out of scope, when do we stop? | both |
+| [Relocation](relocation.md) | How do I compare monthly savings across cities and countries? | both |
 | [user-stories.md](user-stories.md) | What can a user do, end to end? | both |
 | [decisions/](decisions/) | Why was a hard-to-undo choice made? | both |
 | [plans/](plans/) | How will a multi-step change land? | agent |
+| [agent-reference.md](agent-reference.md) | Which commands, files and known fixes apply to this change? | agent |
 | [observability.md](observability.md) | What do the logs, errors, metrics and health check show? | both |
 | [learnings.md](learnings.md) | What did past changes teach us? | both |
 | [decisions/0005](decisions/0005-typescript-web-ui-no-notion.md) | Why is the UI a TypeScript web app, and why no Notion? | both |

@@ -27,7 +27,8 @@ const row = (pk: number, over: Partial<FixRow> = {}): FixRow => ({
 
 const rows: FixRow[] = [
   row(1, { suggested: "Food/Groceries", why: "same payee, earlier purchase in Food/Groceries" }),
-  row(2, { text: `Other ${CANARY}` }),
+  // Older than row 1: the list is newest first, as the engine sends it.
+  row(2, { text: `Other ${CANARY}`, day: "2026-02-20" }),
   row(3, { text: `Other ${CANARY}`, group: "uncategorized", category: "" }),
   row(4, { text: `Shop ${CANARY}`, group: "uncategorized", category: "", category_kind: null }),
 ];
@@ -298,5 +299,112 @@ describe("group-level decisions", () => {
     const c = row(3, { cents: 100, account: "B", day: "2026-04-05" });
     expect(pairMoves([a, b, c]).map(([x, y]) => [x.pk, y.pk])).toEqual([[1, 2]]);
     expect(monthBuckets([a, b, c]).map((x) => x.rows.length)).toEqual([2, 1]);
+  });
+});
+
+describe("detail, year filter, sort, paging and speed", () => {
+  const uncat = (pk: number, over: Partial<FixRow> = {}) =>
+    row(pk, { group: "uncategorized", category: "", category_kind: null, ...over });
+  const group = (count: number, years?: Record<string, number>) => ({
+    ...grp("uncategorized", count, "Rows with no category"),
+    years,
+  });
+  const many = (n: number): FixRow[] =>
+    Array.from({ length: n }, (_, i) =>
+      uncat(1000 + i, { day: `${2022 + (i % 4)}-0${1 + (i % 9)}-10`, text: `Payee ${i} ${CANARY}` }),
+    );
+  const bodyRows = async () =>
+    within(await table())
+      .getAllByRole("row")
+      .slice(1);
+
+  it("shows the full date with its year, never a bare month and day", async () => {
+    setup({ load: async () => ({ decisions: 1, groups: [group(1)], rows: [uncat(1, { day: "2024-03-04" })] }) });
+    expect((await table()).textContent).toMatch(/Mar 4, 2024/);
+  });
+
+  it("shows why the row is flagged, its category now, the suggestion and the matched row", async () => {
+    const flagged = row(1, {
+      day: "2025-06-09",
+      group: "refund-in-income",
+      category: "Return",
+      suggested: "Gadgets",
+      why: "an earlier purchase with the same payee words",
+      matched: {
+        day: "2025-06-01",
+        account: `Other acct ${CANARY}`,
+        text: `GADGETSHOP ${CANARY}`,
+        cents: -2500,
+        currency: "CAD",
+      },
+    });
+    setup({
+      load: async () => ({
+        decisions: 1,
+        groups: [{ ...grp("refund-in-income", 1, "Refunds in income"), note: "A refund belongs with what it undoes." }],
+        rows: [flagged],
+      }),
+    });
+    const text = (await table()).textContent ?? "";
+    expect(text).toMatch(/Flagged: Refunds in income/);
+    expect(text).toMatch(/A refund belongs with what it undoes/);
+    expect(text).toMatch(/Now: Return/);
+    expect(text).toMatch(/Matched: Jun 1, 2025/);
+    expect(text).toMatch(new RegExp(`Other acct ${CANARY}`));
+    expect(text).toMatch(new RegExp(`GADGETSHOP ${CANARY}`));
+    expect(text).toMatch(/\$25\.00/);
+  });
+
+  it("puts the item count and the year range in the group header and the tab", async () => {
+    setup({
+      load: async () => ({
+        decisions: 3,
+        groups: [group(3, { "2023": 2, "2026": 1 })],
+        rows: [uncat(1, { day: "2023-01-02" }), uncat(2, { day: "2023-05-02" }), uncat(3, { day: "2026-02-02" })],
+      }),
+    });
+    await table();
+    expect(screen.getByRole("heading", { name: /Rows with no category/ }).textContent).toMatch(/3 items.*2023–2026/);
+    expect(screen.getByRole("button", { name: /Rows with no category/ }).textContent).toMatch(/2023–2026/);
+  });
+
+  it("filters by year", async () => {
+    setup({ load: async () => ({ decisions: 8, groups: [group(8)], rows: many(8) }) });
+    expect(await bodyRows()).toHaveLength(8);
+    fireEvent.change(screen.getByRole("combobox", { name: "Year" }), { target: { value: "2023" } });
+    const shown = await bodyRows();
+    expect(shown).toHaveLength(2);
+    for (const r of shown) expect(r.textContent).toMatch(/2023/);
+  });
+
+  it("sorts by date, newest first by default", async () => {
+    setup({ load: async () => ({ decisions: 8, groups: [group(8)], rows: many(8) }) });
+    expect((await bodyRows())[0].textContent).toMatch(/2025/);
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort" }), { target: { value: "oldest" } });
+    expect((await bodyRows())[0].textContent).toMatch(/2022/);
+  });
+
+  it("renders 50 rows at first and loads 50 more on request", async () => {
+    setup({ load: async () => ({ decisions: 120, groups: [group(120)], rows: many(120) }) });
+    expect(await bodyRows()).toHaveLength(50);
+    fireEvent.click(screen.getByRole("button", { name: "Show 50 more (70 left)" }));
+    expect(await bodyRows()).toHaveLength(100);
+    fireEvent.click(screen.getByRole("button", { name: "Show 20 more (20 left)" }));
+    expect(await bodyRows()).toHaveLength(120);
+    expect(screen.queryByRole("button", { name: /Show .* more/ })).toBeNull();
+  });
+
+  it("shows a loading state at once, before any data arrives", () => {
+    setup({ load: () => new Promise(() => {}) });
+    expect(screen.getByRole("status", { name: "loading" }).textContent).toMatch(/Reading MoneyWiz/);
+  });
+
+  it("paints a 2,000-row group in under a second", async () => {
+    const start = performance.now();
+    setup({ load: async () => ({ decisions: 2000, groups: [group(2000)], rows: many(2000) }) });
+    expect(await bodyRows()).toHaveLength(50);
+    const ms = performance.now() - start;
+    console.info(`first paint, 2000 rows: ${Math.round(ms)} ms`);
+    expect(ms).toBeLessThan(1000);
   });
 });
