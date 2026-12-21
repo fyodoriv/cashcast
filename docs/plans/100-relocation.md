@@ -26,3 +26,8 @@ the final change to fit the headings.
 - Success: both fields editable per destination, zero cent errors, zero lost edits, zero changes to unrelated rows and zero personal inputs in provider calls.
 - Pivot: revise precedence or storage on one mismatch or disclosure.
 - Anchor: [Issue 100](https://github.com/fyodoriv/cashcast/issues/100) and the owner's request for local estimates with source and date.
+
+**Predicted** — Rent and other costs can be set independently with no effect on unrelated places.
+**Observed** — 15 offline Rust checks and four focused UI tests passed. The tests cover saved edits, a provider price change, missing prices, zero rent, reset and switching the baseline.
+**Match** — The measured cases met the prediction. The sync adapter still accepts no scenario inputs.
+**Lesson** — Keep the estimates in the named scenario so different budgets can use the same price cache.

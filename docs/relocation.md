@@ -17,10 +17,21 @@ and payroll arrangements still need separate confirmation.
    by your city's basket. It adds local one-bedroom rent. Monthly savings equal
    take-home less those two costs. Change is the difference from your first row.
    A dash marks missing information.
-3. Name the scenario and choose **Save scenario**. The same name updates it.
+3. In **Canadian cities**, open **Use your own city cost estimates**. Enter
+   rent, spending without rent, or both in monthly CAD. A blank uses the
+   selected provider. Zero means no cost. Add a short source label if
+   useful and check the date. Select **Compare places** to see the result.
+   **Sources and assumptions** shows which costs you supplied.
+4. Name the scenario and choose **Save scenario**. The same name updates it.
    Use a new name for another version. Open a saved scenario to recalculate
    with current prices. Inputs and cached prices stay in that person's local
    Cashcast folder. They survive server restarts.
+
+Personal estimates belong to one saved scenario. **Sync prices** refreshes
+the provider figures and keeps your estimates. It sends no estimates or
+source labels to providers. If you make a destination your current city,
+your current budget takes priority. Country comparisons ignore city estimates.
+To restore provider prices, reset the city's estimate and save again.
 
 ## Prices and coverage
 
@@ -46,8 +57,14 @@ at a time. National data can hide large city differences.
   uses four weekly purchases of one litre of milk, a loaf of bread, a dozen
   eggs and a kilogram of rice, plus monthly broadband. This self-reported
   basket has narrower coverage than the public estimates.
-- [Nomads](https://nomads.com/faq/is-there-a-nomadscom-api-9440039) offers no
-  public API. Cashcast does not use membership credentials or scrape accounts.
+- [Nomads.com MCP](https://nomads.com/mcp) allows free personal city lookups
+  without signing in. For a separate check, ask your assistant to compare
+  central one-bedroom rents in USD for the six Canadian cities. The long-term
+  expat estimate already includes housing. Do not add rent to that total.
+  Nomads requires a paid key for product integrations, including through
+  its [REST API](https://nomads.com/api/v3). Cashcast leaves Nomads out of
+  **Sync prices** and uses no membership credentials.
+
 
 ## Tax assumptions
 

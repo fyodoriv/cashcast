@@ -44,7 +44,7 @@ const calgary: RelocationRow = {
   savings: null,
   delta: null,
   sources: ["Numbeo self-reported costs, checked 2026-10-01"],
-  notes: [],
+  notes: ["Personal estimate for rent, from https://example.com/listing."],
 };
 
 const data: RelocationData = {
@@ -72,6 +72,7 @@ describe("Relocation", () => {
     expect(screen.getByText(/Rent figures conflict/)).toBeTruthy();
     expect(screen.getByText(/Numbeo self-reported costs/)).toBeTruthy();
     expect(screen.getByText("Income tax", { selector: "a" }).getAttribute("href")).toBe("https://example.com/tax");
+    expect(screen.getByText(/Personal estimate for rent/).querySelector("a")).toBeNull();
   });
 
   it("compares changed inputs, saves a scenario, then reopens it from another page visit", async () => {
@@ -117,6 +118,50 @@ describe("Relocation", () => {
       expect((screen.getByLabelText("Gross salary per year (CAD)") as HTMLInputElement).value).toBe("90000");
     });
     expect(run).toHaveBeenLastCalledWith("demo", "compare", { ...updated, name: "Test move", updated: data.asOf });
+  });
+
+  it("keeps zero and a blank amount distinct and retains city estimates when switching the comparison", async () => {
+    const run = vi.fn<RelocationApi["run"]>(async (_user, _action, input) => ({ ...data, scenario: input }));
+    render(<Relocation user="demo" api={{ load: async () => data, run }} />);
+
+    const rent = "Calgary rent per month (CAD)";
+    const date = "Calgary estimate date";
+    fireEvent.click(await screen.findByText("Use your own city cost estimates"));
+    expect(screen.queryByLabelText("Toronto rent per month (CAD)")).toBeNull();
+    change(rent, "0");
+    expect((screen.getByLabelText(date) as HTMLInputElement).value).toBe(data.asOf);
+    change("Calgary source (optional)", "Test listing");
+    change(date, "2026-10-01");
+    expect(screen.getByText(/Inputs changed/)).toBeTruthy();
+
+    change("Current city", "calgary");
+    expect(screen.queryByLabelText(rent)).toBeNull();
+    change("Current city", "toronto");
+    change("Places to compare", "countries");
+    expect(screen.queryByLabelText(rent)).toBeNull();
+    change("Places to compare", "cities");
+    fireEvent.click(screen.getByText("Use your own city cost estimates"));
+    expect((screen.getByLabelText(rent) as HTMLInputElement).value).toBe("0");
+
+    click("Compare places");
+    expect(run).toHaveBeenCalledWith("demo", "compare", {
+      ...scenario,
+      provider: "livingcost",
+      estimates: { calgary: { rent: 0, spending: null, source: "Test listing", date: "2026-10-01" } },
+    });
+    await waitFor(() => expect(screen.queryByText(/Inputs changed/)).toBeNull());
+
+    click("Reset Calgary estimate");
+    expect(screen.queryByLabelText(date)).toBeNull();
+    expect(screen.getByText(/Inputs changed/)).toBeTruthy();
+    click("Compare places");
+    expect(run.mock.lastCall?.[2].estimates).toBeUndefined();
+    await waitFor(() => expect(screen.queryByText(/Inputs changed/)).toBeNull());
+
+    change(rent, "100");
+    change(rent, "");
+    expect(screen.queryByLabelText(date)).toBeNull();
+    expect(screen.queryByText(/Inputs changed/)).toBeNull();
   });
 
   it("shows sync progress and keeps the draft if price sync fails", async () => {

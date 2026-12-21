@@ -128,7 +128,7 @@ story and its tests in the same commit.
 
 | Case | Test | Log event |
 |---|---|---|
-| happy | `tests/e2e/us-13-web.sh` (including [Relocation](relocation.md), six cities, three countries and a saved baseline after reload) | `web_started` |
+| happy | `tests/e2e/us-13-web.sh` (including [Relocation](relocation.md), six cities, three countries and saved personal city costs after reload) | `web_started` |
 | error | `tests/e2e/us-13-web.sh` (no token, no data) | `web_started` |
 
 ## US-14: Record only cash in MoneyWiz; one command adds the rest

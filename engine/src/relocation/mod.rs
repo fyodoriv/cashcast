@@ -13,7 +13,7 @@ use chrono::NaiveDate;
 use prices::Prices;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 type Place = (&'static str, &'static str, &'static str);
 const CITIES: [Place; 6] = [
@@ -48,6 +48,16 @@ fn download(url: &str) -> Result<Vec<u8>, String> {
 }
 
 #[derive(Deserialize, Serialize, Clone)]
+#[serde(deny_unknown_fields)]
+struct CityEstimate {
+    rent: Option<f64>,
+    spending: Option<f64>,
+    #[serde(default)]
+    source: String,
+    date: NaiveDate,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Scenario {
     name: String,
@@ -58,6 +68,8 @@ struct Scenario {
     restriction: String,
     provider: String,
     mode: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    estimates: BTreeMap<String, CityEstimate>,
     #[serde(skip_serializing_if = "Option::is_none")]
     updated: Option<String>,
     gb_tax: Option<f64>,
@@ -110,6 +122,7 @@ impl Scenario {
             restriction: "any".into(),
             provider: "official".into(),
             mode: "cities".into(),
+            estimates: BTreeMap::new(),
             updated: None,
             gb_tax: None,
             gb_payroll: None,
@@ -119,6 +132,22 @@ impl Scenario {
     }
 
     fn validate(&self) -> Result<(), String> {
+        for (id, estimate) in &self.estimates {
+            if !CITIES.iter().any(|city| city.0 == id)
+                || (estimate.rent.is_none() && estimate.spending.is_none())
+                || [estimate.rent, estimate.spending]
+                    .into_iter()
+                    .flatten()
+                    .any(|n| !(0.0..=1e9).contains(&n))
+                || estimate.source.chars().count() > 100
+                || estimate.source.chars().any(char::is_control)
+            {
+                return Err(
+                    "Check the destination, personal costs and source (up to 100 characters)."
+                        .into(),
+                );
+            }
+        }
         if !CITIES.iter().any(|c| c.0 == self.baseline)
             || !matches!(self.mode.as_str(), "cities" | "countries")
             || !matches!(self.provider.as_str(), "official" | "livingcost" | "numbeo")
@@ -212,6 +241,24 @@ impl Scenario {
                 .zip(tax)
                 .zip(payroll)
                 .map(|((g, t), p)| cents(monthly(g) - t - p));
+            let estimate = self.estimates.get(id).filter(|_| !current && !countries);
+            if let Some(e) = estimate {
+                let fields = match (e.rent, e.spending) {
+                    (Some(_), Some(_)) => "rent and other costs",
+                    (Some(_), None) => "rent",
+                    _ => "other costs",
+                };
+                let source = e.source.trim();
+                let suffix = if source.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {source}")
+                };
+                notes.push(format!(
+                    "Personal estimate for {fields} · {}{suffix}",
+                    e.date
+                ));
+            }
             let price = feed.iter().find(|p| p.id == id);
             if let Some(p) = price {
                 sources.push(format!("{label} · {}", p.date));
@@ -238,20 +285,28 @@ impl Scenario {
                     }
                 }
             } else {
-                notes.push("Prices unavailable. Sync this provider or choose another.".into())
+                notes.push("Provider prices unavailable. Personal estimates still apply.".into())
             }
             let rent = if current {
                 self.rent
             } else {
-                price.map(|p| cents(p.rent))
+                estimate
+                    .and_then(|e| e.rent)
+                    .or_else(|| price.map(|p| p.rent))
+                    .map(cents)
             };
             let spending = if current {
                 self.spending
             } else {
-                self.spending
-                    .zip(price)
-                    .zip(home)
-                    .map(|((v, p), h)| cents(v * p.basket / h.basket))
+                estimate
+                    .and_then(|e| e.spending)
+                    .or_else(|| {
+                        self.spending
+                            .zip(price)
+                            .zip(home)
+                            .map(|((v, p), h)| v * p.basket / h.basket)
+                    })
+                    .map(cents)
             };
             let total = rent.zip(spending).map(|(r, s)| cents(r + s));
             let savings = net.zip(total).map(|(n, t)| cents(n - t));
@@ -338,7 +393,7 @@ pub(crate) fn handle(
             saved.retain(|s| s.name != scenario.name);
             saved.insert(0, scenario.clone());
             write(&saved_path, &saved)?;
-            notes.push("Saved on this computer. Reopening uses current prices.".into());
+            notes.push("Saved on this computer. Reopening keeps personal estimates and updates other prices.".into());
         }
         "sync" => {
             notes = prices.sync(user);
@@ -396,6 +451,64 @@ mod tests {
         assert_eq!(rows[0]["id"], "calgary");
         assert!(rows[1]["savings"].is_null());
     }
+    #[test]
+    fn personal_estimates_only_replace_entered_destination_costs() {
+        let mut prices = Prices::default();
+        let mut input = scenario();
+        let original = input.rows(&prices, day());
+        input.estimates = serde_json::from_value(json!({
+            "ottawa":{"rent":0,"date":"2026-12-03","source":"CANARY"},
+            "calgary":{"spending":805.23,"date":"2026-12-03"}
+        }))
+        .unwrap();
+        input.validate().unwrap();
+        let rows = input.rows(&prices, day());
+        assert_eq!(rows[2]["spending"], 983.40);
+        assert_eq!(rows[2]["savings"], 5200.44);
+        assert_eq!(rows[5]["total"], 2355.23);
+        assert_eq!(rows[1], original[1]);
+        assert!(rows[2]["notes"].to_string().contains("2026-12-03 · CANARY"));
+        prices
+            .official
+            .iter_mut()
+            .find(|p| p.id == "ottawa")
+            .unwrap()
+            .rent = 3200.;
+        assert_eq!(input.rows(&prices, day())[2]["rent"], 0.);
+        input.estimates.remove("ottawa");
+        assert_eq!(input.rows(&prices, day())[2]["rent"], 3200.);
+        input.provider = "numbeo".into();
+        assert!(input.rows(&prices, day())[5]["total"].is_null());
+        input.estimates.get_mut("calgary").unwrap().rent = Some(1000.);
+        assert_eq!(input.rows(&prices, day())[5]["total"], 1805.23);
+        input.baseline = "calgary".into();
+        assert_eq!(input.rows(&prices, day())[0]["total"], 3000.);
+        input.mode = "countries".into();
+        let countries = input.rows(&prices, day());
+        input.estimates.clear();
+        assert_eq!(countries, input.rows(&prices, day()));
+    }
+
+    #[test]
+    fn personal_estimates_reject_invalid_entries() {
+        for estimate in [
+            json!({"never":{"rent":50}}),
+            json!({"ottawa":{"spending":-1}}),
+            json!({"ottawa":{"rent":null}}),
+            json!({"ottawa":{"rent":5,"source":"a".repeat(101)}}),
+            json!({"ottawa":{"rent":5,"date":"2026-02-30"}}),
+        ] {
+            let mut value = serde_json::to_value(scenario()).unwrap();
+            value["estimates"] = estimate;
+            for entry in value["estimates"].as_object_mut().unwrap().values_mut() {
+                if entry["date"].is_null() {
+                    entry["date"] = json!("2026-01-01");
+                }
+            }
+            assert!(!serde_json::from_value::<Scenario>(value).is_ok_and(|s| s.validate().is_ok()));
+        }
+    }
+
     #[test]
     fn sample_report_matches_all_monthly_savings_to_the_cent() {
         let mut input = scenario();
@@ -459,6 +572,10 @@ mod tests {
         assert_eq!(defaults["scenario"]["spending"], 1000.);
         assert_eq!(defaults["rows"][0]["total"], 3000.);
         let mut input = scenario();
+        input.estimates = serde_json::from_value(
+            json!({"calgary":{"rent":1200,"date":"2026-12-01","source":"CANARY"}}),
+        )
+        .unwrap();
         for rent in [2000., 2100.] {
             input.rent = Some(rent);
             query(Some(
@@ -469,6 +586,8 @@ mod tests {
         }
         let loaded = query(None);
         assert_eq!(loaded["saved"].as_array().unwrap().len(), 1);
+        assert_eq!(loaded["saved"][0]["estimates"], json!(input.estimates));
+        assert!(loaded["scenario"]["estimates"].is_null());
         assert_eq!(loaded["saved"][0]["rent"], 2100.);
         assert_eq!(loaded["saved"][0]["updated"], "2026-12-20");
         input.baseline = "unknown".into();

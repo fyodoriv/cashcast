@@ -352,6 +352,14 @@ export interface Groceries {
   rules: string[];
 }
 
+/** Personal estimates are monthly CAD. A null amount uses the selected price source. */
+export interface RelocationEstimate {
+  rent: number | null;
+  spending: number | null;
+  source: string;
+  date: string;
+}
+
 /** Amounts are in CAD. Salary and tax overrides are annual. Living costs are monthly. */
 export interface RelocationScenario {
   name: string;
@@ -367,6 +375,7 @@ export interface RelocationScenario {
   gbPayroll?: number | null;
   auTax?: number | null;
   auPayroll?: number | null;
+  estimates?: Record<string, RelocationEstimate>;
 }
 
 interface RelocationPlace {

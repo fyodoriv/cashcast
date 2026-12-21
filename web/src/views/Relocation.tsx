@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { TableWrap } from "../TableWrap";
 import { fetchRelocation, runRelocation } from "../api";
 import { friendlyDates, money, sign } from "../format";
-import type { RelocationAction, RelocationData, RelocationScenario } from "../types";
+import type { RelocationAction, RelocationData, RelocationEstimate, RelocationScenario } from "../types";
 
 export interface RelocationApi {
   load: (user: string) => Promise<RelocationData>;
@@ -107,6 +107,9 @@ function Results({ data, changed }: { data: RelocationData; changed: boolean }) 
                     <strong>{row.place}</strong>
                     <span className="relocation-place-note muted">{row.region}</span>
                     {index === 0 && <span className="relocation-place-note muted">Current city</span>}
+                    {index > 0 && data.scenario.mode === "cities" && data.scenario.estimates?.[row.id] && (
+                      <span className="relocation-place-note muted">Personal estimate</span>
+                    )}
                     {!row.allowed && <span className="relocation-place-note low">Outside employer limit</span>}
                   </td>
                   {COLUMNS.map(([key]) => (
@@ -130,7 +133,7 @@ function Results({ data, changed }: { data: RelocationData; changed: boolean }) 
             <ul>
               {[...new Set([...row.sources, ...row.notes])].map((source) => (
                 <li key={source}>
-                  <Source text={source} />
+                  {source.startsWith("Personal estimate for ") ? friendlyDates(source) : <Source text={source} />}
                 </li>
               ))}
             </ul>
@@ -138,6 +141,108 @@ function Results({ data, changed }: { data: RelocationData; changed: boolean }) 
         ))}
       </section>
     </>
+  );
+}
+
+function CityEstimates({
+  cities,
+  draft,
+  asOf,
+  onChange,
+}: {
+  cities: RelocationData["cities"];
+  draft: RelocationScenario;
+  asOf: string;
+  onChange: (estimates: RelocationScenario["estimates"]) => void;
+}) {
+  const editCity = (id: string, change: Partial<RelocationEstimate>) => {
+    const estimates = { ...draft.estimates };
+    const before = estimates[id] ?? { rent: null, spending: null, source: "", date: asOf };
+    const next = { ...before, ...change };
+    if (next.rent === null && next.spending === null) {
+      delete estimates[id];
+    } else {
+      estimates[id] = next;
+    }
+    onChange(Object.keys(estimates).length ? estimates : undefined);
+  };
+
+  return (
+    <details
+      onInvalid={(event) => {
+        event.currentTarget.open = true;
+      }}
+    >
+      <summary>Use your own city cost estimates</summary>
+      <p className="muted">Enter monthly amounts in CAD. Leave an amount blank to use the selected cost source.</p>
+      {cities
+        .filter((city) => city.id !== draft.baseline)
+        .map((city) => {
+          const estimate = draft.estimates?.[city.id];
+          return (
+            <fieldset key={city.id}>
+              <legend>{city.place}</legend>
+              <div className="relocation-fields">
+                <Amount
+                  label={`${city.place} rent per month (CAD)`}
+                  value={estimate?.rent}
+                  setValue={(rent) => editCity(city.id, { rent })}
+                />
+                <Amount
+                  label={`${city.place} spending without rent per month (CAD)`}
+                  value={estimate?.spending}
+                  setValue={(spending) => editCity(city.id, { spending })}
+                />
+                {estimate && (
+                  <>
+                    <label className="action-field">
+                      {city.place} source (optional)
+                      <input
+                        type="text"
+                        value={estimate.source}
+                        maxLength={100}
+                        onChange={(event) => editCity(city.id, { source: event.currentTarget.value })}
+                      />
+                    </label>
+                    <label className="action-field">
+                      {city.place} estimate date
+                      <input
+                        type="date"
+                        value={estimate.date}
+                        required
+                        onChange={(event) => editCity(city.id, { date: event.currentTarget.value })}
+                      />
+                    </label>
+                    <button
+                      className="cat-btn"
+                      type="button"
+                      onClick={() => editCity(city.id, { rent: null, spending: null })}
+                    >
+                      Reset {city.place} estimate
+                    </button>
+                  </>
+                )}
+              </div>
+            </fieldset>
+          );
+        })}
+    </details>
+  );
+}
+
+function sameEstimates(left: RelocationScenario["estimates"] = {}, right: RelocationScenario["estimates"] = {}) {
+  return (
+    Object.keys(left).length === Object.keys(right).length &&
+    Object.entries(left).every(([id, estimate]) => {
+      const other = right[id];
+      return (
+        other &&
+        estimate.rent === other.rent &&
+        estimate.spending === other.spending &&
+        estimate.source === other.source &&
+        estimate.date === other.date
+      );
+    })
   );
 }
 
@@ -311,6 +416,14 @@ export function Relocation({ user, api = realApi }: { user: string; api?: Reloca
                     />
                   </label>
                 </div>
+                {draft.mode === "cities" && (
+                  <CityEstimates
+                    cities={data.cities}
+                    draft={draft}
+                    asOf={data.asOf}
+                    onChange={(estimates) => edit({ estimates })}
+                  />
+                )}
                 {draft.mode === "countries" && (
                   <details>
                     <summary>Use your own foreign tax and payroll estimates</summary>
@@ -367,7 +480,13 @@ export function Relocation({ user, api = realApi }: { user: string; api?: Reloca
             </form>
             <output>{status}</output>
           </section>
-          <Results data={data} changed={COMPARISON_FIELDS.some((key) => draft[key] !== data.scenario[key])} />
+          <Results
+            data={data}
+            changed={
+              COMPARISON_FIELDS.some((key) => draft[key] !== data.scenario[key]) ||
+              !sameEstimates(draft.estimates, data.scenario.estimates)
+            }
+          />
         </>
       ) : error ? (
         <button

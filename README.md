@@ -65,7 +65,7 @@ From your exports, cashcast works out:
 - **Credit:** what each card should report, and when to pay it down.
 - **Cash:** how much cash to keep and where new money goes (FHSA, RRSP, TFSA).
 - **Tax:** your rates and the moves that cut tax.
-- **[Relocation](docs/relocation.md)** compares monthly savings on one remote salary across six Canadian cities, Canada, the UK and Australia. Save scenarios locally and refresh prices on demand.
+- **[Relocation](docs/relocation.md)** compares monthly savings on one remote salary across six Canadian cities, Canada, the UK and Australia. Save your own rent and spending estimates for each destination city. Refresh other prices on demand.
 - **Investment moves:** fees, account placement, idle cash, room, tax-loss harvesting and employer-stock concentration, ranked against "do nothing". Each gain is a range with its evidence; no stock picks or timing. You can challenge or override any move.
 - **Spending:** where the money goes, and cheaper alternatives.
 - **Spending checkup:** is last month more than usual, do you spend more than you earn, and how much interest and fees you paid, with APR in plain words (`bin/cashcast spending`).
