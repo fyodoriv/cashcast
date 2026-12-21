@@ -60,12 +60,24 @@ export function scotiabankCards(): Files {
     TRUSTED,
   );
   // The account page outlined 2026-12-21: a named heading, a "Download" menu and a period select.
+  // The transaction list arrives late, and again after the period changes. An
+  // export asked for before it is there finds nothing.
   const account = (n: number) => html(
     `<h1>CANARY-ACCOUNT</h1>
     <select id="period"><option value="now">Current statement period</option><option value="all">All available transactions (up to 9 years)</option></select>
     <button type="button" aria-label="Download" onclick="${reveal("m")}"></button>
     <div id="m" hidden><button type="button">Download as PDF</button>
-    <button type="button" onclick="if (document.getElementById('period').value === 'all') location.href='/export-${n}.qfx'">Download as Quicken</button></div>`,
+    <button type="button" id="q">Download as Quicken</button></div>
+    <div role="dialog" id="none" hidden><h1>No transactions to download</h1></div>
+    <table><tbody id="rows"></tbody></table>`,
+    `let listed = "";
+    const load = (period) => { listed = ""; document.getElementById("rows").innerHTML = "";
+      setTimeout(() => { listed = period; document.getElementById("rows").innerHTML = "<tr><td>row</td></tr>"; }, 1500); };
+    load("now");
+    document.getElementById("period").onchange = (e) => load(e.target.value);
+    document.getElementById("q").onclick = () => {
+      if (listed === "all") location.href = "/export-${n}.qfx"; else document.getElementById("none").hidden = false;
+    };`,
   );
   files[`${h}/account-1.html`] = account(1);
   files[`${h}/account-2.html`] = account(2);

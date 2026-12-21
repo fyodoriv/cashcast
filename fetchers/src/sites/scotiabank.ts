@@ -57,10 +57,21 @@ export const scotiabank: Site = {
           await s.download(`account-${i + 1}`, "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
         } else {
           // Ask for every transaction the bank still has; the import drops repeats.
+          // The list loads after the page and again after the period changes: an
+          // export asked for too soon answers "no transactions" (seen 2026-12-21).
+          const listed = async () => {
+            await p.waitForTimeout(500);
+            await p.waitForLoadState("networkidle", { timeout: s.opts.stepMs }).catch(() => {});
+            await p.locator("tbody tr").first().waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 10_000) }).catch(() => {});
+          };
+          await listed();
           const period = p.locator("select").filter({ has: p.locator("option", { hasText: /all available transactions/i }) }).first();
           if (await period.count()) {
             const all = await period.locator("option", { hasText: /all available transactions/i }).first().getAttribute("value");
-            if (all !== null) await period.selectOption(all, { force: true });
+            if (all !== null) {
+              await period.selectOption(all, { force: true });
+              await listed();
+            }
           }
           await s.click(menu);
           // An empty account answers with a dialog instead of a file: nothing to fetch, not a gap.
