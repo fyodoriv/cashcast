@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { TableWrap } from "../TableWrap";
 import { fetchWeekly } from "../api";
 import { dayLabel, friendlyDates, money, monthLabel, pct } from "../format";
-import type { AccountRow, CheckState, SyncCheck, SyncStatus, TransferRow, Weekly as WeeklyData } from "../types";
+import type {
+  AccountRow,
+  BudgetsBlock,
+  CheckState,
+  SyncCheck,
+  SyncStatus,
+  TransferRow,
+  Weekly as WeeklyData,
+} from "../types";
 import { ActionsTable, Block, Calendar, FiveDayTable, Lines, ReportButton, SectionNav } from "./reportParts";
 
 export interface WeeklyApi {
@@ -31,6 +39,15 @@ const SECTIONS = [
   { id: "open", label: "Open items" },
   { id: "checked", label: "How it was checked" },
 ];
+
+/** One line per empty note section: which section, and what fills it. */
+const EMPTY = {
+  today: "Today has no note yet. The weekly run writes it into the profile's weekly notes (key today).",
+  rest: "Rest of this week has no note yet. The weekly run fills it (key rest_of_week).",
+  changed: "What changed has no note yet. The weekly run compares this week with the last (key changed).",
+  improvements: "Improvements has no note yet. The weekly run lists the fixes it made (key improvements).",
+  checked: "How it was checked has no note yet. The weekly run lists the checks it ran (key checked).",
+};
 
 function StateMark({ state }: { state: CheckState }) {
   // A word and a shape, never colour alone.
@@ -110,10 +127,46 @@ export function StatusBlock({ status }: { status: SyncStatus }) {
   );
 }
 
-function Text({ block, empty }: { block: { text?: string; error?: string }; empty: string }) {
-  if (block.error) return <p className="banner">Could not read: {friendlyDates(block.error)}</p>;
-  if (!block.text?.trim()) return <p className="muted">{empty}</p>;
-  return <pre className="report-pre">{friendlyDates(block.text)}</pre>;
+/** The budgets check as a table, its count line and the fixes it names. */
+function BudgetsTable({ block }: { block: BudgetsBlock }) {
+  if (block.error) return <p className="banner">Budgets not read: {friendlyDates(block.error)}</p>;
+  const rows = block.rows ?? [];
+  if (rows.length === 0) return <p className="muted">{block.empty ?? "MoneyWiz holds no budget."}</p>;
+  return (
+    <>
+      {block.summary && <p>{block.summary}</p>}
+      <TableWrap>
+        <table aria-label="Budgets check">
+          <thead>
+            <tr>
+              {(block.headers ?? []).map((h) => (
+                <th key={h} scope="col">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r[0]}>
+                {r.map((c, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the columns have a fixed order
+                  <td key={i}>{friendlyDates(c)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      {(block.notes ?? []).length > 0 && (
+        <ul className="report-list">
+          {(block.notes ?? []).map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
 }
 
 /** The weekly report: what the Sunday page showed, rendered from the engine's data. */
@@ -242,8 +295,9 @@ function AccountsTable({ rows }: { rows: AccountRow[] }) {
 }
 
 function TransfersTable({ block }: { block: WeeklyData["transfers"] }) {
-  if (block.error) return <p className="banner">Could not read: {friendlyDates(block.error)}</p>;
-  if (block.rows.length === 0) return <p className="muted">No transfer is needed, or no balance was read today.</p>;
+  if (block.notRead) return <p className="muted">{block.notRead}</p>;
+  if (block.error) return <p className="banner">Transfer plan not read: {friendlyDates(block.error)}</p>;
+  if (block.rows.length === 0) return <p className="muted">No transfer is needed today.</p>;
   return (
     <TableWrap>
       <table aria-label="Transfer plan">
@@ -279,7 +333,6 @@ function TransfersTable({ block }: { block: WeeklyData["transfers"] }) {
 /** A past week: its notes and the numbers stored when its run started. No live numbers. */
 function PastBody({ data }: { data: WeeklyData }) {
   const n = data.notes;
-  const empty = "Nothing was written for this week.";
   const base = data.pastBaseline;
   return (
     <>
@@ -315,19 +368,19 @@ function PastBody({ data }: { data: WeeklyData }) {
         )}
       </Block>
       <Block id="today" title="Today">
-        <Lines items={n.today} empty={empty} />
+        <Lines items={n.today} empty={EMPTY.today} />
       </Block>
       <Block id="rest" title="Rest of this week">
-        <Lines items={n.restOfWeek} empty={empty} />
+        <Lines items={n.restOfWeek} empty={EMPTY.rest} />
       </Block>
       <Block id="changed" title="What changed since last week">
-        <Lines items={n.changed} empty={empty} />
+        <Lines items={n.changed} empty={EMPTY.changed} />
       </Block>
       <Block id="improvements" title="Improvements made this week">
-        <Lines items={n.improvements} empty={empty} />
+        <Lines items={n.improvements} empty={EMPTY.improvements} />
       </Block>
       <Block id="checked" title="How the review was checked">
-        <Lines items={n.checked} empty={empty} />
+        <Lines items={n.checked} empty={EMPTY.checked} />
       </Block>
     </>
   );
@@ -337,26 +390,25 @@ function Body({ data }: { data: WeeklyData }) {
   if (!data.live || !data.status) return <PastBody data={data} />;
   const n = data.notes;
   const f = data.forecast;
-  const empty = "Nothing was written for this week yet.";
   return (
     <>
       <SectionNav items={SECTIONS} />
       <StatusBlock status={data.status} />
       <Block id="today" title="Today">
-        <Lines items={n.today} empty={empty} />
+        <Lines items={n.today} empty={EMPTY.today} />
         <ActionsTable block={data.actions} only={(w) => /today/i.test(w)} />
         <h4>Transfer plan</h4>
         <TransfersTable block={data.transfers} />
       </Block>
       <Block id="rest" title="Rest of this week">
-        <Lines items={n.restOfWeek} empty={empty} />
+        <Lines items={n.restOfWeek} empty={EMPTY.rest} />
         <ActionsTable block={{ ...data.actions, stale: false }} only={(w) => !/today/i.test(w)} />
       </Block>
       <Block id="changed" title="What changed since last week">
-        <Lines items={n.changed} empty={empty} />
+        <Lines items={n.changed} empty={EMPTY.changed} />
       </Block>
       <Block id="improvements" title="Improvements made this week">
-        <Lines items={n.improvements} empty={empty} />
+        <Lines items={n.improvements} empty={EMPTY.improvements} />
       </Block>
       <Block id="moneywiz" title="MoneyWiz">
         {data.moneywiz.error ? (
@@ -364,7 +416,10 @@ function Body({ data }: { data: WeeklyData }) {
         ) : (
           <p>
             {data.moneywiz.toAdd} rows to add across {data.moneywiz.accounts} accounts
-            {data.moneywiz.coverage != null ? `; coverage ${data.moneywiz.coverage} %` : ""}.
+            {data.moneywiz.coverage
+              ? `; ${data.moneywiz.coverage.percent} % of MoneyWiz rows since ${dayLabel(data.moneywiz.coverage.since)} have a bank row`
+              : ""}
+            .
           </p>
         )}
         <h4>Accounts against the bank</h4>
@@ -372,7 +427,7 @@ function Body({ data }: { data: WeeklyData }) {
         <h4>Category review</h4>
         <CategoryLine status={data.status} />
         <h4>Budgets</h4>
-        <Text block={data.budgets} empty="MoneyWiz holds no budget." />
+        <BudgetsTable block={data.budgets} />
       </Block>
       <Block id="cards" title="Cards">
         {data.cards ? (
@@ -502,7 +557,7 @@ function Body({ data }: { data: WeeklyData }) {
         )}
       </Block>
       <Block id="checked" title="How the review was checked">
-        <Lines items={n.checked} empty={empty} />
+        <Lines items={n.checked} empty={EMPTY.checked} />
       </Block>
     </>
   );

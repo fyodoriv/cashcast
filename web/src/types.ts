@@ -157,6 +157,8 @@ export interface Plan {
     pivot: boolean;
     emergencyFund: number | null;
     investAbove: number | null;
+    /** The cash floor the forecast used (it can differ from `investAbove`, the reserve line). */
+    forecastFloor: number | null;
     marginalRate: number | null;
   };
   sections: Section[];
@@ -477,6 +479,15 @@ export interface CalendarStep {
 }
 
 /** One engine command's text, or why it could not run. */
+export interface BudgetsBlock {
+  error?: string;
+  headers?: string[];
+  rows?: string[][];
+  summary?: string;
+  notes?: string[];
+  empty?: string | null;
+}
+
 export interface TextBlock {
   text?: string;
   error?: string;
@@ -534,9 +545,15 @@ export interface Weekly {
   netTotal: NetTotal | null;
   cards: CashBack | null;
   tasks: PlanTask[];
-  moneywiz: { error?: string; accounts?: number; toAdd?: number; coverage?: number | null; rows?: AccountRow[] };
-  transfers: { rows: TransferRow[]; text?: string; error?: string };
-  budgets: TextBlock;
+  moneywiz: {
+    error?: string;
+    accounts?: number;
+    toAdd?: number;
+    coverage?: { percent: number; since: string } | null;
+    rows?: AccountRow[];
+  };
+  transfers: { rows: TransferRow[]; text?: string; error?: string; notRead?: string };
+  budgets: BudgetsBlock;
   fiveDay: { allVerified: boolean; rows: FiveDayRow[] };
 }
 

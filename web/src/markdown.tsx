@@ -21,7 +21,7 @@ const HTML_TAG = /<\/?(aside|details|summary|br|span|div|p|u|mark|figure|figcapt
 function inline(source: string, key: string, links?: DocLinks): ReactNode[] {
   const out: ReactNode[] = [];
   const text = source.replace(HTML_TAG, " ");
-  const re = /(!?\[[^\]]*\]\([^)\s]+\)|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g;
+  const re = /(!?\[[^\]]*\]\([^)\s]+\)|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*]+\*|`[^`]+`)/g;
   let last = 0;
   let i = 0;
   for (const m of text.matchAll(re)) {
@@ -32,6 +32,7 @@ function inline(source: string, key: string, links?: DocLinks): ReactNode[] {
     const link = tok.match(/^(!?)\[([^\]]*)\]\(([^)\s]+)\)$/);
     if (link) out.push(renderLink(link[1] === "!", link[2], link[3], k, links));
     else if (tok.startsWith("**")) out.push(<strong key={k}>{friendlyDates(tok.slice(2, -2))}</strong>);
+    else if (tok.startsWith("~~")) out.push(<del key={k}>{friendlyDates(tok.slice(2, -2))}</del>);
     else if (tok.startsWith("`")) out.push(<code key={k}>{tok.slice(1, -1)}</code>);
     else out.push(<em key={k}>{friendlyDates(tok.slice(1, -1))}</em>);
     last = idx + tok.length;

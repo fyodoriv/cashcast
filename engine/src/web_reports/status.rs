@@ -458,12 +458,24 @@ fn five_day_check(user: &UserHome, policy: &Value, today: NaiveDate) -> Check {
 }
 
 /// The data check items that are information, not a decision.
-const INFORMATION: [&str; 4] = [
+const INFORMATION: [&str; 7] = [
     "rows dropped as duplicates of another file",
     "future-dated rows skipped",
     "rows before the window",
     "rows matched as own-account transfers",
+    "split-transaction candidates",
+    "accounts with a guessed class",
+    "rows passed through an other account",
 ];
+
+/// Whether a data check line only informs. Only a line that asks for a
+/// decision counts as an open item. Names are matched by their start, as the
+/// currency and the explanation inside a name vary.
+pub fn is_information(name: &str) -> bool {
+    name.starts_with("rows left uncategorized")
+        || name.starts_with("rows converted to ")
+        || INFORMATION.iter().any(|i| name.starts_with(i))
+}
 
 fn summary_checks(user: &UserHome) -> Result<Vec<(String, i64)>, String> {
     let text = std::fs::read_to_string(user.data().join("summary.json"))
@@ -529,9 +541,7 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
             let open: Vec<_> = list
                 .iter()
                 .filter(|(name, c)| {
-                    *c > 0
-                        && !name.starts_with("rows left uncategorized")
-                        && !INFORMATION.contains(&name.as_str())
+                    *c > 0 && !is_information(name)
                 })
                 .collect();
             // One check line is one item, however many rows it counts.
@@ -1113,6 +1123,27 @@ fn moneywiz_checks(
     out
 }
 
+/// The label, the value and the target of one download check. The rule is
+/// `fetch::plan`'s: fresh when the newest row or the saved file is within
+/// the limit, so the value names both days and a Pass never shows a value
+/// outside its target.
+pub fn download_text(n: &crate::tasks::fetch::Need, today: NaiveDate) -> (String, String, String) {
+    let label = format!("{}: newest row or saved file within {} days", n.name, n.limit);
+    let target = format!("newest row or saved file within {} days", n.limit);
+    let Some(row_days) = n.days_old else {
+        return (label, "no export in the inbox".to_string(), target);
+    };
+    let mut value = format!("newest row {}", days_text(row_days));
+    if let Some(saved) = n
+        .downloaded
+        .as_deref()
+        .and_then(|d| d.parse::<NaiveDate>().ok())
+    {
+        value += &format!(", file saved {}", days_text((today - saved).num_days()));
+    }
+    (label, value, target)
+}
+
 fn service_checks(user: &UserHome, today: NaiveDate) -> Vec<Check> {
     use crate::tasks::{connectors, fetch};
     let group = "Downloads";
@@ -1176,17 +1207,15 @@ fn service_checks(user: &UserHome, today: NaiveDate) -> Vec<Check> {
     let start = week_start(today);
     let mut out = Vec::new();
     for n in needs {
-        let age = n.days_old.map_or("no rows".to_string(), |d| {
-            format!("newest row {}", days_text(d))
-        });
+        let (label, age, target) = download_text(&n, today);
         let fresh_dl = !n.stale;
         let c = Check::new(
             &format!("download-{}", n.service),
             group,
-            &format!("{}: newest row within {} days", n.name, n.limit),
+            &label,
             if fresh_dl { State::Pass } else { State::Open },
         )
-        .value(age, &format!("within {} days", n.limit))
+        .value(age, &target)
         .on(n
             .downloaded
             .clone()
