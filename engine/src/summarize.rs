@@ -170,6 +170,14 @@ enum Kind {
 }
 
 const UNCATEGORIZED: &str = "(Uncategorized)";
+/// Spending that holds the fees and exchange spreads lost between own accounts.
+const TRANSFER_FEE_CATEGORY: &str = "Transfer fees and exchange spread";
+/// Two transfer rows this many days apart (at most) are the two sides of one move.
+const TRANSFER_MATCH_DAYS: i64 = 7;
+/// A move that lost at most this much (and at most this share, in thousandths)
+/// lost a fee or an exchange spread.
+const TRANSFER_FEE_MAX_CENTS: i64 = 500;
+const TRANSFER_FEE_MAX_PERMILLE: i64 = 15;
 const SALARY_OTHER: &str = "salary_other_accounts";
 const INTERNAL_CATEGORY: &[&str] = &[
     "transfer",
@@ -458,6 +466,9 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let mut last_dates: HashMap<&str, NaiveDate> = HashMap::new();
     let mut currencies: BTreeMap<&str, usize> = BTreeMap::new();
     let mut pair_net: BTreeMap<(String, String), i64> = BTreeMap::new();
+    // Per pair: every transfer row (account, day, amount), to match the two
+    // sides after the loop.
+    let mut pair_rows: BTreeMap<(String, String), Vec<(String, NaiveDate, i64)>> = BTreeMap::new();
     let mut fingerprints: HashMap<u64, (usize, NaiveDate)> = HashMap::new();
     let mut deposits: Vec<(&Txn, i64)> = Vec::new();
     let mut charges: Vec<Charge> = Vec::new();
@@ -513,6 +524,10 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             } else {
                 (other.clone(), t.account.clone())
             };
+            pair_rows
+                .entry(key.clone())
+                .or_default()
+                .push((t.account.clone(), t.date, t.cents));
             *pair_net.entry(key).or_insert(0) += t.cents;
         }
         if let Kind::Spend(category) = kind
@@ -738,7 +753,107 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             duplicate_months.insert(date.format("%Y-%m").to_string());
         }
     }
+    // Match the two sides of each pair: equal and opposite rows within days
+    // cancel. A row that left more than its partner received, by a few
+    // dollars at most, lost a fee or an exchange spread on the way: book that
+    // as spending. What is left over names its reason.
+    let mut fee_transfers = 0usize;
+    let mut fee_total = 0i64;
+    let mut left_over: BTreeMap<(String, String), String> = BTreeMap::new();
+    for (key, rows) in pair_rows.iter_mut() {
+        rows.sort_by_key(|r| (r.1, r.2));
+        let n = rows.len();
+        let near = |a: &(String, NaiveDate, i64), b: &(String, NaiveDate, i64)| {
+            a.0 != b.0 && (a.1 - b.1).num_days().abs() <= TRANSFER_MATCH_DAYS
+        };
+        let mut used = vec![false; n];
+        for i in 0..n {
+            if used[i] {
+                continue;
+            }
+            if let Some(j) = (0..n).find(|&j| {
+                j != i && !used[j] && near(&rows[i], &rows[j]) && rows[j].2 == -rows[i].2
+            }) {
+                used[i] = true;
+                used[j] = true;
+            }
+        }
+        for i in 0..n {
+            if used[i] {
+                continue;
+            }
+            let lost = |j: usize| {
+                let sum = rows[i].2 + rows[j].2;
+                let big = rows[i].2.abs().max(rows[j].2.abs());
+                ((rows[i].2 > 0) != (rows[j].2 > 0)
+                    && near(&rows[i], &rows[j])
+                    && sum < 0
+                    && -sum <= TRANSFER_FEE_MAX_CENTS
+                    && -sum * 1000 <= big * TRANSFER_FEE_MAX_PERMILLE)
+                    .then_some(-sum)
+            };
+            let best = (0..n)
+                .filter(|&j| j != i && !used[j] && lost(j).is_some())
+                .min_by_key(|&j| (rows[i].1 - rows[j].1).num_days().abs());
+            if let Some(j) = best {
+                let fee = lost(j).unwrap_or(0);
+                used[i] = true;
+                used[j] = true;
+                fee_transfers += 1;
+                fee_total += fee;
+                if let Some(m) = month_index(rows[i].1.min(rows[j].1)) {
+                    add(&mut spending, TRANSFER_FEE_CATEGORY, m, fee);
+                }
+                *pair_net.entry(key.clone()).or_insert(0) += fee;
+            }
+        }
+        let mut per_side: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut in_export = 0;
+        for row in rows.iter().zip(&used).filter(|(_, u)| !**u).map(|(r, _)| r) {
+            *per_side.entry(row.0.as_str()).or_insert(0) += 1;
+            if txns.iter().any(|o| {
+                classes.get(o.account.as_str()) == Some(&Class::Excluded)
+                    && o.cents == -row.2
+                    && (o.date - row.1).num_days().abs() <= 10
+            }) {
+                in_export += 1;
+            }
+        }
+        let rest: usize = per_side.values().sum();
+        let reason = if per_side.len() == 1 {
+            format!("one side only: {rest} rows")
+        } else {
+            format!(
+                "amounts differ: {}",
+                per_side
+                    .values()
+                    .map(|c| format!("{c} rows"))
+                    .collect::<Vec<_>>()
+                    .join(" and ")
+            )
+        };
+        let export_note = if in_export > 0 {
+            format!(", {in_export} held as an equal row in an excluded bank export")
+        } else {
+            String::new()
+        };
+        left_over.insert(key.clone(), format!("{reason}{export_note}"));
+    }
     let unbalanced: Vec<i64> = pair_net.values().copied().filter(|v| *v != 0).collect();
+    // Each unbalanced pair by name, with its gap and why.
+    let unbalanced_pairs: Vec<String> = pair_net
+        .iter()
+        .filter(|(_, v)| **v != 0)
+        .map(|(k, v)| {
+            format!(
+                "{} / {}: gap {}, {}",
+                k.0,
+                k.1,
+                fmt_cents(v.abs()),
+                left_over.get(k).map_or("", String::as_str)
+            )
+        })
+        .collect();
     let unused: Vec<&str> = cfg
         .accounts
         .keys()
@@ -758,7 +873,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         count,
         detail,
     };
-    let checks = vec![
+    let mut checks = vec![
         check(
             "unreadable rows (run first-error to see the first one)",
             bad_lines,
@@ -805,8 +920,13 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             "own-account transfer pairs that do not net to zero",
             unbalanced.len(),
             format!(
-                "total gap {}",
-                fmt_cents(unbalanced.iter().map(|v| v.abs()).sum())
+                "total gap {}{}",
+                fmt_cents(unbalanced.iter().map(|v| v.abs()).sum()),
+                if unbalanced_pairs.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", unbalanced_pairs.join("; "))
+                }
             ),
         ),
         check(
@@ -847,6 +967,24 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             String::new(),
         ),
     ];
+    // Only when a transfer lost a fee, so a quiet month adds no line.
+    if fee_transfers > 0 {
+        let at = checks
+            .iter()
+            .position(|c| {
+                c.name
+                    .starts_with("own-account transfer pairs that do not net")
+            })
+            .unwrap_or(checks.len());
+        checks.insert(
+            at,
+            check(
+                "own-account transfers that lost a fee or exchange spread (booked as spending)",
+                fee_transfers,
+                format!("total {}", fmt_cents(fee_total)),
+            ),
+        );
+    }
 
     let mut category_roles = BTreeMap::new();
     for (path, rule) in roles.values() {

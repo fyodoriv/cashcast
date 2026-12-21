@@ -399,6 +399,19 @@ fn casa_vault_amounts_with_units_move_coins_in_and_out() {
     assert!(btc.cost_unknown, "Casa has no CAD values");
 }
 
+#[test]
+fn casa_history_in_the_universal_layout_moves_coins_in_and_out() {
+    // Received and sent columns with a fee, and a short row without its last cell.
+    let h = holdings("casa-koinly", &["ledgers/casa-koinly.csv"], RATES);
+    let f = &h.files[0];
+    assert_eq!(f.format, "casa-csv");
+    assert_eq!((f.rows, f.used_rows), (3, 3));
+    assert!(f.bad_lines.is_empty(), "{:?}", f.bad_lines);
+    let btc = asset(&h, "BTC", "non-registered");
+    // The sent coins stay owned (a move to another wallet): only the fee leaves.
+    close(btc.quantity, 0.05 + 0.002 - 0.0001);
+}
+
 /// Sun Life group plan history: your and your employer's contributions buy
 /// fund units in the RRSP; a fee redeems units; a switch sells one fund and
 /// buys another; interest adds units; a withdrawal sells. No taxable gains.
@@ -694,8 +707,8 @@ fn cli_import_and_holdings_leak_no_canary_and_write_owner_only_files() {
     }
     assert_eq!(
         parsed["files"].as_array().unwrap().len(),
-        14,
-        "13 CSV ledgers plus the E*TRADE API page"
+        15,
+        "14 CSV ledgers plus the E*TRADE API page"
     );
     #[cfg(unix)]
     {

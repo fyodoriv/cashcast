@@ -1,0 +1,4 @@
+Date,Received Quantity,Received Currency,Sent Quantity,Sent Currency,Fee Amount,Fee Currency,Tag
+2025-01-02 10:00:00 UTC,0.05,BTC,,,,,
+2025-01-20 10:00:00 UTC,0.002,BTC,,,,
+2025-02-03 10:00:00 UTC,,,0.01,BTC,0.0001,BTC,CANARY tag

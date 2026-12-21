@@ -458,7 +458,7 @@ fn five_day_check(user: &UserHome, policy: &Value, today: NaiveDate) -> Check {
 }
 
 /// The data check items that are information, not a decision.
-const INFORMATION: [&str; 7] = [
+const INFORMATION: [&str; 8] = [
     "rows dropped as duplicates of another file",
     "future-dated rows skipped",
     "rows before the window",
@@ -466,6 +466,7 @@ const INFORMATION: [&str; 7] = [
     "split-transaction candidates",
     "accounts with a guessed class",
     "rows passed through an other account",
+    "own-account transfers that lost a fee or exchange spread",
 ];
 
 /// Whether a data check line only informs. Only a line that asks for a

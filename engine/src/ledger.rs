@@ -412,7 +412,17 @@ fn layout(keys: &[String]) -> Option<&'static str> {
         "purchase date fmv",
     ]) {
         Some(ETRADE_ESPP)
-    } else if has(&["timestamp", "coin type", "amount", "casa transaction id"]) {
+    } else if has(&["timestamp", "coin type", "amount", "casa transaction id"])
+        // The same vault history converted to the universal layout: one
+        // received and one sent leg per row, and a fee.
+        || has(&[
+            "date",
+            "received quantity",
+            "received currency",
+            "sent quantity",
+            "sent currency",
+        ])
+    {
         Some(CASA)
     } else if has(&[
         "transactiondate",
@@ -1659,6 +1669,63 @@ fn casa(rows: &Rows, rep: &mut FileReport) -> Vec<Ev> {
     out
 }
 
+/// Casa vault history in the universal layout: a received leg and a sent
+/// leg per row, and a fee. Money legs (a fiat currency) are no coins and
+/// are left out, as Casa has no CAD values either.
+fn casa_legs(rows: &Rows, rep: &mut FileReport) -> Vec<Ev> {
+    let c = |n: &str| rows.col(&[n]);
+    let (time, rq, rc, sq, sc, fee, fc) = (
+        c("date"),
+        c("received quantity"),
+        c("received currency"),
+        c("sent quantity"),
+        c("sent currency"),
+        c("fee amount"),
+        c("fee currency"),
+    );
+    const FORMATS: &[&str] = &["%Y-%m-%d", "%m/%d/%Y", "%Y/%m/%d", "%d/%m/%Y"];
+    let mut out = Vec::new();
+    for (line, r) in &rows.records {
+        let raw = get(r, time);
+        let head = raw.split(['T', ' ']).next().unwrap_or(raw);
+        let received = num(get(r, rq)).filter(|q| *q > 0.0);
+        let sent = num(get(r, sq)).filter(|q| *q > 0.0);
+        let Some(day) = date_of(head, FORMATS).filter(|_| received.is_some() || sent.is_some())
+        else {
+            rep.bad_lines.push(*line);
+            continue;
+        };
+        let coin = |cell: Option<usize>| {
+            let asset = get(r, cell).to_uppercase();
+            (!asset.is_empty() && !is_fiat(&asset)).then_some(asset)
+        };
+        let mut push = |asset: String, action| {
+            out.push(Ev {
+                paid: None,
+                acct: String::new(),
+                date: day,
+                line: *line,
+                asset,
+                bucket: NON_REGISTERED,
+                action,
+            })
+        };
+        if let (Some(qty), Some(asset)) = (received, coin(rc)) {
+            push(asset, Action::In { qty });
+        }
+        if let (Some(qty), Some(asset)) = (sent, coin(sc)) {
+            push(asset.clone(), Action::Out { qty });
+            let fee_qty = num(get(r, fee)).map_or(0.0, f64::abs);
+            let fee_asset = coin(fc).unwrap_or(asset);
+            if fee_qty > 0.0 {
+                push(fee_asset, Action::Fee { qty: fee_qty });
+            }
+        }
+        rep.used_rows += 1;
+    }
+    out
+}
+
 /// Column roles in a Sun Life group plan transaction history. Sun Life does
 /// not publish a download layout, so these are the usual group-plan names
 /// (an estimate): date, transaction type, fund, units, and a unit price or
@@ -2209,6 +2276,7 @@ fn read_file(path: &Path, fx: &mut Fx) -> Vec<(FileReport, Vec<Ev>)> {
             ETRADE_GL => etrade_gl(&rows, &mut rep, fx),
             ETRADE_RS => etrade_rs(&rows, &mut rep, fx),
             ETRADE_ESPP => etrade_espp(&rows, &mut rep, fx),
+            CASA if rows.col(&["received quantity"]).is_some() => casa_legs(&rows, &mut rep),
             CASA => casa(&rows, &mut rep),
             SUNLIFE => sunlife(&rows, &mut rep),
             _ => crypto(&rows, &mut rep, fx),
