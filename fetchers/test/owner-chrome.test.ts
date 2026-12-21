@@ -14,6 +14,7 @@
 // channelSessions (DevToolsActivePort).
 import assert from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -27,8 +28,11 @@ import { td } from "./site-fixtures.ts";
 import { ownerEndpoint } from "../src/owner-chrome.ts";
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-// Same browser the other fetcher tests use: the Playwright one on CI, a named Chrome when set.
-const CHROME = process.env.CASHCAST_FETCH_CHROME || chromium.executablePath();
+// The stand-in is a real Chrome: a named one when set, else the Mac app, else the
+// one on PATH (CI installs google-chrome), else the Playwright browser.
+const CHROME = process.env.CASHCAST_FETCH_CHROME || [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/opt/google/chrome/chrome",
+].find(p => existsSync(p)) || chromium.executablePath();
 const FOREIGN = ["CANARY-FOREIGN-ONE", "CANARY-FOREIGN-TWO"];
 
 async function until<T>(fn: () => Promise<T | undefined>, ms = 120_000): Promise<T> {

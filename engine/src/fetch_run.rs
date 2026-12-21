@@ -530,7 +530,8 @@ fn launch(
             .to_string_lossy()
             .to_string(),
     ]);
-    {
+    // The owner's own Chrome has its own profile: pass none.
+    if !owner {
         // One Chrome profile per user, outside the repo and iCloud. An attended
         // run (a batch or one site) is one window with a tab per service, in
         // the profile `shared`, which keeps the person's password manager.
