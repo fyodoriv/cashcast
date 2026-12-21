@@ -115,6 +115,8 @@ export const td: Site = {
           await s.click(p.getByRole("option", { name: /\bquicken$/i }));
         }
         await s.download(`activity-${i + 1}`, "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
+        // The panel stays open after a download and covers My Accounts.
+        await s.click(dialog.getByRole("button", { name: /^close$/i }));
         await s.click(p.getByRole("link", { name: /^my accounts$/i }).first());
         await s.see(p.locator(`${summary} ${accountRow}`).first());
       });

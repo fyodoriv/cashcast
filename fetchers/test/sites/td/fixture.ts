@@ -32,7 +32,8 @@ export function td(summary = false): Files {
     [`${h}/da.html`]: html(
       `<a href="/index.html">My Accounts</a><a href="#">Filter by date range</a>
       <button type="button" onclick="${reveal("dd")}">Download</button>
-      <div role="dialog" id="dd" hidden>
+      <div role="dialog" id="dd" hidden style="position:fixed;inset:0;background:#fff;z-index:9">
+        <button type="button" onclick="this.parentElement.hidden=true">Close</button>
         <div role="combobox" aria-label="Select Download Format" tabindex="0" onclick="document.getElementById('o').hidden=false">Select</div>
         <div id="o" hidden><div role="option" onclick="window.q=1;this.parentElement.hidden=true">Quicken</div></div>
         <button type="button" onclick="if (window.q) location.href='/act.qfx'">Download</button>
