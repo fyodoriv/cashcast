@@ -1195,6 +1195,28 @@ fn collect_moves_only_new_export_files_and_prints_no_names() {
     );
 }
 
+/// A recent PDF that is no known statement stays in Downloads; `fetch
+/// collect` names it with a fixed reason word instead of staying silent
+/// (the 2025 E*TRADE quarters were left that way, 2026-12-20).
+#[test]
+fn collect_names_a_recent_pdf_it_leaves_with_a_reason() {
+    let env = Env::new();
+    let dl = env.tmp.join("Downloads");
+    std::fs::create_dir_all(&dl).unwrap();
+    touch(&dl.join("ticket-canary.pdf"), 0, "canary-not-a-pdf");
+    touch(&dl.join("old-canary.pdf"), 3 * 3600, "canary-not-a-pdf");
+    touch(&dl.join("a.csv"), 0, "canary-row");
+    let skipped = fetch::skipped_pdfs(&dl, 60);
+    assert_eq!(
+        skipped,
+        vec![("ticket-canary.pdf".to_string(), "unknown-format")]
+    );
+    assert_eq!(
+        fetch::render_skipped(&skipped),
+        "Left in Downloads: ticket-canary.pdf (unknown-format)"
+    );
+}
+
 #[test]
 fn collect_keeps_an_existing_inbox_file() {
     let env = Env::new();

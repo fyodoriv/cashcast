@@ -80,7 +80,7 @@ comes in, what goes out, what you can invest and what to do, with a "what if"
 control for spending changes and one-off costs; the chart redraws as you
 change it. The other views are Net total (every option, refused ones with the reason), Forecast, Monthly review, Where to pay, Credit,
 Cash & investing, Tax, Payments, Budget, Alternatives, Documents (your notes,
-for example moved from Notion), Bank sync (collect fresh exports, see every bank and card row MoneyWiz lacks, then send them with one confirmed click; you record only cash), Groceries (compare stores for the items you type, spend per month, store fees, your grocery rules), Categories (each MoneyWiz category beside its cashcast match; pick changes, preview, apply with a backup, undo), Citizenship test (a timed 20-question mock test, practice by topic with reasons, and the questions you missed; public study facts only), Holdings, Services, Knowledge, Privacy and Actions (every command, with a form; hard-to-undo ones ask to confirm). Each person in the household picks themselves in the
+for example moved from Notion), Bank sync (collect fresh exports, see every bank and card row MoneyWiz lacks, then send them with one confirmed click; you record only cash), Groceries (compare stores for the items you type, spend per month, store fees, your grocery rules), Categories (each MoneyWiz category beside its cashcast match; pick changes, preview, apply with a backup, undo), Fix categories (every MoneyWiz row that needs a category decision, one pick each, applied in one confirmed batch with a backup), Weekly report (the Sunday report from your data: the weekly sync status first, then today, the rest of the week, MoneyWiz, cards, forecast, investments and open items, with a week picker and a print or save as PDF page) and Strategy report (the strategy sections and your saved investment plan, warnings kept visible), at `#/weekly` and `#/strategy`, Citizenship test (a timed 20-question mock test, practice by topic with reasons, and the questions you missed; public study facts only), Holdings, Services, Knowledge, Privacy and Actions (every command, with a form; hard-to-undo ones ask to confirm). Each person in the household picks themselves in the
 sidebar. On a phone, the main views sit in a bottom tab bar and the rest under
 More. Design notes and sources: [`docs/design.md`](docs/design.md).
 
@@ -163,7 +163,8 @@ Full detail: [docs/privacy.md](docs/privacy.md).
 | Command | What it does |
 |---|---|
 | `bin/cashcast` (or `cashcast` after `scripts/setup.sh`) | One command: first fast-forwards a clean checkout to the latest `origin/main` (at most once an hour; never with local changes or commits; off with `CASHCAST_AUTO_UPDATE=0`), then sets up what is missing, starts the web app in the background (or reuses it), reads new exports, and prints your net total and its trend first, then what is coming up, what it needs from you and the next step. `bin/cashcast stop` stops the web app |
-| `bin/cashcast weekly [--after-fetch] [--dry-run] [--sync] [--balance ID=AMOUNT ...]` | After checking sites individually with `fetch run SERVICE`, use `--after-fetch` to skip repeat browser downloads. Cashcast prints each command name and exit code to stderr. Freshness checks and today’s verified balances still apply. The Sunday session in one run (or `/cashcast-weekly` in Claude, [command](commands/cashcast-weekly.md): the 7 results, then one results page; on the last Sunday of a month the reminder reads "Monthly cashcast session (full month)" and `/cashcast-monthly`, [command](commands/cashcast-monthly.md), adds the full-month sync to 100 %): fetch plan, the forecast (it imports first), MoneyWiz, transfers, `cards now`, `cards missed`, `charges`, holdings, `optimize` and `invest-plan` (both only when the forecast ran and no month dips below the cash floor), `tasks resolve` and `sync status` (`sync all` only with `--sync`, once you confirm the week's direction). Then the overlaps (two tasks asking for the same work, or a task the weekly run already does), this week's money moves and other things for you, and your `[weekly] notes`. A "Not up to date" list names what still needs a refresh: exports whose newest row and newest download are both older than `fetch.stale_days` (an account with no activity since a recent download is current), MoneyWiz accounts behind their bank or with no MoneyWiz account, a forecast `start_month` pinned before this month, and a `[window] last_month` that ends the history before last month (the week is done when it is empty). Transfers need the balances read today (`--balance`: all go to `transfers`, the card ids also to `cards now`); without them that step says so. Saves `out/weekly.html`. A step that fails says why; the rest still run, and the command still exits 0 (the page ends with "Steps that stopped"). A real run writes MoneyWiz and the task list; Reminders, Calendar and Notion only with `--sync`; `--dry-run` changes none of them |
+| `bin/cashcast weekly --status [--json]` | The status of the latest weekly sync, read from your data: one line ("Weekly sync: finished" only when every check passes, else "not finished, N of M checks pass") and one row per check with its value against its target, when it was measured and the next step. A value that cannot be read says unknown, never pass. The Weekly view shows the same status first (`GET /api/weekly`, field `status`). The first weekly run of a week stores each value (`data/weekly-baseline.json`) so the view shows the start of the week beside now |
+| `bin/cashcast weekly [--after-fetch] [--dry-run] [--sync] [--balance ID=AMOUNT ...]` | The agent’s private weekly page opens with today’s actions and the rest of the week. It separates statement bills, optional card targets and transfers. You get a decision and reason per account. The agent asks about numbered category suggestions in chat before applying them. The forecast, category repairs and open decisions stay visible. Only supporting evidence and technical details fold away. Missing payment details get a check instead of a zero. In an attended `/cashcast-weekly` session with browser consent and your approval, Cashcast opens all pending sign-ins together in regular Chrome on Mac. Sign in in any order. The agent checks each ready tab independently. After site checks, use `--after-fetch` to skip repeat browser downloads. Cashcast prints each command name and exit code to stderr. Freshness checks and today’s verified balances still apply. The Sunday session in one run (or `/cashcast-weekly` in Claude, [command](commands/cashcast-weekly.md): the 7 results, then one results page; on the last Sunday of a month the reminder reads "Monthly cashcast session (full month)" and `/cashcast-monthly`, [command](commands/cashcast-monthly.md), adds the full-month sync to 100 %): fetch plan, the forecast (it imports first), MoneyWiz, transfers, `cards now`, `cards missed`, `charges`, holdings, `optimize` and `invest-plan` (both only when the forecast ran and no month dips below the cash floor), `tasks resolve` and `sync status` (`sync all` only with `--sync`, once you confirm the week's direction). Then the overlaps (two tasks asking for the same work, or a task the weekly run already does), this week's money moves and other things for you, and your `[weekly] notes`. A "Not up to date" list names what still needs a refresh: exports whose newest row and newest download are both older than `fetch.stale_days` (an account with no activity since a recent download is current), MoneyWiz accounts behind their bank or with no MoneyWiz account, a forecast `start_month` pinned before this month, and a `[window] last_month` that ends the history before last month (the week is done when it is empty). Transfers need the balances read today (`--balance`: all go to `transfers`, the card ids also to `cards now`); without them that step says so. Saves `out/weekly.html` and prints the link to open the Weekly view of the web app; it writes no new standalone Sunday file (`weekly.standalone_file` is off by default; `config set weekly.standalone_file true` brings it back; files written earlier stay). A step that fails says why; the rest still run, and the command still exits 0 (the page ends with "Steps that stopped"). A real run writes MoneyWiz and the task list; Reminders, Calendar and Notion only with `--sync`; `--dry-run` changes none of them |
 | `bin/cashcast actions [--json]` | Every action with its arguments; the web app's Actions view and agents (`cashcast actions --json`) run the same list |
 | `bin/cashcast config` / `config set KEY VALUE` | The settings (web port, autostart, refresh, live rates, net total line, tasks shown, stale-export days, Downloads folder), each with its source; overrides go to `private/settings.toml` |
 | `bin/cashcast web [--port N]` | The web app: plan ahead and every view (127.0.0.1 only, token in the printed link) |
@@ -184,16 +185,18 @@ Full detail: [docs/privacy.md](docs/privacy.md).
 | `bin/cashcast moneywiz status` | MoneyWiz accounts, balances, their "Net worth" and "Archived" flags, and the export each one follows |
 | `bin/cashcast moneywiz weekly` | The weekly sync: the same as `moneywiz sync`, plus the exports older than `fetch.stale_days` (default 35; crypto-only services such as Kraken and Casa: `fetch.crypto_stale_days`, default 31) to download. Accounts whose plan looks wrong are held, not sent. Every bank row's status and check dates are saved, and the Bank sync view shows them with the sync history |
 | `bin/cashcast moneywiz resync [--account NAME] [--from D] [--to D]` | Asks the next sync to check that range again and to send again rows you deleted in MoneyWiz there |
-| `bin/cashcast moneywiz categorize [--dry-run] [--check] [--list]` | A category for synced rows that have none, learned from your own categorized rows; writes an edits file for `moneywiz edit` (counts only; `--list` shows each row and its suggested category, on your screen only) |
+| `bin/cashcast moneywiz categorize [--dry-run] [--check] [--list]` | A category for synced rows that have none, learned from your own categorized rows; writes an edits file for `moneywiz edit` (counts only; `--list` shows the suggestion and available bank description on your screen only. Possible PayPal matches and earlier labels for .com/bill domains are clues for review only) |
 | `bin/cashcast moneywiz diagnose` | Why a sync plan looks wrong, in counts only: fix sizes, duplicate export rows, reconcile rows, where rows to add may already be, and the balance over time against the bank |
 | `bin/cashcast moneywiz income [--category NAME]` | Money in under one MoneyWiz category (default `Employer`) per month and per subcategory for 24 months, a 12-month summary, and where the rows sit (account, row type, size): pay cheques stand apart from transfers or interest filed under the same category. Totals only, no payees |
+| `bin/cashcast moneywiz budgets --check` | Each budget set in MoneyWiz against the rows: amount, rollover, ticked categories, linked accounts, this period's spend in the budget's accounts and in all accounts. Names an account the budget does not count, a subcategory that is not ticked, and a ticked empty copy of a category. Read-only; totals and names only. |
 | `bin/cashcast moneywiz budgets [--category A,B] [--cut N]` | Spend per top-level MoneyWiz category over the last 12 full months (per month, typical month, biggest month, months with spend, top subcategories) and a monthly rollover budget N% below it (default 15), rounded to an easy number. Rollover carries what is left into next month, so rare big costs such as trips fit. Read-only; set the budgets in MoneyWiz (File > New Expense Budget). Totals only, no payees |
+| `bin/cashcast moneywiz history [--since DAY] [--by year\|month] [--large N] [--check]` | How much you earned and spent per year or month since a start day (default: `[moneywiz] since`, else the earliest MoneyWiz row), in one currency, from the MoneyWiz rows. Earned splits into salary, employer investments (stock plan vests, pension), interest and dividends, other; spent by top-level category; a refund lowers its category. Never counted: transfers and plain row pairs that are one move between your accounts (also across currencies and banks, up to 3 days apart), corrections, investment buys and sells, accounts in `[moneywiz.not_tracked]`. Each row converts at the Bank of Canada rate of its own day, else the sourced month in `knowledge/data/fx_monthly.toml`; a currency with no rate is listed apart. Each period says "bank-backed" or "has hand entries (N)". Ends with a table of why MoneyWiz's Reports tab can differ. Rows in a debt or loan category (money lent, repaid or taken; a whole word such as Debt, Loans or Borrowed, so "Valentine" and "Calendar" do not match) are kept apart in a "Lent and repaid" table, outside earned and spent. `--check` lists the anomalies instead, as groups with a count and a per-year split and never an amount: wrong-kind rows, rows with no category, refunds still in an income category, moves between your accounts that look like income or spending, outlier months and rows, loans, accounts left out of net worth, and hand entries. Each group reads "explained" or "needs a decision"; the last line is `N items need a decision`. The rows themselves go only to the web app (owner token) Totals only; `--large 5000` also lists rows of that size (date, account, category, amount; owner-only, needs `agent:strategy` when an agent runs it) |
 | `bin/cashcast moneywiz coverage` | The share of your MoneyWiz rows (not cash) that the exports in the inbox would add (buy and sell rows count when a broker trade pairs with them; a transfer from an account with no export counts when its other side matches a bank row), per account, with what to download or link for each gap; with `[moneywiz] since`, the share from that day on and each account's gap (days to download, rows to add); counts only |
 | `bin/cashcast moneywiz edit [--dry-run] [--fixes] [--account NAME --archived yes\|no --net-worth yes\|no] [--accounts-file FILE]` | Changes existing MoneyWiz rows (amount, category, payee, memo), opening balances, archived accounts, each account's "Include in Net Worth" flag (many at once with `--accounts-file`) and categories in place through MoneyWiz's Core Data model; tested on a copy first, with a backup ([playbook](connectors/playbooks/moneywiz.md#edit-in-place)) |
 | `bin/cashcast moneywiz categories [list\|suggest\|new\|migrate\|rollback] [--dry-run] [--yes] [--ops JSON]` | Your MoneyWiz category tree with types and row counts; suggested changes as a migration file you review; applied in order and undone with `rollback`, each tested on a copy with a backup. A live `migrate` or `rollback` needs `--yes`; the web app's Categories view does the same with a confirm ([playbook](connectors/playbooks/moneywiz.md#manage-categories)) |
 | `bin/cashcast moneywiz probe [--ui]` | Which ways in this MoneyWiz offers for editing rows and categories; reads the app, never the ledger |
 | `bin/cashcast holdings` | Investments and crypto: positions, adjusted cost base, gains by year. Coins sent outside the files count as held; set `[ledger] sent_out_is_gone = true` when you hold crypto only where the files show it; `[ledger.held] BTC = 1.0` ends a holding at the number read on the site (its cost scales with it) |
-| `bin/cashcast rrsp` | This year's RRSP contributions (Sun Life payroll, yours and your employer's, plus other RRSPs) against your deduction limit: room left, the $2,000 buffer, and when your payroll pace reaches the limit. Set `[room] rrsp` and `rrsp_limit_year` from CRA My Account; a reminder asks you to lower the payroll rate before you go over |
+| `bin/cashcast rrsp` | Compare payroll and other RRSP contributions with your CRA limit. [Overlapping Sun Life histories](connectors/playbooks/sunlife.md#check-rrsp-contributions) count once when the same fund purchases have updated payroll labels. The report shows room left, the $2,000 buffer, and when your payroll pace reaches the limit. Set `[room] rrsp` and `rrsp_limit_year` from CRA My Account; a reminder asks you to lower the payroll rate before you go over |
 | `bin/cashcast reminders preview` / `sync` | Dated tasks → your own Apple Reminders list |
 | `bin/cashcast calendar preview` / `sync` | Dated deadlines → your own Apple Calendar, as all-day events with an alert; re-runs update and remove only its own events |
 | `bin/cashcast sync all` / `status` / `install` / `uninstall` | Parses new exports in the inbox first (so the RRSP check needs no routine reminder), then keeps Reminders, Calendar and your Notion tasks database in step (each writes only what changed): a task ticked done in any of them is done everywhere, and tasks that left the plan leave all three (at most 10 removals a run; more are held until you check the plan and run `sync all --allow-removals`). A tick holds until 30 days after the task's due date (or the tick), so next year's deadline comes back. Weekly and monthly tasks fold into one "Weekly cashcast session" reminder on Sunday whose notes list them (setting `reminders.weekly`: another weekday, or `off`); yearly and one-time tasks stay separate. `install` runs `sync all` every hour (a LaunchAgent); `status` shows drift. Notion gets titles without amounts only ([decision 0009](docs/decisions/0009-notion-tasks-database.md)) |
@@ -212,15 +215,17 @@ Full detail: [docs/privacy.md](docs/privacy.md).
 | `bin/cashcast connectors list` / `show SERVICE` | The 18 services: exports, API, actions |
 | `bin/cashcast action SERVICE ACTION` | Plans a browser/API action by its risk |
 | `bin/cashcast api balances SERVICE` / `api download SERVICE` | Read-only API calls with your token |
-| `bin/cashcast api record SERVICE --set NAME=AMOUNT,…` | Save balances read in the browser, for services with no API (Wealthsimple, Casa, Sun Life) |
+| `bin/cashcast api record SERVICE --set NAME=AMOUNT,…` · `--unset NAME,…` | Save balances read in the browser, for services with no API (Wealthsimple, Casa, Sun Life); `--unset` removes a name saved by mistake and prints only `removed` or `not found`, never a value |
+| `bin/cashcast fetch run td,cibc --headed` | Sign in to several enabled banks at once. Replace the example with a comma-separated list. Omit the list to run all enabled scripts. Two or more providers open as tabs of one Chrome window, in a kept cashcast profile that has your 1Password extension (installed and turned on by the launcher). Sign in on each tab within 18 minutes. Each script starts downloading as soon as its login succeeds. The batch receives no password references. Watch progress, check refusals, then retry only the missing services. A retry clears that service’s previous transfer inputs. |
 | `bin/cashcast fetch run [SERVICE] [--headed] [--monthly]` / `fetch shape SERVICE` | Download exports and read balances with a script, so no AI model sees the bank pages (decision 0018). With `--headed`, each step reports its start and any stop on stderr before masked diagnostics run. Each bank is opt-in: `config set fetch.scripts all` (or a list such as `cibc,td`), and consent `actions:site-fetch`. In `cashcast.toml`, `[fetch.<service>]` holds `username` and `password` as `op://` 1Password references into a vault that a read-only service account can see (its token `CASHCAST_FETCH_OP_TOKEN` in `private/.env`; without it the script uses no 1Password and you sign in with `--headed`), and `[fetch.<service>.accounts]` maps an account's last 4 digits to a profile id. A balance is kept only when it equals the same run's download; `transfers` and `weekly` then use it with no `--balance`. `--headed` shows the window for a passkey or code; `--monthly` adds statements. A stop names the step; `fetch shape` prints a masked outline of the page to fix the script. Needs `scripts/setup.sh` (installs `fetchers/`) and Google Chrome |
-| `bin/cashcast fetch plan [--all]` / `fetch collect [--minutes N]` | Which exports are stale (newest row and newest download both older than `fetch.stale_days`, or `fetch.crypto_stale_days` for a crypto-only service) and how to get each (API, browser, or by hand); move new downloads from `~/Downloads` into the inbox unopened. Export yourself, or approve and an agent fetches them (`skills/fetch-exports`) |
+| `bin/cashcast fetch plan [--all]` / `fetch collect [--minutes N]` | Which exports are stale (newest row and newest download both older than `fetch.stale_days`, or `fetch.crypto_stale_days` for a crypto-only service) and how to get each (API, browser, or by hand); move new downloads from `~/Downloads` into the inbox unopened (`--minutes N` reaches older files; a recent PDF it leaves prints `Left in Downloads: NAME (unknown-format)`). Export yourself, or approve and an agent fetches them (`skills/fetch-exports`) |
 | `bin/cashcast sync sheets SHEET_ID [RANGE]` | Publish the forecast table to your Google Sheet (needs consent) |
 | `bin/cashcast consent list` / `grant SCOPE` / `revoke SCOPE` | What may leave the computer |
 | `bin/cashcast telemetry [status\|on\|off\|send --dry-run]` | Opt-in anonymous usage counts to PostHog EU; sends nothing without consent `net:usage-counts` and a key ([exits](docs/privacy.md#exits)) |
 | `bin/cashcast knowledge check` / `list` / `propose FILE` | Sourced facts: stale or unverified ones; review an update before a PR |
 | `bin/cashcast knowledge refresh` | Live Bank of Canada rates (policy, prime, 1- and 5-year GIC, 10-year bond), inflation and USD/CAD, compared with the planning facts the investment plan uses; runs once a day from `cashcast` and `sync all` (setting `live.refresh`) |
 | `bin/cashcast columns` | Header names and masked cell shapes of each file, to fix a parser without values |
+| `engine/target/release/cashcast-engine pdf-columns FILE` | The same masked outline for one PDF statement anywhere (for example one `fetch collect` left in Downloads) |
 | `bin/cashcast first-error` | Prints the first unreadable row (raw data; asks first) |
 
 Profile settings (cards, bank accounts, income, room, goals, budget,
@@ -297,9 +302,12 @@ licensed financial advice.
   `cashcast.toml` as `[forecast] method = "trailing-12 median"`. The median
   ignores one-off spike months; the average spreads them over every month.
   Before you switch, read "Net cash flow WAPE by method" in `bin/cashcast backtest`:
-  it scores all four methods on your own history, and the lowest misses least.
-  Also check the month-end line: a method can lower the monthly miss and still
-  drift further off the running balance. "Net cash flow WAPE if one line were
+  it scores all four methods over the same months. Each row shows the error for
+  monthly net cash flow and cumulative net cash flow. Lower is better.
+  "Method check" suggests a switch only when monthly error falls at the
+  displayed precision and cumulative error does not rise at full precision.
+  Ties and unavailable scores cannot justify a switch. The command leaves
+  your settings unchanged. "Net cash flow WAPE if one line were
   exact" shows where accuracy is lost: the line or category whose number falls
   most is the one to fix.
 - **Money that passes through:** in an `other` account (a wallet such as Wise),
@@ -389,3 +397,98 @@ pull request. Draft PRs run the Linux jobs only. Mark a PR ready for review
 to run the fresh Mac install check. Pushes to main and manual runs also test
 both platforms. Use one manual repro run per branch. A newer CI run on the
 same branch cancels the older run, including on main.
+
+### Weekly investment strategy
+
+Investment reviews require account-level evidence and prices at most five
+calendar days old. The [investment guide](skills/money-strategy/references/investment-plan.md)
+explains how the guided session refreshes positions, balances, orders and FX.
+Missing or expired account checks exclude that account from current values.
+Unverified prices suppress valuation and gains. Trade sizes stay on hold.
+
+The guided weekly session opens both pages with the same three proposed actions.
+Each shows when to act, why and what to do if circumstances change.
+Follow [the weekly publishing guide](skills/money-strategy/references/weekly-reports.md)
+to refresh the existing Sunday page and strategy together. The guide covers
+corrections and month-end runs. The weekly CLI alone produces a separate summary.
+
+When newer statements contradict the forecast, the guided review records
+the evidence and pauses new allocations. A standalone refresh retains that
+hold. It shows the dated evidence in place of the outdated cash forecast.
+
+Each guided decision includes a recommendation, its rationale and a Plan B
+that says what would change the recommendation. Cashcast handles the matching
+it can do from available records and flags anything it cannot verify.
+
+When Cashcast has a calendar and can estimate the deduction, the report
+opens with the cost of waiting, making a smaller deposit when available,
+or funding the full proposal. Expand the supporting figures in HTML.
+The Markdown version includes the same figures in reading order.
+
+Ask Cashcast to revise a plan by describing the decision that is missing.
+For example, “I sold a fund inside my TFSA. What should I do at settlement,
+and when can I invest my next paycheque?” The guided review checks both
+decisions separately. You can challenge a recommendation without a move ID.
+
+The optional private `calendar` puts dated decisions ahead of the forecast.
+Each refresh highlights this month and groups later steps by year. Past steps
+stay visible by title until you confirm completion or set a new date. Review
+the text when circumstances change. The calendar never places orders.
+
+Set `enabled = true` in the private profile's `[investment_strategy]` table
+([example](profile/profile.example.toml)). Map broker accounts to labels in
+`[moneywiz.investments]` in cashcast.toml. A MoneyWiz installation is optional.
+List labels outside the personal portfolio under `exclude_accounts`. Unmapped
+positions stay separate. Exclusions apply before the review calculates realized
+gains and income. Check unmapped activity and ownership when accounts share a
+ticker. The full holdings report still reconciles every imported account.
+
+- `bin/cashcast weekly` refreshes and links **out/investment-strategy.html**
+  even if the forecast blocks new investing. Use `weekly --dry-run` for a separate
+  preview. A preview never advances investment history. The report explains the
+  decision first, separates examples from available cash and shows each account’s
+  next step before the detailed holdings. Set `roadmap_start` in the investment
+  strategy profile to anchor the one-, three- and five-year goals. Cashcast
+  projects the reserve date from monthly net flows before investing. It checks
+  for later dips, shows outside cash separately and tests losing extra income.
+  Set `uncertain_income` to the names of extra income entries to exclude from the
+  cautious path. It retains scheduled costs. The comparison does not change the forecast method or the workbook.
+- The optional `restructure` list groups holdings by account. Targets split
+  the group's current value. The change column subtracts existing holdings.
+  Verify costs, ownership, cash and pending orders before using these estimates.
+  Unknown or overlapping assignments require review. Compare the tax estimates with and
+  without future payroll deductions before deciding how much to contribute.
+- `bin/cashcast invest-plan` refreshes the same document and prints the review
+  without running bank downloads, transfers or the rest of the weekly session.
+- Weekly result 5 links the same **out/investment-strategy.html** and
+  **out/investment-strategy.md** each week. Corrections replace both files.
+  Existing archives stay untouched. For comparisons Cashcast keeps one private
+  aggregate snapshot per date in `data/investment-history/`. A rerun replaces that
+  date and compares to the preceding date. Account changes include cash flows.
+  Investment values exclude uninvested cash. Check prices and missing cost flags.
+- Set `year` and `rrsp_target` for the total planned Wealthsimple top-up. The
+  review subtracts recorded Wealthsimple RRSP deposits, protects projected payroll
+  and caps the scenario at remaining room. Reconcile direct transfers, receipt
+  periods and unused contributions against CRA before acting. Revisit the explicit
+  remaining `payroll_reserve` after each pay if configured. The target expires
+  with its year. Tax comparisons require matching tax tables.
+- Put taxable holdings in priority order under `sources`. Check the account's
+  sale rules, cost base and replacement purchases before realizing a loss.
+  No order, deposit, transfer or change to third-party settings is placed.
+
+#### Reinvestment timing
+
+Each enabled review applies three checks in sequence. It limits free cash to the
+lower of today's balance and the forecast low after reserves, checks the entire
+priced portfolio, then compares a sale with new pay or waiting. A guided weekly
+session adds three reviewer critiques and revises the proposal after each.
+The CLI runs local rules only. No background schedule or orders are created.
+
+Use the dated fields under `[investment_strategy]` in the example profile.
+Only subtract savings and commitments that remain in both cash numbers. Use
+`free_cash` as an independent upper bound after all earmarks. A missing or stale
+verification means zero new discretionary cash. Keep one original start date
+and total for an active staged pool. Include every unpaid instalment in
+`committed_in_cash`. Update settled purchases from receipts. Review dates never
+trigger a purchase. The two-month illustration uses simple interest and linear
+price changes for sensitivity, without forecasting market direction.

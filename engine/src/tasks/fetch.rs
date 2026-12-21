@@ -372,6 +372,40 @@ pub fn collect(inbox: &Path, src: &Path, minutes: i64) -> Result<Vec<(String, us
     Ok(moved)
 }
 
+/// Recent PDFs in `src` that `collect` leaves (no known statement layout):
+/// file name and a fixed reason word. Never any text of the file.
+pub fn skipped_pdfs(src: &Path, minutes: i64) -> Vec<(String, &'static str)> {
+    let cutoff =
+        std::time::SystemTime::now() - std::time::Duration::from_secs((minutes.max(0) * 60) as u64);
+    let mut out: Vec<(String, &'static str)> = match std::fs::read_dir(src) {
+        Ok(rd) => rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.extension()
+                    .is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("pdf"))
+                    && std::fs::metadata(p)
+                        .is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t >= cutoff))
+                    && !crate::pdf::sniff(p)
+            })
+            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .map(|n| (n, "unknown-format"))
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    out.sort();
+    out
+}
+
+/// One line naming the files `skipped_pdfs` found.
+pub fn render_skipped(skipped: &[(String, &'static str)]) -> String {
+    let list: Vec<String> = skipped
+        .iter()
+        .map(|(n, why)| format!("{n} ({why})"))
+        .collect();
+    format!("Left in Downloads: {}", list.join(", "))
+}
+
 pub fn render_collect(moved: &[(String, usize)], minutes: i64) -> String {
     if moved.is_empty() {
         return format!("No new export files in Downloads from the last {minutes} minutes.");

@@ -33,11 +33,33 @@ echo "ok /cashcast-weekly lists the owner's 7 results in order"
 
 skill="$(awk '/^## Weekly session/{on=1; next} on && /^## /{exit} on' .claude/skills/cashcast/SKILL.md)"
 has "$skill" '`commands/cashcast-weekly.md`' "skill Weekly session"
+for flow in "$cmd" "$skill"; do
+  for want in 'Update the investment strategy every week under result 5' \
+    'out/investment-strategy.html' 'out/investment-strategy.md' \
+    'original 1-, 3- and 5-year dates' 'three sequential judge rounds' \
+    'bin/cashcast invest-plan' 'reports/<user>/sunday.html'; do
+    has "$flow" "$want" "weekly investment plan"
+  done
+done
+echo "ok weekly result 5 keeps one strategy and the original milestones"
+guide=skills/money-strategy/references/investment-plan.md
+test -s "$guide" || fail "investment guide missing"
+for flow in "$cmd" "$skill" "$(cat skills/invest-challenge/SKILL.md)" "$(cat skills/optimize-stocks/SKILL.md)"; do
+  has "$flow" "$guide" "investment review route"
+done
+has "$(cat skills/money-strategy/SKILL.md)" "(references/investment-plan.md)" "direct plan route"
+echo "ok direct, challenge, allocation and weekly routes use the same guide"
 has "$skill" 'bin/cashcast fetch shape SERVICE' "skill Weekly session"
 has "$skill" 'before asking for another sign-in' "skill Weekly session"
 has "$skill" 'every bank, card and investment account' "skill Weekly session"
 has "$skill" 'inactive_accounts' "skill Weekly session"
-has "$skill" 'one service at a time' "skill Weekly session"
+for flow in "$skill" "$cmd" "$(cat skills/fetch-exports/SKILL.md)"; do
+  has "$flow" "fetch run td,cibc --headed" "Playwright first"
+  has "$flow" "open-signins.ts --regular-chrome" "attended weekly"
+  has "$flow" "one sign-in prompt" "attended weekly"
+done
+has "$skill" "ready tabs" "attended weekly"
+has "$skill" "retry only that service" "attended weekly"
 has "$skill" 'weekly --after-fetch' "skill Weekly session"
 has "$skill" "Watch each step" "skill Weekly session"
 has "$skill" "Successful transfer between" "skill Weekly session"
@@ -88,3 +110,93 @@ grep -qF '/cashcast-monthly' engine/src/tasks/weekly.rs \
 has "$skill" '`commands/cashcast-monthly.md`' "skill Weekly session"
 grep -qF '/cashcast-monthly' commands/cashcast.md || fail "commands/cashcast.md does not route the month-end session"
 echo "ok the last Sunday of the month points at /cashcast-monthly, the full-month sync"
+
+for entry in "$cmd" "$skill"; do
+  has "$entry" 'skills/bank-balances/SKILL.md' "weekly payment decisions"
+  has "$entry" 'Today' "weekly first screen"
+  has "$entry" 'Rest of this week' "weekly first screen"
+  has "$entry" 'bin/cashcast tasks' "weekly task coverage"
+done
+bank="$(cat skills/bank-balances/SKILL.md)"
+for phrase in 'remaining statement balance' 'scheduled payments' 'unknown' 'target date' 'running balance' 'uncovered' 'Rest of this week' 'next week' 'daily limit' 'bin/cashcast tasks'; do
+  has "$bank" "$phrase" "weekly bank decisions"
+done
+if grep -Fq 'pay cards in full, keep' <<< "$cmd"; then fail "blanket payoff instruction"; fi
+echo "ok weekly entry paths share the payment and calendar checks"
+has "$bank" "existing authorized session" "missing statement fields after download"
+for entry in "$cmd" "$skill"; do
+  for phrase in "Visible without expanding" "forecast" "category repairs" "open decisions" "proof and technical details"; do
+    has "$entry" "$phrase" "weekly visible decisions"
+  done
+done
+for evidence in "moneywiz categorize --dry-run" "moneywiz edit --dry-run" "bin/cashcast spending" "bin/cashcast charges" "bin/cashcast cards bills"; do
+  has "$skill" "$evidence" "weekly evidence"
+done
+
+for entry in "$cmd" "$skill"; do
+  for phrase in 'ask in chat' 'each category' 'workflow correction' 'per account' 'credit balance'; do
+    has "$entry" "$phrase" "weekly owner feedback"
+  done
+  if grep -Eq 'Do every step without asking questions|does every step below without asking' <<< "$entry"; then
+    fail "weekly instructions suppress category review"
+  fi
+done
+has "$skill" "Leave unanswered" "weekly category hold"
+has "$skill" "private row number" "weekly chat reference"
+has "$bank" "full available credit" "credit sign cross-check"
+echo "ok weekly chat review, workflow feedback and credit checks"
+for entry in "$cmd" "$skill"; do
+  has "$entry" 'identify the seller' 'merchant evidence before category questions'
+  has "$entry" 'processor' 'distinguish intermediary from seller'
+done
+has "$skill" 'generic payment' 'no blind category prompts'
+for entry in "$cmd" "$skill"; do
+  has "$entry" 'multiple services' 'preserve separate subscription categories'
+  has "$entry" 'purchase history' 'verify the service before asking'
+done
+for phrase in 'CASHCAST_MONEYWIZ_EDITS' 'reciprocal transfer' 'automatic suggestions' 'every reviewed row'; do
+  has "$skill" "$phrase" 'verified category batch'
+done
+
+for route in commands/cashcast-weekly.md commands/cashcast-monthly.md .claude/skills/cashcast/SKILL.md; do
+  has "$(cat "$route")" 'references/weekly-reports.md' "paired weekly publication"
+done
+for field in CASHCAST_PUBLISH_SUNDAY actions_as_of weekly_actions plan_b cashcast-actions cashcast-strategy; do
+  has "$(cat skills/money-strategy/references/weekly-reports.md)" "$field" "weekly refresh"
+done
+
+for route in .claude/skills/cashcast/SKILL.md skills/money-strategy/references/{investment-plan,weekly-reports}.md; do
+  has "$(cat "$route")" "five calendar days" "account and price freshness"
+done
+
+# Owner rules of 2026-12-20: one sign-in window with the password manager, and the
+# weekly checks MoneyWiz net worth flags and budgets.
+skill="$(cat .claude/skills/cashcast/SKILL.md)"
+has "$skill" "one Chrome window with a tab" "single sign-in window"
+has "$skill" "never one window per bank" "single sign-in window rule"
+has "$skill" "moneywiz budgets --check" "weekly budgets check"
+has "$skill" "it must plan 0 flag changes" "weekly net worth flag check"
+
+# Owner rules of 2026-12-20 for the weekly (command and skill both carry them).
+cmd="$(cat commands/cashcast-weekly.md)"
+skill="$(cat .claude/skills/cashcast/SKILL.md)"
+for entry in "$cmd" "$skill"; do
+  has "$entry" 'one Chrome tab group named "Cashcast"' "weekly tab group"
+  has "$entry" "make the owner sign in" "weekly reuse tabs"
+  has "$entry" "plain-Chrome batch path" "weekly CAPTCHA path"
+  has "$entry" "Claude in" "weekly CAPTCHA fallback"
+  has "$entry" "[moneywiz.gift_accounts]" "weekly gift accounts"
+  has "$entry" "What changed since last week" "weekly page in place"
+  has "$entry" "Improvements made this week" "weekly page in place"
+  has "$entry" "--unset NAME" "weekly duplicate balances"
+  has "$entry" "bin/cashcast moneywiz history" "weekly earned and spent"
+done
+has "$cmd" "bin/cashcast api balances wise" "weekly Wise check"
+has "$skill" "check Wise every week through its API" "weekly Wise check"
+echo "ok the weekly keeps the owner rules of 2026-12-20"
+
+has "$cmd" "bin/cashcast weekly --status" "weekly sync status"
+has "$cmd" "#/weekly" "weekly report link"
+has "$skill" "#/weekly" "weekly report link"
+has "$skill" "bin/cashcast weekly --status" "weekly sync status"
+echo "ok the weekly names its sync status and the Weekly view link"

@@ -200,7 +200,7 @@ fn a_page_balance_that_disagrees_with_its_download_is_refused() {
         r#"[{"key":"8901","kind":"bank","amount":200000}]"#,
     )
     .unwrap();
-    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    std::fs::write(dir.join("line.json"), OK_LINE.replace(":3}", ":1}")).unwrap();
     let (code, out, _) = run(&["cibc"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("0 of 1 bank and card balances match"), "{out}");
@@ -517,7 +517,7 @@ fn an_expired_site_fetch_grant_stops_the_run_before_any_script() {
         qfx(&[("STMTRS", "1234-5678901", "1.00")]),
     )
     .unwrap();
-    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    std::fs::write(dir.join("line.json"), OK_LINE.replace(":3}", ":0}")).unwrap();
     // The grant ended the day before the run.
     cashcast_engine::write_private(
         &u.consent(),
@@ -560,7 +560,7 @@ fn without_a_scoped_token_no_1password_reference_or_session_reaches_the_script()
         qfx(&[("STMTRS", "1234-5678901", "1.00")]),
     )
     .unwrap();
-    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    std::fs::write(dir.join("line.json"), OK_LINE.replace(":3}", ":0}")).unwrap();
     app::append(
         &u.config(),
         "\n[fetch.td]\nusername = \"op://cashcast-banks/td/username\"\npassword = \"op://cashcast-banks/td/password\"\n",
@@ -583,4 +583,227 @@ fn without_a_scoped_token_no_1password_reference_or_session_reaches_the_script()
         "{err}"
     );
     unset("CASHCAST_FETCHER");
+}
+
+#[test]
+fn attended_batch_preflights_and_keeps_only_completed_providers() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td,cibc");
+    app::append(
+        &u.config(),
+        "\n[fetch.td]\npassword = \"op://vault/td/password\"\n[fetch.td.accounts]\n\"8901\" = \"alpha\"\n",
+    );
+    std::fs::write(
+        u.home.join(".env"),
+        "CASHCAST_FETCH_OP_TOKEN=ops_CANARY-TOKEN\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("file.qfx"),
+        qfx(&[("STMTRS", "xxxx8901", "2000.00")]),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("balances.json"),
+        r#"[{"key":"8901","kind":"bank","amount":200000}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("fetcher.sh"),
+        r#"#!/bin/sh
+echo "$1 $2" >> "$FAKE_DIR/calls"
+[ -z "$OP_SERVICE_ACCOUNT_TOKEN$CASHCAST_FETCH_PASSWORD_REF$OP_SESSION_canary" ] || exit 1
+shift 2
+while [ $# -gt 0 ]; do
+  case $1 in
+    --inbox) inbox=$2; shift;;
+    --balances) bal=$2; shift;;
+  esac
+  shift
+done
+mkdir -p "$inbox"
+cp "$FAKE_DIR/file.qfx" "$inbox/td-all-accounts-2026-12-06.qfx"
+cp "$FAKE_DIR/balances.json" "$bal/td-balances.json"
+echo 'cashcast-fetch: td: CANARY-PAGE' >&2
+cat "$FAKE_DIR/line.json"
+if [ -f "$FAKE_DIR/hang" ]; then sleep 60; fi
+"#,
+    )
+    .unwrap();
+    assert_ne!(run(&["td,paypal", "--headed"]).0, 0);
+    assert_ne!(run(&["td,cibc"]).0, 0);
+    assert!(!dir.join("calls").exists());
+    let ok = OK_LINE
+        .replace("SVC", "td")
+        .replace("DAY", DAY)
+        .replace(":3}", ":1}");
+    let wait = r#"{"service":"cibc","status":"waiting","step":"sign in","reason":"session","files":[],"balances":0}"#;
+    std::fs::write(dir.join("line.json"), format!("{wait}\n{ok}\n")).unwrap();
+    set("OP_SESSION_canary", "CANARY");
+    let (code, out, err) = run(&["td,cibc,td", "--headed"]);
+    unset("OP_SESSION_canary");
+    assert_eq!(code, 4, "{out}{err}");
+    assert_eq!(read(&dir.join("calls")), "batch td,cibc\n");
+    assert!(out.contains("1 of 2 done"), "{out}");
+    no_canary(&format!("{out}{err}"));
+    let today = chrono::NaiveDate::parse_from_str(DAY, "%Y-%m-%d").unwrap();
+    assert_eq!(fetch_run::verified_for(&u, today).len(), 1);
+    let missing = r#"{"service":"cibc","status":"ok","step":"done","files":[],"balances":1}"#;
+    std::fs::write(dir.join("line.json"), format!("{missing}\n{ok}\n")).unwrap();
+    let (code, out, _) = run(&["cibc,td", "--headed"]);
+    assert_eq!(code, 4, "{out}");
+    assert!(
+        out.contains("1 of 2 done") && out.contains("cibc: stopped"),
+        "{out}"
+    );
+    assert_eq!(fetch_run::verified_for(&u, today).len(), 1);
+    for bad in [format!("{ok}\n{ok}"), wait.to_string()] {
+        std::fs::write(dir.join("line.json"), bad).unwrap();
+        let (code, out, err) = run(&["--headed"]);
+        assert_eq!(code, 4);
+        no_canary(&format!("{out}{err}"));
+        assert!(fetch_run::verified_for(&u, today).is_empty());
+        assert!(!u.data().join("fetch/td-balances.json").exists());
+    }
+    // One malformed line marks only the service that has no good line of its
+    // own (review 2026-12-20, finding 14): td stays done, cibc is stopped.
+    std::fs::write(dir.join("line.json"), format!("{ok}\nCANARY-PAGE")).unwrap();
+    let (code, out, err) = run(&["--headed"]);
+    assert_eq!(code, 4, "{out}{err}");
+    no_canary(&format!("{out}{err}"));
+    assert!(out.contains("1 of 2 done"), "{out}");
+    assert!(out.contains("cibc: stopped"), "{out}");
+    assert_eq!(fetch_run::verified_for(&u, today).len(), 1);
+    std::fs::write(dir.join("line.json"), format!("{ok}\n")).unwrap();
+    std::fs::write(dir.join("hang"), "").unwrap();
+    set("CASHCAST_FETCH_LIMIT_SECONDS", "2");
+    let (code, out, _) = run(&["--headed"]);
+    unset("CASHCAST_FETCH_LIMIT_SECONDS");
+    unset("CASHCAST_FETCHER");
+    assert_eq!(code, 4);
+    assert!(out.contains("1 of 2 done"), "{out}");
+    assert_eq!(fetch_run::verified_for(&u, today).len(), 1);
+}
+
+#[test]
+fn overlapping_attempts_cannot_clear_each_others_results() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td");
+    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    let lock = std::fs::File::open(&u.home).unwrap();
+    lock.try_lock().unwrap();
+    let (code, _, err) = run(&["td"]);
+    unset("CASHCAST_FETCHER");
+    assert_ne!(code, 0);
+    assert!(err.contains("another download"), "{err}");
+    assert!(!dir.join("env.txt").exists());
+}
+
+#[test]
+fn history_without_balances_is_not_a_live_check() {
+    let o = fetch_run::Outcome {
+        service: "casa".into(),
+        status: "ok".into(),
+        files: vec![("fixture".into(), "csv".into())],
+        ..Default::default()
+    };
+    let report = fetch_run::render(&[o]);
+    assert!(report.contains("No live balance"), "{report}");
+    assert!(!report.contains("then `bin/cashcast transfers`"));
+}
+
+/// A batch fetcher: records its arguments, prints the stderr lines the test
+/// wrote to `stderr.txt`, then the status lines in `line.json`.
+fn batch_fake(env: &Env) -> PathBuf {
+    let (_u, dir) = setup(env, "td,cibc");
+    std::fs::write(
+        dir.join("fetcher.sh"),
+        r#"#!/bin/sh
+echo "$@" > "$FAKE_DIR/args"
+cat "$FAKE_DIR/stderr.txt" >&2
+cat "$FAKE_DIR/line.json"
+"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("line.json"), "").unwrap();
+    std::fs::write(dir.join("stderr.txt"), "").unwrap();
+    dir
+}
+
+#[test]
+fn an_attended_batch_uses_the_shared_profile_and_a_single_run_does_not() {
+    let env = Env::new();
+    let dir = batch_fake(&env);
+    let _ = run(&["td,cibc", "--headed"]);
+    let args = read(&dir.join("args"));
+    let profile = args
+        .split_whitespace()
+        .skip_while(|a| *a != "--profile")
+        .nth(1)
+        .unwrap_or_default()
+        .to_string();
+    assert!(args.starts_with("batch td,cibc "), "{args}");
+    assert!(profile.ends_with("/shared"), "{args}");
+    // A single-service run keeps a profile of its own.
+    fake(&dir);
+    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    let _ = run(&["td"]);
+    let env_txt = read(&dir.join("env.txt"));
+    assert!(env_txt.contains("/td "), "{env_txt}");
+    assert!(!env_txt.contains("/shared"), "{env_txt}");
+    unset("CASHCAST_FETCHER");
+}
+
+#[test]
+fn a_safe_step_name_is_relayed_and_page_text_is_not() {
+    let env = Env::new();
+    let dir = batch_fake(&env);
+    let long = format!("starting {}", "a".repeat(41));
+    let stderr = [
+        "cashcast-fetch: td: starting open the accounts page".to_string(),
+        "cashcast-fetch: td: starting Step2 CANARY-PAGE".to_string(),
+        "cashcast-fetch: td: starting step 2".to_string(),
+        format!("cashcast-fetch: td: {long}"),
+        "cashcast-fetch: td: starting pick-account".to_string(),
+    ]
+    .join("\n");
+    std::fs::write(dir.join("stderr.txt"), stderr).unwrap();
+    let (_code, out, err) = run(&["td,cibc", "--headed"]);
+    unset("CASHCAST_FETCHER");
+    assert!(
+        err.contains("cashcast-fetch: td: step open the accounts page"),
+        "{err}"
+    );
+    assert!(
+        err.contains("cashcast-fetch: td: step pick-account"),
+        "{err}"
+    );
+    assert_eq!(err.matches(": step ").count(), 2, "{err}");
+    no_canary(&format!("{out}{err}"));
+    assert!(
+        !err.contains("step 2") && !err.contains(&"a".repeat(41)),
+        "{err}"
+    );
+}
+
+#[test]
+fn the_fixed_popup_line_is_relayed_and_a_near_miss_is_not() {
+    let env = Env::new();
+    let dir = batch_fake(&env);
+    let stderr = [
+        "cashcast-fetch: td: popup: local model said dismiss",
+        "cashcast-fetch: cibc: popup: local model said dismiss CANARY-PAGE",
+        "cashcast-fetch: cibc: popup: local model said dismiss.",
+        "cashcast-fetch: cibc: popup: local model said needs-person",
+    ]
+    .join("\n");
+    std::fs::write(dir.join("stderr.txt"), stderr).unwrap();
+    let (_code, out, err) = run(&["td,cibc", "--headed"]);
+    unset("CASHCAST_FETCHER");
+    assert!(
+        err.contains("cashcast-fetch: td: popup: local model said dismiss\n"),
+        "{err}"
+    );
+    assert_eq!(err.matches("popup:").count(), 1, "{err}");
+    no_canary(&format!("{out}{err}"));
 }

@@ -122,6 +122,12 @@ pub fn record(
                 "an account name has 4 or more digits in a row: use a plain name such as TFSA, never a number",
             ));
         }
+        let lower = name.to_lowercase();
+        if lower.contains("potential") || lower.contains("unvested") {
+            return Err(api_error(
+                "a stock plan's potential or unvested value is not recorded: record only vested, sellable value",
+            ));
+        }
         let clean: String = amount
             .chars()
             .filter(|c| !matches!(c, '$' | ' ' | '_'))
@@ -171,6 +177,49 @@ pub fn record(
         ],
     );
     Ok(out.len())
+}
+
+/// `api record SERVICE --unset NAME`: removes one recorded name (its balance
+/// and currency) for `service`. Returns true when it was there. Never reads
+/// or returns the value. Other names and fields stay as they are.
+pub fn unset(user: &UserHome, service: &str, name: &str) -> Result<bool, AppError> {
+    let path = user.data().join("api-balances.json");
+    let Some(Json::Obj(data)) = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| pyjson::loads(&t))
+    else {
+        return Ok(false);
+    };
+    let Some(Json::Obj(entry)) = data
+        .iter()
+        .find(|(k, _)| k == service)
+        .map(|(_, v)| v.clone())
+    else {
+        return Ok(false);
+    };
+    if !entry
+        .iter()
+        .any(|(k, v)| k == "balances" && v.get(name).is_some())
+    {
+        return Ok(false);
+    }
+    let entry: Vec<(String, Json)> = entry
+        .into_iter()
+        .map(|(k, v)| match (k.as_str(), v) {
+            ("balances" | "currencies", Json::Obj(items)) => (
+                k,
+                Json::Obj(items.into_iter().filter(|(n, _)| n != name).collect()),
+            ),
+            (_, v) => (k, v),
+        })
+        .collect();
+    save(user, service, Json::Obj(entry))?;
+    events::log(
+        user,
+        "balances_unset",
+        &[("service", Json::Str(service.into()))],
+    );
+    Ok(true)
 }
 
 #[cfg(test)]

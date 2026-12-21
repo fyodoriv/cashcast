@@ -7,6 +7,87 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] Pension member rows with no employer row on their day wait for a re-download
+  - **ID**: pension-member-rows-as-transfers
+  - **Tags**: moneywiz, pension, transfers, owner-decision
+  - **Details**: Applied 2026-12-20: 90 member rows became transfers from the archived,
+    out-of-net-worth "Payroll clearing" account (`[moneywiz.payroll_clearing]`,
+    `moneywiz edit --payroll`), each on a day that also holds an employer row, so the label
+    is trusted. The pension balance, `diagnose` ("Last day off: none") and the sync dry run
+    (0 to add) are unchanged. 90 more rows read "member" on a day with no employer row: an
+    old download labels every payroll row "Member", so they stay income for now. Step: re-download
+    those dates from Sun Life (`connectors/playbooks/sunlife.md`), keep both files, then run
+    `bin/cashcast moneywiz edit --payroll --dry-run`. The line "Payroll rows: N to transfers,
+    N unsure, N employer" reports the unsure count; apply with `moneywiz edit --payroll`.
+  - **Files**: `engine/src/moneywiz_edit.rs` (`payroll_edits`), `connectors/playbooks/sunlife.md`,
+    `connectors/playbooks/moneywiz.md`
+  - **Acceptance**: the dry run reads "0 unsure", the pension account's member rows are all
+    transfers, the employer rows stay income, and `moneywiz sync --dry-run` shows 0 to add
+  - **Hypothesis**: a fresh download of the 90 dates labels each row correctly, so the planner
+    can move them without a payslip check
+  - **Measurement**: the "Payroll rows" line of `bin/cashcast moneywiz edit --payroll --dry-run`
+    (unsure 90 on 2026-12-20)
+  - **Success**: unsure 90 -> 0 and employer rows stay 96
+  - **Pivot**: if a new download still labels a whole day "Member", check that day against a
+    payslip and leave it as income by name in `profile.toml`
+  - **Anchor**: decision 0014 (net total north star); owner rule 2026-12-20 (member
+    deduction is a transfer of the owner's own money)
+
+- [ ] Refunds under the income category Return move to the expense category of their purchase
+  - **ID**: refunds-need-a-choice
+  - **Tags**: moneywiz, categories, refunds, owner-decision
+  - **Details**: Found 2026-12-20. Owner rule: a refund stays in the expense category of its
+    purchase and lowers that spending. `[[refund_match]]` moved the 15 clear matches
+    (applied 2026-12-20, verified 15 of 15). 92 rows remain: 35 whose fitting purchases sit
+    in several categories, and 57 with no purchase in the 120-day window. A longer window
+    made it worse (more "several"). The owner picks a category for each, in chunks by
+    month, or says a row is not a refund (cash back, a rebate) so it stays income.
+    Then add the choices as `[[row]]` category edits and apply.
+  - **Files**: `engine/src/moneywiz_edit.rs` (`[[refund_match]]`), `connectors/playbooks/moneywiz.md`
+  - **Acceptance**: no plain row is left in the income category Return except true income
+  - **Hypothesis**: filing each refund under its purchase makes the spending report show
+    the real net spending per category
+  - **Measurement**: the first line of `refund match` in
+    `bin/cashcast moneywiz edit --dry-run` with a `[[refund_match]]` rule (rows in Return);
+    on 2026-12-20: 92
+  - **Success**: rows in Return 92 -> 0
+  - **Pivot**: if over half of the 92 are not refunds, make a new income category for them
+    and retire the Return one
+  - **Anchor**: owner rule 2026-12-20 (a refund lowers the spending it undoes)
+
+- [ ] Raise the sanitized investment proposal from 6/6/6 to 8 each with the open reviewer notes
+  - **ID**: invest-proposal-judge-notes
+  - **Tags**: invest, strategy, review
+  - **Details**: Found 2026-12-20. Three judge rounds scored the sanitized proposal 5/6/5,
+    6/6/6 and 6/6/6 of 10: a plateau, so there is no fourth round yet. The quick text fixes
+    are in the proposal. These notes are open:
+    L1 show that the bank-to-bank move cuts net cost, with the fee facts per bank;
+    L3 check pending debits and autopays at both banks before the move date;
+    L5 name the move date and its settlement before the card payment;
+    L8 settle whether TFSA assets count toward layer 3 and also in the investments total;
+    A1 write what happens if the owner says no to the crypto interim risk;
+    A2 show how layer 1 reaches 100% (pay is the only source) and by when, as a range;
+    A3 add the crypto share of total investments next to the share of priced holdings;
+    A4 say what happens if the unclassified share stays above half after the market-data run;
+    A5 add a full-portfolio downside, not only priced holdings;
+    T2 name the source and read date of the RRSP room (latest notice of assessment plus
+    this year's earned income);
+    T3 name the bracket threshold behind the 43/57 split and its knowledge fact id.
+  - **Files**: `~/.local/state/cashcast/reports/invest-proposal-1220-sanitized.md` (private
+    report folder), `private/profile.toml` (`[investment_strategy]`),
+    `skills/money-strategy/references/investment-plan.md`
+  - **Acceptance**: three independent reviewers each score the sanitized proposal 8 or more
+    of 10, with no amounts or names in it
+  - **Hypothesis**: closing the eleven open notes lifts each reviewer's score by 2 points
+    because each note names a gap a reader could not rebuild from the text alone
+  - **Measurement**: three reviewer scores of 10 on the sanitized proposal (the judge
+    prompt in `/tmp/claude/workers/judge-round3.md`); 6/6/6 on 2026-12-20
+  - **Success**: every score at 8 or more, or three scores averaging 8
+  - **Pivot**: if two rounds in a row stay under 7 each, stop adding text and cut the
+    proposal to the decision, the ladder and the dated calendar only
+  - **Anchor**: three judge rounds on 2026-12-20 (5/6/5, 6/6/6, 6/6/6); owner rule that each
+    dated decision carries an action, a reason and a Plan B (AGENTS.md "Investment review")
+
 - [ ] Download scripts read only the bank logins from 1Password
   - **ID**: fetch-scoped-1password
   - **Tags**: fetch, security, 1password
@@ -31,6 +112,35 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if the Families plan has no service accounts, keep `--headed` and the owner
     signs in each week
   - **Anchor**: Saltzer and Schroeder 1975 (least privilege)
+
+- [ ] The MoneyWiz writer turns a plain pair with a fee, two currencies or a MoneyWiz-only side into one transfer
+  - **ID**: writer-plain-pair-to-transfer
+  - **Tags**: moneywiz, writer, transfers
+  - **Details**: Found 2026-12-20. Every move between the owner's own accounts is a transfer.
+    `moneywiz::find_moves` pairs the plain rows of such a move, but `edit --fixes` can only
+    delete the plain rows and let the next sync add one transfer link, and that works only
+    for the same amount in one currency with both sides backed by a bank row. A pair with a
+    fee between the sides, in two currencies, or with a side no bank file backs would lose
+    the fee or a side, so the sync report lists it under "Own moves still plain" as "by
+    hand". Add a writer operation (Core Data, never raw SQL, decision 0007) that turns the
+    two plain rows into one transfer in place, keeps a fee as its own fee row, and stores
+    both amounts for two currencies. Then `edit --fixes` plans it from `Moves::manual`.
+    Status 2026-12-20: the writer now turns one plain deposit into a transfer from a named
+    account (`to_transfers`, same day, amount and text; used for the pension). The four by-hand
+    moves each need the other plain side deleted, and two have a fee and two a second currency
+    between the sides, so none is safe with that op alone; the fee and two-amount parts are left.
+  - **Files**: `engine/moneywiz-writer/`, `engine/src/moneywiz_edit.rs`,
+    `engine/src/moneywiz.rs` (`find_moves`), `engine/tests/moneywiz_edit.rs`
+  - **Acceptance**: the "Own moves still plain" line "Convert in MoneyWiz by hand" counts 0
+    in a sync dry run, and each balance is unchanged
+  - **Hypothesis**: a writer operation that converts the pair in place removes the
+    by-hand moves without changing a balance
+  - **Measurement**: the "Convert in MoneyWiz by hand" total in the `Own moves still plain`
+    table of `bin/cashcast moneywiz sync --dry-run`
+  - **Success**: 0 by-hand moves (4 on 2026-12-20), and `moneywiz diagnose` shows no new gap
+  - **Pivot**: if MoneyWiz cannot store two amounts or a fee on one transfer, keep the pair
+    as two plain rows in one chosen category and report it as accepted
+  - **Anchor**: decision 0007 (the writer is the only code that writes MoneyWiz)
 
 - [ ] The stock plan account's negative cash matches its live site
   - **ID**: moneywiz-review-live-balances

@@ -4,7 +4,9 @@
 // monthly statement CSV of each account. connectors/playbooks/wealthsimple.md
 // has the same steps by hand.
 
-import { lastFour, parseCents, promo, Stop, type BalanceKind, type Site } from "../site.ts";
+import { readFile } from "node:fs/promises";
+import type { Download } from "playwright-core";
+import { lastFour, parseCents, promo, Stop, type BalanceKind, type Session, type Site } from "../site.ts";
 
 const KINDS: [RegExp, BalanceKind][] = [
   [/chequing|cash/i, "bank"],
@@ -23,6 +25,41 @@ function dashboard(p: Parameters<Site["signedIn"]>[0]) {
   return p.locator("body")
     .filter({ has: p.getByRole("menuitem", { name: /^activity$/i }) })
     .filter({ has: p.getByRole("button", { name: /^add account$/i }) });
+}
+
+/** All accounts gives one combined CSV (seen 2026-12-20), and maybe per-type
+ * files after it. One file is enough: wait for the first, then take any more
+ * that arrive within a short settle time. No file at all is drift. */
+async function collect(s: Session, trigger: () => Promise<void>) {
+  const settleMs = 2000;
+  const got: Promise<Buffer>[] = [];
+  const listener = (dl: Download) => { got.push(dl.path().then((path) => readFile(path))); };
+  s.page.on("download", listener);
+  try {
+    await trigger();
+    const start = Date.now();
+    while (got.length === 0) {
+      if (Date.now() - start > s.opts.stepMs) {
+        throw Object.assign(new Error("downloads"), { name: "TimeoutError" });
+      }
+      await s.page.waitForTimeout(100);
+    }
+    let seen = got.length;
+    for (;;) {
+      await s.page.waitForTimeout(settleMs);
+      if (got.length === seen) break;
+      seen = got.length;
+    }
+  } finally {
+    s.page.off("download", listener);
+  }
+  let bytes: Buffer[];
+  try {
+    bytes = await Promise.all(got);
+  } catch {
+    throw new Stop("blocked", "export dialog");
+  }
+  for (const [i, b] of bytes.entries()) await s.save(`activity-${i + 1}`, "csv", b);
 }
 
 export const wealthsimple: Site = {
@@ -71,31 +108,43 @@ export const wealthsimple: Site = {
         .or(p.getByRole("menuitem", { name: /^activity$/i })));
       await s.see(p.getByRole("heading", { name: /^activity$/i }));
     });
-    await s.step("export activity", async () => {
+    // Two steps, so a stop names which one failed and the saved outline shows
+    // what the click opened.
+    let legacyDialog = false;
+    await s.step("open export", async () => {
       const current = p.getByRole("button", { name: /^download activities$/i });
       const legacy = p.getByRole("button", { name: /^export$/i });
       await s.see(current.or(legacy));
       if (await current.isVisible()) {
         await s.click(current);
         await s.see(p.getByRole("heading", { name: /^download activities$/i }));
-        await p.getByRole("radio", { name: /^csv$/i }).check();
-        await s.click(p.getByRole("button", { name: /^next$/i }));
-        const dialog = p.getByRole("dialog").filter({ has: p.getByRole("heading", { name: /^download activities$/i }) });
-        const all = await s.see(dialog.getByRole("checkbox", { name: /^all accounts$/i }));
-        await all.check();
-        const count = await dialog.getByRole("checkbox").count() - 1;
-        if (count < 1) throw new Stop("drift", "export activity");
-        const names = Array.from({ length: count }, (_, i) => `activity-${i + 1}`);
-        await s.downloads(names, "csv", () => s.click(dialog.getByRole("button", { name: /^download csv$/i })));
         return;
       }
+      legacyDialog = true;
       await s.click(legacy);
+      await s.see(p.getByRole("dialog", { name: /export/i }));
+    });
+    await s.step("export dialog", async () => {
+      if (!legacyDialog) {
+        const dialog = p.getByRole("dialog").filter({ has: p.getByRole("heading", { name: /^download activities$/i }) });
+        await p.getByRole("radio", { name: /^csv$/i }).check();
+        // Seen 2026-12-20: a period list ("Select period", default Last 3 months).
+        const period = dialog.getByRole("combobox", { name: /select period/i });
+        if (await period.isVisible()) {
+          await s.click(period);
+          await s.click(p.getByRole("option", { name: /^last 12 months$/i }));
+          if (!/last 12 months/i.test(await period.innerText())) throw new Stop("drift", "export dialog");
+        }
+        await s.click(p.getByRole("button", { name: /^next$/i }));
+        const all = await s.see(dialog.getByRole("checkbox", { name: /^all accounts$/i }));
+        await all.check();
+        if (await dialog.getByRole("checkbox").count() < 2) throw new Stop("drift", "export dialog");
+        await collect(s, () => s.click(dialog.getByRole("button", { name: /^download csv$/i })));
+        return;
+      }
       const dialog = p.getByRole("dialog", { name: /export/i });
-      await s.see(dialog);
       await dialog.getByLabel(/^all accounts$/i).check();
-      const n = await dialog.getByRole("checkbox", { name: /account/i }).count();
-      const names = Array.from({ length: Math.max(1, n - 1) }, (_, i) => `activity-${i + 1}`);
-      await s.downloads(names, "csv", () => s.click(dialog.getByRole("button", { name: /^download csv$/i })));
+      await collect(s, () => s.click(dialog.getByRole("button", { name: /^download csv$/i })));
     });
     if (!s.opts.monthly) return;
     await s.step("monthly statements", async () => {

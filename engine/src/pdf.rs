@@ -1175,12 +1175,15 @@ pub fn error_row(path: &Path, line: usize, reason: &'static str) -> Result<Error
 /// True when the file is a statement this module reads (for `fetch
 /// collect`, which leaves other PDFs in Downloads).
 pub fn sniff(path: &Path) -> bool {
-    text_of(path).is_ok_and(|t| {
-        etrade::is_statement(&t)
-            || sunlife::is_statement(&t)
-            || scotia_ssi::is_statement(&t)
-            || layout(&t).is_ok()
-    })
+    text_of(path).is_ok_and(|t| is_statement_text(&t))
+}
+
+/// True when the text is a statement this module reads.
+pub fn is_statement_text(t: &str) -> bool {
+    etrade::is_statement(t)
+        || sunlife::is_statement(t)
+        || scotia_ssi::is_statement(t)
+        || layout(t).is_ok()
 }
 
 // ------------------------------------------------------------ columns

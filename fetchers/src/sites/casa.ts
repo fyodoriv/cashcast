@@ -17,7 +17,12 @@ export const casa: Site = {
   async run(s) {
     const p = s.page;
     await s.step("read vault", async () => {
-      const amount = await s.see(p.getByTestId("vault-balance"));
+      const total = p.getByTestId("vault-balance");
+      const count = await total.count();
+      if (!count && await p.getByRole("heading", { name: /^vaults?$/i }).isVisible()
+          && await p.getByRole("link", { name: /^reporting (&|and) tax$/i }).isVisible()) return;
+      if (count > 1) throw new Stop("drift", "read vault");
+      const amount = await s.see(total);
       let sats: number;
       try {
         sats = parseSats(await amount.innerText());

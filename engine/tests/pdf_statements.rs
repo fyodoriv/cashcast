@@ -613,6 +613,63 @@ fn etrade_statement_closing_cash_is_the_balance_when_the_rows_lead_to_it() {
     assert!(e.balances.is_empty());
 }
 
+/// A quarter with no cash activity (2025 layout): the cash flow section is
+/// absent and every total is a dash. It is still a statement: it dates the
+/// account at no cash on both ends, so the statement chain has no gap.
+const ETRADE_QUIET: &str = "\
+E*TRADE from Morgan Stanley
+CANARY HOLDER NAME
+CLIENT STATEMENT     For the Period January 1-March 31, 2025          Page 1 of 4
+Account Detail     123-456789-321
+Cash, BDP, MMFs        —     —        OPENING CASH, BDP, MMFs       —     —
+CHANGE IN VALUE OF YOUR ACCOUNT (Includes Accrued Interest)
+Total Beginning Value                                                  —     —
+Credits                                                                —     —
+Net Credits/Debits/Transfers                                           —     —
+CLOSING CASH, BDP, MMFs                                                —
+STOCK PLAN SUMMARY as of 3/31/2025
+Total Value                                                  $99.00     $99.00
+";
+
+#[test]
+fn etrade_quarter_with_no_cash_activity_is_a_statement_with_zero_cash() {
+    assert!(pdf::is_statement_text(ETRADE_QUIET));
+    let e = parse(ETRADE_QUIET);
+    assert_eq!(e.format, pdf::ETRADE_STOCKPLAN);
+    assert!(e.txns.is_empty());
+    assert_eq!(e.statements.len(), 1);
+    let s = &e.statements[0];
+    assert_eq!(
+        (s.start.to_string(), s.end.to_string(), s.opening, s.closing),
+        ("2025-01-01".into(), "2025-03-31".into(), 0, 0)
+    );
+    let b = &e.balances["E*TRADE Stock Plan …9321"];
+    assert_eq!(
+        (b.cents, b.as_of.map(|d| d.to_string())),
+        (0, Some("2025-03-31".into()))
+    );
+    // The masked outline names the format and leaks nothing.
+    let out = pdf::columns_text(ETRADE_QUIET, "s.pdf", "s");
+    assert!(
+        out.contains(pdf::ETRADE_STOCKPLAN) && !out.contains("CANARY"),
+        "{out}"
+    );
+    // A text with no opening or closing cash line is still no statement.
+    let other = ETRADE_QUIET
+        .replace("OPENING CASH, BDP, MMFs", "CANARY OPEN")
+        .replace("CLOSING CASH, BDP, MMFs", "CANARY CLOSE");
+    assert!(!pdf::is_statement_text(&other));
+}
+
+/// The four phrases alone are not enough: another broker's statement can
+/// hold them. The quiet layout also needs the broker's name (review
+/// 2026-12-20, finding 15).
+#[test]
+fn a_quiet_layout_without_the_broker_name_is_no_etrade_statement() {
+    let other = ETRADE_QUIET.replace("E*TRADE from Morgan Stanley\n", "CANARY BROKER\n");
+    assert!(!pdf::is_statement_text(&other));
+}
+
 #[test]
 fn etrade_monthly_statement_names_its_month_once() {
     let monthly = ETRADE_PLAN

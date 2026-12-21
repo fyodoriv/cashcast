@@ -37,6 +37,9 @@ partly cover. A rewrite in one go would lose some of them without notice.
 
 ## Consequences
 
+- The backtest reference now includes cumulative error for every method and
+  the decision to keep or consider a method. Decision 0012 defines the guard.
+
 - Step 9, part 11 (2026-11-03) finished the port: `scripts/python-lines.sh`
   prints 0. Before the delete, `scripts/rust-parity.sh --record` froze the
   Python side's outputs as goldens in `tests/parity/golden/` (206 commands,

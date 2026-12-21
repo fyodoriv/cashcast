@@ -123,6 +123,11 @@ Seen on a real plan on 2026-10-25 (newer menus):
    contributions (yours and your employer's; the first 60 days of a year count for the year
    before), compares them with `[room] rrsp`, and projects the window's end from the last
    three months' pace. Fund switches and transfers between RRSPs do not count.
+5. A blank date can start a new activity. Check each bold label. If an old export
+   marked a whole day as member contributions, download the same dates again.
+   Keep both files. Cashcast uses the member and employer split when the date,
+   plan bucket, funds, amounts and number of occurrences all match. A single
+   old export cannot tell you which contributions came from your employer.
 
 ### check-funds-and-fees
 
@@ -190,4 +195,4 @@ Last checked: 2026-10-25
 
 ## Scripted download (no AI on the page)
 
-`bin/cashcast fetch run sunlife` runs these steps as a script: `fetchers/src/sites/sunlife.ts`, tested on synthetic pages in `fetchers/test/site-fixtures.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape sunlife` prints a masked outline of the page where it stopped (decision 0018).
+`bin/cashcast fetch run sunlife` runs these steps as a script: `fetchers/src/sites/sunlife.ts`, tested on synthetic pages in `fetchers/test/sites/sunlife/fixture.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape sunlife` prints a masked outline of the page where it stopped (decision 0018).

@@ -1,4 +1,4 @@
-usage: bin/cashcast api [-h] [--set SET] [--currency CURRENCY]
+usage: bin/cashcast api [-h] [--set SET] [--unset UNSET] [--currency CURRENCY]
                         {balances,download,etrade-auth,record} [service]
                         [target] [gid]
 bin/cashcast api: error: the following arguments are required: action

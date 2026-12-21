@@ -100,6 +100,12 @@ pub struct FileReport {
     /// Shares the vendor says are sellable now, per symbol (E*TRADE
     /// Benefit History). Compared with the computed holding.
     pub reported_sellable: BTreeMap<String, f64>,
+    /// Latest event date inside the file, then the file time: which copy of
+    /// one format is the newest. Never serialized.
+    #[serde(skip)]
+    pub as_of: Option<NaiveDate>,
+    #[serde(skip)]
+    pub modified: Option<std::time::SystemTime>,
     /// New money paid into a registered plan, one entry per row. Summed into
     /// `Holdings::contributions`; never serialized per row.
     #[serde(skip)]
@@ -109,6 +115,7 @@ pub struct FileReport {
 /// One contribution row: date, account bucket, "member" or "employer", CAD
 /// (negative for a reversal).
 pub struct Contrib {
+    fund: String,
     pub date: NaiveDate,
     pub bucket: &'static str,
     pub source: &'static str,
@@ -238,7 +245,7 @@ pub struct Trade {
 
 // ---------------------------------------------------------------- events
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Action {
     Buy {
         qty: f64,
@@ -286,6 +293,7 @@ struct Ev {
     paid: Option<String>,
 }
 
+#[derive(Clone)]
 struct Event {
     acct: String,
     date: NaiveDate,
@@ -299,6 +307,7 @@ struct Event {
 }
 
 /// Converts amounts to CAD with the `[currencies]` rates.
+#[derive(Clone)]
 struct Fx {
     base: String,
     rates: BTreeMap<String, f64>,
@@ -1128,6 +1137,7 @@ fn wealthsimple(rows: &Rows, rep: &mut FileReport, fx: &mut Fx) -> Vec<Ev> {
                 .and_then(|n| fx.cad(n, if cur.is_empty() { "CAD" } else { &cur }));
             if let (true, Some(cad)) = (contribution, cad) {
                 rep.contrib.push(Contrib {
+                    fund: String::new(),
                     date: day,
                     bucket,
                     source: "member",
@@ -1776,6 +1786,33 @@ fn sunlife_bucket(plan: &str, named: bool) -> &'static str {
 
 /// A fund name as the holding's symbol: group funds have no ticker. Spaces
 /// collapse; only letters, digits and plain punctuation stay.
+/// Words that make a Sun Life transaction type a contribution.
+const SUNLIFE_CONTRIBUTION_WORDS: [&str; 11] = [
+    "contribut",
+    "payroll",
+    "match",
+    "member",
+    "employee",
+    "employer",
+    "required",
+    "voluntary",
+    "lump sum",
+    "lump-sum",
+    "deposit",
+];
+
+/// Who paid a Sun Life contribution: "employer", else "member".
+fn sunlife_source(kind_lower: &str) -> &'static str {
+    if ["employer", "match", "company"]
+        .iter()
+        .any(|w| kind_lower.contains(w))
+    {
+        "employer"
+    } else {
+        "member"
+    }
+}
+
 pub(crate) fn fund_label(raw: &str) -> String {
     let name: String = raw
         .split_whitespace()
@@ -1902,13 +1939,10 @@ fn sunlife(rows: &Rows, rep: &mut FileReport) -> Vec<Ev> {
             ]);
         if let (true, Some(v)) = (contribution, value) {
             rep.contrib.push(Contrib {
+                fund: asset.clone(),
                 date: day,
                 bucket,
-                source: if has(&["employer", "match", "company"]) {
-                    "employer"
-                } else {
-                    "member"
-                },
+                source: sunlife_source(&kind),
                 cad: if negative { -v } else { v },
             });
         }
@@ -2185,8 +2219,75 @@ fn read_file(path: &Path, fx: &mut Fx) -> Vec<(FileReport, Vec<Ev>)> {
     out
 }
 
+/// Older Sun Life exports carried the first activity label through a whole day.
+/// Prefer a split export only when the full set of fund amounts matches, including
+/// repeated equal purchases. Keep separate deposits if the two files differ.
+fn reconcile_sunlife(files: &mut [FileReport]) -> usize {
+    let mut split_days = BTreeSet::new();
+    let mut single_source = Vec::new();
+    for (index, file) in files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.format == SUNLIFE)
+    {
+        let mut days = BTreeMap::new();
+        for c in &file.contrib {
+            days.entry((c.date, c.bucket))
+                .or_insert_with(Vec::new)
+                .push(c);
+        }
+        for (day, rows) in days {
+            let mut funds: Vec<_> = rows
+                .iter()
+                .map(|c| (c.fund.clone(), c.cad.to_bits()))
+                .collect();
+            funds.sort_unstable();
+            if rows.iter().any(|c| c.source != rows[0].source) {
+                split_days.insert((day, funds));
+            } else {
+                single_source.push((index, day, funds));
+            }
+        }
+    }
+    let mut repeated = 0;
+    for (index, day, funds) in single_source {
+        if split_days.contains(&(day, funds)) {
+            let rows = &mut files[index].contrib;
+            let before = rows.len();
+            rows.retain(|c| (c.date, c.bucket) != day);
+            repeated += before - rows.len();
+        }
+    }
+    repeated
+}
+
+/// True for a Wealthsimple account the owner listed in
+/// `[moneywiz.not_tracked]`: the key ends in `…` and the last 6 of the id.
+fn not_tracked_ledger(cfg: &Config, format: &str, acct: &str) -> bool {
+    if format != WEALTHSIMPLE || acct.trim().is_empty() {
+        return false;
+    }
+    let Some(m) = cfg.moneywiz.as_ref() else {
+        return false;
+    };
+    let tail = format!("…{}", id_tail(acct.trim()));
+    m.not_tracked
+        .keys()
+        .any(|k| k.starts_with("Wealthsimple ") && k.ends_with(&tail))
+}
+
 /// Reads every ledger file in `dir` and computes holdings.
 pub fn load_dir(dir: &Path, cfg: &Config) -> Result<Holdings, String> {
+    load_for_review(dir, cfg, &[]).map(|(all, _)| all)
+}
+
+/// Keep the complete inventory for reconciliation. Recompute taxable results
+/// without excluded owners before pooling their costs with personal positions.
+pub(crate) fn load_for_review(
+    dir: &Path,
+    cfg: &Config,
+    excluded_specs: &[&str],
+) -> Result<(Holdings, Option<Holdings>), String> {
     let mut fx = Fx::new(cfg);
     let mut files = Vec::new();
     let mut events = Vec::new();
@@ -2198,22 +2299,17 @@ pub fn load_dir(dir: &Path, cfg: &Config) -> Result<Holdings, String> {
         if is_ofx_path(&path) {
             continue;
         }
+        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
         for (mut report, evs) in read_file(&path, &mut fx) {
+            report.modified = modified;
+            report.as_of = evs.iter().map(|e| e.date).max();
+            // Money held for another person (`[moneywiz.not_tracked]`, named
+            // `Wealthsimple <type> …<last 6 of the id>`) is not the owner's.
+            let evs: Vec<Ev> = evs
+                .into_iter()
+                .filter(|e| !not_tracked_ledger(cfg, &report.format, &e.acct))
+                .collect();
             let mut here: HashMap<String, usize> = HashMap::new();
-            let contrib = std::mem::take(&mut report.contrib);
-            for c in contrib {
-                let key = format!(
-                    "contrib|{}|{}|{}|{}|{:?}",
-                    report.format, c.date, c.bucket, c.source, c.cad
-                );
-                let n = here.entry(key.clone()).or_default();
-                *n += 1;
-                if *n <= most.get(&key).copied().unwrap_or(0) {
-                    repeated += 1;
-                } else {
-                    report.contrib.push(c);
-                }
-            }
             let mut keep = Vec::new();
             for e in evs {
                 let key = format!(
@@ -2243,19 +2339,47 @@ pub fn load_dir(dir: &Path, cfg: &Config) -> Result<Holdings, String> {
             dir.display()
         ));
     }
-    // The same count in two copies of one format is one count.
-    let mut per_format: BTreeMap<(String, String), f64> = BTreeMap::new();
-    for f in &files {
-        for (symbol, qty) in &f.reported_sellable {
-            let m = per_format
-                .entry((f.format.clone(), symbol.clone()))
-                .or_default();
-            *m = m.max(*qty);
+    repeated += reconcile_sunlife(&mut files);
+    let mut counts = HashMap::new();
+    for report in &mut files {
+        let mut here = HashMap::new();
+        report.contrib.retain(|c| {
+            let key = (
+                report.format.as_str(),
+                c.date,
+                c.bucket,
+                c.source,
+                c.cad.to_bits(),
+            );
+            let n = here.entry(key).or_insert(0);
+            *n += 1;
+            let duplicate = *n <= counts.get(&key).copied().unwrap_or(0);
+            if duplicate {
+                repeated += 1;
+            }
+            !duplicate
+        });
+        for (key, n) in here {
+            let count = counts.entry(key).or_insert(0);
+            *count = (*count).max(n);
+        }
+    }
+    // Several copies of one format: the newest copy's count stands (latest
+    // date inside, then file time, then the later name). An old copy that
+    // still shows sellable shares must not beat today's file.
+    let mut newest: BTreeMap<&str, &FileReport> = BTreeMap::new();
+    for f in files.iter() {
+        let key = |r: &FileReport| (r.as_of, r.modified);
+        let best = newest.entry(f.format.as_str()).or_insert(f);
+        if key(f) >= key(best) {
+            *best = f;
         }
     }
     let mut reported: BTreeMap<String, f64> = BTreeMap::new();
-    for ((_, symbol), qty) in per_format {
-        *reported.entry(symbol).or_default() += qty;
+    for f in newest.values() {
+        for (symbol, qty) in &f.reported_sellable {
+            *reported.entry(symbol.clone()).or_default() += qty;
+        }
     }
     let mut sums: BTreeMap<(&'static str, i32, String, &'static str), (f64, usize)> =
         BTreeMap::new();
@@ -2270,6 +2394,27 @@ pub fn load_dir(dir: &Path, cfg: &Config) -> Result<Holdings, String> {
         e.0 += c.cad;
         e.1 += 1;
     }
+    let personal = if excluded_specs.is_empty() {
+        None
+    } else {
+        let included = events
+            .iter()
+            .filter(|e| {
+                !excluded_specs.iter().any(|spec| {
+                    crate::moneywiz_invest::spec_takes(
+                        spec,
+                        &files[e.file].format,
+                        e.bucket,
+                        &e.acct,
+                    )
+                })
+            })
+            .cloned()
+            .collect();
+        let mut filtered = compute(files, included, cfg, fx.clone());
+        files = std::mem::take(&mut filtered.files);
+        Some(filtered)
+    };
     let mut h = compute(files, events, cfg, fx);
     price_coin_moves(&mut h.trades, &dir.join("prices"));
     h.contributions = sums
@@ -2308,7 +2453,7 @@ pub fn load_dir(dir: &Path, cfg: &Config) -> Result<Holdings, String> {
             "{repeated} rows also appear in another file of the same format (an export downloaded twice?) and count once."
         ));
     }
-    Ok(h)
+    Ok((h, personal))
 }
 
 /// Orders one file's events by date. Files listed newest first are read
@@ -2891,7 +3036,14 @@ pub fn cash_export(path: &Path) -> Option<crate::export::Export> {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         // No line number: overlapping downloads hold a row on other lines, and
         // `Inbox::merge` keeps the copies of one file (see its doc).
-        std::hash::Hash::hash(&(&account, date, cents, &text), &mut h);
+        // A Sun Life row's "(member)" or "(employer)" label stays out of the
+        // key: an old download that calls a payroll row "Member" and a new one
+        // that calls it "Employer" hold one row, which the merge keeps once.
+        let key = [" (member)", " (employer)"]
+            .iter()
+            .find_map(|s| text.strip_suffix(s))
+            .unwrap_or(&text);
+        std::hash::Hash::hash(&(&account, date, cents, key), &mut h);
         export
             .account_kinds
             .insert(account.clone(), crate::export::AccountKind::Bank);
@@ -2959,8 +3111,17 @@ pub fn cash_export(path: &Path) -> Option<crate::export::Export> {
                     cents_of(amount.abs())
                 };
                 let bucket = sunlife_bucket(get(r, c.plan), named);
-                // The type may name the member or employer: the text is the fund only.
-                push(*line, day, cents, format!("Sun Life {bucket}"), "CAD", fund);
+                // A contribution names who paid it, so a reader can tell the
+                // employer's share (income) from the member's own (a transfer).
+                // Every other row keeps the fund alone.
+                let paid_in =
+                    cents > 0 && bucket != NON_REGISTERED && has(&SUNLIFE_CONTRIBUTION_WORDS);
+                let text = if paid_in {
+                    format!("{fund} ({})", sunlife_source(&kind))
+                } else {
+                    fund
+                };
+                push(*line, day, cents, format!("Sun Life {bucket}"), "CAD", text);
             }
         }
         WEALTHSIMPLE => {

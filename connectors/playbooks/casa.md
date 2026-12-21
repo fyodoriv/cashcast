@@ -30,6 +30,8 @@
 
 ### check-vault-balance
 
+When the Vaults dashboard shows Reporting & Tax but no amount, keep the CSV. Confirm the total separately in the phone app. Never infer it from transaction history or an earlier run.
+
 1. Open the vault. Read the balance in BTC.
 2. Record it: `bin/cashcast api record casa --set BTC=…`. The strategy prices it with the BTC price saved by `bin/cashcast api balances kraken`. Do not report addresses or keys.
 3. Casa has no API, and cashcast does not look the vault up on a block explorer: that would show your addresses to a third party (owner's choice, 2026-11-01).
@@ -52,4 +54,4 @@ Last checked: 2026-10-18
 
 ## Scripted download (no AI on the page)
 
-`bin/cashcast fetch run casa` runs these steps as a script: `fetchers/src/sites/casa.ts`, tested on synthetic pages in `fetchers/test/site-fixtures.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape casa` prints a masked outline of the page where it stopped (decision 0018).
+`bin/cashcast fetch run casa` runs these steps as a script: `fetchers/src/sites/casa.ts`, tested on synthetic pages in `fetchers/test/sites/casa/fixture.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape casa` prints a masked outline of the page where it stopped (decision 0018).

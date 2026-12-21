@@ -1,6 +1,6 @@
 ---
 name: bank-balances
-description: Checks the balance of every bank account and card in the person's profile (TD, Scotiabank, CIBC, Wealthsimple, Wise, and the rest in connectors/) in the browser after they sign in, then runs `bin/cashcast transfers` to recommend the e-Transfers that bring each bank to its keep amount plus its card's paydown - at most the daily e-Transfer limit per sending account, in amounts quick to type (999, 2000, 1555). Use when the user says "check my balances", "balance my banks", "what should I transfer", or before the monthly paydowns. Don't use to send the transfers (the person sends each one), to read exports (use fetch-exports), or for investment accounts.
+description: Check live bank and card balances, statement coverage and funding before recommending transfers or card payments. Use for weekly actions, payment questions and monthly paydowns. Never send money.
 ---
 
 # Bank balances and transfers
@@ -23,13 +23,30 @@ You read balances; the code plans; the person sends every e-Transfer.
 When `fetch.scripts` is on (`bin/cashcast config show`), run
 `bin/cashcast fetch run` first (needs `actions:site-fetch`). Each balance that
 equals its own download is saved, and `bin/cashcast transfers` with no
-`--balance` uses them. Read in the browser (step 2) only the accounts the
-report says it could not use, and only with the person's OK. Never open a
-site whose service reported done.
+`--balance` uses them. Do not repeat a completed download. With browser consent and the
+person's approval, use an existing authorized session to check missing
+statement fields even after a successful export. If the session closed,
+identify the missing fields before requesting a new sign-in. Do not mark
+a bill covered on the strength of a balance check.
 
 ## 2. Read each bank
 
-For each bank in the profile, one tab at a time:
+For attended weekly runs use the weekly batch and reuse ready sessions.
+For each active card, collect these fields before sign-out, with source and
+as-of date. A successful download alone does not establish statement coverage.
+
+- Posted balance, pending charges, remaining statement balance, minimum due
+  and issuer due date. Distinguish an original statement from a remaining bill.
+- Payments already credited, scheduled payments and autopay amount, date,
+  status and funding account. Check whether manual payments change autopay.
+- Available chequing funds, holds and upcoming debits through the next review.
+
+Use approved read-only views. If a script lacks these fields, use an authorized
+statement or the card payment summary while signed in. Never enter a payment
+form. Mark missing fields unknown and name the exact screen to check.
+A previous session supports a dated recap only. Do not renew its timestamp.
+
+For each bank in the profile:
 
 1. Open its `login_url` (`bin/cashcast connectors show SERVICE`). The person
    signs in. Never type a password or a code.
@@ -38,7 +55,13 @@ For each bank in the profile, one tab at a time:
    check often blocks an embedded browser: prefer
    `bin/cashcast api balances wise` (needs `actions:api` and
    `CASHCAST_WISE_TOKEN`), and pass its CAD line as the profile's Wise account.
-3. Note each balance against its profile id. A card balance is what is owed
+3. Verify the issuer's sign. A negative or parenthesized amount with full available credit
+   can be a credit balance. Check the latest payment, purchase and running balance.
+   A purchase that makes the negative balance less negative uses up credit.
+   Never convert a credit to debt by taking the absolute value. If signs disagree,
+   hold the payment and any related funding. Offset a verified existing credit
+   against planned prepayments. Do not add pending amounts twice.
+   Note each balance against its profile id. A card balance is what is owed
    now. Do not copy account or card numbers anywhere.
 4. A bank that will not load after two tries: skip it and say so. The plan
    lists it under "Not checked".
@@ -49,7 +72,8 @@ For each bank in the profile, one tab at a time:
 bin/cashcast transfers --balance ID=AMOUNT --balance ID=AMOUNT ...
 ```
 
-Give every balance you read, accounts and cards. The plan:
+Give current verified balances only. The engine models a full payoff.
+Treat this as a scenario until reconciled with the dated tasks. The engine:
 
 - pays each card that owes more than its `target` in full ("current
   balance", one tap, the longest time until the next paydown), the hub's own
@@ -63,11 +87,46 @@ Give every balance you read, accounts and cards. The plan:
 - rounds to whole dollars that are easy to type (555, 500, 1500), at most
   10 % (or $50) off.
 
-## 4. Tell the person
+## 4. Build the action list
 
-- The moves per day, as the plan prints them.
-- Any line under "Check" (the hub would end below its keep): say what to do
-  first, for example wait for pay.
+Read `bin/cashcast tasks`, the profile targets and applicable task notes.
+For each card reconcile these three decisions in order.
+
+1. **Bill.** Start with what remains unpaid. Subtract only confirmed payments
+   that will arrive on time and are not already reflected. Never subtract a
+   posted payment twice. A fully covered bill needs no manual payment.
+   For an uncovered bill show the shortfall, funding source, issuer deadline
+   and when to act given processing time. If coverage is unknown, say **Check
+   today**, what to compare and what to do for each outcome. Never assume zero.
+   Flag a funding conflict immediately. A reserve hold cannot defer a bill.
+2. **Optional paydown.** Label the target date separately from the due date.
+   Use the positive excess of posted debt over target after accounting once
+   for payments before close. Keep pending purchases separate. Recompute
+   after posting. Do not stack this with a full payoff. For rent prepayment
+   verify the active card, actual next charge and existing credits separately.
+3. **Funding.** In date order, show source → destination, amount, currency
+   and running balance after each move. Count incoming funds only once cleared.
+   Respect each minimum, reserve, daily limit and scheduled debit. If funding
+   fails, hold optional moves, show the gap and trigger to retry. For a bill
+   at risk, show the urgent funding check even when the forecast is blocked.
+
+### First screen and chat
+
+- **Today** with local date. Lead with the first action. Label manual steps as yours to do.
+  State that the agent cannot pay or schedule money. Give one decision
+  per active card and each transfer route. Use Pay, Already covered, Check,
+  Hold or No action. Show confirmed payments separately from optional amounts.
+  Give a zero only for a known zero in that category. Never total unknowns.
+- **Rest of this week** through Sunday, sorted by date. On Sunday include the
+  coming Monday through Sunday. Include non-money tasks, overdue work still
+  relevant, and what completes each item. Put next week in a separate preview.
+- Put rejected scenarios, diagnostics and detailed evidence below the list.
+  Never display a rejected amount as an instruction. If no action is due,
+  state that and give the next review date.
+- Before sharing, compare the page to every active card, open task and
+  transfer route. Resolve contradictions, check arithmetic and verify that
+  each action names who, when, where and what changes the decision. On update
+  replace obsolete actions and move completed ones out of the checklist.
 - Offer a dated reminder (`[[tasks]]`, `kind = "money"`) for a move on day 2
   or later. Add it after a yes. Reminders reach Apple Reminders only after the
   person runs `bin/cashcast sync all` in Terminal.

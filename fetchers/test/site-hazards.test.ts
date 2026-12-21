@@ -8,14 +8,17 @@ import { access, chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { Site } from "../src/site.ts";
 import { SITES } from "../src/sites/index.ts";
-import { ls, run, type Files } from "./helpers.ts";
+import { html, ls, promoDialog, qfx, run, type Files } from "./helpers.ts";
 import * as fx from "./site-fixtures.ts";
 
-const BUILD: Record<string, () => Files> = {
-  cibc: fx.cibc, td: fx.td, scotiabank: fx.scotiabank, wealthsimple: fx.wealthsimple,
-  sunlife: fx.sunlife, etrade: fx.etrade, casa: fx.casa, paypal: fx.paypal,
-};
+// Tests never reach a real local model; the pop-up cases below start a fake one.
+process.env.CASHCAST_POPUP_MODEL = "off";
+
+const BUILD: Record<string, () => Files> = fx;
 
 /** Every link and button label on every page renamed, as after a site redesign. */
 function renamed(files: Files): Files {
@@ -128,12 +131,13 @@ test("every site stops after sign in when its labels, column heads, test ids and
 });
 
 test("a login dialog the owner cleared cannot block the account page", async () => {
-  const files = passkeyLater("cibc", BUILD.cibc(), 1500);
+  const files = passkeyLater("cibc", fx.cibc(1200), 4500);
   const path = "www.cibconline.cibc.com/index.html";
   files[path] = String(files[path]).replace("<h2>Use your passkey</h2>",
     "<div role=dialog>Privacy choices</div><h2>Use your passkey</h2>");
-  const r = await run(SITES.cibc, files, { headed: true, headless: true, stepMs: 1000, waitMs: 8000 });
+  const r = await run(SITES.cibc, files, { headed: true, headless: true, waitMs: 20000 });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.equal((await ls(r.inbox)).length, 2);
 });
 
 test("every site goes on when the person finishes a passkey during the wait", { concurrency: 4 }, async (t) => {
@@ -181,5 +185,64 @@ test("a headed run that the person never finishes stops at sign in and saves not
   assert.equal(r.result.status, "waiting", JSON.stringify(r.result));
   assert.equal(r.result.reason, "session");
   assert.equal(r.result.step, "sign in");
+  await nothingSaved(r);
+});
+
+// An unknown pop-up and the local model (a fake Ollama on loopback).
+const POP = "bank.test";
+const popSite: Site = {
+  id: "pop",
+  start: `https://${POP}/`,
+  signedIn: (p) => p.getByRole("heading", { name: /^home$/i }),
+  popups: [],
+  async run(s) {
+    await s.step("download", () =>
+      s.download("activity", "qfx", () => s.click(s.page.getByRole("link", { name: /^download$/i }))),
+    );
+  },
+};
+
+async function withModel(label: string, dialog: string) {
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ response: JSON.stringify({ label }) }));
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  const was = { u: process.env.CASHCAST_OLLAMA_URL, m: process.env.CASHCAST_POPUP_MODEL };
+  process.env.CASHCAST_OLLAMA_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.CASHCAST_POPUP_MODEL = "fake";
+  try {
+    return await run(popSite, {
+      [`${POP}/index.html`]: html(`<h1>Home</h1><a href="/export.qfx">Download</a>${dialog}`),
+      [`${POP}/export.qfx`]: qfx("4567"),
+    });
+  } finally {
+    for (const [k, v] of [["CASHCAST_OLLAMA_URL", was.u], ["CASHCAST_POPUP_MODEL", was.m]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+test("an unknown promo with a Close button is dismissed when the local model says dismiss", async () => {
+  const r = await withModel("dismiss", promoDialog("Rate your visit").replace("No thanks", "Close"));
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), ["pop-activity-2026-12-06.qfx"]);
+});
+
+test("the run still stops when the local model says needs-person", async () => {
+  const r = await withModel("needs-person", promoDialog("Rate your visit").replace("No thanks", "Close"));
+  assert.equal(r.result.status, "stopped");
+  assert.equal(r.result.reason, "unknown-popup");
+  await nothingSaved(r);
+});
+
+test("a dismiss label does not click Accept when no safe close control exists", async () => {
+  const accept = promoDialog("Rate your visit").replace("No thanks", "Accept");
+  const r = await withModel("dismiss", accept);
+  assert.equal(r.result.status, "stopped");
+  assert.equal(r.result.reason, "unknown-popup");
   await nothingSaved(r);
 });

@@ -77,7 +77,7 @@ Run from the repo root.
 | Add or change a web view | `web/src/views/`, register it in `web/src/App.tsx` `VIEWS`, a case in `web/src/test/views.test.tsx`; wrap a scrolling table in `TableWrap` (keyboard focus, `web/src/test/a11y.test.tsx`) | `README.md` views list |
 | Change the web API shape | `engine/src/web.rs`, `web/src/types.ts`, then `scripts/web-fixture.sh` (`tests/repo/web-fixture.sh` fails when stale) | `docs/user-stories.md` US-13 |
 | Add a CLI command (only when it helps: an agent or script runs it, a schedule, or terminal-only work; a web feature needs none, rule of 2026-12-02) | `engine/src/core/commands.rs` (parser, `SUMMARY`; the action catalog follows), `engine/src/core/cli.rs` (`build`, `execute`), a parity row (`--record` its golden), an e2e test in `tests/e2e/` | `README.md` commands table |
-| Change a scripted download (a bank's steps, the adapter, the cross-check) | `fetchers/src/sites/<id>.ts` and its fixture in `fetchers/test/site-fixtures.ts`, `fetchers/src/site.ts`, `engine/src/fetch_run.rs`, `engine/tests/fetch_run.rs`, `tests/e2e/us-40-scripted-fetch.sh` | `connectors/playbooks/<id>.md`, US-40, decision 0018 |
+| Change a scripted download (a bank's steps, the adapter, the cross-check) | `fetchers/src/sites/<id>.ts` and `fetchers/test/sites/<id>/{fixture,cases}.ts` (see `connectors/README.md`), `fetchers/src/site.ts`, `engine/src/fetch_run.rs`, `engine/tests/fetch_run.rs`, `tests/e2e/us-40-scripted-fetch.sh` | `connectors/playbooks/<id>.md`, US-40, decision 0018 |
 | Change the bank transfer plan | `engine/src/transfers.rs`, `engine/tests/transfers.rs`, `tests/e2e/us-24-transfers.sh` | `skills/bank-balances/SKILL.md`, `docs/user-stories.md` US-24 |
 | Add an app setting | `engine/src/core/settings.rs` | `README.md` |
 | Change users, consent, config, telemetry or knowledge commands | `engine/src/core/`, `engine/src/knowledge.rs`; add a row to `tests/parity/commands.txt` | decision 0010 |
@@ -135,13 +135,31 @@ Run from the repo root.
     clearly work better, offer once to report it (`CONTRIBUTING.md`, "Report
     problems and ideas"; the `report-upstream` skill). Post only after a yes.
 
+## Attended refreshes
+
+Use weekly step 0b for one Playwright batch. Concurrent CLI runs would race on the same balance store. Check the result for each provider before retrying it.
+
 ## Gotchas
+
+For category review, a generic ledger label can hide a merchant in the bank
+export. Use the private review in weekly step 2d. A processor match is a clue
+only. Keep merchant evidence out of counts, logs and committed examples.
+
+When the owner corrects the weekly workflow, update its source skill and regression check during that session. Keep personal answers private.
+
+For weekly reports, apply `skills/bank-balances/SKILL.md` while signed in. The transfer scenario can exceed a dated paydown or duplicate autopay. Check each decision against the task list before sharing.
 
 | Date | Symptom | Fix |
 |---|---|---|
+| 2026-12-20 | A Playwright-launched Chrome looped on bank CAPTCHAs | Use the plain-Chrome batch path. The script stays disconnected during sign-in. |
+| 2026-12-20 | `fetch collect` saved nothing and printed no message | It ignores zip files and files it parked as duplicates. Unzip a zip first. Look in the duplicates folder. |
+| 2026-12-20 | The investment total was doubled | Three recorded names held one account. List the names, then run `api record SERVICE --unset NAME`. |
+| 2026-12-20 | A worktree or lead session had no Claude in Chrome tools | Start a terminal worker with `claude --chrome`. |
+| 2026-12-20 | `moneywiz budgets --check` did nothing | The CLI layer dropped the flag. Test the flag end to end. |
+| 2026-12-20 | `fetch collect` left three 2025 E*TRADE stock plan PDFs in Downloads and said "No new export files" | a quarter with no cash activity has no CASH FLOW ACTIVITY BY DATE section and only dash totals, so the reader did not call it a statement and `collect` skipped it silently. A quiet period with opening and closing cash, a period line and the plan summary is now a statement with zero rows (test `etrade_quarter_with_no_cash_activity_is_a_statement_with_zero_cash`); `fetch collect` prints `Left in Downloads: NAME (unknown-format)` for recent PDFs it leaves. Files older than 60 minutes need `--minutes N`. Outline one file with `engine/target/release/cashcast-engine pdf-columns FILE` |
 | 2026-12-13 | MoneyWiz Quit failed with -128 after saving the final transfer | Check for the completed ledger transfer alert in the MoneyWiz playbook. Acknowledge only that alert, quit via the menu and verify with a fresh dry run. |
 | 2026-12-13 | A fallback tab showed a login form but the owner had no window | Check for a headed browser process before handing over sign-in. The shared browser can be headless. |
-| 2026-12-13 | Weekly retries reopened completed sites and hid failures until the end | Watch `fetch run SERVICE --headed` one service at a time. Inspect the masked shape, repair and retry that service. Use `weekly --after-fetch` to watch subsequent commands without restarting the sites. |
+| 2026-12-13 | Weekly retries reopened completed sites and hid failures until the end | Open pending attended sign-ins together per weekly step 0b. Check ready tabs independently. Inspect the masked shape, repair and retry that service. Use `weekly --after-fetch` to watch subsequent commands without restarting the sites. |
 | 2026-12-10 | `fresh-mac` is skipped on a draft PR | Draft PRs run Linux only. Mark ready to get macOS. Use one manual repro run per branch. |
 | 2026-10-18 | `git switch -c X origin/main` half-fails ("could not lock config file") | the sandbox blocks the upstream-tracking write to `.git/config`; run `git switch --no-track -c X origin/main`, or switch outside it. Never `git symbolic-ref HEAD refs/heads/X` alone: on a missing branch it makes an unborn branch, and it leaves the index at the old commit |
 | 2026-10-18 | `numbers` / `reminders sync` / `calendar sync` fail (-600, -10822); judge evals see no Ollama | the sandbox blocks `osascript` and local ports; run them in Terminal |
@@ -243,3 +261,46 @@ A behavior change updates its doc in the same PR (routing table above). A
 gotcha that cost time gets a dated row in `## Gotchas`, or becomes a test.
 New `docs/*.md` files get a row in [`docs/README.md`](docs/README.md);
 `scripts/check-docs.sh` enforces it.
+
+### Investment review
+
+Keep unresolved weekly evidence in the private strategy's `weekly_hold`
+list. Each entry has a title and dated text. Revisit each on refresh. Remove
+resolved entries only after reconciling the underlying balances and dates.
+
+Give each dated decision an action, a reason and a conditional Plan B.
+Reconcile available evidence before asking the owner for missing facts.
+
+Keep the contribution comparison tied to the same payroll and income
+assumptions as the detailed tax calculation. Leave warnings visible when
+grouping supporting tables in the private HTML report.
+
+Use `skills/money-strategy/references/investment-plan.md` for both a direct
+revision and weekly result 5. Check the report text before the CLI save
+message. Later optimizer output is separate from the saved plan.
+
+The weekly parent publishes the private report after checking forecast and import
+status. Its child commands skip publication. Use `bin/cashcast invest-plan` for a
+standalone refresh. Read only its consent-gated output. Keep goals and account labels
+in the private profile. Write complete paragraphs for goals, family plans, retirement and refunds. Separate advice tables with headings so each keeps its own header. Resolve wallet adjustments before grouping holdings.
+Reuse the same strategy HTML and Markdown in weekly result 5. Only aggregate
+snapshots get dates. Project the reserve from forecast opening cash plus net flows.
+Keep the dated action calendar in the private profile. Verify completed steps
+before retiring them. Revisit expired dates without replaying old instructions.
+A later dip delays the sustained date. Exclude unverified outside cash from
+the investment gate. Scope reshuffle groups to one account and check their totals. Keep the original roadmap date on weekly refreshes. Distinguish sale proceeds
+before costs from spendable cash and compare both payroll assumptions.
+Test both a blocked forecast and a subsequent review with `scripts/e2e.sh us-35`.
+
+### Investment review verification
+Apply the five-calendar-day rule in skills/money-strategy/references/investment-plan.md
+before every investment check. Never use a download date as a quote or position date.
+
+For guided weekly publication, follow skills/money-strategy/references/weekly-reports.md.
+Check both dates and links with the two-week US-35 fixture. A scheduled
+clean checkout must load the same report workflow as the interactive run.
+
+Use synthetic funds for the three weekly reinvestment checks. Run the
+`investment_review` filter on the engine library and `app_strategy_sections`.
+Verify that preview and rerun dates stay fixed. Keep judge feedback sanitized
+and separate from rule output. Never treat a scenario as a pending order.

@@ -1,6 +1,6 @@
 ---
 name: cashcast
-description: Guided, privacy-first run of Cashcast, a local financial assistant for people in Canada - cash forecast, money strategy, monthly review and reminders, built from bank, card, broker and budgeting-app exports. Use when the user runs /cashcast-start, says "start cashcast", or asks for a forecast or money plan from exports in this repo.
+description: Guided, privacy-first run of Cashcast, a local financial assistant for people in Canada - cash forecast, money strategy, monthly review and reminders, built from bank, card, broker and budgeting-app exports. Use when the user runs /cashcast-start, says "start cashcast", or asks for a forecast, an investment plan or a revision to an existing plan in this repo.
 ---
 
 # Cashcast: guided start
@@ -39,6 +39,16 @@ You run `bin/cashcast` commands, relay what they print, and ask questions.
 - **Files:** "The files stay on this computer. I won't open them; the app's
   code reads them locally."
 
+## Investment questions and revisions
+
+For every investment lookup, including the weekly holdings step, first refresh
+account evidence and prices under the five calendar days rule in
+skills/money-strategy/references/investment-plan.md.
+
+For an existing user's investment decision or feedback on their plan, follow
+`skills/money-strategy/references/investment-plan.md` after the privacy checks. Skip unrelated
+onboarding. A revision request alone does not start a weekly sync.
+
 ## Weekly session (the Sunday reminder)
 
 When the user says "weekly", "weekly session", `/cashcast-weekly`,
@@ -53,9 +63,20 @@ reads "Monthly cashcast session (full month)": follow
 month to 100 % (statements, history gaps, units, live balances).
 
 The Sunday run on this Mac (a scheduled task, or the owner typing "weekly")
-does every step below without asking. Its standing answer to `fetch-exports`
+handles routine checks independently. For category decisions ask in chat. Its standing answer to `fetch-exports`
 step 2 is "Fetch them for me". Only the 1Password approvals, 2FA codes, the
-consent grant and the money moves stay with the owner.
+consent grant, category choices and money moves stay with the owner.
+
+For each workflow correction in chat, fix the current result and the rule
+in this source skill during the same session. Replace conflicting instructions
+in the command or specialist skill. Add a synthetic regression check, run it,
+sync the affected command and verify the installed copy. Keep private examples,
+one-off answers, balances and authentication out of these files. A preference
+about the workflow never grants consent or authorizes a financial action.
+
+Give one dated decision per account with the latest balance, action, reason
+and next trigger. Cover savings, investments and zero balances too. A credit
+balance needs no paydown. Check card signs before recommending transfers.
 
 0. Engine: when the checkout is on `main` with a clean tree, `git pull --ff-only`
    (`bin/cashcast` rebuilds the engine). Otherwise use the clean sync worktree
@@ -65,10 +86,44 @@ consent grant and the money moves stay with the owner.
    names for the agent. List these separately as inactive, preserve their
    history and skip live checks for them. Still check other accounts at
    the same provider. Keep accounts with no recent activity in scope.
-0b. During an agent session, handle one service at a time. Check consent
-   and login prerequisites below first. Run `bin/cashcast fetch run SERVICE`
-   for each enabled provider (add `--monthly` at month end). Use `--headed`
-   for attended login. Watch the live result before starting another site.
+While each site is open in step 1, collect statement and payment evidence
+   using `skills/bank-balances/SKILL.md` section 2. After the last refresh,
+   reconcile `bin/cashcast tasks` with the transfer scenario using sections 3–4.
+   Apply this on partial runs and follow-up questions too.
+
+0b. Check consent and login prerequisites below first. During an attended
+   weekly session, open all pending sign-ins together. Build the list from
+   `bin/cashcast fetch plan --all`. Skip API-only services, completed checks
+   and providers with no active accounts. Reuse this session's open tabs.
+   Prefer Playwright for pending, enabled providers with `actions:site-fetch`.
+   Use a single command such as `bin/cashcast fetch run td,cibc --headed`.
+   Replace the example with the active pending IDs. Skip completed, already open,
+   inactive and API-only services. Add `--monthly` when due. Never launch on a
+   dry run or unattended schedule. The batch is one Chrome window with a tab
+   per provider and the owner's 1Password extension (owner rule, 2026-12-20:
+   never one window per bank). Ask whether the owner is at the Mac before
+   the launch: the tabs wait 18 minutes, then close. Send one sign-in prompt
+   for that window. The owner enters credentials and codes directly. Watch progress
+   as each result arrives. Check files, refused balances and coverage. Retry
+   only failed providers. For a history-only result, check the live balance
+   separately. Use the provider API where available. When a vault has no web
+   total, ask for a phone match without requesting a screenshot or keys.
+   Never start a second fetch while one is running.
+   Use regular Chrome only for an approved fallback or an explicit preference.
+   When the owner authorizes regular Chrome on Mac and `agent:browser-read`
+   is granted, run `node fetchers/src/open-signins.ts --regular-chrome ID ...`
+   once with the remaining provider IDs. Never launch on a dry run.
+   Check that each tab is visible and on the expected site. Send one sign-in prompt
+   listing the providers. The owner enters credentials and codes in the tabs.
+   Process ready tabs immediately without waiting for the last login. Track
+   pending, ready, verified and blocked providers for this run. Check every
+   account, collect each site's downloads separately and verify before sign-out.
+   Reopen only missing or expired tabs. Do not request credentials again or
+   launch an isolated fetch profile for a regular Chrome tab. Skip the
+   credential instructions in step 1 for these tabs and continue at 1b.
+   For other sessions use the approved browser or the isolated scripts.
+   Run `bin/cashcast fetch run SERVICE` for each enabled scripted provider
+   (add `--monthly` at month end). Watch each result as it arrives.
    A stopped step, wrong file, refused balance or missing account needs
    immediate investigation. Check the masked outline, reproduce the failure
    with synthetic data, fix and test the step, then retry only that service.
@@ -88,20 +143,20 @@ consent grant and the money moves stay with the owner.
    missed a changed page. Reproduce it with synthetic controls, fix the
    detector and test a signed-out page too. Retry the service and verify the
    download and balances. Never treat a heading alone as a verified balance.
-   Before the first real scripted run, check both prerequisites and ask the
-   owner for each missing one in one message (2026-12-07): `bin/cashcast
+   Before scripting a download, check that `bin/cashcast
    consent list` shows `actions:site-fetch` granted (the owner runs
    `bin/cashcast consent grant actions:site-fetch` in Terminal). Never run
    `op` from the agent's session: the desktop integration asks for full
    access to the whole 1Password account, and the owner refused it
-   (2026-12-07). The scripts read logins only through a service account
+   (2026-12-07). Multi-provider attended runs use one window in the kept `shared` profile and no token.
+   Only single-provider or unattended scripts can read logins through a service account
    with read-only access to one vault of bank logins: its token is
    `CASHCAST_FETCH_OP_TOKEN` in `private/.env` (the owner stores it;
-   decision 0018). With no token, `fetch run` uses no 1Password at all: run
+   decision 0018). With no token, prefer the attended Playwright batch. For isolated scripts run
    `bin/cashcast fetch run SERVICE --headed` and the owner signs in in each window. A rehearsal with no sign-in and no writes is
    `weekly --dry-run` plus the `--dry-run` forms in step 2b, `diagnose`,
    `coverage`, `backtest` and `cards missed`.
-1. Chrome first, only for services `fetch run` does not cover: call `tabs_context_mcp`. Only when it says Claude in Chrome is
+1. For remaining services outside the attended batch only: call `tabs_context_mcp`. Only when it says Claude in Chrome is
    not connected, ask the owner in one line to click the Claude icon in Chrome's
    toolbar and sign in (a scheduled run puts this ask in its start push). Never
    ask when it is connected (owner rule, 2026-11-22).
@@ -122,8 +177,8 @@ consent grant and the money moves stay with the owner.
 1b. Fresh exports from every bank and card the owner uses, every Sunday, even
    when `fetch plan` calls one "fresh" (`skills/fetch-exports`
    step 3, each service's playbook): Wealthsimple (chequing, card, investments),
-   Scotiabank, TD, CIBC, Wise (`api`), E*TRADE, Sun Life, Kraken, Casa, PayPal
-   last. Then `bin/cashcast fetch collect`. TD and CIBC: always QFX, never CSV.
+   Scotiabank, TD, CIBC, Wise (`api`), E*TRADE, Sun Life, Kraken, Casa and PayPal
+   in readiness order. Then `bin/cashcast fetch collect`. TD and CIBC: always QFX, never CSV.
    Their CSVs hold no account, so cashcast names the account after the file
    (`accountactivity`, `Download (1)`), and each one shows up in "Not up to
    date" as an export with no MoneyWiz account. TD's Accounts Overview
@@ -159,6 +214,37 @@ consent grant and the money moves stay with the owner.
    tasks asking for the same work) and this week's moves, and a "Not up to date" list. It saves
    `out/weekly.html`. Watch each step on stderr. Investigate each failure immediately.
    Check the cause before retrying. Never replay a write without checking what saved.
+   **Update the investment strategy every week under result 5** when enabled.
+   Follow `skills/money-strategy/references/investment-plan.md` before the judge rounds.
+   Follow skills/money-strategy/references/weekly-reports.md for results 5 and 7.
+   For enabled reviews publish both pages with CASHCAST_PUBLISH_SUNDAY=1
+   after all corrections. The default user's existing sunday_file overrides
+   the generic path below. Verify both saves and the visible proposals.
+   Compare holdings and gains or losses with the last review. Reconcile
+   completed trades and verify the reserve after later dips. Refresh the
+   calendar and explain progress against the original 1-, 3- and 5-year dates.
+   Keep the same private `out/investment-strategy.html` and `out/investment-strategy.md`.
+   Link both by absolute local path. Never make dated copies or a new plan
+   for each round. Preserve holds until failed checks pass. Never trade.
+   When the investment review is enabled, run three sequential judge rounds in
+   this weekly session. Start with the gated reinvestment summary. Use an independent
+   reviewer for each round if available. Give reviewers only a sanitized proposal
+   and relative risk flags. Keep personal values, provider names and files private.
+   Revise the proposal after each critique before sending it to the next reviewer.
+   1. Check liquidity, family and housing reserves, and paid or pending orders.
+   2. Review the entire allocation. Compare doing nothing, redirecting contributions,
+      trimming holdings and replacing the portfolio. Include downside and overlap.
+   3. Check tax room, costs, the no-sale alternative and investing now versus fixed
+      instalments. Preserve original dates and prior holds. Never start an order.
+   Report each verdict, revision and final decision on the private weekly page.
+   Distinguish the engine's three rule checks from independent critiques. If a
+   reviewer or required data is unavailable, state the gap and keep the hold.
+   After the final forecast and judge rounds, apply any revised planning text
+   to the existing private strategy profile. Preserve owner settings and dates.
+   If inputs or advice changed, rerun `bin/cashcast invest-plan` and verify the
+   saved path, review date and milestones from consent-gated output. Keep blocked
+   actions on hold. If refresh fails, mark the report stale and explain why.
+   A retry replaces this week's review. It never starts a new allocation.
    No MoneyWiz on this computer (the weekly page says "Skipped: MoneyWiz is
    not on this computer"): skip 2b. The bank and card downloads in the inbox
    are the record, and the forecast, spending and strategy read them directly.
@@ -173,9 +259,9 @@ consent grant and the money moves stay with the owner.
    With the app closed, verify the saved rows with `bin/cashcast
    moneywiz sync --dry-run`. Rows still listed "to add" were not kept: reopen
    MoneyWiz, run `moneywiz sync --resend`, quit, and dry-run again until it
-   shows 0 to add. Then `moneywiz edit --fixes` and `moneywiz categorize`
-   (each `--dry-run` first, then the write, without asking: the owner's
-   standing answer is "write away") and `moneywiz diagnose`. Before the
+   shows 0 to add. Then preview `moneywiz edit --fixes` and run
+   `moneywiz diagnose`. The standing "write away" instruction covers routine
+   sync only. Hold category changes for the chat review below. Before the
    `edit --fixes` write, read the per-account table at the end of its dry
    run: trades to add should equal `diagnose`'s "Broker trades missing", and
    deletes should be few. Hundreds of deletes for a handful of new trades is
@@ -193,7 +279,12 @@ consent grant and the money moves stay with the owner.
    owner (count own money, cards and investments; leave out an employer's
    card, coins and closed accounts). Set many in one write with
    `moneywiz edit --accounts-file PATH` (dry run first), one with
-   `moneywiz edit --account NAME --net-worth yes|no`.
+   `moneywiz edit --account NAME --net-worth yes|no`. Every week, dry-run the
+   owner's saved accounts file: it must plan 0 flag changes. MoneyWiz dropped
+   six investment accounts out of net worth between two weeklies (2026-12-20);
+   reapply the approved file when it drifts and say so on the page. Then run
+   `bin/cashcast moneywiz budgets --check`: every budget must read "counts
+   every row", or the page names the account or subcategory to tick.
 2c. Verify with the banks before you finish the sync (owner rule,
    2026-11-22). For every bank and card account, compare the balance the
    sync dry run reads ("matches the bank (X)") with the balance on the live
@@ -201,10 +292,59 @@ consent grant and the money moves stay with the owner.
    download it again, sync, and dry-run again until both agree. Transfers
    and card payments use only the live balances, never a download's. (A plan
    once said to pay a card in full from a 6-day-old download; the site
-   showed the card already paid.) Compare the sign too: a card the site
-   says is owed must be negative in MoneyWiz. A positive one whose amount
-   matches means its download writes the owed balance positive: list it in
-   `[moneywiz] owed_positive` (2026-12-06, TD).
+   showed the card already paid.) A credit balance is positive in MoneyWiz
+   and negative for the transfer planner. Reconcile signs with the issuer
+   and posted activity. An absolute match cannot confirm debt. Hold any
+   conflicting correction or transfer. Never infer a settings change from it.
+2d. **Category review in chat.** Before writing, run
+   `bin/cashcast moneywiz categorize --dry-run` and `bin/cashcast moneywiz edit --dry-run`.
+   Keep the owner-only `--dry-run --list` output on the owner's screen.
+   Number the private list once per review, with guesses first. Link it in
+   the private report. Use the same private row number throughout this review.
+   Never print raw rows in chat or logs. If the list is withheld, respect
+   the gate and explain why specific questions are blocked.
+   - First identify the seller from matched bank details. For a processor,
+     look for the underlying merchant in its activity. Distinguish a possible
+     match from a verified one. Never infer a category from a generic payment
+     or purchase label. If evidence is missing, investigate and leave it open.
+   - Give the merchant and useful context with each question when permitted.
+     Link to the private item for date, amount, account and evidence. Explain
+     what remains uncertain. A store name alone cannot identify the product.
+     Apply an answer only to the named items unless the owner gives a rule.
+   - When a biller covers multiple services, keep separate manual labels.
+     Check purchase history and subscriptions with authorized read-only access.
+     Compare each charge with its receipt, date, currency and previous labels.
+     Amount or a spending threshold alone cannot identify a service. Flag bundled
+     bills and unknowns separately. Ask before creating a new category unless the
+     owner already confirmed its exact path. Never silently substitute a parent.
+
+   - For each category ask in chat during the session. Offer a proposed label,
+     a different label or skip. Ask separately about each ambiguous item.
+     Batch a few questions at a time. A shared label alone cannot justify
+     applying an answer to multiple rows. Accept an explicit numbered range
+     with exceptions. Ask about possible transfers before treating them as spending.
+   - Leave unanswered, skipped and unmatched rows untouched. Continue unrelated
+     checks. On resume, reconcile with the original list before reusing answers.
+     If identity or the proposal changed, ask again. Never overwrite pending edits.
+   - For an authorized batch, use `CASHCAST_MONEYWIZ_EDITS` to select a
+     private, mode 600 answers file outside the inbox for each preview, write
+     and verification. Keep it under the private root. Build it locally from
+     the same numbered review. Verify one unique identity per choice. Use
+     exact category paths and disambiguate income and expense names.
+     Stop on unexpected rows or fields. Never mix in `--fixes`.
+   - Diagnose stale edits separately through Cashcast. For a suspected
+     reciprocal transfer, verify both account directions, opposite amounts,
+     currency and bank posting dates. Leave the transfer outside income and
+     spending. Preserve the original instructions. Only retire them through
+     Cashcast after confirming every other edit was completed or superseded.
+   - After the copy test, backup and live verification, repeat the isolated
+     dry run. Require every reviewed row to be already correct. Check the
+     default preview separately. Check for automatic suggestions that would
+     undo owner decisions. Never reapply them or include new rows silently.
+     Remove temporary answer files after verification.
+   - Preview only confirmed choices. If the writer cannot isolate them, hold
+     the batch. Verify on disk before reporting a change. Distinguish answered,
+     applied, blocked and pending counts. Do not send the owner to fix a count.
 3. "Not up to date" must be empty before you call the week done. For each
    item: download that export again (step 1b) or link the account
    (`[moneywiz.accounts]` in cashcast.toml), then rerun `weekly --after-fetch`. "MoneyWiz
@@ -215,7 +355,7 @@ consent grant and the money moves stay with the owner.
    gaps since …: none". Leave out only accounts in `[moneywiz.out_of_scope]`. A file downloaded in the last week counts as current
    even when its newest row is older (no activity since). A pinned forecast
    `start_month` or `[window] last_month`: remove it from cashcast.toml. Report what is left and why.
-   Then relay, answer first: a floor dip; MoneyWiz held accounts and why; steps
+   Below the actions, summarize a floor dip; MoneyWiz held accounts and why; steps
    that stopped (each says why); each overlap with the task to remove from
    the profile (a question on the results page; edit `profile.toml` after the
    owner's yes). Closing a data gap (download, sync, edit) is part of the
@@ -234,14 +374,10 @@ consent grant and the money moves stay with the owner.
    on the results page and fix it (see "Every gap is a bug" in step 6). When
    the import report's months end before last month, the history is stale:
    `import` reads the MoneyWiz database once it is newer than a MoneyWiz CSV in
-   the inbox, so a stale history is a bug, not an owner step. When "Net cash
-   flow WAPE by method" lists a lower method than "(now)", set
-   `[forecast] method` in the user's `cashcast.toml` to it, rerun
-   `bin/cashcast forecast` and `backtest`, and say on the page which method
-   you chose, both misses, and how to switch back (a reversible setting, so
-   do not ask first). Compare the month-end line too: a method that lowers
-   the monthly miss but raises the month-end miss is not better; keep the
-   current one and say why. To explain a large miss, name the top line in
+   the inbox, so a stale history is a bug, not an owner step. Read "Method check" in the backtest.
+   Keep the method on ties or if cumulative error would rise. For a better
+   candidate, show both error measures and ask before changing the setting.
+   After approval, rerun forecast and backtest. Report both results. To explain a large miss, name the top line in
    "if one line were exact" and what would make it smaller (for example
    categories for uncategorized rows).
 4c. Card lesson: `bin/cashcast cards missed` (this week) and `cards missed
@@ -249,13 +385,38 @@ consent grant and the money moves stay with the owner.
 4d. Verdict: can this weekly replace typing into MoneyWiz, except cash? Yes
    only when `moneywiz coverage` reads 100 % and 0 bank rows missing, and
    `diagnose` reads "Last day off: none" (or each exception has a cause).
+4e. Investigate before writing. Use aggregate output only.
+   - Compare forecast with `bin/cashcast spending`, status, backtest and
+     the previous verified forecast if available. Show the next three
+     month ends and the low point against the floor. Explain the largest
+     change, one downside scenario, the decision and when to revisit it.
+     Separate account minimums from total cash. Flag conflicting sources.
+   - Compare `bin/cashcast moneywiz categorize --dry-run` with
+     `bin/cashcast moneywiz edit --dry-run`. Separate payee history from
+     guesses. Rank categories by review need. For each blocker identify
+     the safe correction, who can do it and the verification still needed.
+     A suggestion is not a saved change. Never replace pending edits.
+   - Check `bin/cashcast charges`, `bin/cashcast cards bills` and dated,
+     overdue and undated tasks. Match overlapping alerts before counting
+     savings. A repeated label alone does not prove duplicate billing.
+   - **Visible without expanding** · Show forecast, category repairs,
+     charge review, rewards, investment holds, sync gaps and open decisions
+     in the main page after the dated checklist. Give each a consequence
+     and next action or state why no action is needed. Collapse only
+     proof and technical details. Read the finished page with all details
+     closed. If any action, blocker or deadline disappears, move it out.
 5. Use short bullet lists and emoji headings. Lead with decisions and dates.
-   Results page first: one self-contained HTML file in
-   `~/.local/state/cashcast/reports/sunday-YYYY-MM-DD.html` (private, never an
-   Artifact) covering the 7 results of `commands/cashcast-weekly.md`: data per
+   Results page first: the Weekly view at `#/weekly` of `bin/cashcast web`
+   (private, never an Artifact; `bin/cashcast weekly --status` prints the sync status;
+   a standalone `~/.local/state/cashcast/reports/<user>/sunday.html` only while
+   `weekly.standalone_file` is on, off by default) covering the 7 results of `commands/cashcast-weekly.md`: data per
    bank, MoneyWiz state, the fewest moves with dates (cashcast never moves
    money), card lesson, forecast with suggestions and pivots, and the verdict.
-   Send it with SendUserFile, then ask which next actions to take.
+   Lead the private page and chat with **Today** and **Rest of this week**.
+   Use the local date of the last update. Keep the task dates, decision and
+   next check visible without expanding diagnostics. Check coverage against
+   the final task list and each active card before sharing the local link.
+   Keep the page private. Ask only about unresolved owner decisions.
    On every update, rewrite the whole page from the top (owner rule,
    2026-11-30): current state only, each fact once, in the fixed order
    (answers and asks, moves, sync, prices, cards, forecast, open items).
@@ -274,6 +435,20 @@ consent grant and the money moves stay with the owner.
    possible: data gaps by a fresh download and sync, code gaps by a failing
    test, the fix and a merged PR, then rerun the step and rewrite the page.
    File a `TASKS.md` task only for a gap that needs the owner, and name it.
+   Owner rules of 2026-12-20 (the same list is in `commands/cashcast-weekly.md`):
+   reuse tabs that are already open and signed in, and never make the owner sign in
+   again; keep all cashcast tabs in one Chrome tab group named "Cashcast" (every tab group
+   an agent makes has a clear name); when scripted sign-in loops on a CAPTCHA, do not retry:
+   use the plain-Chrome batch path (the script stays disconnected during sign-in), then a Claude
+   in Chrome worker on the owner's personal Chrome as the fallback, and count each page a cloud
+   model reads, per service, in the report; check Wise every week through its API; accounts held
+   for other people go in `[moneywiz.gift_accounts]` (money moved in is a Gifts expense; they stay
+   out of net worth and the investment check); the weekly page is last week's page updated in
+   place, with a "What changed since last week" section and an "Improvements made this week"
+   section; after recording live balances, list the recorded names and remove duplicates with
+   `api record SERVICE --unset NAME` before the strategy runs; record only vested, sellable value
+   for a stock plan (never a "potential" or "unvested" value); for earned and spent since a day,
+   use `bin/cashcast moneywiz history`.
 
 ## Step 0: Introduce
 
@@ -362,8 +537,7 @@ Tell the user:
   rollover targets, check outliers in "Where the money went" with them, and
   set the budgets in MoneyWiz only after they confirm (playbook `set-budgets`).
 - "Categorize my transactions" / "rows have no category": run
-  `bin/cashcast moneywiz categorize --dry-run`, then without `--dry-run`, then
-  `bin/cashcast moneywiz edit --dry-run` and `bin/cashcast moneywiz edit`.
+  the weekly category review in step 2d, including the chat questions.
 - Other formats: CSV from any bank or budgeting app (YNAB, Mint, Monarch,
   Copilot and others), and OFX or QFX downloads ("Quicken" or "Money").
 - More history is better: at least 12 months, ideally 24 to 36.

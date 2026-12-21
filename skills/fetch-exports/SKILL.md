@@ -20,10 +20,29 @@ service, its newest export date, and its route:
 Outside a weekly review, stop when nothing is stale. During a weekly review,
 check every active account against its live source, even with recent files.
 
-## 1b. Scripts first: no AI on the bank pages
+## 1b. Attended weekly sign-ins
+
+Prefer Playwright for pending, enabled providers with `actions:site-fetch`.
+Use a single command such as `bin/cashcast fetch run td,cibc --headed`.
+Replace the example with the active pending IDs. Skip completed, already open,
+inactive and API-only services. Add `--monthly` when due. Never launch on a
+dry run or unattended schedule. Send one sign-in prompt for the visible
+windows. The owner enters credentials and codes directly. Watch progress
+as each result arrives. Check files, refused balances and coverage. Retry
+only failed providers. Never start a second fetch while one is running.
+Use regular Chrome only for an approved fallback or an explicit preference.
+
+With the owner's regular Chrome approval and `agent:browser-read` consent,
+follow weekly step 0b. On Mac use `node fetchers/src/open-signins.ts --regular-chrome ID ...`
+once for all pending browser providers without an open tab. Verify visibility
+and send one sign-in prompt. Work through ready tabs as the owner signs in.
+Use the playbooks in step 3 directly. Skip scripted login, autofill and new
+tabs for those services. Never launch from a dry run or unattended schedule.
+
+## 1c. Scripts for other services
 
 When `bin/cashcast config show` lists `fetch.scripts` other than `none`, run
-`bin/cashcast fetch run SERVICE` one service at a time (add `--monthly` at month end) before anything else
+`bin/cashcast fetch run SERVICE` per remaining service (add `--monthly` at month end)
 (decision 0018). A script signs in and downloads; you see only one line per
 service: done, waiting or stopped, with a count of files and balances.
 

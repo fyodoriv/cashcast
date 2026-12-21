@@ -448,6 +448,8 @@ fn merge_moves_rows_in_the_targets_currency_and_drops_hand_trades() {
             rows_already: 0,
             transfers: 0,
             matched: vec![],
+            rules: vec![],
+            refunds: vec![],
             flags_already: 0,
         },
         "data/p.json",
@@ -637,6 +639,8 @@ fn archive_edit_shows_an_archived_account_and_verify_checks_it() {
         rows_already: 0,
         transfers: 0,
         matched: vec![],
+        rules: vec![],
+        refunds: vec![],
         flags_already: 0,
     };
     assert!(!moneywiz_edit::is_empty(&r.plan));
@@ -734,6 +738,8 @@ fn net_worth_edit_plans_dry_run_text_and_verify_checks_it() {
         rows_already: 0,
         transfers: 0,
         matched: vec![],
+        rules: vec![],
+        refunds: vec![],
         flags_already: 0,
     };
     assert!(!moneywiz_edit::is_empty(&r.plan));
@@ -813,6 +819,8 @@ net_worth = false
         rows_already: 0,
         transfers: 0,
         matched: vec![],
+        rules: vec![],
+        refunds: vec![],
         flags_already: already,
     };
     let text = moneywiz_edit::render(&r, "plan.json");
@@ -953,6 +961,7 @@ fn fixes_mark_pending_rows_cleared() {
         untouched: Vec::new(),
         unlinked_exports: Vec::new(),
         file_named: Vec::new(),
+        gift: std::collections::HashMap::new(),
     };
     let r = moneywiz_edit::resolve(&s, &file(""), Some((&[], &empty)));
     let gids: Vec<&str> = r.plan.clear.iter().map(|c| c.gid.as_str()).collect();
@@ -1103,6 +1112,97 @@ fn recategorize_moves_matching_plain_rows_since_a_day() {
         None,
     );
     assert!(missing.problems[0].contains("names no category"));
+}
+
+/// A row split over two categories cannot clear or change its category in
+/// place: the plan skips it (review 2026-12-20, finding 1).
+#[test]
+fn recategorize_skips_a_split_row() {
+    let _ = store("recat-split");
+    let dir = std::env::temp_dir().join(format!(
+        "cashcast-mw-edit-recat-split-{}",
+        std::process::id()
+    ));
+    let path = dir.join("MoneyWiz.sqlite");
+    let c = Connection::open(&path).unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2,ZSTATUS1) VALUES (106,48,'g106',1,-40.0,?1,'SPLIT CANARYMW6',2)",
+        rusqlite::params![ts("2026-09-05")],
+    )
+    .unwrap();
+    c.execute_batch("INSERT INTO ZCATEGORYASSIGMENT VALUES (2,106,6,-25.0),(3,106,5,-15.0);")
+        .unwrap();
+    drop(c);
+    let s = moneywiz::open(&path).unwrap();
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file(
+            "[[recategorize]]\nwords = [\"canarymw6\"]\nsince = \"2021-01-01\"\nset_category = \"none\"\n",
+        ),
+        None,
+    );
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    assert!(
+        r.plan.rows.iter().all(|e| e.gid != "g106"),
+        "a split row stays as it is"
+    );
+}
+
+/// A `[[row]]` that clears, changes or deletes a row split over two
+/// categories is a problem: the writer would refuse it and stop the batch
+/// (review 1220b, finding 8).
+#[test]
+fn a_row_edit_on_a_split_row_is_a_problem() {
+    let _ = store("row-split");
+    let dir =
+        std::env::temp_dir().join(format!("cashcast-mw-edit-row-split-{}", std::process::id()));
+    let path = dir.join("MoneyWiz.sqlite");
+    let c = Connection::open(&path).unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2,ZSTATUS1) VALUES (106,48,'g106',1,-40.0,?1,'SPLIT CANARYMW6',2)",
+        rusqlite::params![ts("2026-09-05")],
+    )
+    .unwrap();
+    c.execute_batch("INSERT INTO ZCATEGORYASSIGMENT VALUES (2,106,6,-25.0),(3,106,5,-15.0);")
+        .unwrap();
+    drop(c);
+    let s = moneywiz::open(&path).unwrap();
+    for change in [
+        "set_category = \"none\"",
+        "set_category = \"Fun\"",
+        "delete = true",
+    ] {
+        let r = moneywiz_edit::resolve(
+            &s,
+            &file(&format!(
+                "[[row]]\naccount = \"Chequing\"\ndate = \"2026-09-05\"\namount = -40.00\n{change}\n"
+            )),
+            None,
+        );
+        assert!(
+            r.problems.iter().any(|p| p.contains("split")),
+            "{change}: {:?}",
+            r.problems
+        );
+        assert!(r.plan.rows.is_empty(), "{change}: nothing is planned");
+    }
+}
+
+/// A words list of only blank entries is a problem, never a match-all
+/// (review 2026-12-20, finding 7).
+#[test]
+fn recategorize_with_only_blank_words_is_a_problem() {
+    let s = store("recat-blank-words");
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file(
+            "[[recategorize]]\nwords = [\" \", \"\"]\nsince = \"2021-01-01\"\nsign = \"out\"\nset_category = \"Fun\"\n",
+        ),
+        None,
+    );
+    assert_eq!(r.problems.len(), 1, "{:?}", r.problems);
+    assert!(r.problems[0].contains("blank"), "{:?}", r.problems);
+    assert!(r.plan.rows.is_empty(), "no row matches all");
 }
 
 #[test]
@@ -1257,4 +1357,833 @@ fn recategorize_refuses_a_path_both_types_share() {
     );
     assert!(r.plan.rows.is_empty());
     assert!(r.problems[0].contains("an income and an expense category"));
+}
+
+/// Two accounts, income and expense rows, and rows with no category: for the
+/// `[[recategorize]]` selectors. Synthetic data with canary strings.
+fn selector_store(name: &str) -> moneywiz::Store {
+    let dir = std::env::temp_dir().join(format!("cashcast-mw-sel-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path: PathBuf = dir.join("MoneyWiz.sqlite");
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch(
+        "CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER PRIMARY KEY, Z_NAME VARCHAR, Z_SUPER INTEGER, Z_MAX INTEGER);
+         CREATE TABLE ZSYNCOBJECT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, ZGID VARCHAR, ZNAME VARCHAR,
+           ZCURRENCYNAME VARCHAR, ZOPENINGBALANCE FLOAT, ZNAME2 VARCHAR, ZPARENTCATEGORY INTEGER, ZAMOUNT1 FLOAT,
+           ZDATE1 TIMESTAMP, ZDESC2 VARCHAR, ZNOTES1 VARCHAR, ZACCOUNT2 INTEGER, ZRECIPIENTACCOUNT1 INTEGER,
+           ZSTATUS1 INTEGER);
+         CREATE TABLE ZCATEGORYASSIGMENT (Z_PK INTEGER PRIMARY KEY, ZTRANSACTION INTEGER, ZCATEGORY INTEGER, ZAMOUNT FLOAT);
+         INSERT INTO Z_PRIMARYKEY VALUES (10,'Account',0,0),(11,'BankChequeAccount',10,0),(20,'Category',0,0),
+           (37,'Transaction',0,0),(48,'WithdrawTransaction',37,0),(47,'DepositTransaction',37,0);
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZNAME,ZCURRENCYNAME,ZOPENINGBALANCE) VALUES
+           (1,11,'ga','Chequing','CAD',0),(2,11,'gb','Savings','CAD',0);
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZNAME2,ZPARENTCATEGORY) VALUES
+           (4,20,'gc4','Employer',NULL),(5,20,'gc5','Salary',4),(6,20,'gc6','Pension',4),
+           (7,20,'gc7','Invest',NULL),(8,20,'gc8','Interest',7),(9,20,'gc9','Food',NULL);",
+    )
+    .unwrap();
+    // (pk, entity, account, amount, day, text, category pk or 0)
+    for (pk, ent, acc, amount, day, desc, cat) in [
+        (200, 47, 2, 5.0, "2026-03-01", "INTEREST CANARYSEL1", 5),
+        (
+            201,
+            47,
+            2,
+            6.0,
+            "2026-03-02",
+            "INVESTMENT CREDIT CANARYSEL2",
+            5,
+        ),
+        (202, 47, 1, 100.0, "2026-03-03", "PAYROLL CANARYSEL3", 5),
+        (203, 47, 2, 7.0, "2026-04-01", "INTEREST CANARYSEL4", 5),
+        (204, 48, 2, -3.0, "2026-03-04", "FEE INTEREST CANARYSEL5", 9),
+        (205, 48, 1, -1.0, "2026-03-05", "CASHCAST BALANCE FIX", 0),
+        (206, 47, 1, 1.0, "2026-03-06", "BALANCE FIX CANARYSEL6", 9),
+        (207, 47, 2, 9.0, "2026-03-07", "VEST CANARYSEL7", 5),
+    ] {
+        c.execute(
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2,ZSTATUS1) VALUES (?1,?2,?3,?4,?5,?6,?7,2)",
+            rusqlite::params![pk, ent, format!("s{pk}"), acc, amount, ts(day), desc],
+        )
+        .unwrap();
+        if cat != 0 {
+            c.execute(
+                "INSERT INTO ZCATEGORYASSIGMENT (ZTRANSACTION,ZCATEGORY,ZAMOUNT) VALUES (?1,?2,?3)",
+                rusqlite::params![pk, cat, amount],
+            )
+            .unwrap();
+        }
+    }
+    drop(c);
+    moneywiz::open(&path).unwrap()
+}
+
+fn gids(r: &moneywiz_edit::Resolved) -> Vec<&str> {
+    let mut g: Vec<&str> = r.plan.rows.iter().map(|e| e.gid.as_str()).collect();
+    g.sort();
+    g
+}
+
+#[test]
+fn recategorize_selectors_must_all_hold() {
+    let s = selector_store("all");
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file(
+            r#"
+            [[recategorize]]
+            words = ["interest"]
+            account = "Savings"
+            from_category = "Employer/Salary"
+            sign = "in"
+            since = "2026-03-01"
+            until = "2026-03-31"
+            set_category = "Invest/Interest"
+            "#,
+        ),
+        None,
+    );
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    // 203 is after `until`, 204 is an expense in Food, 202 is another account.
+    assert_eq!(gids(&r), ["s200"]);
+    let out = moneywiz_edit::render(&r, "plan.json");
+    assert!(out.contains("recategorize rule #1: 1 rows"), "{out}");
+    assert!(out.contains("rule #1 in Savings: 1 rows"), "{out}");
+    assert!(!out.contains("CANARY"), "counts only");
+}
+
+#[test]
+fn recategorize_with_selectors_and_no_words_moves_every_selected_row() {
+    let s = selector_store("nowords");
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file(
+            r#"
+            [[recategorize]]
+            account = "Savings"
+            from_category = "Employer/Salary"
+            sign = "in"
+            since = "2026-03-01"
+            until = "2026-03-31"
+            set_category = "Invest/Interest"
+            "#,
+        ),
+        None,
+    );
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    assert_eq!(gids(&r), ["s200", "s201", "s207"]);
+    assert_eq!(r.rules.len(), 1);
+    assert_eq!(r.rules[0].rows, 3);
+    assert_eq!(r.rules[0].accounts, [("Savings".to_string(), 3)]);
+    assert!(r.matched.is_empty(), "no words, no per-word counts");
+}
+
+#[test]
+fn recategorize_sign_out_picks_the_expense_rows_in_every_account() {
+    let s = selector_store("out");
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file(
+            "[[recategorize]]\nsign = \"out\"\nsince = \"2021-01-01\"\nset_category = \"Invest/Interest\"\n",
+        ),
+        None,
+    );
+    assert_eq!(gids(&r), ["s204", "s205"]);
+    let out = moneywiz_edit::render(&r, "p.json");
+    assert!(out.contains("rule #1 in Chequing: 1 rows"));
+    assert!(out.contains("rule #1 in Savings: 1 rows"));
+}
+
+#[test]
+fn recategorize_whole_word_does_not_match_inside_another_word() {
+    let s = selector_store("whole");
+    let run = |whole: bool| {
+        moneywiz_edit::resolve(
+            &s,
+            &file(&format!(
+                "[[recategorize]]\nwords = [\"vest\"]\nwhole_word = {whole}\nsince = \"2021-01-01\"\nset_category = \"Invest/Interest\"\n"
+            )),
+            None,
+        )
+    };
+    // "INVESTMENT" holds "vest" inside a word.
+    assert_eq!(gids(&run(false)), ["s201", "s207"]);
+    assert_eq!(gids(&run(true)), ["s207"]);
+}
+
+#[test]
+fn recategorize_none_clears_the_category_and_counts_rows_already_clear() {
+    let s = selector_store("clear");
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file(
+            "[[recategorize]]\nwords = [\"balance fix\"]\nsince = \"2021-01-01\"\nset_category = \"none\"\n",
+        ),
+        None,
+    );
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    assert_eq!(gids(&r), ["s206"], "the row with a category is cleared");
+    assert_eq!(r.plan.rows[0].category.as_deref(), Some(&[][..]));
+    assert_eq!(r.rows_already, 1, "the row with none already is done");
+    // The store still shows a category: verify names it as missing.
+    let (_, missing) = moneywiz_edit::verify(&s, &r.plan);
+    assert_eq!(missing, 1);
+    let out = moneywiz_edit::render(&r, "p.json");
+    assert!(out.contains("1 categories"), "{out}");
+}
+
+#[test]
+fn a_row_edit_can_clear_a_category_with_none() {
+    let s = selector_store("clear-row");
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file(
+            "[[row]]\naccount = \"Chequing\"\ndate = \"2026-03-06\"\namount = 1.00\nset_category = \"none\"\n",
+        ),
+        None,
+    );
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    assert_eq!(gids(&r), ["s206"]);
+    assert_eq!(r.plan.rows[0].category.as_deref(), Some(&[][..]));
+}
+
+#[test]
+fn recategorize_selector_problems_are_named() {
+    let s = selector_store("problems");
+    let one = |extra: &str| {
+        moneywiz_edit::resolve(
+            &s,
+            &file(&format!(
+                "[[recategorize]]\n{extra}\nsince = \"2021-01-01\"\nset_category = \"Invest/Interest\"\n"
+            )),
+            None,
+        )
+        .problems
+    };
+    assert_eq!(
+        one("account = \"Nope\""),
+        ["recategorize #1: no MoneyWiz account with that name"]
+    );
+    assert_eq!(
+        one("sign = \"up\"\nwords = [\"x\"]"),
+        ["recategorize #1: sign must be \"in\" or \"out\""]
+    );
+    assert_eq!(
+        one("from_category = \"Nope/Nope\"\nwords = [\"x\"]"),
+        ["recategorize #1: from_category names no category"]
+    );
+    assert_eq!(
+        one("until = \"soon\"\nwords = [\"x\"]"),
+        ["recategorize #1: until must be YYYY-MM-DD"]
+    );
+    assert_eq!(
+        one(""),
+        ["recategorize #1: add words, or a selector (account, from_category, sign, until)"]
+    );
+}
+
+/// Return (income) rows that refund an earlier purchase. Synthetic data with
+/// canary strings: one clear match by payee words, one by an equal amount on
+/// the same card, one ambiguous, two with no purchase.
+fn refund_store(name: &str) -> moneywiz::Store {
+    let dir = std::env::temp_dir().join(format!("cashcast-mw-ref-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path: PathBuf = dir.join("MoneyWiz.sqlite");
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch(
+        "CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER PRIMARY KEY, Z_NAME VARCHAR, Z_SUPER INTEGER, Z_MAX INTEGER);
+         CREATE TABLE ZSYNCOBJECT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, ZGID VARCHAR, ZNAME VARCHAR,
+           ZCURRENCYNAME VARCHAR, ZOPENINGBALANCE FLOAT, ZNAME2 VARCHAR, ZPARENTCATEGORY INTEGER, ZAMOUNT1 FLOAT,
+           ZDATE1 TIMESTAMP, ZDESC2 VARCHAR, ZNOTES1 VARCHAR, ZACCOUNT2 INTEGER, ZRECIPIENTACCOUNT1 INTEGER,
+           ZSTATUS1 INTEGER);
+         CREATE TABLE ZCATEGORYASSIGMENT (Z_PK INTEGER PRIMARY KEY, ZTRANSACTION INTEGER, ZCATEGORY INTEGER, ZAMOUNT FLOAT);
+         INSERT INTO Z_PRIMARYKEY VALUES (10,'Account',0,0),(11,'BankChequeAccount',10,0),(20,'Category',0,0),
+           (37,'Transaction',0,0),(48,'WithdrawTransaction',37,0),(47,'DepositTransaction',37,0);
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZNAME,ZCURRENCYNAME,ZOPENINGBALANCE) VALUES
+           (1,11,'ga','Chequing','CAD',0),(2,11,'gb','Card','CAD',0);
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZNAME2,ZPARENTCATEGORY) VALUES
+           (4,20,'gc4','Return',NULL),(5,20,'gc5','Food',NULL),(6,20,'gc6','Fun',NULL),(7,20,'gc7','Shop',NULL);",
+    )
+    .unwrap();
+    // (pk, entity, account, amount, day, text, category pk)
+    for (pk, ent, acc, amount, day, desc, cat) in [
+        (
+            300,
+            48,
+            2,
+            -50.0,
+            "2026-02-01",
+            "GADGETCO ONLINE CANARYR1",
+            7,
+        ),
+        (301, 48, 2, -80.0, "2026-02-05", "COFFEEHOUSE CANARYR2", 5),
+        (302, 48, 1, -80.0, "2026-02-06", "PIZZERIA CANARYR3", 5),
+        (303, 48, 1, -30.0, "2026-01-01", "BOOKSHOP CANARYR4", 6),
+        (304, 48, 1, -30.0, "2026-01-02", "BOOKSHOP CANARYR5", 7),
+        (305, 48, 2, -10.0, "2025-01-01", "OLDPLACE CANARYR6", 6),
+        (
+            400,
+            47,
+            2,
+            50.0,
+            "2026-02-10",
+            "REFUND GADGETCO CANARYR7",
+            4,
+        ),
+        (
+            401,
+            47,
+            1,
+            30.0,
+            "2026-01-20",
+            "BOOKSHOP REFUND CANARYR8",
+            4,
+        ),
+        (
+            402,
+            47,
+            2,
+            10.0,
+            "2026-03-01",
+            "REFUND OLDPLACE CANARYR9",
+            4,
+        ),
+        (
+            403,
+            47,
+            1,
+            90.0,
+            "2026-02-10",
+            "REFUND PIZZERIA CANARYR10",
+            4,
+        ),
+        (404, 47, 2, 80.0, "2026-02-08", "STORE CREDIT CANARYR11", 4),
+    ] {
+        c.execute(
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2,ZSTATUS1) VALUES (?1,?2,?3,?4,?5,?6,?7,2)",
+            rusqlite::params![pk, ent, format!("r{pk}"), acc, amount, ts(day), desc],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO ZCATEGORYASSIGMENT (ZTRANSACTION,ZCATEGORY,ZAMOUNT) VALUES (?1,?2,?3)",
+            rusqlite::params![pk, cat, amount],
+        )
+        .unwrap();
+    }
+    drop(c);
+    moneywiz::open(&path).unwrap()
+}
+
+#[test]
+fn refund_match_proposes_the_purchase_category_only_when_one_fits() {
+    let s = refund_store("match");
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file("[[refund_match]]\nfrom_category = \"Return\"\nwindow_days = 120\n"),
+        None,
+    );
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    // 400 by payee words (Shop), 404 by an equal amount on the same card (Food).
+    let moves: Vec<(String, String)> = {
+        let mut m: Vec<_> = r
+            .plan
+            .rows
+            .iter()
+            .map(|e| (e.gid.clone(), e.category.clone().unwrap().join("/")))
+            .collect();
+        m.sort();
+        m
+    };
+    assert_eq!(
+        moves,
+        [
+            ("r400".to_string(), "Shop".to_string()),
+            ("r404".to_string(), "Food".to_string())
+        ]
+    );
+    let out = moneywiz_edit::render(&r, "plan.json");
+    assert!(
+        out.contains("refund match #1: 5 rows in Return: 2 clear, 1 needs a choice (several categories), 2 need a choice (no purchase)"),
+        "{out}"
+    );
+    assert!(out.contains("  refund match #1 -> Shop: 1 rows"), "{out}");
+    assert!(out.contains("  refund match #1 -> Food: 1 rows"), "{out}");
+    assert!(!out.contains("CANARY"), "counts only");
+}
+
+/// A refund row split over several categories is never planned: the writer
+/// would refuse it and stop the batch (review 1220b, finding 9).
+#[test]
+fn refund_match_skips_a_split_refund_and_counts_it_as_a_choice() {
+    let _ = refund_store("split");
+    let dir = std::env::temp_dir().join(format!("cashcast-mw-ref-split-{}", std::process::id()));
+    let path = dir.join("MoneyWiz.sqlite");
+    let c = Connection::open(&path).unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2,ZSTATUS1) VALUES (430,47,'r430',2,50.0,?1,'REFUND GADGETCO CANARYSPLIT',2)",
+        rusqlite::params![ts("2026-02-11")],
+    )
+    .unwrap();
+    c.execute_batch(
+        "INSERT INTO ZCATEGORYASSIGMENT (ZTRANSACTION,ZCATEGORY,ZAMOUNT) VALUES (430,4,30.0),(430,4,20.0);",
+    )
+    .unwrap();
+    drop(c);
+    let s = moneywiz::open(&path).unwrap();
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file("[[refund_match]]\nfrom_category = \"Return\"\nwindow_days = 120\n"),
+        None,
+    );
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    assert!(
+        r.plan.rows.iter().all(|e| e.gid != "r430"),
+        "a split refund is not planned"
+    );
+    let out = moneywiz_edit::render(&r, "plan.json");
+    assert!(
+        out.contains("6 rows in Return: 2 clear, 2 needs a choice (several categories)"),
+        "{out}"
+    );
+}
+
+/// A word that many purchases share (a city) is no evidence for one refund
+/// (review 2026-12-20, finding 6).
+#[test]
+fn refund_match_ignores_a_word_many_purchases_share() {
+    let _ = refund_store("city");
+    let dir = std::env::temp_dir().join(format!("cashcast-mw-ref-city-{}", std::process::id()));
+    let path = dir.join("MoneyWiz.sqlite");
+    let c = Connection::open(&path).unwrap();
+    for (i, pk) in (310..315).enumerate() {
+        c.execute(
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2,ZSTATUS1) VALUES (?1,48,?2,1,-12.0,?3,?4,2)",
+            rusqlite::params![pk, format!("r{pk}"), ts("2026-02-20"), format!("PLACE{i} CANARYCITY")],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO ZCATEGORYASSIGMENT (ZTRANSACTION,ZCATEGORY,ZAMOUNT) VALUES (?1,5,-12.0)",
+            rusqlite::params![pk],
+        )
+        .unwrap();
+    }
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2,ZSTATUS1) VALUES (420,47,'r420',1,9.0,?1,'RETURN CANARYCITY',2)",
+        rusqlite::params![ts("2026-02-26")],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO ZCATEGORYASSIGMENT (ZTRANSACTION,ZCATEGORY,ZAMOUNT) VALUES (420,4,9.0)",
+        [],
+    )
+    .unwrap();
+    drop(c);
+    let s = moneywiz::open(&path).unwrap();
+    let r = moneywiz_edit::resolve(
+        &s,
+        &file("[[refund_match]]\nfrom_category = \"Return\"\nwindow_days = 120\n"),
+        None,
+    );
+    assert!(
+        r.plan.rows.iter().all(|e| e.gid != "r420"),
+        "a city-only overlap is not a clear match"
+    );
+}
+
+#[test]
+fn refund_match_window_and_unknown_category_are_checked() {
+    let s = refund_store("window");
+    // A 5-day window keeps only the equal-amount pair 3 days apart.
+    let narrow = moneywiz_edit::resolve(&s, &file("[[refund_match]]\nwindow_days = 5\n"), None);
+    assert!(narrow.problems.is_empty(), "{:?}", narrow.problems);
+    assert_eq!(
+        narrow.plan.rows.len(),
+        1,
+        "only the pair 3 days apart stays clear"
+    );
+    let bad = moneywiz_edit::resolve(
+        &s,
+        &file("[[refund_match]]\nfrom_category = \"Nope\"\n"),
+        None,
+    );
+    assert_eq!(
+        bad.problems,
+        ["refund_match #1: from_category names no category"]
+    );
+}
+
+// ---- payroll rows as transfers (`[moneywiz.payroll_clearing]`) ----
+
+mod payroll {
+    use cashcast_engine::moneywiz::{Account, MwTxn, Store};
+    use cashcast_engine::moneywiz_edit::{WriterPlan, is_empty, payroll_edits, verify};
+    use chrono::NaiveDate;
+    use std::collections::BTreeMap;
+
+    fn day(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    fn row(pk: i64, date: &str, cents: i64, text: &str, entity: &str) -> MwTxn {
+        MwTxn {
+            pk,
+            account: 1,
+            entity: entity.into(),
+            date: day(date),
+            cents,
+            text: text.into(),
+            memo: String::new(),
+            category: vec!["Employer".into(), "Pension Contribution".into()],
+            category_kind: Some(2),
+            fixed_amount: false,
+            split: false,
+            other_account: None,
+            holding: None,
+            gid: format!("g{pk}"),
+            pending: false,
+        }
+    }
+
+    fn account(pk: i64, name: &str) -> Account {
+        Account {
+            pk,
+            name: name.into(),
+            kind: "CashAccount".into(),
+            currency: "CAD".into(),
+            opening_cents: 0,
+            gid: format!("ga{pk}"),
+            archived: false,
+            net_worth: true,
+        }
+    }
+
+    fn store(txns: Vec<MwTxn>, accounts: Vec<Account>) -> Store {
+        Store {
+            file_name: "MoneyWiz.sqlite".into(),
+            layout: String::new(),
+            accounts,
+            txns,
+            categories: Vec::new(),
+            category_types: Default::default(),
+            path_kinds: Default::default(),
+            category_links: Default::default(),
+            trades: Default::default(),
+            holdings: Default::default(),
+        }
+    }
+
+    fn map() -> BTreeMap<String, String> {
+        BTreeMap::from([("CANARYPENSION".to_string(), "CANARYCLEARING".to_string())])
+    }
+
+    #[test]
+    fn a_member_row_on_a_day_with_an_employer_row_becomes_a_transfer() {
+        let rows = vec![
+            row(
+                1,
+                "2026-12-01",
+                20_000,
+                "Contribution (member)",
+                "DepositTransaction",
+            ),
+            row(
+                2,
+                "2026-12-01",
+                25_000,
+                "Contribution (employer)",
+                "DepositTransaction",
+            ),
+            row(
+                3,
+                "2026-12-15",
+                20_000,
+                "Contribution (member)",
+                "DepositTransaction",
+            ),
+            row(
+                4,
+                "2026-12-15",
+                25_000,
+                "Contribution (employer)",
+                "DepositTransaction",
+            ),
+        ];
+        let s = store(rows, vec![account(1, "CANARYPENSION")]);
+        let mut plan = WriterPlan::default();
+        let (n, problems) = payroll_edits(&s, &map(), &Default::default(), &mut plan);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!((n.converted, n.unsure, n.employer), (2, 0, 2));
+        assert_eq!(plan.to_transfers.len(), 2);
+        assert_eq!(plan.to_transfers[0].gid, "g1");
+        assert_eq!(plan.to_transfers[0].from_name, "CANARYCLEARING");
+        assert_eq!(plan.to_transfers[0].expect_amount, 200.0);
+        assert_eq!(plan.to_transfers[0].expect_date, "2026-12-01");
+        // The clearing account does not exist yet: the plan makes it.
+        assert_eq!(plan.new_accounts.len(), 1);
+        assert_eq!(plan.new_accounts[0].name, "CANARYCLEARING");
+        assert_eq!(plan.new_accounts[0].currency, "CAD");
+        assert!(!is_empty(&plan));
+    }
+
+    #[test]
+    fn the_label_may_come_from_the_banks_text_for_the_row() {
+        // MoneyWiz's own text says only the fund; the paired bank row says who paid.
+        let rows = vec![
+            row(1, "2026-12-01", 20_000, "CANARYFUND", "DepositTransaction"),
+            row(2, "2026-12-01", 25_000, "CANARYFUND", "DepositTransaction"),
+        ];
+        let s = store(rows, vec![account(1, "CANARYPENSION")]);
+        let bank = std::collections::HashMap::from([
+            (1, "CANARYFUND (member)".to_string()),
+            (2, "CANARYFUND (employer)".to_string()),
+        ]);
+        let mut plan = WriterPlan::default();
+        let (n, problems) = payroll_edits(&s, &map(), &bank, &mut plan);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!((n.converted, n.unsure, n.employer), (1, 0, 1));
+        assert_eq!(plan.to_transfers[0].gid, "g1");
+    }
+
+    #[test]
+    fn a_member_row_with_no_employer_row_that_day_is_unsure_and_left() {
+        // An old download labels every payroll row "member".
+        let rows = vec![
+            row(
+                1,
+                "2026-11-01",
+                20_000,
+                "Contribution (member)",
+                "DepositTransaction",
+            ),
+            row(
+                2,
+                "2026-11-01",
+                25_000,
+                "Contribution (member)",
+                "DepositTransaction",
+            ),
+            row(
+                3,
+                "2026-12-01",
+                20_000,
+                "Contribution (member)",
+                "DepositTransaction",
+            ),
+            row(
+                4,
+                "2026-12-01",
+                25_000,
+                "Contribution (employer)",
+                "DepositTransaction",
+            ),
+        ];
+        let s = store(rows, vec![account(1, "CANARYPENSION")]);
+        let mut plan = WriterPlan::default();
+        let (n, _) = payroll_edits(&s, &map(), &Default::default(), &mut plan);
+        assert_eq!((n.converted, n.unsure, n.employer), (1, 2, 1));
+        assert_eq!(plan.to_transfers.len(), 1);
+        assert_eq!(plan.to_transfers[0].gid, "g3");
+    }
+
+    #[test]
+    fn a_day_already_settled_does_not_turn_its_twin_row_into_a_transfer() {
+        // After the first run a member row is a transfer. The sync then pairs
+        // the bank's equal rows of that day in a new order, so the plain row
+        // left may read "member": it is the employer row, not another transfer.
+        let rows = vec![
+            row(
+                1,
+                "2026-12-01",
+                20_000,
+                "CANARYFUND (member)",
+                "TransferDepositTransaction",
+            ),
+            row(
+                2,
+                "2026-12-01",
+                20_000,
+                "CANARYFUND (member)",
+                "DepositTransaction",
+            ),
+        ];
+        let s = store(
+            rows,
+            vec![account(1, "CANARYPENSION"), account(2, "CANARYCLEARING")],
+        );
+        let mut plan = WriterPlan::default();
+        let (n, _) = payroll_edits(&s, &map(), &Default::default(), &mut plan);
+        assert_eq!((n.converted, n.unsure, n.employer), (0, 0, 1));
+        assert!(plan.to_transfers.is_empty());
+    }
+
+    #[test]
+    fn a_second_run_plans_nothing_and_an_existing_clearing_account_is_reused() {
+        let rows = vec![
+            row(
+                1,
+                "2026-12-01",
+                20_000,
+                "Contribution (member)",
+                "TransferDepositTransaction",
+            ),
+            row(
+                2,
+                "2026-12-01",
+                25_000,
+                "Contribution (employer)",
+                "DepositTransaction",
+            ),
+        ];
+        let s = store(
+            rows,
+            vec![account(1, "CANARYPENSION"), account(2, "CANARYCLEARING")],
+        );
+        let mut plan = WriterPlan::default();
+        let (n, problems) = payroll_edits(&s, &map(), &Default::default(), &mut plan);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!((n.converted, n.unsure, n.employer), (0, 0, 1));
+        assert!(plan.to_transfers.is_empty() && plan.new_accounts.is_empty());
+        assert!(is_empty(&plan));
+    }
+
+    #[test]
+    fn an_unknown_pension_account_is_a_problem_and_two_clearing_accounts_too() {
+        let s = store(Vec::new(), vec![account(1, "CANARYOTHER")]);
+        let mut plan = WriterPlan::default();
+        let (_, problems) = payroll_edits(&s, &map(), &Default::default(), &mut plan);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("CANARYPENSION"), "{problems:?}");
+        let s = store(
+            vec![row(
+                1,
+                "2026-12-01",
+                20_000,
+                "(member)",
+                "DepositTransaction",
+            )],
+            vec![
+                account(1, "CANARYPENSION"),
+                account(2, "CANARYCLEARING"),
+                account(3, "CANARYCLEARING"),
+            ],
+        );
+        let (_, problems) =
+            payroll_edits(&s, &map(), &Default::default(), &mut WriterPlan::default());
+        assert_eq!(problems.len(), 1, "{problems:?}");
+    }
+
+    #[test]
+    fn verify_wants_the_plain_row_gone_and_a_transfer_in_its_place() {
+        let before = vec![
+            row(
+                1,
+                "2026-12-01",
+                20_000,
+                "Contribution (member)",
+                "DepositTransaction",
+            ),
+            row(
+                2,
+                "2026-12-01",
+                25_000,
+                "Contribution (employer)",
+                "DepositTransaction",
+            ),
+        ];
+        let s = store(before, vec![account(1, "CANARYPENSION")]);
+        let mut plan = WriterPlan::default();
+        payroll_edits(&s, &map(), &Default::default(), &mut plan);
+        let (_, missing) = verify(&s, &plan);
+        assert_eq!(missing, 2, "the account and the row are not there yet");
+        let mut t = row(
+            9,
+            "2026-12-01",
+            20_000,
+            "Contribution (member)",
+            "TransferDepositTransaction",
+        );
+        t.other_account = Some(2);
+        let after = store(
+            vec![
+                t,
+                row(
+                    2,
+                    "2026-12-01",
+                    25_000,
+                    "Contribution (employer)",
+                    "DepositTransaction",
+                ),
+            ],
+            vec![account(1, "CANARYPENSION"), {
+                let mut c = account(2, "CANARYCLEARING");
+                c.net_worth = false;
+                c
+            }],
+        );
+        let (text, missing) = verify(&after, &plan);
+        assert_eq!(missing, 0, "{text}");
+    }
+
+    /// A transfer of the same day and amount in another account, or from
+    /// another sender, is not this row's transfer (review 1220b, finding 10).
+    #[test]
+    fn verify_wants_the_transfer_in_the_same_account_from_the_named_sender() {
+        let before = vec![
+            row(1, "2026-12-01", 20_000, "(member)", "DepositTransaction"),
+            row(2, "2026-12-01", 25_000, "(employer)", "DepositTransaction"),
+        ];
+        let s = store(before, vec![account(1, "CANARYPENSION")]);
+        let mut plan = WriterPlan::default();
+        payroll_edits(&s, &map(), &Default::default(), &mut plan);
+        let accounts = || {
+            let mut c = account(2, "CANARYCLEARING");
+            c.net_worth = false;
+            vec![account(1, "CANARYPENSION"), c, account(3, "CANARYOTHER")]
+        };
+        let employer = row(2, "2026-12-01", 25_000, "(employer)", "DepositTransaction");
+        let transfer = |account: i64, sender: i64| {
+            let mut t = row(
+                9,
+                "2026-12-01",
+                20_000,
+                "(member)",
+                "TransferDepositTransaction",
+            );
+            t.account = account;
+            t.other_account = Some(sender);
+            t
+        };
+        // Right account and sender: verified.
+        let ok = store(vec![transfer(1, 2), employer.clone()], accounts());
+        assert_eq!(verify(&ok, &plan).1, 0);
+        // The same day and amount in another account: not this row's transfer.
+        let other_account = store(vec![transfer(3, 2), employer.clone()], accounts());
+        assert_eq!(verify(&other_account, &plan).1, 1, "wrong account");
+        // Right account, another sender.
+        let other_sender = store(vec![transfer(1, 3), employer], accounts());
+        assert_eq!(verify(&other_sender, &plan).1, 1, "wrong sender");
+    }
+
+    /// A clearing account that is in net worth would lose money with every
+    /// payroll row: plan nothing (review 1220b, finding 11).
+    #[test]
+    fn a_clearing_account_in_net_worth_is_a_problem_and_plans_nothing() {
+        let rows = vec![
+            row(1, "2026-12-01", 20_000, "(member)", "DepositTransaction"),
+            row(2, "2026-12-01", 25_000, "(employer)", "DepositTransaction"),
+        ];
+        // `account()` makes accounts that count in net worth.
+        let s = store(
+            rows,
+            vec![account(1, "CANARYPENSION"), account(2, "CANARYCLEARING")],
+        );
+        let mut plan = WriterPlan::default();
+        let (n, problems) = payroll_edits(&s, &map(), &Default::default(), &mut plan);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("net worth"), "{problems:?}");
+        assert_eq!(n.converted, 0);
+        assert!(plan.to_transfers.is_empty() && is_empty(&plan));
+    }
 }

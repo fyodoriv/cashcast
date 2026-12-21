@@ -10,6 +10,7 @@
 - telemetry.enabled = True  (default): send anonymous usage counts with consent net:usage-counts and a key (`telemetry`)
 - live.refresh = True  (default): refresh Bank of Canada rates and inflation once a day (`knowledge refresh`; no personal data)
 - reminders.weekly = sunday  (default): weekday of the one weekly session reminder that holds every weekly and monthly task (`off`: each task syncs on its own)
+- weekly.standalone_file = False  (default): also write the old standalone Sunday HTML file (off: the Weekly view of the web app replaces it; files already written stay on disk)
 exit 0
 == users/alex/data/api-balances.json
 {

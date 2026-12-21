@@ -4,6 +4,7 @@
 - credit_score: Credit score rules (Canada) (checked 2026-10-19, review by 2027-10-31)
 - crypto_exchanges: Crypto platforms for Canadians (checked 2026-10-19, review by 2027-01-31)
 - foreign_cash: Foreign cash: exchange rates, conversion, T1135 and interest (checked 2026-11-14, review by 2026-12-31)
+- fx_monthly: Monthly exchange rates for currencies without a Bank of Canada series (checked 2026-12-20, review by 2027-03-20)
 - insurance: Insurance rules of thumb and gap checks (checked 2026-10-19, review by 2027-10-31)
 - invest_evidence: Investment recommender: evidence, assumptions and their limits (checked 2026-11-01, review by 2027-04-30)
 - investing: Investing: core ETFs, account priority, asset location (checked 2026-10-19, review by 2027-04-30)

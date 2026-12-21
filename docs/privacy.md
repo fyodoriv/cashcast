@@ -15,6 +15,7 @@ through an exit listed below, and only after that person says yes.
 | `private/users/<name>/logs/` | content-free events and errors | anyone debugging |
 | MoneyWiz's own database (`~/Library/Containers/com.moneywiz.*`) | your MoneyWiz ledger | the engine, from a temporary copy it deletes. Written only by `moneywiz edit` through Core Data, with your consent and settings (decision 0007). Agents never open it |
 | `private/users/<name>/docs/` | the owner's notes and records, for example the Notion copy in `docs/notion/` | the owner, in the web app's Documents view; agents never open it |
+| `out/investment-strategy*.html`, companion Markdown, `data/investment-history/` | Per-user reports replaced in place and daily aggregate snapshots, mode 600. Retained until the owner removes them. No brokerage identifiers | Owner. Agent text requires both strategy and aggregate access |
 | `data/moneywiz-sent.json`, `data/moneywiz-key`, `out/moneywiz-fixes.md` | keyed hashes (HMAC-SHA-256) of every link sent to MoneyWiz, with the day sent, never the rows; the random key for them; your list of rows to fix and conflicts. All mode 600 | the app; the owner only |
 | `inbox/moneywiz-edits.toml`, `data/moneywiz-plan.json`, `data/moneywiz-backups/` | your edits; the resolved plan; database copies from before each edit | the app; the owner only |
 | `private/out/web.json`, `private/out/web.log` | the running web app's port and link (the link holds the access token); its error log, never the link | the owner (`bin/cashcast` prints the link in a terminal); agents never open it, and the web app never prints the link to an agent |
@@ -39,12 +40,16 @@ what goes out.
 | `first-error` | `agent:raw-row` (1 day) | one raw export row | the agent's model provider |
 | Browser actions | `actions:browser` | account pages on screen | the agent's model provider |
 | Browser checks (`tasks verdict --source browser`) | `agent:browser-read` (35 days, so one grant a month covers the Sunday runs; `weekly` warns under "Bank site access" a week before it ends) | the finance site pages an agent reads to check a task; statements it downloads go to your private inbox and only the engine parses them; the saved verdict holds pass or fail and a reason with no amounts | the agent's model provider |
-| Scripted downloads (`fetch run`) | `actions:site-fetch` (35 days), plus `fetch.scripts` naming the bank | nothing to a model: a script on this Mac signs in with the Chrome already installed (a profile per service under `~/.local/state/cashcast/browser/`), downloads exports into your inbox and reads balances. The agent sees only fixed words, counts and your own profile ids (never account digits). Passwords are `op://` references read with the 1Password CLI at the fill, only as a read-only service account for one vault of bank logins (token `CASHCAST_FETCH_OP_TOKEN` in `.env`, passed to the script alone); on a stop, `out/fetch-shapes/` keeps a masked outline (tags and UI words, no text) | the bank's own site, as when you sign in yourself (decision 0018) |
+| Scripted downloads (`fetch run`) | `actions:site-fetch` (35 days), plus `fetch.scripts` naming the bank | nothing to a model: a script on this Mac signs in with the Chrome already installed (multi-provider `--headed` uses one window with a tab per bank in the kept profile `~/.local/state/cashcast/browser/<user>/shared`, which holds your 1Password extension and the banks' sessions; you unlock and fill, and the script receives no 1Password token. Other runs use a profile per service under `~/.local/state/cashcast/browser/`), downloads exports into your inbox and reads balances. The agent sees only fixed words, counts and your own profile ids (never account digits). Passwords are `op://` references read with the 1Password CLI at the fill, only as a read-only service account for one vault of bank logins (token `CASHCAST_FETCH_OP_TOKEN` in `.env`, passed to the script alone); on a stop, `out/fetch-shapes/` keeps a masked outline (tags and UI words, no text) | the bank's own site, as when you sign in yourself (decision 0018) |
+| Unknown pop-up in a scripted download | none (no scope: nothing leaves this computer) | the pop-up's visible text goes only to a model on this computer (Ollama at `127.0.0.1`, `localhost` or `::1`; any other host is refused before a request). The text is never logged, returned or sent to an agent. The model's word (`dismiss`, `needs-person`, `unknown`) is advice: the script closes the pop-up only for `dismiss` and a fixed safe button (Close, Dismiss, No thanks, Not now, Got it, Skip, Maybe later), at most twice per run. `CASHCAST_POPUP_MODEL=off` disables it | this computer only (decision 0018) |
+| 1Password extension install (first start of the kept browser profile in a `--headed` batch) | none: no personal data | Chrome asks the Chrome Web Store update server for the 1Password extension by its public id; the request carries that id and Chrome's own update-check data, nothing from your accounts or files. Only the first start of the kept profile does this (`~/.local/state/cashcast/browser/<user>/shared`), until the extension is installed | Google's Chrome extension update server (decision 0018) |
 | API calls | `actions:api` | your token, to the service that issued it | that service (it already holds the data) |
 | Crypto prices (`api balances kraken`) | `actions:api` | asset pair names only (for example `XBTCAD`), no key, token or amount | Kraken's public ticker |
 | `sync sheets` | `cloud:sheets` | the forecast table | your Google Sheet |
 | Live rates (`knowledge refresh`, daily from `cashcast` and `sync all`) | none: setting `live.refresh` (on by default) | fixed Bank of Canada series IDs only, plus your IP address and the request time (at most once a day); no amount, account, ticker or name | the Bank of Canada Valet API (decision 0015) |
-| Market data | `net:market-data` | ticker symbols only | the market-data provider (Alpha Vantage); Yahoo Finance chart prices for `moneywiz diagnose` net worth |
+| Exchange rates for `moneywiz history` (one request per currency the report holds, cached for the day) | `CASHCAST_LIVE=off` or setting `live.refresh` false stops the request (the report then uses the sourced monthly rates) | one series ID `FX<code>CAD` (a three-letter currency code you hold) and the first and last day of the report, plus your IP address and the request time; no amount, account, category or name | the Bank of Canada Valet API |
+| Exchange rates for `moneywiz sync` (a dry run or a real one; only when two rows in two currencies look like one move between your accounts and no rate is known yet, cached for the day) | `CASHCAST_LIVE=off` or setting `live.refresh` false stops the request (the report then uses the sourced monthly rates) | one series ID `FX<code>CAD` (a three-letter currency code of those accounts) and the first and last day of those rows, plus your IP address and the request time; no amount, account, category or name | the Bank of Canada Valet API |
+| Market data | `net:market-data` | ticker symbols only | the market-data provider (Alpha Vantage); Yahoo Finance chart prices for `moneywiz diagnose` net worth and the enabled investment review |
 | `moneywiz sync` | `local:moneywiz` | the export rows MoneyWiz lacks (date, amount, payee text, category), plus corrections | MoneyWiz on this Mac, and its cloud if you turned on MoneyWiz sync |
 | `moneywiz edit` | `local:moneywiz`, plus `[moneywiz] writer` and `writer_checksum` | your edits to amounts, categories, payees, memos, opening balances and categories | the MoneyWiz database on this Mac, and its cloud if you turned on MoneyWiz sync |
 | `reminders sync` | `local:reminders` | task titles (with amounts) and due dates | Apple Reminders on this Mac, and iCloud if you sync Reminders |
@@ -58,6 +63,13 @@ what goes out.
 | Error reporting | none | nothing: errors stay in `logs/` | — |
 | README Proof field totals (`cashcast-engine proof field`) | the owner runs it and commits the result | counts only from `logs/events.jsonl` under a salted machine label: runs, errors, run time, tasks closed, MoneyWiz rows added, forecast months scored and missed, the cash-back ratio vs. one card; never amounts or names | `docs/proof/metrics.json` in the repo |
 | Usage counts (`engine/src/core/telemetry.rs`, opt-in) | `net:usage-counts`, plus a PostHog key the owner stores (`CASHCAST_POSTHOG_KEY` or Keychain service `cashcast`, account `posthog_key`) | allowlisted fields of `logs/events.jsonl`: event name, time, command, result, error type, section and scope codes, durations and counts, under a random install id; never amounts, balances, payees, service or account names, paths, host or user name. Person profiles and GeoIP off. The start screen asks once, y/n, at a real terminal only (never an agent, a pipe, CI or `DO_NOT_TRACK`; at most 3 times; a no is final); a yes records this consent with `via = "telemetry-ask"`. At most once a day, after a one-line notice. `bin/cashcast telemetry off` or `DO_NOT_TRACK=1` stops it; `telemetry send --dry-run` shows the exact body | PostHog EU (`eu.i.posthog.com`) |
+
+Threat note, loopback debugging port. A `--headed` batch starts Chrome with
+`--remote-debugging-port=0`, which opens an unauthenticated DevTools port on
+`127.0.0.1` while the batch window is up. Any local process could read the
+tab URLs from it, or attach to the signed-in bank sessions. The port closes
+with the window, when the batch ends. Do not run untrusted programs during a
+batch (decision 0018).
 
 What you type in chat goes to your agent's model provider. Prefer editing
 `profile.toml` yourself for numbers you'd rather not type.
@@ -91,6 +103,11 @@ a sandbox against hostile code running as your user. Add these layers too:
   done by an agent. `bin/cashcast action` turns them into reminders.
 - `settings` actions (payment card, autopay, account type) need your yes in
   chat for that exact change, right before the final click.
+
+The guided investment publisher accepts a local Sunday draft on standard
+input. It requires strategy and aggregate consent. It writes a private page
+in the user's local Cashcast reports folder with links to the local strategy.
+The profile retains the dated actions until the next review replaces them.
 
 ## Tests that hold this
 

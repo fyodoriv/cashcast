@@ -13,6 +13,9 @@ interface Doc {
 const summary = 'tduf-balance-summary[role="table"]';
 const accountRow = 'tduf-balance-summary-account-row-content [role="row"]';
 const offer = /offer|special|pre-approved|did you know|limited time/i;
+const SHUT = /^(close|no thanks|not now|dismiss|got it)$/i;
+const OTHER_BUTTON = /^(?!(?:close|no thanks|not now|dismiss|got it)$)/i;
+const FORM_FIELD = "input, select, textarea, [role=switch], [role=checkbox], [role=radio], [role=combobox], [role=textbox]";
 const radar = 'ezw-radar-container [role="dialog"]';
 
 // My Accounts groups rows under a total. Only individual rows have account IDs.
@@ -49,6 +52,18 @@ export const td: Site = {
   }, {
     find: (p) => p.locator(radar),
     close: (p) => p.locator(radar).getByText(/^close$/i),
+  }, {
+    // Seen 2026-12-20: notices with no usable name. Close one only when its text
+    // reads like an offer and it holds nothing but plain close buttons: no form
+    // field, no Accept or Continue. Any other text stops the run (or goes to the
+    // local pop-up reader).
+    find: (p) => p.getByRole("alertdialog")
+      .filter({ hasText: offer })
+      .filter({ has: p.getByRole("button", { name: SHUT }) })
+      .filter({ hasNot: p.locator(FORM_FIELD) })
+      .filter({ hasNot: p.getByRole("button", { name: OTHER_BUTTON }) })
+      .first(),
+    close: (p) => p.getByRole("alertdialog").getByRole("button", { name: SHUT }),
   }],
   dialogs: [/download/i],
   async run(s) {

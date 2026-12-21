@@ -4865,3 +4865,493 @@ fn a_card_check_pair_moneywiz_holds_needs_no_bank_row() {
     );
     let _ = std::fs::remove_dir_all(home);
 }
+
+// --- Gift accounts ---------------------------------------------------------
+
+const GIFT_EXPORT: &str = "Date,Account,Description,Amount,Balance
+2026-09-20,Chequing,TRANSFER TO SAVINGS CANARYG1,-100.00,
+2026-09-25,Chequing,TRANSFER FROM SAVINGS CANARYG2,30.00,
+2026-09-20,Gift Savings CANARYGA,DEPOSIT CANARYG3,100.00,
+2026-09-25,Gift Savings CANARYGA,WITHDRAWAL CANARYG4,-30.00,
+";
+
+/// The standard database plus a People/Gifts category and the gift export.
+fn gift_setup(name: &str, gift_setting: bool) -> (PathBuf, PathBuf, config::Config) {
+    let (home, db, _) = setup(name);
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME2,ZPARENTCATEGORY) VALUES (20,20,'People',NULL),(21,20,'Gifts',20);",
+    )
+    .unwrap();
+    drop(c);
+    std::fs::write(home.join("inbox").join("gift.csv"), GIFT_EXPORT).unwrap();
+    let extra = if gift_setting {
+        "\n[moneywiz.gift_accounts]\n\"Gift Savings CANARYGA\" = \"People/Gifts\"\n"
+    } else {
+        ""
+    };
+    let cfg = config::parse(&format!(
+        "{}{extra}",
+        CONFIG.replace("DB", &db.display().to_string())
+    ))
+    .unwrap();
+    (home, db, cfg)
+}
+
+#[test]
+fn a_gift_account_is_not_listed_and_never_sent() {
+    let (home, db, cfg) = gift_setup("gift-hidden", true);
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    assert!(!plan.unlinked_exports.iter().any(|e| e.contains("CANARYGA")));
+    assert!(
+        !plan
+            .accounts
+            .iter()
+            .any(|a| a.export_account.contains("CANARYGA"))
+    );
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    assert!(
+        links
+            .iter()
+            .all(|l| !l.url.contains("CANARYG3") && !l.url.contains("CANARYG4")),
+        "no row of the gift account is sent"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn money_into_a_gift_account_is_a_gifts_expense_and_money_back_an_income() {
+    let (home, db, cfg) = gift_setup("gift-links", true);
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    assert!(moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty());
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    let out = links
+        .iter()
+        .find(|l| l.url.contains("amount=100.00") && l.url.contains("CANARYG1"))
+        .expect("the move out is sent");
+    assert_eq!(out.kind, "expense");
+    assert!(out.url.contains("category=People%2FGifts"), "{}", out.url);
+    let back = links
+        .iter()
+        .find(|l| l.url.contains("amount=30.00") && l.url.contains("CANARYG2"))
+        .expect("the move back is sent");
+    assert_eq!(back.kind, "income");
+    assert!(back.url.contains("category=People%2FGifts"), "{}", back.url);
+    assert!(
+        links
+            .iter()
+            .all(|l| l.kind != "transfer" || !l.url.contains("CANARYG"))
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// An unrelated bank row with the same amount a day or two from a gift row is
+/// not a gift move: it needs transfer-like text or the same day (review
+/// 2026-12-20, finding 5).
+#[test]
+fn an_unrelated_equal_amount_near_a_gift_row_is_not_a_gift() {
+    let (home, db, cfg) = gift_setup("gift-unrelated", true);
+    std::fs::write(
+        home.join("inbox").join("gift.csv"),
+        "Date,Account,Description,Amount,Balance
+2026-09-22,Chequing,STORE CANARYG6,-40.00,
+2026-09-24,Gift Savings CANARYGA,REFUND CANARYG7,40.00,
+",
+    )
+    .unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    let store_row = links
+        .iter()
+        .find(|l| l.url.contains("CANARYG6"))
+        .expect("the row is sent");
+    assert!(
+        !store_row.url.contains("category=People"),
+        "{}",
+        store_row.url
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn without_the_gift_setting_nothing_changes() {
+    let (home, db, cfg) = gift_setup("gift-off", false);
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    assert!(plan.unlinked_exports.iter().any(|e| e.contains("CANARYGA")));
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    let out = links
+        .iter()
+        .find(|l| l.url.contains("CANARYG1"))
+        .expect("the row is sent as before");
+    assert!(!out.url.contains("category=People"), "{}", out.url);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_row_already_in_moneywiz_for_a_gift_move_gets_the_gifts_category() {
+    use cashcast_engine::moneywiz_edit;
+    let (home, db, cfg) = gift_setup("gift-edit", true);
+    let c = Connection::open(&db).unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (340,48,'g340',1,-100.0,?1,'TRANSFER TO SAVINGS CANARYG1')",
+        rusqlite::params![ts("2026-09-20")],
+    )
+    .unwrap();
+    drop(c);
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    assert!(
+        links.iter().all(|l| !l.url.contains("CANARYG1")),
+        "the row is already there: not added twice"
+    );
+    let r = moneywiz_edit::resolve(
+        &store,
+        &moneywiz_edit::EditsFile::default(),
+        Some((&exports.txns, &plan)),
+    );
+    let e = r
+        .plan
+        .rows
+        .iter()
+        .find(|e| e.gid == "g340")
+        .expect("an edit");
+    assert!(!e.delete);
+    assert_eq!(
+        e.category,
+        Some(vec!["People".to_string(), "Gifts".to_string()])
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// A gift row split over several categories is not given the Gifts category:
+/// the writer would refuse it and stop the batch (review 1220b, finding 9).
+#[test]
+fn a_split_row_for_a_gift_move_is_left_alone() {
+    use cashcast_engine::moneywiz_edit;
+    let (home, db, cfg) = gift_setup("gift-split", true);
+    let c = Connection::open(&db).unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (340,48,'g340',1,-100.0,?1,'TRANSFER TO SAVINGS CANARYG1')",
+        rusqlite::params![ts("2026-09-20")],
+    )
+    .unwrap();
+    c.execute_batch(
+        "INSERT INTO ZCATEGORYASSIGMENT (ZTRANSACTION,ZCATEGORY,ZAMOUNT) VALUES (340,20,-60.0),(340,21,-40.0);",
+    )
+    .unwrap();
+    drop(c);
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let r = moneywiz_edit::resolve(
+        &store,
+        &moneywiz_edit::EditsFile::default(),
+        Some((&exports.txns, &plan)),
+    );
+    assert!(
+        r.plan.rows.iter().all(|e| e.gid != "g340"),
+        "a split row is not planned"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+// --- Own moves: wider pairing, candidates and the report -------------------
+
+fn plain_row(db: &Path, pk: i64, account: i64, amount: f64, date: &str, text: &str) {
+    let c = Connection::open(db).unwrap();
+    let ent = if amount < 0.0 { 48 } else { 38 };
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        rusqlite::params![pk, ent, format!("g{pk}"), account, amount, ts(date), text],
+    )
+    .unwrap();
+}
+
+/// The standard database and export plus one more bank file.
+fn moves_world(name: &str, csv: &str, cfg_extra: &str) -> (PathBuf, PathBuf, config::Config) {
+    let (home, db, _) = setup(name);
+    std::fs::write(
+        home.join("inbox").join("moves.csv"),
+        format!("Date,Account,Description,Amount\n{csv}"),
+    )
+    .unwrap();
+    let cfg = config::parse(&format!(
+        "{}{cfg_extra}",
+        CONFIG.replace("DB", &db.display().to_string())
+    ))
+    .unwrap();
+    (home, db, cfg)
+}
+
+fn world_moves(
+    db: &Path,
+    home: &Path,
+    cfg: &config::Config,
+    rates: Option<&cashcast_engine::fx_rates::Rates>,
+) -> (
+    moneywiz::Store,
+    inbox::Inbox,
+    moneywiz::Plan,
+    moneywiz::Moves,
+) {
+    let store = moneywiz::open(db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let moves = moneywiz::find_moves(&store, &exports.txns, &plan, rates);
+    (store, exports, plan, moves)
+}
+
+#[test]
+fn a_large_move_pairs_up_to_seven_days_apart_and_a_small_one_only_three() {
+    let (home, db, cfg) = moves_world(
+        "moves-wire",
+        "2026-09-10,Chequing,WIRE TRANSFER TO VISA CANARYM1,-2500.00\n\
+         2026-09-16,Visa,TRANSFER RECEIVED CANARYM2,2500.00\n\
+         2026-09-10,Chequing,SMALL TRANSFER CANARYM3,-25.00\n\
+         2026-09-16,Visa,SMALL TRANSFER IN CANARYM4,25.00\n",
+        "",
+    );
+    plain_row(&db, 600, 1, -2500.0, "2026-09-10", "WIRE CANARYMW6");
+    plain_row(&db, 601, 1, -25.0, "2026-09-10", "SMALL CANARYMW7");
+    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
+    let pairs = moneywiz::split_transfers(&store, &exports.txns, &plan);
+    assert_eq!(pairs.len(), 1, "only the large move pairs at 6 days");
+    assert!(matches!(pairs[0].0, moneywiz::Leg::Plain(600, _)));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_large_move_with_both_rows_missing_is_one_transfer_link() {
+    let (home, db, cfg) = moves_world(
+        "moves-wire-links",
+        "2026-09-10,Chequing,WIRE TRANSFER TO VISA CANARYM1,-2500.00\n\
+         2026-09-16,Visa,TRANSFER RECEIVED CANARYM2,2500.00\n\
+         2026-09-10,Chequing,SMALL TRANSFER CANARYM3,-25.00\n\
+         2026-09-16,Visa,SMALL TRANSFER IN CANARYM4,25.00\n",
+        "",
+    );
+    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    let big: Vec<&str> = links
+        .iter()
+        .filter(|l| l.url.contains("amount=2500.00"))
+        .map(|l| l.kind)
+        .collect();
+    assert_eq!(big, ["transfer"]);
+    let small: Vec<&str> = links
+        .iter()
+        .filter(|l| l.url.contains("amount=25.00"))
+        .map(|l| l.kind)
+        .collect();
+    assert_eq!(small, ["expense", "income"], "6 days apart: two plain rows");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn sides_that_differ_by_a_small_fee_are_a_reported_move_never_a_dropped_fee() {
+    use moneywiz::MoveKind;
+    let (home, db, cfg) = moves_world(
+        "moves-fee",
+        "2026-10-04,Chequing,TRANSFER TO VISA CANARYF1,-1000.00\n\
+         2026-10-04,Visa,TRANSFER IN CANARYF2,995.00\n\
+         2026-10-05,Chequing,TRANSFER TO VISA CANARYF3,-1100.00\n\
+         2026-10-05,Visa,TRANSFER IN CANARYF4,1080.00\n",
+        "",
+    );
+    let (store, exports, plan, moves) = world_moves(&db, &home, &cfg, None);
+    assert_eq!(moves.manual.len(), 1, "a 5.00 gap on 1000.00 is a fee");
+    assert_eq!(moves.manual[0].kind, MoveKind::Fee(500));
+    assert!(
+        moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty(),
+        "a fee pair is not deleted and re-added: the fee would vanish"
+    );
+    assert!(
+        moves.candidates.is_empty(),
+        "a 20.00 gap on 1100.00 is no fee: not a candidate either"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+fn usd_rates(cad_per_usd: f64) -> cashcast_engine::fx_rates::Rates {
+    cashcast_engine::fx_rates::Rates {
+        home: "CAD".into(),
+        daily: std::collections::BTreeMap::from([(
+            "USD".to_string(),
+            vec![(NaiveDate::from_ymd_opt(2026, 10, 1).unwrap(), cad_per_usd)],
+        )]),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn two_currencies_pair_at_the_days_rate_else_they_are_candidates() {
+    use moneywiz::{MoveKind, Why};
+    let (home, db, cfg) = moves_world(
+        "moves-cross",
+        "2026-10-02,Chequing,TRANSFER TO USD CANARYX1,-1360.00\n\
+         2026-10-02,Usd,TRANSFER FROM CAD CANARYX2,1000.00\n",
+        "\n[moneywiz.accounts]\n\"Usd Account\" = \"Usd\"\n",
+    );
+    Connection::open(&db)
+        .unwrap()
+        .execute(
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME,ZCURRENCYNAME,ZOPENINGBALANCE) VALUES (40,11,'Usd Account','USD',0.0)",
+            [],
+        )
+        .unwrap();
+    let rates = usd_rates(1.36);
+    let (_, _, _, moves) = world_moves(&db, &home, &cfg, Some(&rates));
+    assert_eq!(moves.manual.len(), 1);
+    assert_eq!(moves.manual[0].kind, MoveKind::Cross);
+    let far = usd_rates(1.20);
+    let (_, _, _, moves) = world_moves(&db, &home, &cfg, Some(&far));
+    assert!(moves.manual.is_empty() && moves.candidates.is_empty());
+    let (_, _, _, moves) = world_moves(&db, &home, &cfg, None);
+    assert!(moves.manual.is_empty());
+    assert_eq!(moves.candidates.len(), 1);
+    assert_eq!(moves.candidates[0].why, Why::NoRate);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_moneywiz_only_side_pairs_with_a_bank_side_when_the_text_reads_like_a_transfer() {
+    use moneywiz::MoveKind;
+    let (home, db, cfg) = moves_world(
+        "moves-only",
+        "2026-10-06,Chequing,ATM TRANSFER CANARYO2,-200.00\n",
+        "",
+    );
+    plain_row(
+        &db,
+        610,
+        3,
+        200.0,
+        "2026-10-06",
+        "TRANSFER FROM CHEQUING CANARYO1",
+    );
+    let (store, exports, plan, moves) = world_moves(&db, &home, &cfg, None);
+    assert_eq!(moves.manual.len(), 1);
+    assert_eq!(moves.manual[0].kind, MoveKind::Exact);
+    assert_eq!(moves.manual[0].inn.pk, Some(610));
+    assert!(moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty());
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_row_with_two_possible_partners_pairs_none_and_lists_both() {
+    use moneywiz::Why;
+    let csv = "2026-10-10,Chequing,TRANSFER TO VISA CANARYA1,-600.00\n\
+               2026-10-10,Visa,TRANSFER CANARYA2,600.00\n\
+               2026-10-11,Visa,TRANSFER CANARYA3,600.00\n";
+    let (home, db, cfg) = moves_world("moves-ambiguous", csv, "");
+    plain_row(&db, 620, 1, -600.0, "2026-10-10", "TO VISA CANARYMW8");
+    let (store, exports, plan, moves) = world_moves(&db, &home, &cfg, None);
+    assert!(moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty());
+    assert!(moves.manual.is_empty());
+    assert_eq!(moves.candidates.len(), 2, "both partners are listed");
+    assert!(moves.candidates.iter().all(|c| c.why == Why::Ambiguous));
+    let _ = std::fs::remove_dir_all(home);
+
+    // With one partner the pair stands.
+    let one = "2026-10-10,Chequing,TRANSFER TO VISA CANARYA1,-600.00\n\
+               2026-10-10,Visa,TRANSFER CANARYA2,600.00\n";
+    let (home, db, cfg) = moves_world("moves-unambiguous", one, "");
+    plain_row(&db, 620, 1, -600.0, "2026-10-10", "TO VISA CANARYMW8");
+    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
+    assert_eq!(
+        moneywiz::split_transfers(&store, &exports.txns, &plan).len(),
+        1
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn the_sync_report_counts_own_moves_still_plain_without_amounts() {
+    let (home, db, cfg) = moves_world(
+        "moves-report",
+        "2026-09-10,Chequing,WIRE TRANSFER TO VISA CANARYM1,-2500.00\n\
+         2026-09-16,Visa,TRANSFER RECEIVED CANARYM2,2500.00\n\
+         2026-10-04,Chequing,TRANSFER TO VISA CANARYF1,-1000.00\n\
+         2026-10-04,Visa,TRANSFER IN CANARYF2,995.00\n\
+         2026-10-10,Chequing,TRANSFER TO VISA CANARYA1,-610.00\n\
+         2026-10-10,Visa,TRANSFER CANARYA2,610.00\n\
+         2026-10-11,Visa,TRANSFER CANARYA3,610.00\n",
+        "",
+    );
+    plain_row(&db, 600, 1, -2500.0, "2026-09-10", "WIRE CANARYMW6");
+    let (store, _, _, moves) = world_moves(&db, &home, &cfg, None);
+    let text = moneywiz::own_moves_report(&store, &moves);
+    assert!(text.contains("Own moves still plain"), "{text}");
+    assert!(text.contains("2026"), "{text}");
+    assert!(text.contains("Chequing") && text.contains("Visa"), "{text}");
+    for secret in ["CANARY", "2500", "995", "1000", "610"] {
+        assert!(!text.contains(secret), "no row text or amount: {text}");
+    }
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let today = NaiveDate::from_ymd_opt(2026, 10, 20).unwrap();
+    let r = moneywiz::sync(&db, &exports, &cfg, &home, today, false, false).unwrap();
+    assert!(r.report.contains("Own moves still plain"), "{}", r.report);
+    assert!(!r.report.contains("CANARYM"), "{}", r.report);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn two_missing_rows_with_two_possible_partners_stay_plain_and_are_listed() {
+    use moneywiz::Why;
+    let (home, db, cfg) = moves_world(
+        "moves-missing-ambiguous",
+        "2026-10-12,Chequing,TRANSFER TO VISA CANARYB1,-700.00\n\
+         2026-10-12,Visa,TRANSFER CANARYB2,700.00\n\
+         2026-10-13,Visa,TRANSFER CANARYB3,700.00\n",
+        "",
+    );
+    let (store, exports, plan, moves) = world_moves(&db, &home, &cfg, None);
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    let kinds: Vec<&str> = links
+        .iter()
+        .filter(|l| l.url.contains("amount=700.00"))
+        .map(|l| l.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        ["expense", "income", "income"],
+        "no guessed transfer"
+    );
+    assert_eq!(moves.candidates.len(), 2, "both possible pairs are listed");
+    assert!(moves.candidates.iter().all(|c| c.why == Why::Ambiguous));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// Two unrelated rows of one amount in two accounts, six days apart (a
+/// rent payment and a refund from a shop), are two rows, not one transfer:
+/// past three days a pair needs transfer words and one currency
+/// (review 2026-12-20, finding 2).
+#[test]
+fn equal_unrelated_rows_six_days_apart_stay_two_rows() {
+    let (home, db, cfg) = setup("six-days");
+    std::fs::write(
+        home.join("inbox").join("bank.csv"),
+        "Date,Account,Description,Amount,Balance\n\
+         2026-09-02,Chequing,LANDLORD CANARYMW20,-1500.00,\n\
+         2026-09-08,Visa,SHOP REFUND CANARYMW21,1500.00,\n",
+    )
+    .unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    let kinds: Vec<&str> = links.iter().map(|l| l.kind).collect();
+    assert!(!kinds.contains(&"transfer"), "{kinds:?}");
+    assert_eq!(kinds.len(), 2, "{kinds:?}");
+    let _ = std::fs::remove_dir_all(home);
+}

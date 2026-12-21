@@ -72,7 +72,7 @@ Options:
   browser steps remain only for a service that is off or stopped.
 - Site changes cost upkeep: a `drift` stop names the step, and
   `fetch shape` shows what changed. Tests use synthetic pages built from the
-  playbooks (`fetchers/test/site-fixtures.ts`, e2e US-40).
+  playbooks (`fetchers/test/sites/<id>/fixture.ts`, e2e US-40).
   `fetchers/test/site-hazards.test.ts` renames every link and button and
   signs every site out: each run must stop and save nothing.
 - The synthetic pages copy the playbooks, not the real sites. Expect the
@@ -105,14 +105,52 @@ still supplies balances for cross-checking.
 
 ## Attended recovery · 2026-12-13
 
-An agent needs the result of one service before starting the next. A
+Each service needs its own result. A
 separate weekly continuation should reuse that work without launching
 the same browser scripts again. It must still check freshness, consent
 and the date of each verified balance.
 
 ## Attended weekly runs
 
-Run each service separately. The owner handles prompts during manual login.
+Use one headed batch for multiple pending providers. Since 2026-12-20 (owner
+rule: one browser, with the password manager in it) the batch is one Chrome
+window with a tab per provider, in the kept profile
+`~/.local/state/cashcast/browser/<user>/shared`. The launcher asks Chrome to
+install the 1Password extension there by itself (the profile's "External
+Extensions" list), turns it on from Chrome's own extensions page, and copies
+the person's 1Password app link file into the profile so the extension can
+reach the 1Password app. The person unlocks and fills; the script never calls
+the extension. The trade-off: the tabs share one cookie store, and the profile
+keeps the banks' signed-in sessions on disk between runs (mode 700), as a
+single-service profile already does. No service token or login reference
+enters the batch. The engine locks
+the user directory for the run, clears prior transfer inputs for each attempted
+provider and validates one result per provider. It reports progress immediately
+and writes checked balances in request order. A timed-out sibling cannot erase
+a completed result. A single-service retry keeps its usual provider profile.
+The owner handles prompts during manual login.
+A headed batch with a kept profile starts Google Chrome as a plain process
+(`fetchers/src/real-chrome.ts`: the profile, a debugging port read from
+`DevToolsActivePort`, the mock keychain and basic password store; no
+automation flag, extensions on), because banks looped the owner through
+CAPTCHA when Playwright launched the window. Chrome starts on an empty page.
+One short connection turns the 1Password extension on from Chrome's own
+extensions page and disconnects; if the extension is missing the run prints
+`password extension not ready` and goes on. Only then are the bank tabs opened
+over Chrome's HTTP endpoint (`/json/new`), and the batch keeps those tab ids.
+Nothing attaches while anyone may be signing in. The script reads only the
+batch's own tabs from `/json/list` (a stray tab is ignored; URLs are never
+printed). A tab is ready when its URL matches the explicit `SIGNED_IN_URL`
+entry of its service, or when it left the URL it showed 10 s after start and
+then stayed unchanged for 30 s (a sign-in moves through code pages, so a
+short quiet time is not proof). Playwright then makes the one second
+`connectOverCDP`, when every tab is ready or the wait deadline has passed; at
+the deadline the usual heading checks decide, and a service that arrived by
+deadline waits only one step more, not the full limit twice. A batch has at most two
+connections. Not yet verified live: the extension enable on a fresh profile,
+the two SIGNED_IN_URL patterns, whether the generic URL signal fires on each
+bank, downloads over the CDP default context, the clean close, and the tab
+pick after a bank redirect.
 Once signed in, the script stops on unknown dialogs. Inspect the masked
 outline and test a repair before retrying that service. Finish with
 `weekly --after-fetch` to keep the freshness check without a second login.
@@ -123,3 +161,51 @@ Some download dialogs have a heading but no accessible dialog name.
 Identify the heading inside the dialog. Choose the export format, select
 all account groups, and wait for every requested file. A partial download
 must stop the service before importing any of its new files.
+
+### Scotia Quicken freshness · 2026-12-14
+
+- Hypothesis: Recognizing the default deposit and card filename prefixes in the connector will remove false stale warnings when the export lacks an institution tag.
+- Measurement: `cargo test --manifest-path engine/Cargo.toml --test app_tasks scotia_qfx`, then `bin/cashcast fetch plan`.
+- Success: both synthetic downloads count as fresh, with zero false matches on unrelated exports. A dated live download must clear the stale warning.
+- Pivot: one false match or one missed download requires a narrower rule or explicit mapping.
+- Anchor: US-40, decision 0018 and the shared-format lookup in `engine/src/tasks/fetch.rs`.
+
+### Member sign-in route (2026-12-14)
+
+- Hypothesis. Starting on the member sign-in page avoids the generic error at the Sun Life host root.
+- Measurement. Run `cd fetchers && node --test --test-name-pattern sunlife test/sites.test.ts` with a fixture that serves the dashboard only at the member route.
+- Success. Both weekly and monthly exports pass and the attended route shows one sign-in form.
+- Pivot. If either test fails or the form is absent, inspect the Canadian sign-in link again.
+- Anchor. [Sun Life Canada](https://www.sunlife.ca/en/) client sign-in and the Sun Life playbook.
+
+### Login dialog test timing (2026-12-14)
+
+- Hypothesis. A one-second fixture step budget misclassifies a slow download after a cleared dialog. The standard fixture budget will allow both files while keeping the passkey delay longer than a step.
+- Measurement. Run `cd fetchers && node --test --test-name-pattern "login dialog" test/site-hazards.test.ts` with a 1.2 second fixture download.
+- Success. Three of three runs save both files after the dialog clears. No production timeout changes.
+- Pivot. If any repeat stops, inspect the download listener before changing test timing again.
+- Anchor. The login dialog case in site-hazards.test.ts and the shared defaults in helpers.ts.
+
+### Attended weekly sign-ins · 2026-12-14
+
+- Hypothesis. One Chrome launch for the pending providers lets the owner sign in without waiting for each export.
+- Measurement. Run `node --test fetchers/test/open-signins.test.ts` with a fake launcher and `bash tests/repo/weekly-expectations.sh`.
+- Success. One launch per nonempty valid batch, one tab per distinct provider, zero launches for empty or invalid input. A single retry opens only its own tab.
+- Pivot. Any extra tab, unlisted URL or serialized sign-in prompt fails the change.
+- Anchor. The weekly attended workflow and the service registry in `fetchers/src/sites/index.ts`.
+
+### Per-bank checks and CIBC form readiness · 2026-12-14
+
+- Hypothesis. A test folder per bank and a registry check will make a missing fixture or untested adapter fail before a browser starts. CIBC currently chooses a form from a single visibility check. Waiting for either supported form should let late controls load on each account.
+- Measurement. Run `node --test fetchers/test/registry.test.ts` and `heavy-run node --test --test-name-pattern 'cibc:' fetchers/test/sites.test.ts` using synthetic pages.
+- Success. All eight scripts match their connector, playbook, test folder and start page. Each CIBC layout saves both exports, even if each account change delays the controls. Zero balances inferred from grouped accounts.
+- Pivot. Any missing bank, partial export, wrong format or guessed balance fails this approach. Keep the current time limits and inspect the selected account and form before retrying.
+- Anchor. The CIBC playbook requires a separate Quicken export per account. US-40 requires canary and drift checks on every scripted site.
+
+### Local model for unknown pop-ups · 2026-12-20
+
+- Hypothesis. A model on this computer can sort an unknown pop-up as safe to close, so a survey or promotion no longer needs a person or a cloud agent to read a masked outline.
+- Measurement. Run `node --test fetchers/test/popup-reader.test.ts` and `node --test --test-name-pattern 'local model' fetchers/test/site-hazards.test.ts`. They use a fake Ollama on loopback and a canary string.
+- Success. Zero requests to a non-loopback host. The pop-up text appears in no returned value and no output line. A dismissal needs the label `dismiss` and a button on the fixed safe list. At most 2 dismissals per service run. A timeout, bad JSON or odd label stops the run as before (`unknown-popup`).
+- Pivot. Any request off the computer, any text in output, or any click on Accept, Agree, Continue, Confirm, Submit, Pay, Send or Transfer removes this feature.
+- Anchor. `fetchers/src/popup-reader.ts`. Settings: `CASHCAST_POPUP_MODEL` (default `llama3.1:8b`, `off` disables) and `CASHCAST_OLLAMA_URL` (loopback only). The run prints the fixed line `popup: local model said dismiss`.

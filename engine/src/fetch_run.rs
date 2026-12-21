@@ -2,7 +2,7 @@
 //! `fetchers/`, so no AI model reads a bank, card or broker page
 //! (docs/scripted-downloads-plan.md, decision 0018).
 //!
-//! The engine starts one script per service and reads back one JSON line of
+//! The engine reads one JSON line per service, with
 //! fixed words and counts. Downloads land in the inbox unopened; only the
 //! named readers (`ofx.rs`, `export.rs`…) parse them later. A balance read on
 //! a page is used only when it matches, to the cent, the closing balance of
@@ -11,10 +11,10 @@
 //!
 //! State: `data/site-balances.json` (private, per user) holds the balances
 //! that passed the cross-check, one entry per service, replaced on each
-//! successful run; `transfers` and `weekly` read only today's entries.
+//! attempt; `transfers` and `weekly` read only today's entries.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -479,36 +479,38 @@ fn op_token(user: &UserHome) -> Option<String> {
 }
 
 /// Runs one service's script and returns its checked status line.
-fn run_one(
+fn launch(
     user: &UserHome,
-    service: &str,
+    services: &[String],
     opts: &Opts,
     day: NaiveDate,
     cfg: &ServiceConfig,
-) -> Result<Line, AppError> {
+) -> Result<Vec<Line>, AppError> {
+    let batch = services.len() > 1;
+    let service = services.join(",");
     let (program, mut args) = fetcher()?;
     let fetch_dir = user.data().join("fetch");
     std::fs::create_dir_all(&fetch_dir).map_err(AppError::io)?;
-    let balances = fetch_dir.join(format!("{service}-balances.json"));
-    let _ = std::fs::remove_file(&balances);
-    // One Chrome profile per user and service, outside the repo and iCloud.
-    let profile = std::env::var_os("CASHCAST_BROWSER_PROFILES")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                .join(".local/state/cashcast/browser")
-        })
-        .join(&user.name)
-        .join(service);
+    for id in services {
+        let path = fetch_dir.join(format!("{id}-balances.json"));
+        if path.try_exists().map_err(AppError::io)? {
+            std::fs::remove_file(path).map_err(AppError::io)?;
+        }
+        // A failed retry must not leave an earlier balance available for transfers.
+        save_verified(user, id, day, &[])?;
+    }
+    let balances = if batch {
+        fetch_dir
+    } else {
+        fetch_dir.join(format!("{service}-balances.json"))
+    };
     args.extend([
-        "run".to_string(),
-        service.to_string(),
+        if batch { "batch".into() } else { "run".into() },
+        service.clone(),
         "--inbox".into(),
         user.inbox().to_string_lossy().to_string(),
         "--balances".into(),
         balances.to_string_lossy().to_string(),
-        "--profile".into(),
-        profile.to_string_lossy().to_string(),
         "--today".into(),
         day.to_string(),
         "--shape-dir".into(),
@@ -517,6 +519,20 @@ fn run_one(
             .to_string_lossy()
             .to_string(),
     ]);
+    {
+        // One Chrome profile per user and service, outside the repo and iCloud.
+        // An attended batch is one window with a tab per service, in the
+        // profile `shared`, which keeps the person's password manager.
+        let profile = std::env::var_os("CASHCAST_BROWSER_PROFILES")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(std::env::var("HOME").unwrap_or_default())
+                    .join(".local/state/cashcast/browser")
+            })
+            .join(&user.name)
+            .join(if batch { "shared" } else { service.as_str() });
+        args.extend(["--profile".into(), profile.to_string_lossy().to_string()]);
+    }
     if opts.headed {
         args.push("--headed".into());
     }
@@ -549,7 +565,7 @@ fn run_one(
         }
     }
     cmd.env("OP_BIOMETRIC_UNLOCK_ENABLED", "false");
-    if cfg.username.is_some() || cfg.password.is_some() {
+    if !batch && (cfg.username.is_some() || cfg.password.is_some()) {
         match op_token(user) {
             Some(token) => {
                 cmd.env("OP_SERVICE_ACCOUNT_TOKEN", token);
@@ -579,25 +595,88 @@ fn run_one(
     // Pass on only the script's own fixed messages ("finish signing in…"):
     // never a stack trace, which could quote a page.
     let stderr = child.stderr.take();
+    let ids = services.to_vec();
     let relay = std::thread::spawn(move || {
         if let Some(s) = stderr {
             for line in BufReader::new(s).lines().map_while(Result::ok) {
-                if line.starts_with("cashcast-fetch: ") {
+                if batch {
+                    if line
+                        == "cashcast-fetch: batch: Finish signing in directly in each Cashcast browser window."
+                        || line
+                            == "cashcast-fetch: batch: Finish signing in on each tab of the Cashcast browser window."
+                    {
+                        eprintln!("{line}");
+                    }
+                    if let Some((id, msg)) = line
+                        .strip_prefix("cashcast-fetch: ")
+                        .and_then(|v| v.split_once(": "))
+                        && ids.iter().any(|s| s == id)
+                    {
+                        let phase = if msg.starts_with("finish signing in") {
+                            "waiting for sign-in"
+                        } else if msg.starts_with("starting open sign-in") {
+                            "opening window"
+                        } else if msg.starts_with("stopped at ") {
+                            "stopped"
+                        } else if msg == "popup: local model said dismiss" {
+                            // One fixed line from the script: the local model
+                            // closed a pop-up. Exact match only; never page text.
+                            eprintln!("cashcast-fetch: {id}: {msg}");
+                            continue;
+                        } else if let Some(step) = msg.strip_prefix("starting ").filter(|s| {
+                            // A step name is the script's own words, never page text.
+                            s.len() <= 40
+                                && s.chars()
+                                    .all(|c| c.is_ascii_lowercase() || c == ' ' || c == '-')
+                        }) {
+                            eprintln!("cashcast-fetch: {id}: step {step}");
+                            continue;
+                        } else {
+                            continue;
+                        };
+                        eprintln!("cashcast-fetch: {id}: {phase}");
+                    }
+                } else if line.starts_with("cashcast-fetch: ") {
                     eprintln!("{line}");
                 }
             }
         }
     });
-    let mut stdout = child.stdout.take();
+    let stdout = child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
     let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        if let Some(s) = stdout.as_mut() {
-            let _ = s.read_to_string(&mut text);
+        for raw in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if !raw.trim().is_empty() && tx.send(raw).is_err() {
+                break;
+            }
         }
-        text
     });
+    let mut lines = BTreeMap::new();
+    let mut invalid = false;
+    let mut timeout = false;
+    let mut collect = || {
+        for raw in rx.try_iter() {
+            let Some(line) = services.iter().find_map(|s| parse_line(&raw, s).ok()) else {
+                invalid = true;
+                continue;
+            };
+            if batch {
+                eprintln!(
+                    "cashcast-fetch: {}: {} ({} files)",
+                    line.service,
+                    line.status,
+                    line.files.len()
+                );
+            }
+            let key = line.service.clone();
+            if lines.insert(key.clone(), Some(line)).is_some() {
+                lines.insert(key, None);
+            }
+        }
+    };
     let start = Instant::now();
     loop {
+        collect();
         if child.try_wait().map_err(AppError::io)?.is_some() {
             break;
         }
@@ -611,33 +690,33 @@ fn run_one(
                 .status();
             let _ = child.kill();
             let _ = child.wait();
-            drop(relay);
-            drop(reader);
-            return Ok(Line {
-                service: service.into(),
-                status: "stopped".into(),
-                step: "start".into(),
-                reason: Some("timeout".into()),
-                files: Vec::new(),
-                balances: 0,
-            });
+            timeout = true;
+            break;
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    let _ = relay.join();
-    let text = reader.join().unwrap_or_default();
-    match parse_line(&text, service) {
-        Ok(line) => Ok(line),
-        // A script that broke its own contract is treated as stopped.
-        Err(_) => Ok(Line {
-            service: service.into(),
-            status: "stopped".into(),
-            step: "start".into(),
-            reason: Some("error".into()),
-            files: Vec::new(),
-            balances: 0,
-        }),
+    if !timeout {
+        let _ = relay.join();
+        let _ = reader.join();
     }
+    collect();
+    Ok(services
+        .iter()
+        .map(|id| {
+            let result = lines
+                .remove(id)
+                .flatten()
+                .filter(|_| (batch || !invalid) && (batch || !timeout));
+            result.unwrap_or_else(|| Line {
+                service: id.clone(),
+                status: "stopped".into(),
+                step: "start".into(),
+                reason: Some(if timeout { "timeout" } else { "error" }.into()),
+                files: Vec::new(),
+                balances: 0,
+            })
+        })
+        .collect())
 }
 
 /// Uses one finished run: cross-checks bank and card balances against the
@@ -657,16 +736,24 @@ fn settle(
         files: line.files.clone(),
         ..Outcome::default()
     };
-    if line.status != "ok" {
-        return Ok(out);
-    }
     let path = user
         .data()
         .join("fetch")
         .join(format!("{}-balances.json", line.service));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|_| "[]".into());
     let _ = std::fs::remove_file(&path);
-    let site = read_balances(&text).map_err(err)?;
+    if line.status != "ok" {
+        return Ok(out);
+    }
+    let site = match read_balances(&text) {
+        Ok(site) if site.len() as i64 == line.balances => site,
+        _ => {
+            out.status = "stopped".into();
+            out.step = "check balances".into();
+            out.reason = Some("error".into());
+            return Ok(out);
+        }
+    };
     let ledger = ledger_balances(&user.inbox(), &line.files);
     let mut keep = Vec::new();
     let mut money = Vec::new();
@@ -755,6 +842,7 @@ pub fn render(outcomes: &[Outcome]) -> String {
         );
         return s;
     }
+    let history_only = |o: &Outcome| o.verified == 0 && o.refused.is_empty() && o.totals == 0;
     for o in outcomes {
         if o.status == "ok" {
             let mut kinds: Vec<&str> = o.files.iter().map(|(_, k)| k.as_str()).collect();
@@ -784,6 +872,9 @@ pub fn render(outcomes: &[Outcome]) -> String {
                 ));
             }
             s.push_str(".\n");
+            if history_only(o) {
+                s.push_str("  - No live balance from this script. Verify it separately.\n");
+            }
             for (profile, r) in &o.refused {
                 let why = match r {
                     Refusal::NoFile => "no download from this run holds its closing balance",
@@ -810,6 +901,17 @@ pub fn render(outcomes: &[Outcome]) -> String {
         }
     }
     let done = outcomes.iter().filter(|o| o.status == "ok").count();
+    if done != outcomes.len()
+        || outcomes
+            .iter()
+            .any(|o| !o.refused.is_empty() || history_only(o) || o.unmapped > 0)
+    {
+        s.push_str(&format!(
+            "\n{done} of {} done. Check missing and refused balances before planning transfers.\n",
+            outcomes.len()
+        ));
+        return s;
+    }
     s.push_str(&format!(
         "\n{done} of {} done. Next: `bin/cashcast import`, then `bin/cashcast transfers` uses today's checked balances.\n",
         outcomes.len()
@@ -821,43 +923,58 @@ pub fn render(outcomes: &[Outcome]) -> String {
 pub fn run(user: &UserHome, opts: &Opts, day: NaiveDate) -> Result<(String, i32), AppError> {
     let setting = settings::get("fetch.scripts")?.py_str();
     let on = enabled(&setting)?;
-    let todo: Vec<String> = match &opts.service {
-        Some(s) => {
-            if !SERVICES.contains(&s.as_str()) {
-                return Err(err(format!(
-                    "no download script for '{s}'; services with a script: {}",
-                    SERVICES.join(", ")
-                )));
-            }
-            if !on.contains(s) {
-                return Err(err(format!(
-                    "{s} is not turned on. Each bank is opt-in: `bin/cashcast config set fetch.scripts all` (or a list that includes {s})"
-                )));
-            }
-            vec![s.clone()]
-        }
-        None => on,
+    let requested = match &opts.service {
+        Some(s) if opts.headed => s.split(',').map(|id| id.trim().to_owned()).collect(),
+        Some(s) => vec![s.clone()],
+        None => on.clone(),
     };
+    let mut todo = Vec::new();
+    let mut configs = BTreeMap::new();
+    for s in requested {
+        if !SERVICES.contains(&s.as_str()) {
+            return Err(err(format!(
+                "no download script for '{s}'; services with a script: {}",
+                SERVICES.join(", ")
+            )));
+        }
+        if !on.contains(&s) {
+            return Err(err(format!(
+                "{s} is not turned on. Each bank is opt-in: `bin/cashcast config set fetch.scripts all` (or a list that includes {s})"
+            )));
+        }
+        if !configs.contains_key(&s) {
+            configs.insert(s.clone(), service_config(user, &s)?);
+            todo.push(s);
+        }
+    }
+    // One writer per user. The OS releases the directory lock even on a crash.
+    let lock = std::fs::File::open(&user.home).map_err(AppError::io)?;
+    lock.try_lock().map_err(|e| match e {
+        std::fs::TryLockError::WouldBlock => err("another download is running for this user"),
+        std::fs::TryLockError::Error(e) => AppError::io(e),
+    })?;
     let mut outcomes = Vec::new();
-    for service in &todo {
-        let cfg = service_config(user, service)?;
-        let line = run_one(user, service, opts, day, &cfg)?;
-        let o = settle(user, &line, day, &cfg)?;
-        events::log(
-            user,
-            "fetch_run",
-            &[
-                ("service", Json::Str(service.clone())),
-                ("result", Json::Str(o.status.clone())),
-                ("reason", o.reason.clone().map_or(Json::Null, Json::Str)),
-                ("files", Json::Int(o.files.len() as i64)),
-                ("verified", Json::Int(o.verified as i64)),
-                ("refused", Json::Int(o.refused.len() as i64)),
-                ("headed", Json::Bool(opts.headed)),
-                ("monthly", Json::Bool(opts.monthly)),
-            ],
-        );
-        outcomes.push(o);
+    let size = if opts.headed { todo.len().max(1) } else { 1 };
+    for group in todo.chunks(size) {
+        for line in launch(user, group, opts, day, &configs[&group[0]])? {
+            let service = &line.service;
+            let o = settle(user, &line, day, &configs[service])?;
+            events::log(
+                user,
+                "fetch_run",
+                &[
+                    ("service", Json::Str(service.clone())),
+                    ("result", Json::Str(o.status.clone())),
+                    ("reason", o.reason.clone().map_or(Json::Null, Json::Str)),
+                    ("files", Json::Int(o.files.len() as i64)),
+                    ("verified", Json::Int(o.verified as i64)),
+                    ("refused", Json::Int(o.refused.len() as i64)),
+                    ("headed", Json::Bool(opts.headed)),
+                    ("monthly", Json::Bool(opts.monthly)),
+                ],
+            );
+            outcomes.push(o);
+        }
     }
     let code = if outcomes.iter().all(|o| o.status == "ok") {
         0

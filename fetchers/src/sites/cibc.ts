@@ -45,6 +45,9 @@ export const cibc: Site = {
       await s.step(`download account ${i + 1}`, async () => {
         await account.selectOption(value);
         const software = p.getByRole("combobox", { name: /^financial management software:?$/i });
+        const from = p.getByLabel(/^from$/i).filter({ visible: true });
+        // Selecting an account can replace the form after selectOption resolves.
+        await s.see(software.or(from));
         if (await software.isVisible()) {
           const all = p.getByRole("radio", { name: /^all available$/i });
           if (!(await all.isChecked())) await s.click(p.getByText(/^all available$/i));
@@ -53,7 +56,7 @@ export const cibc: Site = {
           await s.download(`account-${i + 1}`, "qfx", () => s.click(p.getByRole("button", { name: /^download transactions$/i })));
           return;
         }
-        await p.getByLabel(/^from$/i).fill(daysBefore(s.opts.today, 90));
+        await from.fill(daysBefore(s.opts.today, 90));
         await p.getByLabel(/^to$/i).fill(s.opts.today);
         await p.getByLabel(/^format$/i).selectOption({ label: "Quicken (QFX)" });
         await s.download(`account-${i + 1}`, "qfx", () => s.click(p.getByRole("button", { name: /^download$/i })));

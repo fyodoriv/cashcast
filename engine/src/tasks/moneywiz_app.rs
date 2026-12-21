@@ -201,6 +201,10 @@ pub struct AccountFlags<'a> {
     pub archived: Option<&'a str>,
     pub net_worth: Option<&'a str>,
     pub accounts_file: Option<&'a str>,
+    /// `budgets --fix`: plan the budget ticks and deletes.
+    pub budgets: bool,
+    /// `edit --payroll`: plan the payroll rows as transfers.
+    pub payroll: bool,
 }
 
 /// `moneywiz edit`: resolve the edits, then (not a dry run) write them.
@@ -241,6 +245,12 @@ fn edit_run(
     }
     if let Some(f) = flags.accounts_file {
         args.extend(["--accounts-file", f]);
+    }
+    if flags.budgets {
+        args.push("--budgets");
+    }
+    if flags.payroll {
+        args.push("--payroll");
     }
     let (code, out) = engine(&args)?;
     say(user, &out, today)?;

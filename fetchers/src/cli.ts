@@ -1,10 +1,12 @@
 // `node fetchers/src/cli.ts run SERVICE --inbox DIR --balances FILE --profile DIR --today YYYY-MM-DD
 //   [--headed] [--monthly] [--fixtures DIR] [--shape-dir DIR] [--wait-seconds N] [--step-seconds N]`
 //
+// For attended runs use batch ID,ID --headed with a balances directory and no profile.
 // Started by `bin/cashcast fetch run`, never by an agent. Password references
 // come in the environment (CASHCAST_FETCH_USERNAME_REF, CASHCAST_FETCH_PASSWORD_REF),
-// as `op://` references only, never values. It prints one JSON line.
+// as `op://` references only, never values. It prints one JSON line per provider.
 
+import { runBatch } from "./batch.ts";
 import { type Options, runSite } from "./site.ts";
 import { SITES } from "./sites/index.ts";
 
@@ -20,8 +22,38 @@ function refOnly(v: string | undefined): string | undefined {
   return v;
 }
 
+async function attended(args: string[]) {
+  const ids = args[1]?.split(",") ?? [];
+  const inbox = arg(args, "--inbox");
+  const balances = arg(args, "--balances");
+  const today = arg(args, "--today");
+  const fixtures = arg(args, "--fixtures");
+  const waitMs = Number(arg(args, "--wait-seconds") ?? 1080) * 1000;
+  const stepMs = Number(arg(args, "--step-seconds") ?? 30) * 1000;
+  const profile = arg(args, "--profile");
+  if (!args.includes("--headed") || (args.includes("--profile") && !profile) ||
+      !ids.length || ids.some(id => !Object.hasOwn(SITES, id)) || new Set(ids).size !== ids.length ||
+      !inbox || !balances || !today || !/^\d{4}-\d{2}-\d{2}$/.test(today) ||
+      (args.includes("--fixtures") && !fixtures) ||
+      !(waitMs > 0 && waitMs <= 1_140_000) || !(stepMs > 0 && stepMs <= 120_000)) {
+    process.stderr.write("Invalid attended batch.\n");
+    process.exitCode = 2;
+    return;
+  }
+  for (const name of Object.keys(process.env)) {
+    if (name.startsWith("OP_") || /^CASHCAST_FETCH_(OP_TOKEN|USERNAME_REF|PASSWORD_REF)$/.test(name)) {
+      delete process.env[name];
+    }
+  }
+  await runBatch(ids.map(id => SITES[id]), {
+    inbox, balances, today, fixtures, waitMs, stepMs, profile, monthly: args.includes("--monthly"),
+    shapeDir: arg(args, "--shape-dir"), chrome: process.env.CASHCAST_FETCH_CHROME || undefined,
+  }, result => process.stdout.write(JSON.stringify(result) + "\n"));
+}
+
 async function main() {
   const args = process.argv.slice(2);
+  if (args[0] === "batch") return attended(args);
   if (args[0] !== "run" || !args[1]) {
     process.stderr.write("usage: cli.ts run SERVICE --inbox DIR --balances FILE --profile DIR --today DATE\n");
     process.exit(2);
@@ -60,5 +92,9 @@ async function main() {
 }
 
 main().catch(() => {
+  if (process.argv[2] === "batch") {
+    process.exitCode = 1;
+    return;
+  }
   process.stdout.write(`${JSON.stringify({ service: process.argv[3] ?? "", status: "stopped", step: "start", reason: "error", files: [], balances: 0 })}\n`);
 });

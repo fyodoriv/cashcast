@@ -60,5 +60,24 @@ us40_error_refuses_a_balance_that_does_not_match_and_needs_consent() {
   no_canary_on_disk alex
 }
 
+us40_happy_attended_batch() {
+  need_fetchers
+  person actions:site-fetch
+  ok config set fetch.scripts cibc,td
+  site td
+  site cibc
+  ok fetch run td,cibc,td --headed
+  has "td: done" "cibc: done" "2 of 2 done"
+  for svc in td cibc; do
+    event_any alex ".event == \"fetch_run\" and .service == \"$svc\" and .result == \"ok\" and .headed"
+    [ ! -e "$(home alex)/data/fetch/$svc-balances.json" ] || fail "temporary balances kept"
+  done
+  # One window with a tab per bank: one kept profile, none per bank.
+  [ ! -e "$T/browser/alex/td" ] || fail "attended batch made a profile for one bank"
+  [ ! -e "$T/browser/alex/cibc" ] || fail "attended batch made a profile for one bank"
+  no_canary_on_disk alex
+}
+
+run_test us40_happy_attended_batch
 run_test us40_happy_downloads_and_keeps_balances_that_match
 run_test us40_error_refuses_a_balance_that_does_not_match_and_needs_consent

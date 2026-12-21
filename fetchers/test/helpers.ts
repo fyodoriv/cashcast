@@ -8,6 +8,9 @@ import { dirname, join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { runSite, type Options, type Result, type Site } from "../src/site.ts";
 
+// No test reaches a real local model; a test that needs one sets its own fake server.
+process.env.CASHCAST_POPUP_MODEL ??= "off";
+
 export const TODAY = "2026-12-06";
 
 /** Strings that must never leave the inbox and balance files. */
@@ -170,3 +173,5 @@ export function zip(entries: Record<string, string | Buffer>, deflate = true): B
 }
 
 export const XLSX = zip({ "[Content_Types].xml": "<Types/>", "xl/workbook.xml": "<workbook/>" });
+
+export const reveal = (id: string) => `document.getElementById('${id}').hidden=false`;

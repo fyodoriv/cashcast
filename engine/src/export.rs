@@ -238,6 +238,8 @@ pub struct Export {
     /// Payee key to a short description sample. Private: written only to
     /// the owner's review file, never printed.
     pub payee_labels: HashMap<u64, String>,
+    /// Per export, only for the owner category list. Conflicting names stay unknown.
+    pub(crate) review_merchants: HashMap<(NaiveDate, i64, u64), Option<String>>,
 }
 
 impl Export {
@@ -263,6 +265,7 @@ impl Export {
             bad_lines: Vec::new(),
             split_candidates: 0,
             payee_labels: HashMap::new(),
+            review_merchants: HashMap::new(),
         }
     }
 }
@@ -1237,6 +1240,24 @@ fn load_csv(body: &Body, name: &str, stem: &str, opts: &LoadOptions) -> Result<E
         let named = text::derive(&r.key_text, cents).payee_key;
         if named != 0 {
             derived.payee_key = named;
+        }
+        if export.format == "wealthsimple-activities-csv"
+            && cols
+                .key_columns
+                .first()
+                .and_then(|&i| export.columns.get(i))
+                .is_some_and(|name| header_key(name) == "merchant")
+            && !r.key_text.trim().is_empty()
+        {
+            export
+                .review_merchants
+                .entry((date, cents, derived.payee_key))
+                .and_modify(|name| {
+                    if name.as_deref() != Some(&r.key_text) {
+                        *name = None;
+                    }
+                })
+                .or_insert_with(|| Some(r.key_text.clone()));
         }
         if derived.payee_key != 0 {
             export

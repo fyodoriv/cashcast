@@ -138,7 +138,7 @@ pub const SUMMARY: [(&str, &str); 50] = [
     ),
     (
         "moneywiz",
-        "compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category; budgets proposes monthly rollover budgets below the last 12 months",
+        "compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category; budgets proposes monthly rollover budgets below the last 12 months; history totals earned and spent per year or month since a start day, in one currency",
     ),
     ("notion", "import a Notion Markdown & CSV export, offline"),
     ("web", "run the web app in this terminal"),
@@ -335,6 +335,9 @@ fn command_args(name: &str) -> Vec<Arg> {
         "weekly" => vec![
             Arg::switch("--after-fetch")
                 .help("continue after checking sites individually; skip only the browser downloads"),
+            Arg::switch("--status")
+                .help("print the status of the latest weekly sync (one line, then one row per check) and run nothing else"),
+            Arg::switch("--json").help("with --status: the same status as JSON"),
             Arg::switch("--dry-run")
                 .help("show what MoneyWiz and the task list would change; change neither"),
             Arg::switch("--sync").help(
@@ -461,6 +464,9 @@ fn command_args(name: &str) -> Vec<Arg> {
             Arg::option("--set").help(
                 "record: balances read in the browser, NAME=AMOUNT,NAME=AMOUNT (for example TFSA=1000,RRSP=500)",
             ),
+            Arg::option("--unset").help(
+                "record: remove these recorded names for the service (NAME,NAME); prints only removed or not found, never a value",
+            ),
             Arg::option("--currency")
                 .default(s("CAD"))
                 .help("record: the currency of the amounts"),
@@ -469,7 +475,7 @@ fn command_args(name: &str) -> Vec<Arg> {
             Arg::positional("action").choices(&["plan", "collect", "run", "shape"]),
             Arg::positional("service")
                 .maybe()
-                .help("run: one service (default: every service fetch.scripts turns on); shape: the service"),
+                .help("run: one service or a comma-separated list with --headed (default: all enabled); shape: the service"),
             Arg::switch("--all")
                 .help("plan: every service with an export, not only those in the inbox"),
             Arg::option("--minutes")
@@ -504,6 +510,7 @@ fn command_args(name: &str) -> Vec<Arg> {
                 "categories",
                 "income",
                 "budgets",
+                "history",
             ]),
             Arg::switch("--dry-run").help("show what would change, change nothing"),
             Arg::positional("step")
@@ -534,7 +541,13 @@ fn command_args(name: &str) -> Vec<Arg> {
             Arg::option("--from").help("resync: first day to check again, YYYY-MM-DD"),
             Arg::option("--to").help("resync: last day to check again, YYYY-MM-DD"),
             Arg::switch("--check").help(
-                "categorize: hide every 5th row you categorized and report how often learning agrees",
+                "categorize: hide every 5th row you categorized and report how often learning agrees; budgets: check each MoneyWiz budget against the rows; history: list the anomalies in the report (counts only)",
+            ),
+            Arg::switch("--payroll").help(
+                "edit: turn the \"(member)\" payroll rows of the accounts in [moneywiz.payroll_clearing] into transfers from their clearing account (--fixes does this too; --dry-run previews)",
+            ),
+            Arg::switch("--fix").help(
+                "budgets: tick the parent and subcategories a budget misses and delete the budgets named in [moneywiz.budgets] delete (a backup first; --dry-run previews)",
             ),
             Arg::switch("--list").help(
                 "categorize: also list the rows with no category found (private: day, account, amount, payee)",
@@ -550,6 +563,15 @@ fn command_args(name: &str) -> Vec<Arg> {
             ),
             Arg::option("--cut").help(
                 "budgets: how much less to spend than the last 12 months, in percent (default 15)",
+            ),
+            Arg::option("--since").help(
+                "history: first day, YYYY-MM-DD (default: [moneywiz] since, else the earliest MoneyWiz row)",
+            ),
+            Arg::option("--by").choices(&["year", "month"]).help(
+                "history: group earned and spent by year (default) or month",
+            ),
+            Arg::option("--large").help(
+                "history: also list the single rows of this amount or more that count, for example 5000 (owner-only)",
             ),
         ],
         "notion" => vec![

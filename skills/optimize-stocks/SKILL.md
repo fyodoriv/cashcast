@@ -9,6 +9,11 @@ description: Works out where the person's new money goes so their portfolio move
 sell) list per account. It is arithmetic on their targets, not advice and not
 a stock pick. The person places every trade.
 
+For portfolio design or a choice between funding sources, first use
+`skills/money-strategy/references/investment-plan.md`. Only optimize confirmed targets with
+settled, uncommitted funds. Reconcile existing orders and avoid adding the
+optimizer's purchases to the same purchases in a proposed switch.
+
 ## Inputs
 
 Ask one question at a time, with a privacy line ("this stays in your
@@ -23,7 +28,7 @@ profile.toml on this computer"):
 4. Whether sales are allowed (`allow_sell`, default no; sales in a
    non-registered account may realize a capital gain), and a minimum trade.
 
-Write them to the person's `profile.toml` (you may edit it):
+Confirm the exact settings before editing the existing `profile.toml` table.
 
 ```toml
 [optimize]

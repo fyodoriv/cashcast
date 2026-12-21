@@ -1,0 +1,39 @@
+import { accounts, field, html, PDF, promoDialog, qfx, reveal, type Files } from "../../helpers.ts";
+
+export function td(summary = false): Files {
+  const h = "easyweb.td.com";
+  const group = (title: string, label: string, amount: string) =>
+    `<tduf-balance-summary role="table">
+      <div role="row"><div role="cell">${title}</div><div role="cell">$9.99</div></div>
+      <tduf-balance-summary-account-row-content><div role="row">
+        <div role="cell"><a href="#">CANARY-ACCOUNT</a><span>${label}</span></div>
+        <div role="cell">${amount}</div><div role="cell"></div>
+      </div></tduf-balance-summary-account-row-content>
+    </tduf-balance-summary>`;
+  const overview = summary
+    ? `<style>@media (max-width: 1300px) { body > button { display: none } }</style>
+       <h1>My Accounts</h1>${group("Banking", "0000 0008901", "$2,000.00")}
+       ${group("Credit cards", "0000 00** **** 4321", "-$75.10")}`
+    : `<h1>Accounts overview</h1>${promoDialog("Did you know?")}
+      ${accounts("Banking", [["TD Every Day Chequing 1234-5678901", "$2,000.00"]])}
+      ${accounts("Credit cards", [["TD Cash Back Visa 4520 xxxx xxxx 4321", "$75.10"]])}`;
+  return {
+    [`${h}/index.html`]: html(
+      `${overview}
+      <a href="/st?accountKey=K1">View statements</a><a href="/st?accountKey=K2">View statements</a>
+      <button type="button" onclick="${reveal("dl")}">Download</button>
+      <div role="dialog" aria-label="Download transactions" id="dl" hidden>
+        ${field("Quicken (QFX)", `<input type="checkbox">`, "q")}
+        <button type="button" onclick="if (document.getElementById('q').checked) location.href='/all.qfx'">Download</button>
+      </div>`,
+    ),
+    [`${h}/all.qfx`]: qfx("8901"),
+    [`${h}/waw/api/edelivery/estmt/documentlist.json`]: JSON.stringify({
+      documents: [
+        { documentId: "old", date: "2026-10-31" },
+        { documentId: "new", date: "2026-11-30" },
+      ],
+    }),
+    [`${h}/waw/api/edelivery/estmt/documentdetail.json`]: JSON.stringify({ content: PDF.toString("base64") }),
+  };
+}

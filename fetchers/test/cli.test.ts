@@ -69,7 +69,7 @@ function noCanary(where: string, text: string) {
   for (const c of CANARIES) assert.ok(!text.includes(c), `${c} in ${where}`);
 }
 
-const SERVICES = ["cibc", "td", "scotiabank", "wealthsimple", "sunlife", "etrade", "casa", "paypal"] as const;
+const SERVICES = Object.keys(fx) as (keyof typeof fx)[];
 
 test("leak test: no canary outside the inbox and balance files", { concurrency: 4 }, async (t) => {
   for (const svc of SERVICES) {

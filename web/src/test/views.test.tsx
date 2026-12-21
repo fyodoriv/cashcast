@@ -8,6 +8,7 @@ import { Markdown } from "../markdown";
 import type { Plan, UserSummary } from "../types";
 import type { Action } from "../types";
 import type { ActionResult, BankSync as BankSyncData, Groceries as GroceriesData, MoneyWizCategories } from "../types";
+import type { CheckState, StrategyReport, SyncCheck, Weekly as WeeklyData } from "../types";
 import { Actions, type ActionsApi } from "../views/Actions";
 import { BankSync, type BankSyncApi, accountState } from "../views/BankSync";
 import { Categories, type CategoriesApi, buildOps } from "../views/Categories";
@@ -15,6 +16,8 @@ import { CitizenshipTest, examQuestions, makeItem, passed, topicQuestions } from
 import { type DocsApi, Documents } from "../views/Documents";
 import { Groceries, type GroceriesApi, belowPriciest, parseItems } from "../views/Groceries";
 import { applyWhatIf } from "../views/PlanAhead";
+import { Strategy } from "../views/Strategy";
+import { Weekly } from "../views/Weekly";
 
 // jsdom has no ResizeObserver; Recharts' ResponsiveContainer needs one.
 globalThis.ResizeObserver ??= class {
@@ -49,6 +52,9 @@ const EXPECT: Record<string, RegExp> = {
   privacy: /agent:aggregates/,
   documents: /Documents/,
   categories: /Categories/,
+  fixcategories: /Fix categories/,
+  weekly: /Weekly report/,
+  strategy: /Strategy report/,
   banksync: /Bank sync/,
   groceries: /Groceries/,
   citizenship: /Citizenship test[\s\S]*112 questions[\s\S]*Mock test/,
@@ -56,8 +62,8 @@ const EXPECT: Record<string, RegExp> = {
 };
 
 describe("every view renders the synthetic plan", () => {
-  it("has 22 views, each with an expectation", () => {
-    expect(VIEWS).toHaveLength(22);
+  it("has 25 views, each with an expectation", () => {
+    expect(VIEWS).toHaveLength(25);
     expect(Object.keys(EXPECT).sort()).toEqual(VIEWS.map((v) => v.id).sort());
   });
 
@@ -791,5 +797,286 @@ describe("citizenship test practice", () => {
       Storage.prototype.setItem = set;
       localStorage.clear();
     }
+  });
+});
+
+function check(id: string, state: CheckState, extra: Partial<SyncCheck> = {}): SyncCheck {
+  return {
+    id,
+    group: "Downloads",
+    label: `Check ${id}`,
+    state,
+    value: "1",
+    target: "0",
+    measuredOn: null,
+    why: "",
+    next: { text: `Fix ${id}`, who: "you" },
+    link: null,
+    baseline: null,
+    ...extra,
+  };
+}
+
+function weeklyData(checks: SyncCheck[], over: Partial<WeeklyData> = {}): WeeklyData {
+  const passed = checks.filter((c) => c.state === "pass").length;
+  const finished = checks.length > 0 && passed === checks.length;
+  return {
+    user: { name: "alex", display: "Alex", province: "ON" },
+    today: "2026-01-04",
+    week: "2026-01-04",
+    weeks: ["2026-01-04"],
+    live: true,
+    numbersAsOf: "2026-01-04",
+    status: {
+      overall: {
+        finished,
+        passed,
+        total: checks.length,
+        line: finished
+          ? "Weekly sync: finished"
+          : `Weekly sync: not finished, ${passed} of ${checks.length} checks pass`,
+        style: finished ? "finished" : "warning",
+      },
+      baselineOn: null,
+      checks,
+    },
+    notes: { today: [], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
+    actions: { asOf: "2026-01-04", stale: false, rows: [] },
+    holds: [],
+    calendar: [],
+    forecast: { rows: [], low: null, floor: null, accuracy: null },
+    netTotal: null,
+    cards: null,
+    tasks: [],
+    moneywiz: {},
+    transfers: { rows: [] },
+    pastBaseline: null,
+    budgets: { text: "" },
+    fiveDay: { allVerified: true, rows: [] },
+    ...over,
+  } as WeeklyData;
+}
+
+describe("weekly report view", () => {
+  it("leads with the status block and says not finished while a check is open", async () => {
+    const data = weeklyData([check("a", "pass"), check("b", "open")], {
+      notes: { today: ["Pay the card"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
+    });
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    const line = await screen.findByRole("status");
+    expect(line.textContent).toBe("Weekly sync: not finished, 1 of 2 checks pass");
+    expect(line.className).toContain("sync-warning");
+    expect(line.className).not.toContain("sync-finished");
+    const heads = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(heads[0]).toBe("Weekly sync status");
+    expect(heads[1]).toBe("Today");
+  });
+
+  it("says finished only when every check passes", async () => {
+    const data = weeklyData([check("a", "pass"), check("b", "pass")]);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    const line = await screen.findByRole("status");
+    expect(line.textContent).toBe("Weekly sync: finished");
+    expect(line.className).toContain("sync-finished");
+  });
+
+  it("never shows an unknown check as pass", async () => {
+    const data = weeklyData([check("a", "unknown")]);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    await screen.findByRole("status");
+    const row = screen.getByText("Check a").closest("tr") as HTMLElement;
+    expect(within(row).getByText(/Unknown/)).toBeTruthy();
+    expect(within(row).queryByText(/^\W*Pass$/)).toBeNull();
+  });
+
+  it("names each item of a check with its count and its next step", async () => {
+    const data = weeklyData([
+      check("a", "open", {
+        items: [
+          { name: "CANARY first item", count: 6000, next: { text: "Decide CANARY first item.", who: "agent" } },
+          { name: "CANARY second item", count: 3, next: { text: "Decide CANARY second item.", who: "you" } },
+        ],
+      }),
+    ]);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    await screen.findByRole("status");
+    const row = screen.getByText("Check a").closest("tr") as HTMLElement;
+    const items = within(row).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0].textContent).toContain("CANARY first item");
+    expect(items[0].textContent).toContain("6000");
+    expect(items[1].textContent).toContain("(you)");
+  });
+
+  it("shows the week start column only when a baseline exists", async () => {
+    const data = weeklyData([check("a", "open", { baseline: "7" })]);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    await screen.findByRole("status");
+    expect(screen.getByText("At week start")).toBeTruthy();
+    expect(screen.getByText("7")).toBeTruthy();
+  });
+
+  it("shows the week picker only with more than one week", async () => {
+    const one = weeklyData([check("a", "pass")]);
+    const { unmount } = render(<Weekly user="alex" api={{ load: async () => one }} />);
+    await screen.findByRole("status");
+    expect(screen.queryByLabelText("week")).toBeNull();
+    unmount();
+    const many = weeklyData([check("a", "pass")], { weeks: ["2026-01-04", "2025-12-28"] });
+    render(<Weekly user="alex" api={{ load: async () => many }} />);
+    expect(await screen.findByLabelText("week")).toBeTruthy();
+  });
+
+  it("flags stale actions and keeps holds visible", async () => {
+    const data = weeklyData([check("a", "pass")], {
+      actions: {
+        asOf: "2025-12-28",
+        stale: true,
+        rows: [{ when: "Today", action: "Move money", why: "Why", planB: "Plan B" }],
+      },
+      holds: [{ title: "Held item", text: "Wait for the quote" }],
+    });
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    await screen.findByRole("status");
+    expect(screen.getByText("Held item.")).toBeTruthy();
+    expect(screen.getByText("Move money")).toBeTruthy();
+  });
+
+  it("prints, and Refresh asks for a fresh read and shows a busy state", async () => {
+    const asked: (boolean | undefined)[] = [];
+    const data = weeklyData([check("a", "pass")]);
+    const api = {
+      load: (_u: string, _w?: string, refresh?: boolean) => {
+        asked.push(refresh);
+        return new Promise<WeeklyData>((r) => setTimeout(() => r(data), 20));
+      },
+    };
+    render(<Weekly user="alex" api={api} />);
+    await screen.findByRole("status");
+    expect(screen.getByRole("button", { name: /Print or save as PDF/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    const busy = await screen.findByRole("button", { name: /Refreshing/ });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    await waitFor(() => expect(asked.length).toBe(2));
+    expect(asked[0]).toBeFalsy();
+    expect(asked[1]).toBe(true);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Refresh$/ })).toBeTruthy());
+  });
+
+  it("shows the transfer plan as a table with its own header in Today", async () => {
+    const data = weeklyData([check("a", "pass")], {
+      transfers: {
+        rows: [
+          { kind: "move", from: "hub-acct", to: "side-acct", amount: "$400", by: "2026-01-04", why: "holds $500" },
+          { kind: "payment", from: "side-acct", to: "side-card", amount: "$200.00", by: "2026-01-05", why: "pay it" },
+        ],
+      },
+    } as unknown as Partial<WeeklyData>);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    await screen.findByRole("status");
+    const today = document.getElementById("report-today") as HTMLElement;
+    expect(within(today).getByRole("heading", { name: "Transfer plan" })).toBeTruthy();
+    const table = within(today).getByRole("table", { name: /Transfer plan/ });
+    for (const h of ["From", "To", "Amount", "By", "Why"]) {
+      expect(within(table).getByRole("columnheader", { name: h })).toBeTruthy();
+    }
+    expect(within(table).getByText("hub-acct")).toBeTruthy();
+    expect(within(table).getByText("$400")).toBeTruthy();
+  });
+
+  it("shows each MoneyWiz account against the bank, and the category count as a link", async () => {
+    const data = weeklyData(
+      [check("category-decisions", "open", { value: "12", link: "/#/fixcategories" }), check("b", "pass")],
+      {
+        moneywiz: {
+          accounts: 1,
+          toAdd: 0,
+          coverage: 100,
+          rows: [
+            {
+              account: "Test Chequing",
+              moneywiz: "1,200.50",
+              bank: "1,000.00",
+              difference: "200.50",
+              off: true,
+              lastDay: "2026-01-02",
+              note: "",
+            },
+          ],
+        },
+      } as unknown as Partial<WeeklyData>,
+    );
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    await screen.findByRole("status");
+    const block = document.getElementById("report-moneywiz") as HTMLElement;
+    const table = within(block).getByRole("table", { name: /MoneyWiz accounts/ });
+    for (const h of ["Account", "MoneyWiz", "Bank", "Difference", "Last export day"]) {
+      expect(within(table).getByRole("columnheader", { name: h })).toBeTruthy();
+    }
+    expect(within(table).getByText("200.50")).toBeTruthy();
+    const link = within(block).getByRole("link", { name: /12 items need a decision/ });
+    expect(link.getAttribute("href")).toBe("/#/fixcategories");
+  });
+
+  it("says one item needs a decision, and says so when the count is unknown", async () => {
+    const one = weeklyData([check("category-decisions", "open", { value: "1", link: "/#/fixcategories" })]);
+    const { unmount } = render(<Weekly user="alex" api={{ load: async () => one }} />);
+    expect(await screen.findByRole("link", { name: /1 item needs a decision/ })).toBeTruthy();
+    unmount();
+    const none = weeklyData([check("category-decisions", "unknown", { value: "not read" })]);
+    render(<Weekly user="alex" api={{ load: async () => none }} />);
+    await screen.findByRole("status");
+    expect(screen.queryByRole("link", { name: /need a decision/ })).toBeNull();
+    expect(screen.getByText(/category count was not read/i)).toBeTruthy();
+  });
+
+  it("a past week shows its stored numbers, no live numbers, and says so", async () => {
+    const data = weeklyData([], {
+      live: false,
+      week: "2025-12-28",
+      weeks: ["2026-01-04", "2025-12-28"],
+      status: null,
+      pastBaseline: {
+        takenOn: "2025-12-28",
+        rows: [{ id: "budgets", label: "Budgets that count every row", value: "6 of 6 (pass)" }],
+      },
+      notes: { today: ["Older note"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
+    } as unknown as Partial<WeeklyData>);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    expect(await screen.findByText(/Live numbers are not kept for past weeks/)).toBeTruthy();
+    expect(screen.getByText("Budgets that count every row")).toBeTruthy();
+    expect(screen.getByText("6 of 6 (pass)")).toBeTruthy();
+    expect(screen.getByText("Older note")).toBeTruthy();
+    expect(screen.queryByText(/Weekly sync: /)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Forecast" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Cards" })).toBeNull();
+  });
+
+  it("a past week with no stored numbers says that plainly", async () => {
+    const data = weeklyData([], {
+      live: false,
+      status: null,
+      pastBaseline: null,
+    } as unknown as Partial<WeeklyData>);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    expect(await screen.findByText(/No numbers were stored for this week/)).toBeTruthy();
+  });
+});
+
+describe("strategy report view", () => {
+  it("renders the sections and the saved plan", async () => {
+    const data = {
+      user: { name: "alex", display: "Alex", province: "ON" },
+      today: "2026-01-04",
+      sections: [{ id: "reserve", title: "Reserve", markdown: "Keep the reserve CANARYFREE" }],
+      saved: null,
+      actions: { asOf: "", stale: false, rows: [] },
+      holds: [],
+      calendar: [],
+      fiveDay: { allVerified: true, rows: [] },
+    } as unknown as StrategyReport;
+    render(<Strategy user="alex" api={{ load: async () => data }} />);
+    expect(await screen.findByText(/Strategy report/)).toBeTruthy();
+    expect(await screen.findByText(/Keep the reserve/)).toBeTruthy();
   });
 });

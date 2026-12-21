@@ -879,14 +879,35 @@ fn render_open_rows(c: &Coverage, goal: &[&AccountCoverage], day: NaiveDate) -> 
     out
 }
 
+/// The totals of the "Coverage since DAY" line: (day, MoneyWiz rows matched,
+/// MoneyWiz rows, bank rows not in MoneyWiz), for the accounts in the goal.
+fn since_totals(c: &Coverage, day: NaiveDate) -> (NaiveDate, usize, usize, usize) {
+    let goal = c.accounts.iter().filter(|a| a.left_out.is_none());
+    let (mut rows, mut covered, mut to_add) = (0, 0, 0);
+    for a in goal {
+        rows += a.rows_since;
+        covered += a.covered_since;
+        to_add += a.to_add_since;
+    }
+    (day, covered, rows, to_add)
+}
+
+/// The same totals when `[moneywiz] since` is set; the weekly status reads them.
+pub fn since_summary(c: &Coverage) -> Option<(NaiveDate, usize, usize, usize)> {
+    c.since.map(|day| since_totals(c, day))
+}
+
+/// A share as the coverage report writes it ("99.9 %", "-" for no rows).
+pub fn share_text(part: usize, whole: usize) -> String {
+    share(part, whole)
+}
+
 /// The goal from `[moneywiz] since` on: every MoneyWiz row matched and no
 /// bank row missing. One "History gaps since" line names what is left (the
 /// weekly run lists it under "Not up to date").
 fn render_since(c: &Coverage, day: NaiveDate) -> String {
     let goal: Vec<&AccountCoverage> = c.accounts.iter().filter(|a| a.left_out.is_none()).collect();
-    let rows: usize = goal.iter().map(|a| a.rows_since).sum();
-    let covered: usize = goal.iter().map(|a| a.covered_since).sum();
-    let to_add: usize = goal.iter().map(|a| a.to_add_since).sum();
+    let (_, covered, rows, to_add) = since_totals(c, day);
     let mut out = format!(
         "Coverage since {day}: {covered} of {rows} MoneyWiz rows ({}), {to_add} bank rows not in MoneyWiz. Goal: 100 % and 0.\n",
         share(covered, rows)
