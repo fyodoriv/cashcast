@@ -61,6 +61,15 @@ export interface RealChrome {
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
+/** The debugging port of a Chrome that already runs in the profile (the
+ * window a hand-over or an earlier batch left open); 0 when there is none. */
+export async function runningPort(profile: string): Promise<number> {
+  const n = Number((await readFile(join(profile, "DevToolsActivePort"), "utf8").catch(() => "")).split("\n")[0]);
+  if (Number.isInteger(n) && n > 0 &&
+      await fetch(`http://127.0.0.1:${n}/json/version`).then(r => r.ok, () => false)) return n;
+  return 0;
+}
+
 /** Starts Chrome and reads its debugging port from the profile. */
 export async function launchRealChrome(opts: {
   profile: string;
@@ -72,11 +81,8 @@ export async function launchRealChrome(opts: {
 }): Promise<RealChrome> {
   const portFile = join(opts.profile, "DevToolsActivePort");
   // One window rule: a Chrome already running in this profile is reused.
-  const running = Number((await readFile(portFile, "utf8").catch(() => "")).split("\n")[0]);
-  if (Number.isInteger(running) && running > 0 &&
-      await fetch(`http://127.0.0.1:${running}/json/version`).then(r => r.ok, () => false)) {
-    return { port: running, reused: true, close: async () => {} };
-  }
+  const running = await runningPort(opts.profile);
+  if (running) return { port: running, reused: true, close: async () => {} };
   await rm(portFile, { force: true });
   const child: ChildProcess = spawn(opts.executable ?? CHROME_APP, chromeArgv(opts), {
     stdio: "ignore",
@@ -178,7 +184,7 @@ export async function attachToTab(
 }
 
 /** Tab ids and URLs from Chrome's HTTP endpoint. Never attaches. */
-async function tabList(port: number): Promise<{ id: string; url: string }[]> {
+export async function tabList(port: number): Promise<{ id: string; url: string }[]> {
   const res = await fetch(`http://127.0.0.1:${port}/json/list`);
   const tabs = (await res.json()) as { id?: string; type?: string; url?: string }[];
   return tabs.filter(t => t.type === "page" && t.id && typeof t.url === "string")
@@ -410,4 +416,14 @@ export async function handOver(signIn: SignInChrome, opts: {
       if (!exited) child.kill("SIGKILL");
     },
   };
+}
+
+/** Opens the URLs as tabs of the profile's window, with no debugging port. A
+ * Chrome already running in the profile takes the tabs (the new process hands
+ * them over and exits), so no second window starts. Nothing attaches. */
+export async function openInWindow(opts: { profile: string; urls: string[]; executable?: string }): Promise<void> {
+  const child: ChildProcess = spawn(opts.executable ?? CHROME_APP,
+    chromeArgv({ profile: opts.profile, urls: opts.urls, port: false }), { stdio: "ignore", detached: true });
+  child.once("error", () => {});
+  child.unref();
 }

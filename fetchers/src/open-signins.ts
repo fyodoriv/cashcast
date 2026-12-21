@@ -3,12 +3,13 @@
 import { pathToFileURL } from "node:url";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { launchRealChrome, openTab, passwordManagerInstalled } from "./real-chrome.ts";
+import { openInWindow, passwordManagerInstalled } from "./real-chrome.ts";
 import { SITES } from "./sites/index.ts";
 
 /** Hand-off without a script: the sign-in pages open as tabs of the one kept
- * window (it holds the password manager). A window already running in the
- * profile is reused; none is started twice. Nothing attaches. */
+ * window (it holds the password manager). Chrome starts with no debugging
+ * port, and a window already running in the profile takes the tabs: none is
+ * started twice. Nothing attaches. */
 export async function openInKeptWindow(ids: string[], profile: string, executable?: string): Promise<boolean> {
   const urls = new Set<string>();
   for (const id of ids) {
@@ -16,8 +17,7 @@ export async function openInKeptWindow(ids: string[], profile: string, executabl
     urls.add(SITES[id].start);
   }
   if (!urls.size) return true;
-  const chrome = await launchRealChrome({ profile, urls: [], executable, detach: true });
-  for (const url of urls) await openTab(chrome.port, url);
+  await openInWindow({ profile, urls: [...urls], executable });
   return passwordManagerInstalled(profile);
 }
 
