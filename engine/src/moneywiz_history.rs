@@ -1006,6 +1006,16 @@ const OUTLIER_MONTH_MIN_CENTS: i64 = 50_000;
 /// A single row is an outlier when it is more than half of its category-year,
 /// at least this big, in a category-year of at least three rows.
 const OUTLIER_ROW_MIN_CENTS: i64 = 100_000;
+/// A row flagged for the owner: group, item index, suggested category, the
+/// reason for it and the row it was matched with.
+type Flagged = (
+    &'static str,
+    usize,
+    Option<String>,
+    Option<String>,
+    Option<FixMatch>,
+);
+
 /// Most rows the owner list returns.
 const FIX_ROWS_CAP: usize = 2000;
 /// A refund is looked for in purchases up to this many days earlier.
@@ -1054,6 +1064,17 @@ pub struct CheckGroup {
 /// One row the owner has to decide on. Private: served only by the local
 /// web app to the owner's browser (the owner token), never printed by a CLI
 /// command an agent runs.
+/// The row a flagged row was matched with: the other side of a pair that
+/// looks like one move, or the purchase a refund undoes. Private, like the row.
+#[derive(Clone, Debug)]
+pub struct FixMatch {
+    pub day: NaiveDate,
+    pub account: String,
+    pub text: String,
+    pub cents: i64,
+    pub currency: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct FixRow {
     pub pk: i64,
@@ -1070,6 +1091,7 @@ pub struct FixRow {
     pub suggested: Option<String>,
     pub why: Option<String>,
     pub group: &'static str,
+    pub matched: Option<FixMatch>,
 }
 
 #[derive(Clone, Debug)]
@@ -1227,7 +1249,18 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
     }
 
     // Flagged rows, in priority order (a row is listed once).
-    let mut flagged: Vec<(&'static str, usize, Option<String>, Option<String>)> = Vec::new();
+    let mut flagged: Vec<Flagged> = Vec::new();
+    let matched_of = |t: &MwTxn| FixMatch {
+        day: t.date,
+        account: store
+            .account(t.account)
+            .map_or(String::new(), |a| a.name.clone()),
+        text: t.text.clone(),
+        cents: t.cents,
+        currency: store
+            .account(t.account)
+            .map_or(String::new(), |a| a.currency.clone()),
+    };
     let mut wrong = Tally::default();
     let mut refunds = Tally::default();
     let mut uncat = Tally::default();
@@ -1252,7 +1285,7 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         };
         if kind_wrong {
             wrong.add(t.date);
-            flagged.push(("wrong-kind", i, None, None));
+            flagged.push(("wrong-kind", i, None, None, None));
             continue;
         }
         let counted = matches!(it.class, Class::Earned(..) | Class::Spent(..));
@@ -1285,7 +1318,21 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
                 ),
                 _ => (None, None),
             };
-            flagged.push(("refund-in-income", i, sug, why));
+            // The latest matching purchase in that one category.
+            let bought = match cats.iter().collect::<Vec<_>>()[..] {
+                [one] => purchases
+                    .iter()
+                    .filter(|(p, w)| {
+                        &&p.category == one
+                            && (0..=REFUND_WINDOW_DAYS).contains(&(t.date - p.date).num_days())
+                            && -p.cents >= t.cents
+                            && w.iter().any(|x| words.contains(x))
+                    })
+                    .max_by_key(|(p, _)| (p.date, p.pk))
+                    .map(|(p, _)| matched_of(p)),
+                _ => None,
+            };
+            flagged.push(("refund-in-income", i, sug, why, bought));
             continue;
         }
         if counted && t.category.is_empty() {
@@ -1302,7 +1349,7 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
                         )),
                     )
                 });
-            flagged.push(("uncategorized", i, sug, why));
+            flagged.push(("uncategorized", i, sug, why, None));
         }
     }
     for (a, b, _) in &candidates {
@@ -1310,9 +1357,15 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         if decided_row(ctx, &items[*a].t.gid) || decided_row(ctx, &items[*b].t.gid) {
             continue;
         }
-        for i in [*a, *b] {
+        for (i, other) in [(*a, *b), (*b, *a)] {
             cand.add(items[i].t.date);
-            flagged.push(("own-move-candidate", i, None, None));
+            flagged.push((
+                "own-move-candidate",
+                i,
+                None,
+                None,
+                Some(matched_of(items[other].t)),
+            ));
         }
     }
 
@@ -1360,7 +1413,7 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             && row_cents * 2 > *total
         {
             out_row.add(d);
-            flagged.push(("outlier-row", i, None, None));
+            flagged.push(("outlier-row", i, None, None, None));
         }
         if let (Some(med), Some(month)) = (
             medians.get(top.as_str()),
@@ -1370,7 +1423,7 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             && row_cents * 5 >= *month
         {
             out_month.add(d);
-            flagged.push(("outlier-month", i, None, None));
+            flagged.push(("outlier-month", i, None, None, None));
         }
     }
 
@@ -1437,7 +1490,7 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
     // One entry per row, the first group wins, newest first.
     let mut seen_pk: HashSet<i64> = HashSet::new();
     let mut rows: Vec<FixRow> = Vec::new();
-    for (group, i, suggested, why) in &flagged {
+    for (group, i, suggested, why, matched) in &flagged {
         let t = items[*i].t;
         if !seen_pk.insert(t.pk) {
             continue;
@@ -1459,6 +1512,7 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             suggested: suggested.clone(),
             why: why.clone(),
             group,
+            matched: matched.clone(),
         });
     }
     let rows_total = rows.len();
@@ -1675,6 +1729,13 @@ pub fn check_json(r: &CheckResult, with_rows: bool) -> serde_json::Value {
                     "suggested": x.suggested,
                     "why": x.why,
                     "group": x.group,
+                    "matched": x.matched.as_ref().map(|m| serde_json::json!({
+                        "day": m.day.to_string(),
+                        "account": m.account,
+                        "text": m.text,
+                        "cents": m.cents,
+                        "currency": m.currency,
+                    })),
                 })
             })
             .collect();

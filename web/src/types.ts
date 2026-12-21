@@ -417,6 +417,17 @@ export interface FixGroup {
   count: number;
   status: "needs-decision" | "explained";
   note: string;
+  /** Rows per year in the group: {"2024": 3}. */
+  years?: Record<string, number>;
+}
+
+/** The row a flagged row was matched with: the other side of a pair, or the purchase a refund undoes. */
+export interface FixMatch {
+  day: string;
+  account: string;
+  text: string;
+  cents: number;
+  currency: string;
 }
 
 export interface FixRow {
@@ -434,6 +445,7 @@ export interface FixRow {
   suggested: string | null;
   why: string | null;
   group: string;
+  matched?: FixMatch | null;
 }
 
 export interface FixRows {

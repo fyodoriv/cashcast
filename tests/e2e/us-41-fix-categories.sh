@@ -44,6 +44,11 @@ us41_happy_picks_become_an_edits_file_and_a_remembered_decision() {
   web_get "/api/fix-categories?user=alex" "$TOKEN"
   eq "$STATUS" 200
   jq -e 'has("error") or has("rows")' <<< "$BODY" > /dev/null || fail "neither rows nor a reason"
+  # A second read answers the same, and a failed read is not kept as a success.
+  local first="$BODY"
+  web_get "/api/fix-categories?user=alex" "$TOKEN"
+  eq "$STATUS" 200
+  eq "$BODY" "$first"
   stop_pid "$WEB_PID"
 }
 

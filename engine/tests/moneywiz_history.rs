@@ -762,3 +762,60 @@ fn account_names_reach_only_the_rows_json() {
     assert_eq!(list[0]["needs_decision"], true);
     assert!(!render_check(&r, &o).contains("CANARY"));
 }
+
+#[test]
+fn a_pair_row_names_the_row_it_was_matched_with() {
+    let rows = vec![
+        txn(1, 1, "2025-04-01", -30_000, &["Fun"], 1),
+        txn(2, 2, "2025-04-02", 30_000, &["Misc"], 2),
+    ];
+    let o = opts("2025-01-01", By::Year);
+    let r = check(&store(rows), &ctx(), &o);
+    let out = r.rows.iter().find(|x| x.pk == 1).expect("the out side");
+    let m = out.matched.as_ref().expect("the other side");
+    assert_eq!(m.day.to_string(), "2025-04-02");
+    assert_eq!(m.account, "CANARYSAVINGS");
+    assert_eq!(m.text, "CANARYPAYEE2");
+    assert_eq!(m.cents, 30_000);
+    assert_eq!(m.currency, "CAD");
+    let back = r.rows.iter().find(|x| x.pk == 2).expect("the in side");
+    assert_eq!(
+        back.matched.as_ref().expect("the out side").account,
+        "CANARYCHEQUING"
+    );
+    // The rows JSON carries it, for the owner's page only.
+    let full = check_json(&r, true);
+    let json_row = full["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["pk"] == 1)
+        .unwrap();
+    assert_eq!(json_row["matched"]["day"], "2025-04-02");
+    assert_eq!(json_row["matched"]["account"], "CANARYSAVINGS");
+    assert!(!check_json(&r, false).to_string().contains("matched"));
+}
+
+#[test]
+fn a_refund_row_names_the_purchase_it_undoes_and_a_plain_row_names_none() {
+    let rows = vec![
+        with_text(
+            txn(6, 1, "2026-03-09", 2_500, &["Return"], 2),
+            "REFUND GADGETSHOP CANARYB",
+        ),
+        with_text(
+            txn(7, 2, "2026-03-01", -2_500, &["Gadgets"], 1),
+            "GADGETSHOP CANARYA",
+        ),
+        txn(8, 1, "2026-03-08", -1_000, &[], 0),
+    ];
+    let r = check(&store(rows), &ctx(), &opts("2025-01-01", By::Year));
+    let refund = r.rows.iter().find(|x| x.pk == 6).expect("the refund");
+    let m = refund.matched.as_ref().expect("the purchase");
+    assert_eq!(m.day.to_string(), "2026-03-01");
+    assert_eq!(m.account, "CANARYSAVINGS");
+    assert_eq!(m.text, "GADGETSHOP CANARYA");
+    assert_eq!(m.cents, -2_500);
+    let plain = r.rows.iter().find(|x| x.pk == 8).expect("the plain row");
+    assert!(plain.matched.is_none());
+}

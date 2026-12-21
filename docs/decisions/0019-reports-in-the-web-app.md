@@ -46,6 +46,11 @@ reports to be rendered by the local app from engine data, so the files go away.
   arguments, day and engine build. The Refresh button clears it and reads
   again. A failed read is never kept. A successful stage of Fix categories and
   a successful action both clear it, so the next read sees the new state.
+- The Fix categories read is slower (about 17 s: the export coverage takes 19 of
+  21 s, `check` itself 27 ms), so it lives in the same cache for up to an hour
+  under a longer key: person, day, engine build, MoneyWiz database and
+  write-ahead file times, the inbox's file names, sizes and times, and the
+  config file. A change to any of them reads again.
 
 ## Consequences
 

@@ -1824,6 +1824,29 @@ table[aria-labelledby="relocation-results"] th.num {
     transform: rotate(360deg);
   }
 }
+.fix-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--muted, inherit);
+}
+.fix-head {
+  margin-top: var(--space-md, 1rem);
+}
+.fix-head .muted {
+  font-size: 0.85em;
+  font-weight: 400;
+}
+.fix-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm, 0.75rem);
+  margin-block: var(--space-xs);
+}
+.fix-detail {
+  font-size: 0.85em;
+}
 .fix-pick,
 .fix-picker,
 .fix-suggest {

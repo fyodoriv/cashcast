@@ -1,10 +1,11 @@
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TableWrap } from "../TableWrap";
 import { fetchCategories, fetchFixRows, runAction, stageFixes } from "../api";
-import { dayLabel } from "../format";
+import { dateLabel } from "../format";
 import type {
   ActionResult,
   FixEdit,
+  FixMatch,
   FixRow,
   FixRows,
   FixStageRequest,
@@ -51,18 +52,41 @@ export function summarize(picks: { category: string }[]): string[] {
 
 const payee = (r: FixRow) => r.text.trim().toLowerCase();
 const key = (r: FixRow) => String(r.pk);
-const amount = (r: FixRow) =>
-  (r.cents / 100).toLocaleString("en-CA", { style: "currency", currency: r.currency || "CAD" });
+const money = (cents: number, currency: string) =>
+  (cents / 100).toLocaleString("en-CA", { style: "currency", currency: currency || "CAD" });
+const amount = (r: FixRow) => money(r.cents, r.currency);
+
+/** Rows drawn at first, and added by each "Show more": a 2,000-row group paints at once. */
+export const PAGE = 50;
+
+/** "2023–2026", or "2025" for one year, from year numbers as text. */
+export function yearSpan(years: string[]): string {
+  if (years.length === 0) return "";
+  const sorted = [...years].sort();
+  const [first, last] = [sorted[0], sorted[sorted.length - 1]];
+  return first === last ? first : `${first}–${last}`;
+}
+
+/** One line for the matched row: its full date, account, payee and amount. */
+const matchLine = (m: FixMatch) =>
+  `${dateLabel(m.day)} · ${m.account} · ${m.text} · ${money(m.cents, m.currency)} ${m.currency}`;
 
 /** Two plain rows that look like one move: equal and opposite, in two accounts, up to a week apart. */
 export function pairMoves(rows: FixRow[]): [FixRow, FixRow][] {
   const out: [FixRow, FixRow][] = [];
   const used = new Set<number>();
   const days = (r: FixRow) => Date.parse(`${r.day}T00:00:00Z`) / 86400000;
+  // Candidates by amount, in row order: a look-up, not a scan of every row.
+  const byCents = new Map<number, FixRow[]>();
+  for (const r of rows) {
+    const list = byCents.get(r.cents);
+    if (list) list.push(r);
+    else byCents.set(r.cents, [r]);
+  }
   for (const a of rows) {
     if (used.has(a.pk) || a.cents >= 0) continue;
-    const b = rows.find(
-      (x) => !used.has(x.pk) && x.cents === -a.cents && x.account !== a.account && Math.abs(days(x) - days(a)) <= 7,
+    const b = (byCents.get(-a.cents) ?? []).find(
+      (x) => !used.has(x.pk) && x.account !== a.account && Math.abs(days(x) - days(a)) <= 7,
     );
     if (!b) continue;
     used.add(a.pk);
@@ -77,7 +101,9 @@ export function monthBuckets(rows: FixRow[]): { label: string; rows: FixRow[] }[
   const by = new Map<string, FixRow[]>();
   for (const r of rows) {
     const k = `${r.day.slice(0, 7)} ${r.category || "no category"}`;
-    by.set(k, [...(by.get(k) ?? []), r]);
+    const list = by.get(k);
+    if (list) list.push(r);
+    else by.set(k, [r]);
   }
   return [...by.entries()].map(([label, list]) => ({ label, rows: list }));
 }
@@ -113,6 +139,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [cats, setCats] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [group, setGroup] = useState("");
+  const [year, setYear] = useState("");
+  const [sort, setSort] = useState<"newest" | "oldest">("newest");
+  const [limit, setLimit] = useState(PAGE);
   const [active, setActive] = useState(0);
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [picker, setPicker] = useState<{ pk: number; query: string; at: number; transfer: boolean } | null>(null);
@@ -141,9 +170,17 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   useEffect(() => load(), [load]);
 
   const rows = data?.rows ?? [];
-  const shown = useMemo(() => rows.filter((r) => r.group === group), [rows, group]);
-  const pairs = useMemo(() => pairMoves(shown.filter((r) => r.group === "own-move-candidate")), [shown]);
-  const buckets = useMemo(() => monthBuckets(shown.filter((r) => r.group === "outlier-month")), [shown]);
+  const inGroup = useMemo(() => rows.filter((r) => r.group === group), [rows, group]);
+  const groupYears = useMemo(() => [...new Set(inGroup.map((r) => r.day.slice(0, 4)))].sort().reverse(), [inGroup]);
+  // The year filter and the sort apply to the table; the group panels below see the whole group.
+  const shown = useMemo(() => {
+    const list = year ? inGroup.filter((r) => r.day.startsWith(year)) : [...inGroup];
+    const way = sort === "newest" ? -1 : 1;
+    return list.sort((a, b) => way * (a.day < b.day ? -1 : a.day > b.day ? 1 : a.pk - b.pk));
+  }, [inGroup, year, sort]);
+  const drawn = useMemo(() => shown.slice(0, limit), [shown, limit]);
+  const pairs = useMemo(() => pairMoves(inGroup.filter((r) => r.group === "own-move-candidate")), [inGroup]);
+  const buckets = useMemo(() => monthBuckets(inGroup.filter((r) => r.group === "outlier-month")), [inGroup]);
   const accounts = useMemo(() => [...new Set(rows.map((r) => r.account))].sort(), [rows]);
   const done = rows.filter((r) => decisions[key(r)]).length;
   const row = shown[Math.min(active, Math.max(shown.length - 1, 0))];
@@ -152,7 +189,14 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     return (
       <section>
         <h2>Fix categories</h2>
-        {error ? <p role="alert">{error}</p> : <p className="muted">Loading…</p>}
+        {error ? (
+          <p role="alert">{error}</p>
+        ) : (
+          <output className="fix-loading" aria-label="loading">
+            <span className="fix-spin" aria-hidden="true" />
+            Reading MoneyWiz… the first read takes a few seconds, and the next ones are instant.
+          </output>
+        )}
       </section>
     );
   }
@@ -184,6 +228,16 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     return [{ gid: r.gid, reason: d.kind === "leave" ? d.reason : `transfer with ${d.account}` }];
   });
 
+  const showView = (next: { group?: string; year?: string; sort?: "newest" | "oldest" }) => {
+    if (next.group !== undefined) setGroup(next.group);
+    if (next.year !== undefined) setYear(next.year);
+    if (next.sort !== undefined) setSort(next.sort);
+    setLimit(PAGE);
+    setActive(0);
+    setPicker(null);
+  };
+  /** Draw enough rows to include row number `i`. */
+  const reveal = (i: number) => setLimit((l) => (i >= l ? Math.ceil((i + 1) / PAGE) * PAGE : l));
   const touch = () => {
     setPreview(null);
     setConfirming(false);
@@ -211,7 +265,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     touch();
     // Move on to the next row with no pick, so Enter can keep going.
     const next = shown.findIndex((x, i) => i > shown.indexOf(r) && !decisions[key(x)]);
-    if (next >= 0) setActive(next);
+    if (next >= 0) {
+      setActive(next);
+      reveal(next);
+    }
   };
   const undo = (r: FixRow) => {
     setDecisions((all) => {
@@ -246,8 +303,11 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     const t = e.target as HTMLElement;
     if (t.closest("input, select, textarea, button") || picker || !row) return;
     const k = e.key;
-    if (k === "ArrowDown" || k === "j") setActive(Math.min(shown.length - 1, shown.indexOf(row) + 1));
-    else if (k === "ArrowUp" || k === "k") setActive(Math.max(0, shown.indexOf(row) - 1));
+    if (k === "ArrowDown" || k === "j") {
+      const n = Math.min(shown.length - 1, shown.indexOf(row) + 1);
+      setActive(n);
+      reveal(n);
+    } else if (k === "ArrowUp" || k === "k") setActive(Math.max(0, shown.indexOf(row) - 1));
     else if (k === "Enter") {
       if (decisions[key(row)]) return;
       if (row.suggested) decide(row, { kind: "set", category: row.suggested });
@@ -321,6 +381,11 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const ranked = data.groups.filter((g) => g.status === "needs-decision");
   const explained = data.groups.filter((g) => g.status === "explained");
   const current = ranked.find((g) => g.word === group);
+  const spanOf = (g: { years?: Record<string, number> }, fallback: string[]) =>
+    yearSpan(g.years && Object.keys(g.years).length > 0 ? Object.keys(g.years) : fallback);
+  const moreLeft = shown.length - drawn.length;
+  const titles = Object.fromEntries(data.groups.map((g) => [g.word, g.title]));
+  const notes = Object.fromEntries(data.groups.map((g) => [g.word, g.note]));
   const pickerRows = picker ? matches(picker.query) : [];
   const left = rows.length + offAccounts.length - done - Object.keys(accountPicks).length;
   const doneAll = done + Object.keys(accountPicks).length;
@@ -351,13 +416,12 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
             type="button"
             className="fix-btn fix-tab"
             aria-pressed={g.word === group}
-            onClick={() => {
-              setGroup(g.word);
-              setActive(0);
-              setPicker(null);
-            }}
+            onClick={() => showView({ group: g.word, year: "" })}
           >
             {g.title} <span className="chip">{g.count}</span>
+            {spanOf(g, g.word === group ? groupYears : []) && (
+              <span className="muted"> {spanOf(g, g.word === group ? groupYears : [])}</span>
+            )}
           </button>
         ))}
       </fieldset>
@@ -461,9 +525,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           <ul className="cat-list" aria-label="moves">
             {pairs
               .filter(([a, b]) => !decisions[key(a)] && !decisions[key(b)])
+              .slice(0, 25)
               .map(([a, b]) => (
                 <li key={a.pk}>
-                  {dayLabel(a.day)}: {a.account} → {b.account}, {amount(b)}{" "}
+                  {dateLabel(a.day)}: {a.account} → {b.account}, {amount(b)}{" "}
                   <Btn
                     onClick={() => {
                       decide(a, { kind: "transfer", account: b.account });
@@ -485,6 +550,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                 </li>
               ))}
           </ul>
+          {pairs.length > 25 && (
+            <p className="muted">The first 25 of {pairs.length} pairs. Decide these, and the next ones appear.</p>
+          )}
           <p className="muted">
             A transfer is remembered and listed as waiting: the writer cannot turn two plain rows into one transfer yet.
           </p>
@@ -497,6 +565,50 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         Keys: ↑ ↓ move · Enter accepts the suggestion · C category · L leave as is · N not a refund · T transfer · U
         undo
       </p>
+      {current && group !== "off-net-worth" && (
+        <>
+          <h3 className="fix-head">
+            {current.title}{" "}
+            <span className="muted">
+              {current.count} {current.count === 1 ? "item" : "items"}
+              {spanOf(current, groupYears) && ` · ${spanOf(current, groupYears)}`}
+            </span>
+          </h3>
+          <div className="fix-filters">
+            <label>
+              Year{" "}
+              <select
+                aria-label="Year"
+                className="fix-input"
+                value={year}
+                onChange={(e) => showView({ year: e.target.value })}
+              >
+                <option value="">All years</option>
+                {groupYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Sort by date{" "}
+              <select
+                aria-label="Sort"
+                className="fix-input"
+                value={sort}
+                onChange={(e) => showView({ sort: e.target.value as "newest" | "oldest" })}
+              >
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+              </select>
+            </label>
+            <span className="muted">
+              Showing {drawn.length} of {shown.length}
+            </span>
+          </div>
+        </>
+      )}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: one keyboard region for the row shortcuts (WCAG 2.1.1) */}
       <fieldset aria-label="Fix rows" className="fix-box" tabIndex={0} ref={box} onKeyDown={onKey}>
         {shown.length === 0 ? (
@@ -506,27 +618,36 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
             <table aria-label="Rows to fix">
               <thead>
                 <tr>
-                  <th scope="col">Day</th>
+                  <th scope="col">Date</th>
                   <th scope="col">Account</th>
-                  <th scope="col">Payee</th>
+                  <th scope="col">Payee and why</th>
                   <th scope="col" className="num">
                     Amount
                   </th>
-                  <th scope="col">Now</th>
                   <th scope="col">Your pick</th>
                 </tr>
               </thead>
               <tbody>
-                {shown.map((r) => {
+                {drawn.map((r) => {
                   const d = decisions[key(r)];
                   const isActive = r === row;
                   return (
                     <tr key={r.pk} className={`${isActive ? "fix-active " : ""}${d ? "fix-done" : ""}`}>
-                      <td>{dayLabel(r.day)}</td>
+                      <td>{dateLabel(r.day)}</td>
                       <td>{r.account}</td>
-                      <td>{r.text}</td>
-                      <td className="num">{amount(r)}</td>
-                      <td>{r.category || <span className="muted">none</span>}</td>
+                      <td>
+                        <div>{r.text}</div>
+                        {r.memo && <div className="muted fix-detail">{r.memo}</div>}
+                        <div className="muted fix-detail">Now: {r.category || "none"}</div>
+                        <div className="muted fix-detail">
+                          Flagged: {titles[r.group] ?? r.group}
+                          {notes[r.group] ? ` — ${notes[r.group]}` : ""}
+                        </div>
+                        {r.matched && <div className="muted fix-detail">Matched: {matchLine(r.matched)}</div>}
+                      </td>
+                      <td className="num">
+                        {amount(r)} <span className="muted">{r.currency || "CAD"}</span>
+                      </td>
                       <td>
                         {d ? (
                           <div className="fix-pick">
@@ -654,6 +775,11 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           </TableWrap>
         )}
       </fieldset>
+      {moreLeft > 0 && (
+        <Btn
+          onClick={() => setLimit((l) => l + PAGE)}
+        >{`Show ${Math.min(PAGE, moreLeft)} more (${moreLeft} left)`}</Btn>
+      )}
 
       {explained.length > 0 && (
         <details className="fix-explained">

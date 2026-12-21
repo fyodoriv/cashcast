@@ -781,7 +781,15 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
                 "--today",
                 &day,
             ];
-            let raw = pyjson::dumps(&engine_json(&u, &args, Some(token)), None, false);
+            // The engine read takes seconds: keep it while MoneyWiz, the inbox
+            // and the config stay as they were. An error is shown, never kept.
+            let read = crate::web_fix::cached_read(&u, today, || {
+                let text = pyjson::dumps(&engine_json(&u, &args, Some(token)), None, false);
+                let failed = serde_json::from_str::<serde_json::Value>(&text)
+                    .is_ok_and(|v| v.get("error").is_some() && v.get("rows").is_none());
+                if failed { Err(text) } else { Ok(text) }
+            });
+            let raw = read.unwrap_or_else(|text| text);
             Ok(crate::web_fix::rows_payload(&u, &raw)
                 .and_then(|v| pyjson::loads(&v.to_string()))
                 .unwrap_or_else(|| obj(vec![("error", s("bad JSON from the engine"))])))

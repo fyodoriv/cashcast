@@ -199,6 +199,84 @@ fn remembered_rows_do_not_come_back_in_the_list() {
     assert_eq!(out["decisions"], 2);
 }
 
+/// Runs `cached_read` and counts how often the slow read ran.
+fn read_count(u: &cashcast_engine::core::paths::UserHome, runs: &std::cell::Cell<u32>) -> String {
+    web_fix::cached_read(u, today(), || {
+        runs.set(runs.get() + 1);
+        Ok(format!("read {}", runs.get()))
+    })
+    .unwrap()
+}
+
+fn set_mtime(path: &std::path::Path, secs_after_epoch: u64) {
+    let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs_after_epoch);
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(when)
+        .unwrap();
+}
+
+#[test]
+fn the_slow_read_is_kept_until_moneywiz_the_inbox_or_the_config_changes() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let db = env.tmp.join("MoneyWiz.sqlite");
+    std::fs::write(&db, b"synthetic").unwrap();
+    set_mtime(&db, 1_700_000_000);
+    let mut cfg = std::fs::read_to_string(u.config()).unwrap_or_default();
+    cfg.push_str(&format!("\n[moneywiz]\ndb = \"{}\"\n", db.display()));
+    std::fs::write(u.config(), cfg).unwrap();
+    std::fs::create_dir_all(u.inbox()).unwrap();
+    let runs = std::cell::Cell::new(0);
+
+    // Cold: runs once. Warm: the same text, no second run.
+    assert_eq!(read_count(&u, &runs), "read 1");
+    assert_eq!(read_count(&u, &runs), "read 1");
+    assert_eq!(runs.get(), 1);
+
+    // MoneyWiz wrote its database: read again, then kept again.
+    set_mtime(&db, 1_700_000_100);
+    assert_eq!(read_count(&u, &runs), "read 2");
+    assert_eq!(read_count(&u, &runs), "read 2");
+
+    // A new export in the inbox: read again.
+    std::fs::write(u.inbox().join("synthetic-export.csv"), b"x").unwrap();
+    assert_eq!(read_count(&u, &runs), "read 3");
+    assert_eq!(read_count(&u, &runs), "read 3");
+
+    // The config changed (a decision was remembered): read again.
+    let mut cfg = std::fs::read_to_string(u.config()).unwrap();
+    cfg.push_str("\n# a remembered decision changed this file\n");
+    std::fs::write(u.config(), cfg).unwrap();
+    assert_eq!(read_count(&u, &runs), "read 4");
+
+    // Another day: read again.
+    let next = today() + chrono::Duration::days(1);
+    web_fix::cached_read(&u, next, || {
+        runs.set(runs.get() + 1);
+        Ok("next day".into())
+    })
+    .unwrap();
+    assert_eq!(runs.get(), 5);
+}
+
+#[test]
+fn a_failed_read_is_never_kept_and_a_missing_database_is_never_cached() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let runs = std::cell::Cell::new(0);
+    // No MoneyWiz database is configured or found: every call reads again.
+    for _ in 0..2 {
+        let _ = web_fix::cached_read(&u, today(), || {
+            runs.set(runs.get() + 1);
+            Err("no database".into())
+        });
+    }
+    assert_eq!(runs.get(), 2);
+}
+
 #[test]
 fn the_endpoints_need_the_token_and_the_loopback_host() {
     let h = |host: &str, tok: &str| {
