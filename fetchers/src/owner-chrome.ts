@@ -19,7 +19,7 @@ import { chromium, type Browser } from "playwright-core";
 import { type Options, type Result, runContext, say, type Site } from "./site.ts";
 
 type OwnerOptions = Pick<Options, "inbox" | "balances" | "today" | "monthly" | "fixtures" |
-  "shapeDir" | "waitMs" | "stepMs">;
+  "shapeDir" | "waitMs" | "stepMs"> & { attachWaitMs?: number };
 
 /** The user data directory of the owner's Chrome (macOS stable). The env
  * override is for a Chrome channel other than stable and for tests. */
@@ -43,6 +43,25 @@ export async function ownerEndpoint(dir: string): Promise<string | undefined> {
   return `ws://127.0.0.1:${port}${path}`;
 }
 
+/** Tries `attempt` until it works, every `gapMs`, for up to `totalMs`. Prints the
+ * prompt line once, on the first failure. Returns undefined when time runs out. */
+export async function attachWithRetry<T>(
+  attempt: () => Promise<T>,
+  o: { totalMs: number; gapMs: number; onFirstFailure: () => void },
+): Promise<T | undefined> {
+  const end = Date.now() + o.totalMs;
+  let told = false;
+  for (;;) {
+    try {
+      return await attempt();
+    } catch {
+      if (!told) { told = true; o.onFirstFailure(); }
+    }
+    if (Date.now() + o.gapMs > end) return undefined;
+    await new Promise(r => setTimeout(r, o.gapMs));
+  }
+}
+
 function blocked(service: string): Result {
   return { service, status: "stopped", step: "start", reason: "blocked", files: [], balances: 0 };
 }
@@ -51,16 +70,24 @@ export async function runOwnerBatch(sites: Site[], opts: OwnerOptions, emit: (re
   let browser: Browser | undefined;
   try {
     await mkdir(opts.balances, { recursive: true, mode: 0o700 });
-    const endpoint = await ownerEndpoint(ownerChromeDir());
-    if (!endpoint) {
+    const dir = ownerChromeDir();
+    if (!(await ownerEndpoint(dir))) {
       say("owner-chrome", "Chrome is not accepting a connection. Turn on remote debugging in chrome://inspect/#remote-debugging, then run again.", !opts.fixtures);
       for (const site of sites) emit(blocked(site.id));
       return;
     }
-    say("owner-chrome", "Allow the connection in Chrome if it asks. Each bank opens in its own new tab.", !opts.fixtures);
-    browser = await chromium.connectOverCDP(endpoint, { timeout: 120_000 });
+    // One connection for the whole run. A refusal or an unanswered prompt is retried.
+    browser = await attachWithRetry(async () => {
+      const endpoint = await ownerEndpoint(dir);
+      if (!endpoint) throw new Error("no endpoint");
+      return chromium.connectOverCDP(endpoint, { timeout: 15_000 });
+    }, { totalMs: opts.attachWaitMs ?? 180_000, gapMs: 5_000, onFirstFailure: () => say("owner-chrome", "Click Allow in Chrome.", !opts.fixtures) });
+    if (!browser) {
+      say("owner-chrome", "Chrome did not allow the connection in time. Click Allow in Chrome, then run again.", !opts.fixtures);
+      for (const site of sites) emit(blocked(site.id));
+      return;
+    }
   } catch {
-    say("owner-chrome", "Chrome refused the connection. Allow it in Chrome, then run again.", !opts.fixtures);
     for (const site of sites) emit(blocked(site.id));
     return;
   }

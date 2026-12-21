@@ -25,7 +25,7 @@ import { promisify } from "node:util";
 import { chromium } from "playwright-core";
 import { CANARIES, TODAY, serve } from "./helpers.ts";
 import { td } from "./site-fixtures.ts";
-import { ownerEndpoint } from "../src/owner-chrome.ts";
+import { attachWithRetry, ownerEndpoint } from "../src/owner-chrome.ts";
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 // The stand-in is a real Chrome: a named one when set, else the Mac app, else the
@@ -156,4 +156,18 @@ test("owner mode notices a finished sign-in on its own tab and goes on with no m
   const { results, ms } = await attachedRun(t, true);
   assert.equal(results[0].status, "ok");
   assert.ok(ms >= 3500, "the run waited for the page that shows a finished sign-in");
+});
+
+test("the attach waits: refused twice, then accepted, one prompt line; gives up after the time", async () => {
+  let calls = 0;
+  const said: string[] = [];
+  const got = await attachWithRetry(async () => { if (++calls < 3) throw new Error("refused"); return "ok"; },
+    { totalMs: 5000, gapMs: 10, onFirstFailure: () => said.push("prompt") });
+  assert.equal(got, "ok");
+  assert.equal(calls, 3);
+  assert.deepEqual(said, ["prompt"]);
+  const never = await attachWithRetry(async () => { throw new Error("refused"); },
+    { totalMs: 60, gapMs: 20, onFirstFailure: () => said.push("again") });
+  assert.equal(never, undefined);
+  assert.deepEqual(said, ["prompt", "again"]);
 });
