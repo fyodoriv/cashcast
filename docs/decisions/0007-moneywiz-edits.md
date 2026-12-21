@@ -82,3 +82,23 @@ an Accessibility-drivable window.
 - The writer is not compiled or run in CI (CI is Linux). Its logic is
   mirrored by a fake writer in the e2e tests; the real one is proven only on
   the owner's Mac.
+
+## Addendum 2026-12-20: budgets, new accounts, plain deposit to transfer
+
+The writer's scope grew by three Core Data operations, each still planned by
+the engine, tested on a copy, backed up and verified after the write:
+
+- **Budgets** (`budgets` in the plan): tick more categories in a budget
+  (a `CategoryAssigment` with its `budget` set, copied from one the budget
+  already holds) or delete a budget with its category, account and
+  transaction links. A budget is found by name; the writer stops when its
+  ticked count is not the planned one. The owner's other devices get the
+  change through MoneyWiz sync: check **Up to Date** there.
+- **New cash account** (`new_accounts`): a `CashAccount` out of net worth and
+  out of the group balance, settings copied from an existing account. The
+  model has no "hidden" flag; `edit --account NAME --archived yes` hides it.
+- **Plain deposit to transfer** (`to_transfers`): a `DepositTransaction`
+  becomes a `TransferDepositTransaction` paired with a
+  `TransferWithdrawTransaction` on a named account. Date, amount, text and
+  status are kept, the category assignments go (a transfer has none), and
+  the receiving account's balance does not change.

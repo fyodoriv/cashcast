@@ -40,6 +40,34 @@ struct Plan: Decodable {
     let archive: [ArchiveEdit]?
     let net_worth: [NetWorthEdit]?
     let clear: [ClearEdit]?
+    let budgets: [BudgetEdit]?
+    let new_accounts: [NewAccount]?
+    let to_transfers: [ToTransfer]?
+}
+
+/// A cash account to create, out of net worth. An account of that name that
+/// already exists is kept as it is.
+struct NewAccount: Decodable {
+    let name: String
+    let currency: String
+}
+
+/// A plain deposit that becomes a transfer from the account named `from_name`.
+struct ToTransfer: Decodable {
+    let gid: String
+    let expect_amount: Double
+    let expect_date: String
+    let from_name: String
+}
+
+/// A budget changed by name: tick more categories, or delete the budget.
+/// `expect_categories` is how many categories the budget ticked when the plan
+/// was made; the writer stops when it differs.
+struct BudgetEdit: Decodable {
+    let name: String
+    let expect_categories: Int
+    let tick: [[String]]?
+    let delete: Bool?
 }
 
 /// A pending row to mark cleared (status 2).
@@ -371,7 +399,9 @@ func edit(_ e: RowEdit, _ ctx: NSManagedObjectContext, _ cats: Categories) throw
     }
     if e.delete == true {
         if e.unlink == true { try unlinkOther(t, e.entity, ctx) }
-        for s in try assignments(of: t, ctx) { ctx.delete(s) }
+        let splits = try assignments(of: t, ctx)
+        guard splits.count <= 1 else { throw Fail("a split row cannot change category in place") }
+        for s in splits { ctx.delete(s) }
         ctx.delete(t)
         return
     }
@@ -423,7 +453,13 @@ func edit(_ e: RowEdit, _ ctx: NSManagedObjectContext, _ cats: Categories) throw
         }
         try set(t, "amount", amount)
     }
-    if let path = e.category {
+    if let path = e.category, path.isEmpty {
+        // An empty path clears the category: the row keeps its amount and
+        // loses its category assignments, as a row MoneyWiz never categorized.
+        let splits = try assignments(of: t, ctx)
+        guard splits.count <= 1 else { throw Fail("a split row cannot change category in place") }
+        for s in splits { ctx.delete(s) }
+    } else if let path = e.category {
         let target = try cats.require(path, user: user, kind: e.category_kind)
         let splits = try assignments(of: t, ctx)
         switch splits.count {
@@ -581,17 +617,149 @@ func apply(_ plan: Plan, _ ctx: NSManagedObjectContext) throws -> [String: Int] 
     for (account, a) in archives { try set(account, "archived", a.archived) }
     for (account, a) in netWorths { try set(account, "includeInNetworth", a.net_worth) }
     for op in plan.categories where op.op == "delete" { try cats.delete(op.path, moveTo: op.move_to, kind: op.kind, moveKind: op.move_kind) }
+    for b in plan.budgets ?? [] { try budgetEdit(b, ctx, cats) }
+    for a in plan.new_accounts ?? [] { try newAccount(a, ctx) }
+    for e in plan.to_transfers ?? [] { try plainToTransfer(e, ctx) }
     let inserted = ctx.insertedObjects.count
     try ctx.obtainPermanentIDs(for: Array(ctx.insertedObjects))
     if ctx.hasChanges { try ctx.save() }
-    return ["rows": plan.rows.count, "accounts": plan.accounts.count, "categories": plan.categories.count, "archive": (plan.archive ?? []).count, "net_worth": (plan.net_worth ?? []).count, "cleared": (plan.clear ?? []).count, "inserted": inserted]
+    return ["rows": plan.rows.count, "accounts": plan.accounts.count, "categories": plan.categories.count, "archive": (plan.archive ?? []).count, "net_worth": (plan.net_worth ?? []).count, "cleared": (plan.clear ?? []).count, "budgets": (plan.budgets ?? []).count, "new_accounts": (plan.new_accounts ?? []).count, "transfers": (plan.to_transfers ?? []).count, "inserted": inserted]
+}
+
+// MARK: - Budgets
+
+/// Ticks categories in one budget, or deletes the budget with its category
+/// and account links. The budget is found by its name; two of one name stop
+/// the plan.
+func budgetEdit(_ e: BudgetEdit, _ ctx: NSManagedObjectContext, _ cats: Categories) throws {
+    let entity = try assignmentEntity(ctx)
+    try requireKeys(entity, ["budget", "category"], ctx)
+    try requireKeys("Budget", ["name", "categoriesAssigmentsToMonitor", "accountsLinksToMonitor", "user"], ctx)
+    let found = try fetch("Budget", ctx, NSPredicate(format: "name == %@", e.name))
+    guard found.count == 1 else { throw Fail("expected one budget with that name, found \(found.count)") }
+    let b = found[0]
+    let ticked = try fetch(entity, ctx, NSPredicate(format: "budget == %@", b))
+    guard ticked.count == e.expect_categories else {
+        throw Fail("a budget's ticked categories changed since the plan was made")
+    }
+    if e.delete == true {
+        for a in ticked { ctx.delete(a) }
+        for link in try fetch("AccountBudgetLink", ctx, NSPredicate(format: "budget == %@", b)) { ctx.delete(link) }
+        if has(b, "transactionsLinks"), let links = b.value(forKey: "transactionsLinks") as? Set<NSManagedObject> {
+            for link in links { ctx.delete(link) }
+        }
+        if has(b, "pastPeriodsTransactionsLinks"), let links = b.value(forKey: "pastPeriodsTransactionsLinks") as? Set<NSManagedObject> {
+            for link in links { ctx.delete(link) }
+        }
+        ctx.delete(b)
+        return
+    }
+    guard let template = ticked.first else { throw Fail("a budget with no ticked category cannot get more") }
+    let user = try get(b, "user") as? NSManagedObject
+    let have = Set(try ticked.compactMap { (try get($0, "category") as? NSManagedObject).map { cats.path($0) } })
+    for path in e.tick ?? [] where !have.contains(path) {
+        // A budget counts spending: the expense one of two categories with one path.
+        let target = try cats.require(path, user: user, kind: 1)
+        let s = NSEntityDescription.insertNewObject(forEntityName: entity, into: ctx)
+        for (key, attribute) in s.entity.attributesByName
+        where !attribute.isTransient && !attribute.isOptional && !["GID", "objectCreationDate"].contains(key) {
+            s.setValue(template.value(forKey: key), forKey: key)
+        }
+        if has(s, "GID") { s.setValue(newGID(), forKey: "GID") }
+        if has(s, "objectCreationDate") { s.setValue(Date(), forKey: "objectCreationDate") }
+        try set(s, "budget", b)
+        try set(s, "category", target)
+    }
+}
+
+// MARK: - New account, plain row to transfer
+
+/// A cash account with the settings of an existing account, counted out of
+/// net worth and out of the group balance. Nothing is made when an account
+/// of that name exists.
+func newAccount(_ a: NewAccount, _ ctx: NSManagedObjectContext) throws {
+    try requireKeys("Account", ["GID", "name", "currencyName", "includeInNetworth", "user"], ctx)
+    let named = try fetch("Account", ctx, sub: true, NSPredicate(format: "name == %@", a.name))
+    guard named.count <= 1 else { throw Fail("\(named.count) accounts are named like the new one") }
+    if !named.isEmpty { return }
+    let all = try fetch("Account", ctx, sub: true).filter { !$0.isInserted }
+    guard let template = all.first(where: { $0.entity.name == "CashAccount" }) ?? all.first else {
+        throw Fail("no account to copy settings from")
+    }
+    let c = NSEntityDescription.insertNewObject(forEntityName: "CashAccount", into: ctx)
+    for (key, attribute) in c.entity.attributesByName
+    where !attribute.isTransient && !attribute.isOptional && !["GID", "name", "objectCreationDate"].contains(key) {
+        c.setValue(template.value(forKey: key), forKey: key)
+    }
+    try set(c, "GID", newGID())
+    try set(c, "name", a.name)
+    try set(c, "currencyName", a.currency)
+    if has(c, "objectCreationDate") { c.setValue(Date(), forKey: "objectCreationDate") }
+    try set(c, "user", template.value(forKey: "user"))
+    try set(c, "includeInNetworth", false)
+    if has(c, "includeInGroupBalance") { c.setValue(false, forKey: "includeInGroupBalance") }
+    if has(c, "openingBalance") { c.setValue(0, forKey: "openingBalance") }
+    if has(c, "ballance") { c.setValue(0, forKey: "ballance") }
+    if has(c, "displayOrder") { c.setValue(template.value(forKey: "displayOrder"), forKey: "displayOrder") }
+}
+
+/// A plain deposit becomes a transfer deposit paired with a transfer
+/// withdrawal from another account: the same day, amount, text and status
+/// (copied from the plain row, so a pending row stays pending),
+/// so the receiving account's balance does not change. The deposit's
+/// category assignments go with it: a transfer has no category.
+func plainToTransfer(_ e: ToTransfer, _ ctx: NSManagedObjectContext) throws {
+    try requireKeys("DepositTransaction", ["GID", "amount", "date", "account"], ctx)
+    try requireKeys("TransferDepositTransaction", ["GID", "amount", "date", "account", "senderAccount", "senderTransaction"], ctx)
+    try requireKeys("TransferWithdrawTransaction", ["GID", "amount", "date", "account", "recipientAccount", "recipientTransaction"], ctx)
+    let t = try one("DepositTransaction", gid: e.gid, ctx)
+    let old = double(try get(t, "amount"))
+    guard close(old, e.expect_amount), let date = try get(t, "date") as? Date, localDay(date) == e.expect_date else {
+        throw Fail("a row changed since the plan was made; run the edit again")
+    }
+    guard let to = try get(t, "account") as? NSManagedObject else { throw Fail("a row to change has no account") }
+    let senders = try fetch("Account", ctx, sub: true, NSPredicate(format: "name == %@", e.from_name))
+    guard senders.count == 1, let from = senders.first else {
+        throw Fail("expected one account to send from, found \(senders.count)")
+    }
+    guard !same(from, to) else { throw Fail("a transfer cannot come from its own account") }
+    guard (from.value(forKey: "currencyName") as? String) == (to.value(forKey: "currencyName") as? String) else {
+        throw Fail("a transfer is made only between accounts of one currency")
+    }
+    let amount = abs(old ?? 0)
+    // The withdrawal's sign follows an existing transfer withdrawal (a
+    // withdrawal is negative in MoneyWiz).
+    let sample = try fetch("TransferWithdrawTransaction", ctx).first { double($0.value(forKey: "amount")) != nil && !$0.isInserted }
+    let negative = (double(sample?.value(forKey: "amount")) ?? -1) < 0
+    let dep = NSEntityDescription.insertNewObject(forEntityName: "TransferDepositTransaction", into: ctx)
+    let wd = NSEntityDescription.insertNewObject(forEntityName: "TransferWithdrawTransaction", into: ctx)
+    for side in [dep, wd] {
+        for (key, _) in side.entity.attributesByName where t.entity.attributesByName[key] != nil && !["GID", "objectCreationDate"].contains(key) {
+            side.setValue(t.value(forKey: key), forKey: key)
+        }
+        try set(side, "GID", newGID())
+        if has(side, "objectCreationDate") { side.setValue(Date(), forKey: "objectCreationDate") }
+    }
+    try set(dep, "amount", amount)
+    try set(wd, "amount", negative ? -amount : amount)
+    for (side, value) in [(dep, amount), (wd, negative ? -amount : amount)] {
+        if has(side, "originalAmount"), double(side.value(forKey: "originalAmount")) != nil { side.setValue(value, forKey: "originalAmount") }
+    }
+    try set(dep, "account", to)
+    try set(dep, "senderAccount", from)
+    try set(dep, "senderTransaction", wd)
+    try set(wd, "account", from)
+    try set(wd, "recipientAccount", to)
+    try set(wd, "recipientTransaction", dep)
+    for s in try assignments(of: t, ctx) { ctx.delete(s) }
+    ctx.delete(t)
 }
 
 // MARK: - Commands
 
 func schema(_ model: NSManagedObjectModel) -> [String: Any] {
     let wanted: (String) -> Bool = {
-        $0 == "Category" || $0 == "Payee" || $0 == "InvestmentHolding" || $0.hasPrefix("CategoryAssig") || $0.hasSuffix("Transaction") || $0.hasSuffix("Account")
+        $0 == "Category" || $0 == "Payee" || $0 == "InvestmentHolding" || $0.hasPrefix("Budget") || $0.hasSuffix("BudgetLink") || $0.hasPrefix("CategoryAssig") || $0.hasSuffix("Transaction") || $0.hasSuffix("Account")
     }
     var out: [String: Any] = [:]
     for e in model.entities {

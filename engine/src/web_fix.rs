@@ -1,0 +1,368 @@
+//! The "Fix categories" view's server side (US-41).
+//!
+//! The list of rows comes from `moneywiz history --check --rows-json`, which
+//! only the owner's web app may run. This module hides rows the owner chose
+//! to leave alone, and turns the picks into the two things the owner's
+//! batch needs: `inbox/moneywiz-edits.toml` (applied by `moneywiz edit`, the
+//! registry action an agent runs too) and `[moneywiz.accepted_rows]` in
+//! `cashcast.toml` (a remembered decision per MoneyWiz row GID).
+//!
+//! Row text is private: nothing here logs it, and errors never quote it.
+
+use crate::core::paths::UserHome;
+use crate::moneywiz_edit::EDITS_FILE;
+use chrono::NaiveDate;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+const ROWS: &str = "accepted_rows";
+const ACCOUNTS: &str = "accepted_accounts";
+const ACCOUNTS_FILE: &str = "moneywiz-accounts-fix.toml";
+/// First line of a file this view wrote: only such a file may be replaced.
+const MARKER: &str = "# Written by the Fix categories view. Apply with `moneywiz edit`.";
+
+/// One row the owner gave a category, named as the owner sees it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditPick {
+    #[serde(default)]
+    pub gid: String,
+    pub account: String,
+    pub day: String,
+    pub cents: i64,
+    pub text: String,
+    pub category: String,
+}
+
+/// One row the owner decided to leave as it is.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Remember {
+    gid: String,
+    #[serde(default)]
+    reason: String,
+}
+
+/// An account the owner leaves out of earned and spent.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RememberAccount {
+    account: String,
+    #[serde(default)]
+    reason: String,
+}
+
+/// An account whose "Include in Net Worth" flag the owner sets.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AccountPick {
+    name: String,
+    net_worth: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stage {
+    #[serde(default)]
+    edits: Vec<EditPick>,
+    #[serde(default)]
+    accepted: Vec<Remember>,
+    #[serde(default)]
+    accounts: Vec<AccountPick>,
+    #[serde(default)]
+    accepted_accounts: Vec<RememberAccount>,
+}
+
+/// The edits file text: one `[[row]]` per pick.
+pub fn edits_toml(picks: &[EditPick]) -> String {
+    let rows: Vec<toml::Value> = picks
+        .iter()
+        .map(|p| {
+            let mut t = toml::Table::new();
+            t.insert("account".into(), p.account.clone().into());
+            t.insert("date".into(), p.day.clone().into());
+            t.insert("amount".into(), (p.cents as f64 / 100.0).into());
+            t.insert("text".into(), p.text.clone().into());
+            t.insert("set_category".into(), p.category.trim().to_string().into());
+            toml::Value::Table(t)
+        })
+        .collect();
+    let mut top = toml::Table::new();
+    top.insert("row".into(), toml::Value::Array(rows));
+    format!("{MARKER}\n{}", toml::to_string(&top).unwrap_or_default())
+}
+
+/// Row GIDs the owner chose to leave as they are.
+pub fn accepted_gids(user: &UserHome) -> BTreeSet<String> {
+    accepted_keys(user, ROWS)
+}
+
+/// The keys of one `[moneywiz.<table>]` in `cashcast.toml`.
+fn accepted_keys(user: &UserHome, table: &str) -> BTreeSet<String> {
+    std::fs::read_to_string(user.config())
+        .ok()
+        .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
+        .and_then(|t| {
+            t.get("moneywiz")?
+                .get(table)?
+                .as_table()
+                .map(|m| m.keys().cloned().collect())
+        })
+        .unwrap_or_default()
+}
+
+/// The rows payload without the rows the owner already decided.
+pub fn visible(mut raw: Value, seen: &BTreeSet<String>) -> Value {
+    let Some(rows) = raw.get("rows").and_then(Value::as_array).cloned() else {
+        return raw;
+    };
+    let (keep, gone): (Vec<Value>, Vec<Value>) = rows
+        .into_iter()
+        .partition(|r| !r["gid"].as_str().is_some_and(|g| seen.contains(g)));
+    if let Some(groups) = raw.get_mut("groups").and_then(Value::as_array_mut) {
+        for g in groups {
+            let word = g["word"].clone();
+            let n = gone.iter().filter(|r| r["group"] == word).count() as i64;
+            if let Some(c) = g["count"].as_i64() {
+                g["count"] = json!((c - n).max(0));
+            }
+        }
+    }
+    for key in ["decisions", "rows_total"] {
+        if let Some(c) = raw.get(key).and_then(Value::as_i64) {
+            raw[key] = json!((c - gone.len() as i64).max(0));
+        }
+    }
+    raw["rows"] = Value::Array(keep);
+    raw
+}
+
+/// A reason as one short plain line: no quotes, no control characters.
+fn reason_line(r: &str) -> String {
+    let clean: String = r
+        .chars()
+        .filter(|c| !c.is_control() && *c != '"' && *c != '\\')
+        .collect();
+    let clean = clean.trim();
+    if clean.is_empty() {
+        "leave as is".into()
+    } else {
+        clean.chars().take(80).collect()
+    }
+}
+
+/// Adds `key = "day: reason"` lines under `[moneywiz.<table>]`, keeping
+/// every comment and line of the file. A key already there keeps its entry.
+fn remember(
+    user: &UserHome,
+    table: &str,
+    items: &[(String, String)],
+    today: NaiveDate,
+) -> Result<usize, String> {
+    let header = format!("[moneywiz.{table}]");
+    let old = std::fs::read_to_string(user.config()).unwrap_or_default();
+    let parsed: toml::Table =
+        toml::from_str(&old).map_err(|_| "cashcast.toml is not valid TOML".to_string())?;
+    let have = accepted_keys(user, table);
+    let has_header = old.lines().any(|l| l.trim() == header);
+    let table_elsewhere = parsed.get("moneywiz").and_then(|m| m.get(table)).is_some();
+    if table_elsewhere && !has_header {
+        return Err(format!(
+            "{table} in cashcast.toml is written another way; add the rows there by hand"
+        ));
+    }
+    let mut seen = have.clone();
+    let mut lines = String::new();
+    for (key, reason) in items {
+        let key = key.trim();
+        if key.is_empty() || !seen.insert(key.to_string()) {
+            continue;
+        }
+        lines += &format!(
+            "{} = {}\n",
+            toml::Value::String(key.to_string()),
+            toml::Value::String(format!("{today}: {}", reason_line(reason)))
+        );
+    }
+    let added = seen.len() - have.len();
+    if added == 0 {
+        return Ok(0);
+    }
+    let text = if has_header {
+        let mut out = String::new();
+        let mut done = false;
+        for l in old.split_inclusive('\n') {
+            out += l;
+            if !done && l.trim() == header {
+                if !l.ends_with('\n') {
+                    out.push('\n');
+                }
+                out += &lines;
+                done = true;
+            }
+        }
+        out
+    } else {
+        let sep = if old.is_empty() || old.ends_with("\n\n") {
+            ""
+        } else if old.ends_with('\n') {
+            "\n"
+        } else {
+            "\n\n"
+        };
+        format!("{old}{sep}{header}\n{lines}")
+    };
+    crate::write_private(&user.config(), &text)?;
+    Ok(added)
+}
+
+/// The accounts file text: one `[[account]]` per pick.
+fn accounts_toml(picks: &[AccountPick]) -> String {
+    let list: Vec<toml::Value> = picks
+        .iter()
+        .map(|p| {
+            let mut t = toml::Table::new();
+            t.insert("name".into(), p.name.clone().into());
+            t.insert("net_worth".into(), p.net_worth.into());
+            toml::Value::Table(t)
+        })
+        .collect();
+    let mut top = toml::Table::new();
+    top.insert("account".into(), toml::Value::Array(list));
+    format!("{MARKER}\n{}", toml::to_string(&top).unwrap_or_default())
+}
+
+/// True when `path` is free to write: missing, or a file this view wrote.
+fn writable(path: &std::path::Path) -> bool {
+    !path.exists() || std::fs::read_to_string(path).is_ok_and(|t| t.starts_with(MARKER))
+}
+
+/// The picks of this view's own earlier edits file, not applied yet. Empty
+/// when the file is missing, is not this view's, or does not parse.
+fn earlier_picks(path: &std::path::Path) -> Vec<EditPick> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    if !text.starts_with(MARKER) {
+        return Vec::new();
+    }
+    let Ok(table) = toml::from_str::<toml::Table>(&text) else {
+        return Vec::new();
+    };
+    let str_of = |r: &toml::Table, k: &str| r.get(k).and_then(|v| v.as_str()).map(String::from);
+    table
+        .get("row")
+        .and_then(|r| r.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            let r = r.as_table()?;
+            Some(EditPick {
+                gid: String::new(),
+                account: str_of(r, "account")?,
+                day: str_of(r, "date")?,
+                cents: (r.get("amount")?.as_float()? * 100.0).round() as i64,
+                text: str_of(r, "text")?,
+                category: str_of(r, "set_category")?,
+            })
+        })
+        .collect()
+}
+
+/// Stages the owner's batch: writes the edits file (never over one that is
+/// there) and the remembered decisions. Returns counts only.
+pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, String> {
+    let req: Stage =
+        serde_json::from_str(body).map_err(|_| "the request is not a valid batch".to_string())?;
+    for p in &req.edits {
+        if p.category.trim().is_empty() {
+            return Err("every pick needs a category".into());
+        }
+        if NaiveDate::parse_from_str(&p.day, "%Y-%m-%d").is_err() {
+            return Err("every pick needs a day as YYYY-MM-DD".into());
+        }
+    }
+    let path = user.inbox().join(EDITS_FILE);
+    let accounts_path = user.inbox().join(ACCOUNTS_FILE);
+    if !req.edits.is_empty() && !writable(&path) {
+        return Err(format!(
+            "{EDITS_FILE} is already in the inbox: run moneywiz edit for it first, then stage again"
+        ));
+    }
+    if !req.accounts.is_empty() && !writable(&accounts_path) {
+        return Err(format!(
+            "{ACCOUNTS_FILE} is already in the inbox: remove it first"
+        ));
+    }
+    let rows: Vec<(String, String)> = req
+        .accepted
+        .iter()
+        .map(|r| (r.gid.clone(), r.reason.clone()))
+        .collect();
+    let accts: Vec<(String, String)> = req
+        .accepted_accounts
+        .iter()
+        .map(|r| (r.account.clone(), r.reason.clone()))
+        .collect();
+    let remembered = remember(user, ROWS, &rows, today)? + remember(user, ACCOUNTS, &accts, today)?;
+    if !req.edits.is_empty() || !req.accounts.is_empty() {
+        std::fs::create_dir_all(user.inbox()).map_err(|e| e.to_string())?;
+    }
+    // Picks staged earlier and not applied yet stay, unless the same row is
+    // picked again (account, day, cents, text): the newest category wins.
+    let mut all = req.edits;
+    if !all.is_empty() {
+        let key = |p: &EditPick| (p.account.clone(), p.day.clone(), p.cents, p.text.clone());
+        let fresh: BTreeSet<_> = all.iter().map(key).collect();
+        let mut kept: Vec<EditPick> = earlier_picks(&path)
+            .into_iter()
+            .filter(|p| !fresh.contains(&key(p)))
+            .collect();
+        kept.append(&mut all);
+        all = kept;
+        crate::write_private(&path, &edits_toml(&all))?;
+    }
+    let mut out = json!({ "edits": all.len(), "remembered": remembered });
+    if !req.accounts.is_empty() {
+        crate::write_private(&accounts_path, &accounts_toml(&req.accounts))?;
+        out["accounts"] = json!(req.accounts.len());
+        out["accounts_file"] = json!(accounts_path.to_string_lossy());
+    }
+    Ok(out)
+}
+
+/// The list as the view shows it: engine rows minus remembered ones.
+pub fn rows_payload(user: &UserHome, raw: &str) -> Option<Value> {
+    let v: Value = serde_json::from_str(raw).ok()?;
+    let v = visible(v, &accepted_gids(user));
+    Some(visible_accounts(v, &accepted_keys(user, ACCOUNTS)))
+}
+
+/// The account list without the accounts the owner chose to leave out. Their
+/// rows leave the group's count and the decision count too.
+pub fn visible_accounts(mut raw: Value, left_out: &BTreeSet<String>) -> Value {
+    let Some(list) = raw
+        .get("off_net_worth_accounts")
+        .and_then(Value::as_array)
+        .cloned()
+    else {
+        return raw;
+    };
+    let (keep, gone): (Vec<Value>, Vec<Value>) = list
+        .into_iter()
+        .partition(|a| !a["account"].as_str().is_some_and(|n| left_out.contains(n)));
+    let rows: i64 = gone.iter().filter_map(|a| a["rows"].as_i64()).sum();
+    if let Some(groups) = raw.get_mut("groups").and_then(Value::as_array_mut) {
+        for g in groups.iter_mut().filter(|g| g["word"] == "off-net-worth") {
+            if let Some(c) = g["count"].as_i64() {
+                g["count"] = json!((c - rows).max(0));
+            }
+        }
+    }
+    if let Some(c) = raw.get("decisions").and_then(Value::as_i64) {
+        raw["decisions"] = json!((c - rows).max(0));
+    }
+    raw["off_net_worth_accounts"] = Value::Array(keep);
+    raw
+}

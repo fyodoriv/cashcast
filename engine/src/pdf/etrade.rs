@@ -47,7 +47,18 @@ static ROW_DATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d{1,2})/(\d{
 /// True for an E*TRADE stock plan statement's text.
 pub fn is_statement(text: &str) -> bool {
     let lower = text.to_lowercase();
-    lower.contains(SECTION) && lower.contains(NET)
+    (lower.contains(SECTION) && lower.contains(NET)) || is_quiet(&lower)
+}
+
+/// A period with no cash activity (the 2025 quarters): the cash flow section
+/// is absent and the totals are dashes, but the cash lines and the plan
+/// summary are there. It dates the account at its opening and closing cash.
+fn is_quiet(lower: &str) -> bool {
+    lower.contains(OPENING)
+        && lower.contains(CLOSING)
+        && lower.contains("for the period")
+        && lower.contains("stock plan")
+        && (lower.contains("e*trade") || lower.contains("morgan stanley"))
 }
 
 /// The cells of a line, split by two or more spaces.
@@ -232,7 +243,8 @@ pub fn parse(text: &str, name: &str, opts: &LoadOptions) -> Result<Export, Strin
             r.failed.join(", ")
         ));
     }
-    if r.rows.is_empty() && r.bad.is_empty() {
+    let quiet = r.sections == 0 && r.period.is_some() && r.opening.is_some() && r.closing.is_some();
+    if r.rows.is_empty() && r.bad.is_empty() && !quiet {
         return Err(format!(
             "{FORMAT}: no cash flow rows found. Run bin/cashcast columns"
         ));

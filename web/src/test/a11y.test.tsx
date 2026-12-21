@@ -34,3 +34,21 @@ describe("scrolling tables", () => {
     expect(raw).toEqual([]);
   });
 });
+
+describe("the report views", () => {
+  const sources = Object.entries(files).filter(([file]) => /\/views\/(Weekly|Strategy|reportParts)\.tsx$/.test(file));
+
+  it("request no external URL", () => {
+    expect(sources.length).toBe(3);
+    for (const [file, text] of sources) {
+      // A link to another view (#/weekly) is fine; no address that leaves this computer.
+      expect(text.match(/https?:\/\/|\/\/cdn|@import|<script|<link\b/g) ?? [], file).toEqual([]);
+    }
+  });
+
+  it("animate every button and show a loading state", () => {
+    const parts = sources.find(([file]) => file.endsWith("reportParts.tsx"))?.[1] ?? "";
+    expect(parts).toContain("aria-busy");
+    expect(parts).toContain('className="report-btn"');
+  });
+});

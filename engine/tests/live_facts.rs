@@ -258,6 +258,28 @@ fn offline_auto_tries_once_a_day() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `CASHCAST_LIVE=off` also stops the daily exchange-rate request (review
+/// 2026-12-20, finding 4).
+#[test]
+fn live_off_sends_no_exchange_rate_request() {
+    let dir = std::env::temp_dir().join(format!("cashcast-live-fx-off-{}", std::process::id()));
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe { std::env::set_var("CASHCAST_PRIVATE", &dir) };
+    unsafe { std::env::set_var("CASHCAST_LIVE", "off") };
+    let calls: Rc<RefCell<usize>> = Rc::default();
+    let c = calls.clone();
+    set_transport(Some(Box::new(move |_m, _u, _h, _b| {
+        *c.borrow_mut() += 1;
+        Err(cashcast_engine::core::http::api_error("network down"))
+    })));
+    let d = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+    let got = live_facts::fx_daily("USD", d("2026-01-01"), d("2026-02-01"), d("2026-02-02"));
+    set_transport(None);
+    assert!(got.is_err(), "off reads as offline");
+    assert_eq!(*calls.borrow(), 0, "no request leaves the computer");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn usd(home: &std::path::Path, today: &str) -> (f64, String) {
     use cashcast_engine::strategy::situation::Situation;
     let day = chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d").unwrap();
@@ -360,4 +382,41 @@ fn pag_equity_matches_the_2026_guidelines_by_region() {
     );
     let t: toml::Table = std::fs::read_to_string(path).unwrap().parse().unwrap();
     assert_eq!(t["expected_returns"]["equity"].as_float(), Some(v));
+}
+
+#[test]
+fn a_currency_request_names_only_a_code_and_two_days() {
+    let day = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+    let u = live_facts::fx_url("USD", day("2026-01-01"), day("2026-02-01"));
+    assert_eq!(
+        u,
+        "https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?start_date=2026-01-01&end_date=2026-02-01"
+    );
+    assert!(live_facts::is_currency_code("GEL"));
+    // Anything but three capital letters never reaches a request.
+    for bad in ["gel", "GELL", "G1L", "", "../x"] {
+        assert!(!live_facts::is_currency_code(bad), "{bad}");
+    }
+}
+
+#[test]
+fn fx_observations_keep_good_daily_rates_oldest_first() {
+    let body = reply(
+        "FXEURCAD",
+        &[
+            ("2026-01-05", "1.60"),
+            ("2026-01-02", "1.50"),
+            ("2026-01-06", "0"),
+            ("2026-01-07", "x"),
+        ],
+    );
+    let rows = live_facts::fx_observations("EUR", &body);
+    let got: Vec<(String, f64)> = rows.iter().map(|(d, v)| (d.to_string(), *v)).collect();
+    assert_eq!(
+        got,
+        vec![
+            ("2026-01-02".to_string(), 1.50),
+            ("2026-01-05".to_string(), 1.60)
+        ]
+    );
 }

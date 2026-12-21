@@ -1,0 +1,294 @@
+# Monthly exchange rates for currencies the Bank of Canada does not publish
+# (or no longer publishes), in CAD per 1 unit of the currency.
+# Used by `moneywiz history` (engine/src/fx_rates.rs) after the Bank of Canada
+# daily series, for a row whose own day has no Bank of Canada rate within
+# 10 days. Each row is converted at the rate of its own month.
+#
+# Refresh (a public request: only currency codes and dates leave the computer):
+#   GEL: National Bank of Georgia, GEL per USD on the 15th, times the Bank of
+#        Canada FXUSDCAD on or before that day.
+#   others: the exchange-api daily snapshot of the 15th
+#        (https://DATE.currency-api.pages.dev/v1/currencies/usd.json),
+#        CAD per unit = usd.cad / usd.<code>. Snapshots start 2024-03-02.
+# Add a month by appending its line under the currency's [rates.monthly].
+
+[meta]
+title = "Monthly exchange rates for currencies without a Bank of Canada series"
+as_of = 2026-12-20
+review_by = 2027-03-20
+sources = [
+  "https://nbg.gov.ge/en/monetary-policy/currency",
+  "https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json",
+  "https://github.com/fawazahmed0/exchange-api",
+]
+
+[[rates]]
+id = "GEL"
+unit = "CAD per 1 GEL"
+basis = "official rate on the 15th of the month, GEL per USD from the National Bank of Georgia times the Bank of Canada USD/CAD"
+source = "https://nbg.gov.ge/en/monetary-policy/currency (official GEL per USD on the 15th) and https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json (USD in CAD on or before the 15th)"
+confidence = "verified"
+notes = "GEL has no Bank of Canada series: CAD per GEL is the USD/CAD rate divided by the GEL per USD rate."
+
+[rates.monthly]
+"2023-09" = 0.51308702
+"2023-10" = 0.50626297
+"2023-11" = 0.50683815
+"2023-12" = 0.49808258
+"2024-01" = 0.50244942
+"2024-02" = 0.50949666
+"2024-03" = 0.50575529
+"2024-04" = 0.51533191
+"2024-05" = 0.50677436
+"2024-06" = 0.47932934
+"2024-07" = 0.50098995
+"2024-08" = 0.50934007
+"2024-09" = 0.50348355
+"2024-10" = 0.50636394
+"2024-11" = 0.5150728
+"2024-12" = 0.50024606
+"2025-01" = 0.5038667
+"2025-02" = 0.49947112
+"2025-03" = 0.51839308
+"2025-04" = 0.50586313
+"2025-05" = 0.50973174
+"2025-06" = 0.49816823
+"2025-07" = 0.50499098
+"2025-08" = 0.50640062
+"2025-09" = 0.51122139
+"2025-10" = 0.5180554
+"2025-11" = 0.51781429
+"2025-12" = 0.51028349
+"2026-01" = 0.51525487
+"2026-02" = 0.50785243
+"2026-03" = 0.50260169
+"2026-04" = 0.50980974
+"2026-05" = 0.51309604
+"2026-06" = 0.52609399
+"2026-07" = 0.53316888
+"2026-08" = 0.53034936
+"2026-09" = 0.53340232
+"2026-10" = 0.5462311
+"2026-11" = 0.54974165
+"2026-12" = 0.55709316
+
+[[rates]]
+id = "CRC"
+unit = "CAD per 1 CRC"
+basis = "snapshot on the 15th of the month, from 2024-03"
+source = "https://github.com/fawazahmed0/exchange-api (daily snapshot of USD rates, CAD per unit = USD/CAD divided by USD/unit)"
+confidence = "estimate"
+notes = "A free aggregator, not an official bank rate; no snapshot exists before 2024-03."
+
+[rates.monthly]
+"2024-03" = 0.0026643043
+"2024-04" = 0.0027479132
+"2024-05" = 0.0026664399
+"2024-06" = 0.0025953994
+"2024-07" = 0.0026044629
+"2024-08" = 0.0026246428
+"2024-09" = 0.002616854
+"2024-10" = 0.0026738512
+"2024-11" = 0.0027531095
+"2024-12" = 0.0028097853
+"2025-01" = 0.0028438728
+"2025-02" = 0.0027936956
+"2025-03" = 0.0028422008
+"2025-04" = 0.0027201876
+"2025-05" = 0.0027533731
+"2025-06" = 0.0026973919
+"2025-07" = 0.0027140665
+"2025-08" = 0.0027307589
+"2025-09" = 0.0027477095
+"2025-10" = 0.0027921949
+"2025-11" = 0.0027995748
+"2025-12" = 0.0027518427
+"2026-01" = 0.0028022202
+"2026-02" = 0.0028186077
+"2026-03" = 0.00291815
+"2026-04" = 0.0029917264
+"2026-05" = 0.0030095395
+"2026-06" = 0.0030515718
+"2026-07" = 0.0030929311
+"2026-08" = 0.003086561
+"2026-09" = 0.0030929988
+"2026-10" = 0.0031197463
+"2026-11" = 0.0031877264
+"2026-12" = 0.0032551103
+
+[[rates]]
+id = "RUB"
+unit = "CAD per 1 RUB"
+basis = "snapshot on the 15th of the month, from 2024-03"
+source = "https://github.com/fawazahmed0/exchange-api (daily snapshot of USD rates, CAD per unit = USD/CAD divided by USD/unit)"
+confidence = "estimate"
+notes = "A free aggregator, not an official bank rate; no snapshot exists before 2024-03."
+
+[rates.monthly]
+"2024-03" = 0.014830793
+"2024-04" = 0.015090784
+"2024-05" = 0.014985148
+"2024-06" = 0.015380109
+"2024-07" = 0.015558439
+"2024-08" = 0.015214574
+"2024-09" = 0.015086847
+"2024-10" = 0.014499171
+"2024-11" = 0.014134941
+"2024-12" = 0.013622968
+"2025-01" = 0.013980944
+"2025-02" = 0.015576624
+"2025-03" = 0.016799952
+"2025-04" = 0.016883621
+"2025-05" = 0.017377699
+"2025-06" = 0.017018219
+"2025-07" = 0.017556511
+"2025-08" = 0.017315503
+"2025-09" = 0.01658838
+"2025-10" = 0.017658683
+"2025-11" = 0.01734913
+"2025-12" = 0.017295475
+"2026-01" = 0.01769444
+"2026-02" = 0.017748643
+"2026-03" = 0.017107505
+"2026-04" = 0.01828223
+"2026-05" = 0.018756394
+"2026-06" = 0.019330079
+"2026-07" = 0.018125898
+"2026-08" = 0.016484246
+"2026-09" = 0.016464804
+"2026-10" = 0.016977997
+"2026-11" = 0.017227008
+"2026-12" = 0.01735478
+
+[[rates]]
+id = "AMD"
+unit = "CAD per 1 AMD"
+basis = "snapshot on the 15th of the month, from 2024-03"
+source = "https://github.com/fawazahmed0/exchange-api (daily snapshot of USD rates, CAD per unit = USD/CAD divided by USD/unit)"
+confidence = "estimate"
+notes = "A free aggregator, not an official bank rate; no snapshot exists before 2024-03."
+
+[rates.monthly]
+"2024-03" = 0.0033601526
+"2024-04" = 0.0034898521
+"2024-05" = 0.0035371445
+"2024-06" = 0.003559403
+"2024-07" = 0.003519288
+"2024-08" = 0.0035489255
+"2024-09" = 0.0035164075
+"2024-10" = 0.0035765541
+"2024-11" = 0.0036495866
+"2024-12" = 0.0036130525
+"2025-01" = 0.0035914012
+"2025-02" = 0.0035556311
+"2025-03" = 0.0036722826
+"2025-04" = 0.0035659369
+"2025-05" = 0.0035992539
+"2025-06" = 0.0035448578
+"2025-07" = 0.0035699311
+"2025-08" = 0.0036123718
+"2025-09" = 0.0036168591
+"2025-10" = 0.0036742517
+"2025-11" = 0.003669726
+"2025-12" = 0.0036187562
+"2026-01" = 0.0036708255
+"2026-02" = 0.0035757354
+"2026-03" = 0.0036342727
+"2026-04" = 0.0036827142
+"2026-05" = 0.0037256193
+"2026-06" = 0.00379089
+"2026-07" = 0.0038419094
+"2026-08" = 0.0037923134
+"2026-09" = 0.003835221
+"2026-10" = 0.0039313071
+"2026-11" = 0.0039581891
+"2026-12" = 0.0040152689
+
+[[rates]]
+id = "KZT"
+unit = "CAD per 1 KZT"
+basis = "snapshot on the 15th of the month, from 2024-03"
+source = "https://github.com/fawazahmed0/exchange-api (daily snapshot of USD rates, CAD per unit = USD/CAD divided by USD/unit)"
+confidence = "estimate"
+notes = "A free aggregator, not an official bank rate; no snapshot exists before 2024-03."
+
+[rates.monthly]
+"2024-03" = 0.0030181004
+"2024-04" = 0.0030637614
+"2024-05" = 0.0030982966
+"2024-06" = 0.0030380997
+"2024-07" = 0.0028841413
+"2024-08" = 0.0028556963
+"2024-09" = 0.0028315016
+"2024-10" = 0.0028379246
+"2024-11" = 0.0028393939
+"2024-12" = 0.0027128543
+"2025-01" = 0.0027083324
+"2025-02" = 0.0028608653
+"2025-03" = 0.0028693449
+"2025-04" = 0.0026822796
+"2025-05" = 0.002747784
+"2025-06" = 0.0026525196
+"2025-07" = 0.0026096821
+"2025-08" = 0.0025638292
+"2025-09" = 0.0025582637
+"2025-10" = 0.0026116207
+"2025-11" = 0.0026751735
+"2025-12" = 0.0026429534
+"2026-01" = 0.0027192146
+"2026-02" = 0.0027497034
+"2026-03" = 0.0027980247
+"2026-04" = 0.0028988916
+"2026-05" = 0.0029019709
+"2026-06" = 0.002852798
+"2026-07" = 0.0029953371
+"2026-08" = 0.002990618
+"2026-09" = 0.0030918634
+"2026-10" = 0.0031459314
+"2026-11" = 0.0032096741
+"2026-12" = 0.0030876914
+
+[[rates]]
+id = "UAH"
+unit = "CAD per 1 UAH"
+basis = "snapshot on the 15th of the month, from 2024-03"
+source = "https://github.com/fawazahmed0/exchange-api (daily snapshot of USD rates, CAD per unit = USD/CAD divided by USD/unit)"
+confidence = "estimate"
+notes = "A free aggregator, not an official bank rate; no snapshot exists before 2024-03."
+
+[rates.monthly]
+"2024-03" = 0.035036038
+"2024-04" = 0.034969187
+"2024-05" = 0.034381001
+"2024-06" = 0.033894173
+"2024-07" = 0.033296174
+"2024-08" = 0.033267355
+"2024-09" = 0.032904379
+"2024-10" = 0.033487575
+"2024-11" = 0.034008751
+"2024-12" = 0.034076177
+"2025-01" = 0.033901836
+"2025-02" = 0.034018499
+"2025-03" = 0.034675244
+"2025-04" = 0.033622139
+"2025-05" = 0.033652517
+"2025-06" = 0.032686122
+"2025-07" = 0.032735992
+"2025-08" = 0.033268644
+"2025-09" = 0.03351752
+"2025-10" = 0.033659864
+"2025-11" = 0.033368952
+"2025-12" = 0.032593475
+"2026-01" = 0.032044915
+"2026-02" = 0.031627547
+"2026-03" = 0.031038853
+"2026-04" = 0.031653393
+"2026-05" = 0.031109962
+"2026-06" = 0.031105366
+"2026-07" = 0.03131996
+"2026-08" = 0.031035463
+"2026-09" = 0.031131837
+"2026-10" = 0.031540521
+"2026-11" = 0.031437576
+"2026-12" = 0.031792116
+

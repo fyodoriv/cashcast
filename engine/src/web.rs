@@ -727,6 +727,24 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
             plan_payload(&u, today).map_err(unported)
         }
         "/api/actions" => actions_catalog().map_err(unported),
+        "/api/weekly" | "/api/strategy" => {
+            let u = who()?;
+            let sent = if path == "/api/weekly" {
+                crate::web_reports::weekly(
+                    &u,
+                    today,
+                    query(q, "week").as_deref(),
+                    Some(token),
+                    query(q, "refresh").is_some(),
+                )
+            } else {
+                crate::web_reports::strategy(&u, today)
+            };
+            sent.map_err(|(code, msg)| error_json(code, &msg))
+                .and_then(|v| {
+                    pyjson::loads(&v.to_string()).ok_or_else(|| error_json(500, "bad report JSON"))
+                })
+        }
         "/api/docs" => {
             let u = who()?;
             Ok(match query(q, "q") {
@@ -751,6 +769,22 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
         "/api/moneywiz-categories" => {
             let u = who()?;
             Ok(engine_json(&u, &["moneywiz", "categories", "json"], None))
+        }
+        "/api/fix-categories" => {
+            let u = who()?;
+            let day = today.to_string();
+            let args = [
+                "moneywiz",
+                "history",
+                "--check",
+                "--rows-json",
+                "--today",
+                &day,
+            ];
+            let raw = pyjson::dumps(&engine_json(&u, &args, Some(token)), None, false);
+            Ok(crate::web_fix::rows_payload(&u, &raw)
+                .and_then(|v| pyjson::loads(&v.to_string()))
+                .unwrap_or_else(|| obj(vec![("error", s("bad JSON from the engine"))])))
         }
         "/api/moneywiz-sync" => {
             let u = who()?;
@@ -1016,6 +1050,10 @@ fn run_action(raw: &str, headers: &[(String, String)], body: &[u8], token: &str)
         }
         Err(e) => (1, e.to_string()),
     };
+    if code == 0 {
+        // A finished action may have changed what the weekly reads depend on.
+        crate::web_reports::cache::clear();
+    }
     let chars: Vec<char> = output.chars().collect();
     let tail: String = chars[chars.len().saturating_sub(20000)..].iter().collect();
     let mut shown = vec!["bin/cashcast".to_string()];
@@ -1076,6 +1114,26 @@ pub fn handle(
             return text(401, "missing or wrong token");
         }
         return run_action(no_frag, headers, body, token);
+    }
+    if method == "POST" && path == "/api/fix-categories/stage" {
+        if !same(&given, token) {
+            return text(401, "missing or wrong token");
+        }
+        let json_body =
+            header(headers, "Content-Type").is_some_and(|c| c.starts_with("application/json"));
+        let user = paths::resolve(query(q, "user").as_deref());
+        return match (json_body, user) {
+            (false, _) => text(415, "send JSON"),
+            (_, Err(e)) => error_json(400, &e.message),
+            (_, Ok(u)) => match crate::web_fix::stage(&u, &String::from_utf8_lossy(body), today) {
+                Ok(v) => {
+                    // The picks change what the weekly reads depend on.
+                    crate::web_reports::cache::clear();
+                    json_reply(200, &pyjson::loads(&v.to_string()).unwrap_or(Json::Null))
+                }
+                Err(m) => error_json(400, &m),
+            },
+        };
     }
     if method != "GET" {
         return text(405, "only actions change anything");

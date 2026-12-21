@@ -19,6 +19,7 @@ pub mod docs;
 pub mod export;
 pub mod fetch_run;
 pub mod forecast;
+pub mod fx_rates;
 pub mod groceries;
 pub mod inbox;
 pub mod inspect;
@@ -34,6 +35,7 @@ pub mod moneywiz_categorize;
 pub mod moneywiz_coverage;
 pub mod moneywiz_diagnose;
 pub mod moneywiz_edit;
+pub mod moneywiz_history;
 pub mod moneywiz_income;
 pub mod moneywiz_invest;
 pub mod moneywiz_networth;
@@ -51,6 +53,8 @@ pub mod tasks;
 pub mod text;
 pub mod transfers;
 pub mod web;
+pub mod web_fix;
+pub mod web_reports;
 
 /// Writes a file readable only by its owner. The file is created with mode
 /// 600, so its content is never readable by others, not even for a moment.

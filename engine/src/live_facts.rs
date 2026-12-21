@@ -197,6 +197,77 @@ fn year_ago(obs: &[(String, f64)], date: &str) -> Option<f64> {
         .map(|(_, v)| *v)
 }
 
+/// The URL of one currency's daily Bank of Canada series (`FX<code>CAD`: CAD
+/// per 1 unit) over a range of days. Only the code and two days leave the
+/// computer; no amount, account or balance does.
+pub fn fx_url(code: &str, from: NaiveDate, to: NaiveDate) -> String {
+    format!("{VALET}/FX{code}CAD/json?start_date={from}&end_date={to}")
+}
+
+/// A currency code the request may name: three capital letters.
+pub fn is_currency_code(code: &str) -> bool {
+    code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase())
+}
+
+/// Daily CAD-per-unit observations (oldest first) from one Valet reply for
+/// `FX<code>CAD`. A zero or negative rate is dropped.
+pub fn fx_observations(code: &str, body: &str) -> Vec<(NaiveDate, f64)> {
+    observations(body, &format!("FX{code}CAD"))
+        .into_iter()
+        .filter(|(_, v)| *v > 0.0)
+        .filter_map(|(d, v)| {
+            NaiveDate::parse_from_str(&d, "%Y-%m-%d")
+                .ok()
+                .map(|d| (d, v))
+        })
+        .collect()
+}
+
+/// Daily rates for one currency from `from` to `to`: today's cache, else one
+/// request. `Ok(None)`: the Bank of Canada publishes no such series (HTTP
+/// 404). `Err`: no answer (offline); the caller falls back to the knowledge
+/// file and says so.
+pub fn fx_daily(
+    code: &str,
+    from: NaiveDate,
+    to: NaiveDate,
+    today: NaiveDate,
+) -> Result<Option<Vec<(NaiveDate, f64)>>, AppError> {
+    if !is_currency_code(code) {
+        return Ok(None);
+    }
+    let dir = cache_dir();
+    let cache = dir.join(format!("boc-fx-{code}-{from}-{to}-{today}.json"));
+    if let Ok(text) = std::fs::read_to_string(&cache) {
+        return Ok(Some(fx_observations(code, &text)));
+    }
+    // The same switches as `auto`: nothing leaves the computer when live
+    // rates are off (`CASHCAST_LIVE=off` or `live.refresh` false).
+    if std::env::var("CASHCAST_LIVE").is_ok_and(|v| v == "off")
+        || !crate::core::settings::get("live.refresh").is_ok_and(|v| v.truthy())
+    {
+        return Err(api_error("live rates are off"));
+    }
+    let headers = vec![("User-Agent".to_string(), "cashcast".to_string())];
+    let reply = send("GET", &fx_url(code, from, to), &headers, None, 20)?;
+    if reply.status == 404 {
+        return Ok(None);
+    }
+    if reply.status >= 400 {
+        return Err(api_error(&format!(
+            "Bank of Canada Valet: HTTP {}",
+            reply.status
+        )));
+    }
+    let text = reply.text();
+    let rows = fx_observations(code, &text);
+    if !rows.is_empty() {
+        std::fs::create_dir_all(&dir).map_err(AppError::io)?;
+        crate::write_private(&cache, &text).map_err(AppError::io_text)?;
+    }
+    Ok(Some(rows))
+}
+
 fn cache_dir() -> std::path::PathBuf {
     paths::private_root().join("live")
 }

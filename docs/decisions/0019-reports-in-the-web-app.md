@@ -1,0 +1,56 @@
+# 19. The weekly report and the strategy are views of the local web app
+
+- **Status**: accepted
+
+## Context
+
+The Sunday weekly wrote one hand-assembled HTML file
+(`reports/<user>/sunday.html`). The strategy wrote HTML and Markdown under
+`out/`. An agent re-typed numbers into the Sunday page each week, so the page
+could say "done" while the data said otherwise. The owner asked for these
+reports to be rendered by the local app from engine data, so the files go away.
+
+## Decision
+
+- `GET /api/weekly` and `GET /api/strategy` (`engine/src/web_reports.rs`)
+  return the report as data. The Weekly and Strategy views render it
+  (`#/weekly`, `#/strategy`). Both sit behind the web app's loopback host and
+  token check. Nothing is uploaded and no page loads anything from the
+  internet (the CSP in `web.rs`).
+- Numbers are read when the page opens. Text the agent writes each week lives
+  in the private profile: `[[weekly_notes]]` (new), and the
+  `[investment_strategy]` keys the weekly already sets.
+- The first block of the Weekly view is the weekly sync status, computed from
+  the engine (`weekly --status` prints the same object). "Finished" needs every
+  check to pass. A value that cannot be read is "unknown", never "pass".
+- The weekly prints the link to the view and writes no new standalone file.
+  The setting `weekly.standalone_file` is off by default. Files written
+  earlier stay on disk untouched, as the fallback for one week. Setting it
+  on restores the old behaviour.
+- The status reads MoneyWiz in process (the library calls behind `moneywiz sync
+  --dry-run`, the coverage and `moneywiz history --check`), never through the
+  web-only commands, so `weekly --status` and the page agree with no token.
+  The CLI never borrows the running app's token. The one read that needs the
+  engine program (the transfer plan) runs only when the web app passes its own
+  token; `run_engine` without one returns "owner token needed" and sets no
+  `CASHCAST_OWNER_UI`.
+  Coverage is the "Coverage since DAY" line of `moneywiz coverage`: pass at 99 % or more with 0 bank rows missing. Category decisions are the number the Fix categories header shows. The
+  statistics check counts items, not rows. The five-day check lists the same
+  accounts as the investment plan's account table; an account with no dated
+  read is open with its cause.
+- The Today section holds the transfer plan as a table (from, to, amount, by
+  when, why). MoneyWiz shows each account against its bank and a count line
+  that links to Fix categories (the same number as the status check).
+- Slow engine reads (the Bank sync view, budgets, category check, transfers)
+  are kept for 120 seconds in one process-scope cache, keyed by person,
+  arguments, day and engine build. The Refresh button clears it and reads
+  again. A failed read is never kept. A successful stage of Fix categories and
+  a successful action both clear it, so the next read sees the new state.
+
+## Consequences
+
+- An agent no longer assembles the Sunday HTML. It writes short notes.
+- Past weeks keep their notes and the numbers stored when their run started
+  (`data/weekly-baseline.json` keeps the last 12 weeks). The view says "Live
+  numbers are not kept for past weeks" and shows no live number for them.
+- A later change deletes the standalone file path and its setting.

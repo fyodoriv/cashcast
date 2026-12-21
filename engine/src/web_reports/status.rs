@@ -1,0 +1,1377 @@
+//! The status of the latest weekly sync: one line and one row per check.
+//!
+//! One source feeds the Weekly view (`GET /api/weekly`, field `status`) and
+//! the CLI (`bin/cashcast weekly --status [--json]`). Every check is read at
+//! request time. A value that cannot be read is `unknown` with the reason,
+//! never `pass`. The line says "finished" only when every check passes.
+
+use crate::core::paths::UserHome;
+use chrono::{Datelike, Duration, NaiveDate};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Pass,
+    /// Measured, and short of its target.
+    Open,
+    /// Waiting on the owner: nothing the agent can do.
+    Blocked,
+    /// Could not be read (consent withheld, a command failed, no data yet).
+    Unknown,
+}
+
+impl State {
+    pub fn word(self) -> &'static str {
+        match self {
+            State::Pass => "pass",
+            State::Open => "open",
+            State::Blocked => "blocked",
+            State::Unknown => "unknown",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Check {
+    pub id: String,
+    pub group: String,
+    pub label: String,
+    pub state: State,
+    pub value: String,
+    pub target: String,
+    pub measured_on: Option<String>,
+    pub why: String,
+    pub next_text: String,
+    pub next_who: String,
+    pub link: Option<String>,
+    pub baseline: Option<String>,
+    /// What the check counts, one entry each (name, count, next step), when it
+    /// counts items. Names are fixed check names: never a row.
+    pub items: Vec<Value>,
+}
+
+impl Check {
+    pub fn new(id: &str, group: &str, label: &str, state: State) -> Check {
+        Check {
+            id: id.into(),
+            group: group.into(),
+            label: label.into(),
+            state,
+            value: String::new(),
+            target: String::new(),
+            measured_on: None,
+            why: String::new(),
+            next_text: String::new(),
+            next_who: "agent".into(),
+            link: None,
+            baseline: None,
+            items: Vec::new(),
+        }
+    }
+    fn value(mut self, v: impl Into<String>, target: &str) -> Check {
+        self.value = v.into();
+        self.target = target.into();
+        self
+    }
+    fn on(mut self, day: impl ToString) -> Check {
+        self.measured_on = Some(day.to_string());
+        self
+    }
+    fn why(mut self, why: impl Into<String>) -> Check {
+        self.why = why.into();
+        self
+    }
+    fn next(mut self, text: &str, who: &str) -> Check {
+        self.next_text = text.into();
+        self.next_who = who.into();
+        self
+    }
+    fn link(mut self, link: &str) -> Check {
+        self.link = Some(link.into());
+        self
+    }
+    /// A check that could not be read: never a pass.
+    fn unknown(id: &str, group: &str, label: &str, target: &str, why: impl Into<String>) -> Check {
+        Check::new(id, group, label, State::Unknown)
+            .value("not read", target)
+            .why(why)
+            .next(
+                "Run the weekly again, or read it with the command named in the reason.",
+                "agent",
+            )
+    }
+    fn json(&self) -> Value {
+        // An open or unknown check always names its cause.
+        let why = if self.state != State::Pass && self.why.is_empty() {
+            format!("reads {}, target {}", self.value, self.target)
+        } else {
+            self.why.clone()
+        };
+        let mut out = json!({
+            "id": self.id,
+            "group": self.group,
+            "label": self.label,
+            "state": self.state.word(),
+            "value": self.value,
+            "target": self.target,
+            "measuredOn": self.measured_on,
+            "why": why,
+            "next": {"text": self.next_text, "who": self.next_who},
+            "link": self.link,
+            "baseline": self.baseline,
+        });
+        if !self.items.is_empty() {
+            out["items"] = Value::Array(self.items.clone());
+        }
+        out
+    }
+}
+
+pub struct Overall {
+    pub finished: bool,
+    pub passed: usize,
+    pub total: usize,
+    pub line: String,
+}
+
+/// "Finished" only when there is at least one check and every one passes.
+pub fn overall(checks: &[Check]) -> Overall {
+    let passed = checks.iter().filter(|c| c.state == State::Pass).count();
+    let total = checks.len();
+    let finished = total > 0 && passed == total;
+    let line = if finished {
+        "Weekly sync: finished".to_string()
+    } else {
+        format!("Weekly sync: not finished, {passed} of {total} checks pass")
+    };
+    Overall {
+        finished,
+        passed,
+        total,
+        line,
+    }
+}
+
+/// The Sunday that opens the week `today` is in.
+pub fn week_start(today: NaiveDate) -> NaiveDate {
+    today - Duration::days(today.weekday().num_days_from_sunday() as i64)
+}
+
+// ---------- the baseline: the value of each check when the weekly run started ----------
+
+fn baseline_path(user: &UserHome) -> std::path::PathBuf {
+    user.data().join("weekly-baseline.json")
+}
+
+/// A stored baseline: (day taken, value of each check id, label of each id).
+type Stored = (String, BTreeMap<String, String>, BTreeMap<String, String>);
+
+/// Every stored baseline by week. The file holds the last 12 weeks. An older
+/// file with one week is read as that week.
+fn read_all(user: &UserHome) -> BTreeMap<String, Stored> {
+    let mut out = BTreeMap::new();
+    let Some(v) = std::fs::read_to_string(baseline_path(user))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return out;
+    };
+    let strs = |x: &Value| -> BTreeMap<String, String> {
+        x.as_object()
+            .map(|o| {
+                o.iter()
+                    .filter_map(|(k, y)| Some((k.clone(), y.as_str()?.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut one = |week: &str, x: &Value| {
+        if let Some(on) = x["takenOn"].as_str() {
+            out.insert(
+                week.to_string(),
+                (on.to_string(), strs(&x["values"]), strs(&x["labels"])),
+            );
+        }
+    };
+    if let Some(weeks) = v["weeks"].as_object() {
+        for (week, x) in weeks {
+            one(week, x);
+        }
+    } else if let Some(week) = v["week"].as_str() {
+        one(week, &v);
+    }
+    out
+}
+
+/// The baseline of the week that starts on `week` (a Sunday).
+pub fn baseline_for_week(user: &UserHome, week: NaiveDate) -> Option<Stored> {
+    read_all(user).remove(&week.to_string())
+}
+
+fn read_baseline(user: &UserHome, today: NaiveDate) -> Option<(String, BTreeMap<String, String>)> {
+    baseline_for_week(user, week_start(today)).map(|(on, values, _)| (on, values))
+}
+
+/// `take_baseline` for a `weekly` run: a dry run stores nothing.
+pub fn take_weekly_baseline(
+    user: &UserHome,
+    today: NaiveDate,
+    dry_run: bool,
+) -> Result<bool, String> {
+    if dry_run {
+        return Ok(false);
+    }
+    take_baseline(user, today)
+}
+
+/// How many stored values were not read.
+fn unread(values: &BTreeMap<String, String>) -> usize {
+    values.values().filter(|v| v.ends_with("(unknown)")).count()
+}
+
+/// Stores the value of every check once per week (the first weekly run of the
+/// week). True when it wrote; false when this week already has one. A stored
+/// baseline that is mostly unread (more than half "unknown") is replaced by a
+/// read with a smaller share of unread values.
+pub fn take_baseline(user: &UserHome, today: NaiveDate) -> Result<bool, String> {
+    let stored = read_baseline(user, today);
+    let checks = collect(user, today, None);
+    let values: BTreeMap<String, String> = checks
+        .iter()
+        .map(|c| (c.id.clone(), format!("{} ({})", c.value, c.state.word())))
+        .collect();
+    if let Some((_, old)) = &stored
+        && !(unread(old) * 2 > old.len()
+            && unread(&values) * old.len() < unread(old) * values.len())
+    {
+        return Ok(false);
+    }
+    let labels: BTreeMap<String, String> = checks
+        .iter()
+        .map(|c| (c.id.clone(), c.label.clone()))
+        .collect();
+    let mut all = read_all(user);
+    all.insert(
+        week_start(today).to_string(),
+        (today.to_string(), values, labels),
+    );
+    while all.len() > 12 {
+        let Some(oldest) = all.keys().next().cloned() else {
+            break;
+        };
+        all.remove(&oldest);
+    }
+    let weeks: BTreeMap<String, Value> = all
+        .into_iter()
+        .map(|(w, (on, values, labels))| {
+            (
+                w,
+                json!({"takenOn": on, "values": values, "labels": labels}),
+            )
+        })
+        .collect();
+    std::fs::create_dir_all(user.data()).map_err(|e| e.to_string())?;
+    let path = baseline_path(user);
+    // A file that exists but does not parse is kept as `.bad`, not overwritten.
+    if let Ok(text) = std::fs::read_to_string(&path)
+        && serde_json::from_str::<Value>(&text).is_err()
+    {
+        let mut bad = path.clone().into_os_string();
+        bad.push(".bad");
+        std::fs::rename(&path, bad).map_err(|e| e.to_string())?;
+    }
+    // Write beside it, then rename: a crash leaves the old file whole.
+    let mut tmp = path.clone().into_os_string();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    crate::write_private(&tmp, &json!({"weeks": weeks}).to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+// ---------- the checks ----------
+
+fn days_text(n: i64) -> String {
+    match n {
+        0 => "today".into(),
+        1 => "1 day ago".into(),
+        n => format!("{n} days ago"),
+    }
+}
+
+/// The five calendar days rule of `investment_review/age.rs`, for one date.
+fn recent(raw: &str, today: NaiveDate) -> bool {
+    raw.parse::<NaiveDate>()
+        .is_ok_and(|d| (0..=5).contains(&(today - d).num_days()))
+}
+
+/// One row of the five-day check:
+/// (account, holdings, balance, orders, status, cause).
+pub type FiveDayRow = (String, String, String, String, String, String);
+
+/// Rows of the five-day check from the profile's `account_checks` alone.
+pub fn five_day_rows(policy: &Value, today: NaiveDate) -> Vec<FiveDayRow> {
+    five_day_rows_for(policy, today, None)
+}
+
+/// Rows of the five-day check. With `accounts` (the list the investment plan's
+/// account table uses) there is one row per listed account: an account with no
+/// dated read is open with its cause, never dropped.
+pub fn five_day_rows_for(
+    policy: &Value,
+    today: NaiveDate,
+    accounts: Option<&[String]>,
+) -> Vec<FiveDayRow> {
+    let text = |c: &Value, k: &str| c[k].as_str().unwrap_or("").to_string();
+    let list: Vec<Value> = policy["account_checks"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let names: Vec<String> = match accounts {
+        Some(a) => a.to_vec(),
+        None => list.iter().map(|c| text(c, "account")).collect(),
+    };
+    names
+        .into_iter()
+        .map(|account| {
+            let found: Vec<&Value> = list.iter().filter(|c| text(c, "account") == account).collect();
+            let Some(c) = found.first() else {
+                return (
+                    account,
+                    "—".into(),
+                    "—".into(),
+                    "—".into(),
+                    "Refresh account".into(),
+                    "no dated read in account_checks: read holdings, balance and pending orders on the broker site and record their dates".into(),
+                );
+            };
+            let holdings = text(c, "holdings_as_of");
+            let balance = text(c, "balance_as_of");
+            let na = c["orders"].as_str() == Some("not-applicable");
+            let orders = if na {
+                "not applicable".into()
+            } else {
+                text(c, "orders_as_of")
+            };
+            let mut causes = Vec::new();
+            if found.len() > 1 {
+                causes.push("listed more than once in account_checks".to_string());
+            }
+            if !recent(&holdings, today) {
+                causes.push(format!(
+                    "holdings date {} is not in the last 5 days",
+                    or_dash(&holdings)
+                ));
+            }
+            if !recent(&balance, today) {
+                causes.push(format!(
+                    "balance date {} is not in the last 5 days",
+                    or_dash(&balance)
+                ));
+            }
+            if !na && !recent(&orders, today) {
+                causes.push(format!(
+                    "pending orders date {} is not in the last 5 days",
+                    or_dash(&orders)
+                ));
+            }
+            let status = if causes.is_empty() {
+                "Verified"
+            } else {
+                "Refresh account"
+            };
+            (
+                account,
+                or_dash(&holdings),
+                or_dash(&balance),
+                or_dash(&orders),
+                status.into(),
+                causes.join("; "),
+            )
+        })
+        .collect()
+}
+
+/// The accounts the investment plan's account table lists, or why the list
+/// cannot be built. Dates the agent typed in `account_checks` never stand in
+/// for a list that was not read.
+pub fn evidence_accounts(user: &UserHome, policy: &Value) -> Result<Vec<String>, String> {
+    let cfg = load_cfg(user)?;
+    crate::strategy::investment_review::evidence_account_list(
+        policy,
+        &cfg,
+        &user.home.join("inbox"),
+    )
+    .ok_or_else(|| "the investment account list could not be built".to_string())
+}
+
+fn or_dash(s: &str) -> String {
+    if s.is_empty() { "—".into() } else { s.into() }
+}
+
+fn five_day_check(user: &UserHome, policy: &Value, today: NaiveDate) -> Check {
+    let (id, group, label) = (
+        "five-day",
+        "Investments",
+        "Investment accounts verified in the five-day check",
+    );
+    let accounts = match evidence_accounts(user, policy) {
+        Ok(a) => a,
+        Err(e) => {
+            return Check::unknown(
+                id,
+                group,
+                label,
+                "all accounts",
+                format!("the list of investment accounts was not read: {e}"),
+            );
+        }
+    };
+    let rows = five_day_rows_for(policy, today, Some(&accounts));
+    if rows.is_empty() {
+        return Check::unknown(
+            id,
+            group,
+            label,
+            "all accounts",
+            "no investment account and no account_checks in the private investment strategy",
+        );
+    }
+    let bad: Vec<_> = rows.iter().filter(|r| r.4 != "Verified").collect();
+    let value = format!("{} of {} verified", rows.len() - bad.len(), rows.len());
+    if bad.is_empty() {
+        return Check::new(id, group, label, State::Pass)
+            .value(value, "all accounts")
+            .on(today);
+    }
+    let why = bad
+        .iter()
+        .map(|r| format!("{}: {}", r.0, r.5))
+        .collect::<Vec<_>>()
+        .join(" | ");
+    Check::new(id, group, label, State::Open)
+        .value(value, "all accounts")
+        .on(today)
+        .why(why)
+        .next("Read each failing account's holdings, balance and orders on the broker site today, then record the dates.", "agent")
+}
+
+/// The data check items that are information, not a decision.
+const INFORMATION: [&str; 4] = [
+    "rows dropped as duplicates of another file",
+    "future-dated rows skipped",
+    "rows before the window",
+    "rows matched as own-account transfers",
+];
+
+fn summary_checks(user: &UserHome) -> Result<Vec<(String, i64)>, String> {
+    let text = std::fs::read_to_string(user.data().join("summary.json"))
+        .map_err(|_| "no data/summary.json yet: run bin/cashcast import".to_string())?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    Ok(v["checks"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| Some((c["name"].as_str()?.to_string(), c["count"].as_i64()?)))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+fn category_check(user: &UserHome, today: NaiveDate, _token: Option<&str>) -> Check {
+    let (id, group, label) = (
+        "category-decisions",
+        "MoneyWiz",
+        "Rows needing a category decision",
+    );
+    match category_decisions(user, today) {
+        Err(e) => Check::unknown(
+            id,
+            group,
+            label,
+            "0",
+            format!("the category check could not read MoneyWiz: {e}"),
+        )
+        .link("/#/fixcategories"),
+        Ok(n) => {
+            let c = Check::new(
+                id,
+                group,
+                label,
+                if n == 0 { State::Pass } else { State::Open },
+            )
+            .value(n.to_string(), "0")
+            .on(today)
+            .link("/#/fixcategories");
+            if n == 0 {
+                c
+            } else {
+                c.why(format!(
+                    "{n} {} a category decision in the Fix categories view",
+                    if n == 1 { "item needs" } else { "items need" }
+                ))
+                .next("Decide the categories in the Fix categories view.", "you")
+            }
+        }
+    }
+}
+
+fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
+    let (id, group, label) = (
+        "data-check-items",
+        "Data",
+        "Statistics check items needing a decision",
+    );
+    match summary_checks(user) {
+        Err(e) => Check::unknown(id, group, label, "0", e),
+        Ok(list) => {
+            let open: Vec<_> = list
+                .iter()
+                .filter(|(name, c)| {
+                    *c > 0
+                        && !name.starts_with("rows left uncategorized")
+                        && !INFORMATION.contains(&name.as_str())
+                })
+                .collect();
+            // One check line is one item, however many rows it counts.
+            let n = open.len() as i64;
+            let c = Check::new(
+                id,
+                group,
+                label,
+                if n == 0 { State::Pass } else { State::Open },
+            )
+            .value(n.to_string(), "0")
+            .on(today);
+            if n == 0 {
+                c
+            } else {
+                let names = open
+                    .iter()
+                    .map(|(name, c)| format!("{name}: {c}"))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                let mut c = c.why(names).next(
+                    "Read the data check list (bin/cashcast status) and decide each item.",
+                    "agent",
+                );
+                c.items = open
+                    .iter()
+                    .map(|(name, count)| {
+                        json!({
+                            "name": name,
+                            "count": count,
+                            "next": {
+                                "text": format!("Read this item in bin/cashcast status, then decide it: {name}."),
+                                "who": "agent",
+                            },
+                        })
+                    })
+                    .collect();
+                c
+            }
+        }
+    }
+}
+
+fn consent_check(user: &UserHome, today: NaiveDate) -> Check {
+    let (id, group, label) = (
+        "consent-expiry",
+        "Access",
+        "Consent that ends within 7 days",
+    );
+    match crate::core::consent::active(user, today) {
+        Err(e) => Check::unknown(id, group, label, "none", e.message),
+        Ok(active) if active.is_empty() => Check::new(id, group, label, State::Open)
+            .value("no grant is active", "none ending soon")
+            .on(today)
+            .next(
+                "Run bin/cashcast consent grant SCOPE in Terminal for the scopes the weekly needs.",
+                "you",
+            ),
+        Ok(active) => {
+            let soon: Vec<String> = active
+                .iter()
+                .filter(|(_, end)| **end <= today + Duration::days(7))
+                .map(|(scope, end)| format!("{scope} ends {end}"))
+                .collect();
+            if soon.is_empty() {
+                Check::new(id, group, label, State::Pass)
+                    .value("none", "none")
+                    .on(today)
+            } else {
+                Check::new(id, group, label, State::Open)
+                    .value(soon.join(", "), "none")
+                    .on(today)
+                    .next(
+                        "Renew each scope in Terminal: bin/cashcast consent grant SCOPE.",
+                        "you",
+                    )
+            }
+        }
+    }
+}
+
+fn reminders_check(user: &UserHome, today: NaiveDate) -> Check {
+    let (id, group, label) = ("reminders-sync", "Tasks", "Reminders and Calendar sync");
+    let state = crate::tasks::sync::read_state(user);
+    let one = |name: &str| state.get(name).filter(|s| s.truthy()).cloned();
+    let (Some(reminders), calendar) = (one("reminders"), one("calendar")) else {
+        return Check::new(id, group, label, State::Open)
+            .value("never synced", "last run ok")
+            .why("Nothing goes into Reminders or Calendar until you confirm.")
+            .next(
+                "Confirm the week's tasks, then run bin/cashcast sync all.",
+                "you",
+            );
+    };
+    let result =
+        |s: &crate::core::pyjson::Json| s.get("result").map(|r| r.py_str()) == Some("ok".into());
+    let at = reminders.get("at").map(|a| a.py_str()).unwrap_or_default();
+    let day = at.get(..10).unwrap_or("").to_string();
+    let fresh = day
+        .parse::<NaiveDate>()
+        .is_ok_and(|d| d >= week_start(today));
+    // A Calendar state that was never written is a value not read: not a pass.
+    let calendar_missing = calendar.is_none();
+    let ok = result(&reminders) && calendar.as_ref().is_some_and(result);
+    let c = Check::new(
+        id,
+        group,
+        label,
+        if ok && fresh {
+            State::Pass
+        } else {
+            State::Open
+        },
+    )
+    .value(
+        if ok {
+            format!("last run ok, {day}")
+        } else if calendar_missing && result(&reminders) {
+            "Calendar never synced".into()
+        } else {
+            "last run failed".into()
+        },
+        "ok this week",
+    )
+    .on(&day);
+    if ok && fresh {
+        c
+    } else {
+        let c = if calendar_missing {
+            c.why("Calendar never synced: there is no Calendar state in data/sync-state.json.")
+        } else if !ok {
+            c.why("the last Reminders or Calendar run did not end ok.")
+        } else {
+            c.why(format!(
+                "the last sync was {day}, before this week started."
+            ))
+        };
+        c.next(
+            "Run bin/cashcast sync status, then bin/cashcast sync all after you confirm.",
+            "you",
+        )
+    }
+}
+
+/// The last day the CLI command `name` ran and succeeded, from the event log.
+/// A run with `result` other than "ok" does not count.
+fn last_command_day(user: &UserHome, name: &[&str]) -> Option<NaiveDate> {
+    let text = std::fs::read_to_string(user.logs().join("events.jsonl")).ok()?;
+    text.lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| {
+            v["event"] == "command"
+                && v["result"] == "ok"
+                && name.contains(&v["command"].as_str().unwrap_or(""))
+        })
+        .filter_map(|v| {
+            let ts = v["ts"].as_f64()?;
+            chrono::DateTime::from_timestamp(ts as i64, 0)
+                .map(|t| t.with_timezone(&chrono::Local).date_naive())
+        })
+        .max()
+}
+
+fn run_day_check(
+    id: &str,
+    group: &str,
+    label: &str,
+    day: Option<NaiveDate>,
+    today: NaiveDate,
+    why: &str,
+    fix: &str,
+) -> Check {
+    let target = "this week";
+    match day {
+        None => Check::unknown(id, group, label, target, why),
+        Some(d) if d >= week_start(today) => Check::new(id, group, label, State::Pass)
+            .value(format!("ran {d}"), target)
+            .on(d),
+        Some(d) => Check::new(id, group, label, State::Open)
+            .value(
+                format!("last ran {d} ({})", days_text((today - d).num_days())),
+                target,
+            )
+            .on(d)
+            .why(format!("it last ran {d}, before this week started"))
+            .next(fix, "agent"),
+    }
+}
+
+fn file_day(path: &std::path::Path) -> Option<NaiveDate> {
+    let t = std::fs::metadata(path).ok()?.modified().ok()?;
+    Some(chrono::DateTime::<chrono::Local>::from(t).date_naive())
+}
+
+// ---------- the checks that need the running engine program ----------
+
+/// The engine program's own output, or why it cannot run here (a test binary
+/// is not the engine).
+pub fn run_engine(user: &UserHome, args: &[&str], token: Option<&str>) -> Result<String, String> {
+    // Only the web app, which holds its own token, may run these reads. The CLI
+    // has none and borrows none (decision 0019).
+    let token = token.ok_or_else(|| "owner token needed".to_string())?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let name = exe
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if !name.starts_with("cashcast-engine") {
+        return Err("the engine program is not running this page".into());
+    }
+    // The key holds the person, the arguments (the day is one of them) and the
+    // engine build, so a new build or a new day reads again.
+    let build = std::fs::metadata(&exe)
+        .map(|m| format!("{}@{:?}", m.len(), m.modified().ok()))
+        .unwrap_or_default();
+    let key = format!("{}|{}|{build}", user.home.display(), args.join("\u{1f}"));
+    super::cache::get_or_run(&key, READ_KEPT_SECS, || run_program(user, args, token, exe))
+}
+
+/// How long a slow read stays kept (seconds). Refresh clears it.
+const READ_KEPT_SECS: u64 = 120;
+
+fn run_program(
+    user: &UserHome,
+    args: &[&str],
+    token: &str,
+    exe: std::path::PathBuf,
+) -> Result<String, String> {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(args).arg("--home").arg(&user.home);
+    // The web app passes its own token. No other caller gets here.
+    cmd.env("CASHCAST_OWNER_UI", token);
+    let o = cmd.output().map_err(|e| e.to_string())?;
+    let mut out = String::from_utf8_lossy(&o.stdout).to_string();
+    if !o.status.success() {
+        out.push_str(&String::from_utf8_lossy(&o.stderr));
+        return Err(out.trim().chars().take(200).collect());
+    }
+    Ok(out)
+}
+
+/// The person's `cashcast.toml`, or the defaults when there is none.
+fn load_cfg(user: &UserHome) -> Result<crate::config::Config, String> {
+    match std::fs::read_to_string(user.home.join("cashcast.toml")) {
+        Ok(text) => crate::config::parse(&text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+        Err(e) => Err(format!("cannot read cashcast.toml: {e}")),
+    }
+}
+
+/// An in-process read kept for a short time (see `cache`). The key holds the
+/// person, the day and the engine build. A panic becomes an error text.
+fn kept(
+    user: &UserHome,
+    tag: &str,
+    today: NaiveDate,
+    read: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    let build = std::env::current_exe()
+        .ok()
+        .and_then(|e| std::fs::metadata(e).ok())
+        .map(|m| format!("{}@{:?}", m.len(), m.modified().ok()))
+        .unwrap_or_default();
+    let key = format!("{tag}|{}|{today}|{build}", user.home.display());
+    super::cache::get_or_run(&key, READ_KEPT_SECS, || {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
+            .unwrap_or_else(|_| Err("the read stopped unexpectedly".to_string()))
+            .map_err(|e| e.chars().take(200).collect())
+    })
+}
+
+/// The Bank sync view's JSON, or why it could not be read. It calls the
+/// library in process (the same code as `moneywiz sync --dry-run`), so it
+/// needs no web token; it returns counts and account names, never bank text.
+pub fn sync_view(user: &UserHome, today: NaiveDate, _token: Option<&str>) -> Result<Value, String> {
+    let raw = kept(user, "sync-view", today, || {
+        let cfg = load_cfg(user)?;
+        let db = crate::moneywiz::find_db(cfg.moneywiz.as_ref())?;
+        let exports = crate::inbox::load_exports(&user.home.join("inbox"), &cfg)?;
+        let connectors = crate::moneywiz_coverage::load_connectors(
+            &crate::core::paths::root().join("connectors"),
+        );
+        let v = crate::moneywiz_view::view(&db, &exports, &cfg, &user.home, &connectors, today)?;
+        Ok(v.to_string())
+    })?;
+    serde_json::from_str(&raw).map_err(|_| "bad JSON from the sync view".to_string())
+}
+
+/// "Coverage since DAY" of `moneywiz coverage`, in process: (day, MoneyWiz
+/// rows matched by a bank row, MoneyWiz rows, bank rows not in MoneyWiz).
+pub fn coverage_totals(
+    user: &UserHome,
+    today: NaiveDate,
+) -> Result<(NaiveDate, usize, usize, usize), String> {
+    let raw = kept(user, "coverage-since", today, || {
+        let cfg = load_cfg(user)?;
+        let db = crate::moneywiz::find_db(cfg.moneywiz.as_ref())?;
+        let store = crate::moneywiz::open(&db)?;
+        let inbox_dir = user.home.join("inbox");
+        let exports = crate::inbox::load_exports(&inbox_dir, &cfg)?;
+        let connectors = crate::moneywiz_coverage::load_connectors(
+            &crate::core::paths::root().join("connectors"),
+        );
+        let mut c = crate::moneywiz_coverage::coverage(
+            &store,
+            &exports,
+            cfg.moneywiz.as_ref(),
+            &connectors,
+            today,
+        )?;
+        crate::moneywiz_coverage::add_trades(&mut c, &store, &inbox_dir, &cfg, today);
+        let (day, covered, rows, to_add) = crate::moneywiz_coverage::since_summary(&c)
+            .ok_or("no `since` day under [moneywiz] in cashcast.toml: coverage has no start day")?;
+        Ok(format!("{day} {covered} {rows} {to_add}"))
+    })?;
+    let mut it = raw.split_whitespace();
+    let day = it.next().and_then(|d| d.parse::<NaiveDate>().ok());
+    let mut n = || it.next().and_then(|x| x.parse::<usize>().ok());
+    match (day, n(), n(), n()) {
+        (Some(d), Some(c), Some(r), Some(a)) => Ok((d, c, r, a)),
+        _ => Err("bad coverage totals".to_string()),
+    }
+}
+
+fn coverage_check(user: &UserHome, today: NaiveDate) -> Check {
+    let (id, group) = ("moneywiz-coverage", "MoneyWiz");
+    let target = "99 % or more, and 0 bank rows missing";
+    match coverage_totals(user, today) {
+        Err(e) => Check::unknown(
+            id,
+            group,
+            "MoneyWiz rows with a bank row",
+            target,
+            format!("moneywiz coverage: {e}"),
+        ),
+        Ok((day, covered, rows, to_add)) => {
+            let label = format!("MoneyWiz rows with a bank row, since {day}");
+            if rows == 0 {
+                return Check::unknown(
+                    id,
+                    group,
+                    &label,
+                    target,
+                    "MoneyWiz holds no counted row since that day",
+                );
+            }
+            let share = crate::moneywiz_coverage::share_text(covered, rows);
+            let pass = to_add == 0 && covered * 100 >= rows * 99;
+            let c = Check::new(id, group, &label, if pass { State::Pass } else { State::Open })
+                .value(
+                    format!(
+                        "{covered} of {rows} MoneyWiz rows ({share}), {to_add} bank rows not in MoneyWiz"
+                    ),
+                    target,
+                )
+                .on(today);
+            if pass {
+                c
+            } else {
+                c.why(format!(
+                    "{} MoneyWiz rows have no bank row and {to_add} bank rows are not in MoneyWiz",
+                    rows - covered
+                ))
+                .next(
+                    "Download newer exports for the accounts the Bank sync view lists, then sync.",
+                    "agent",
+                )
+            }
+        }
+    }
+}
+
+/// The category check, in process: the same call `moneywiz history --check` makes.
+pub fn category_result(
+    user: &UserHome,
+    today: NaiveDate,
+) -> Result<crate::moneywiz_history::CheckResult, String> {
+    use crate::moneywiz_history as hist;
+    let cfg = load_cfg(user)?;
+    let db = crate::moneywiz::find_db(cfg.moneywiz.as_ref())?;
+    let store = crate::moneywiz::open(&db)?;
+    let since = hist::default_since(
+        &store,
+        cfg.moneywiz.as_ref().and_then(|m| m.since.as_deref()),
+    )
+    .ok_or("MoneyWiz holds no rows to start from")?;
+    let inbox_dir = user.home.join("inbox");
+    let exports = crate::inbox::load_exports(&inbox_dir, &cfg)?;
+    let connectors =
+        crate::moneywiz_coverage::load_connectors(&crate::core::paths::root().join("connectors"));
+    let mut c = crate::moneywiz_coverage::coverage(
+        &store,
+        &exports,
+        cfg.moneywiz.as_ref(),
+        &connectors,
+        today,
+    )?;
+    crate::moneywiz_coverage::add_trades(&mut c, &store, &inbox_dir, &cfg, today);
+    let mut ctx = hist::context(
+        &store,
+        &exports,
+        cfg.moneywiz.as_ref(),
+        cfg.currencies.base.as_deref(),
+        &c,
+    )?;
+    ctx.rates = crate::fx_rates::load(&ctx.home, &hist::currencies(&store, since), since, today);
+    let options = hist::Options {
+        since,
+        today,
+        by: hist::By::Year,
+        large_cents: None,
+    };
+    Ok(hist::check(&store, &ctx, &options))
+}
+
+/// Rows that need a category decision: the number the Fix categories header
+/// shows (the check's count, less the accounts and rows the owner set aside).
+pub fn category_decisions(user: &UserHome, today: NaiveDate) -> Result<usize, String> {
+    let raw = kept(user, "category-decisions", today, || {
+        let r = category_result(user, today)?;
+        let json = crate::moneywiz_history::check_json(&r, true).to_string();
+        let n = crate::web_fix::rows_payload(user, &json)
+            .and_then(|v| v["decisions"].as_u64())
+            .map_or(r.decisions, |n| n as usize);
+        Ok(n.to_string())
+    })?;
+    raw.parse()
+        .map_err(|_| "the check printed no decision count".to_string())
+}
+
+/// Text of `moneywiz budgets --check`, or why it could not be read.
+pub fn budgets_text(
+    user: &UserHome,
+    today: NaiveDate,
+    _token: Option<&str>,
+) -> Result<String, String> {
+    kept(user, "budgets", today, || {
+        let cfg = load_cfg(user)?;
+        let db = crate::moneywiz::find_db(cfg.moneywiz.as_ref())?;
+        let store = crate::moneywiz::open(&db)?;
+        let budgets = crate::moneywiz::budgets(&db)?;
+        Ok(crate::moneywiz_budgets::check(&store, &budgets, today))
+    })
+}
+
+fn moneywiz_checks(
+    user: &UserHome,
+    today: NaiveDate,
+    token: Option<&str>,
+    view: Option<&Result<Value, String>>,
+) -> Vec<Check> {
+    let group = "MoneyWiz";
+    let mut out = Vec::new();
+    let fetched;
+    let view = match view {
+        Some(v) => v,
+        None => {
+            fetched = sync_view(user, today, token);
+            &fetched
+        }
+    };
+    let ids = [
+        ("moneywiz-rows-to-add", "MoneyWiz rows still to add", "0"),
+        (
+            "moneywiz-accounts-off",
+            "Accounts off from the bank balance",
+            "0",
+        ),
+    ];
+    match view {
+        Err(e) => {
+            for (id, label, target) in ids {
+                out.push(Check::unknown(
+                    id,
+                    group,
+                    label,
+                    target,
+                    format!("Bank sync view: {e}"),
+                ));
+            }
+        }
+        Ok(v) => {
+            let accounts = v["accounts"].as_array().cloned().unwrap_or_default();
+            let add: usize = accounts
+                .iter()
+                .map(|a| a["add"].as_array().map_or(0, Vec::len))
+                .sum();
+            let c = Check::new(
+                ids[0].0,
+                group,
+                ids[0].1,
+                if add == 0 { State::Pass } else { State::Open },
+            )
+            .value(add.to_string(), ids[0].2)
+            .on(today);
+            let by_account: Vec<String> = accounts
+                .iter()
+                .filter_map(|a| {
+                    let n = a["add"].as_array().map_or(0, Vec::len);
+                    (n > 0).then(|| format!("{}: {n}", a["moneywiz"].as_str().unwrap_or("?")))
+                })
+                .collect();
+            out.push(if add == 0 {
+                c
+            } else {
+                c.why(by_account.join(", ")).next(
+                    "Run bin/cashcast moneywiz weekly (a dry run first).",
+                    "agent",
+                )
+            });
+            let off: Vec<String> = accounts
+                .iter()
+                .filter(|a| {
+                    a["balance"]
+                        .as_str()
+                        .is_some_and(|b| b.contains(" vs bank "))
+                })
+                .map(|a| a["moneywiz"].as_str().unwrap_or("?").to_string())
+                .collect();
+            let c = Check::new(
+                ids[1].0,
+                group,
+                ids[1].1,
+                if off.is_empty() {
+                    State::Pass
+                } else {
+                    State::Open
+                },
+            )
+            .value(off.len().to_string(), ids[1].2)
+            .on(today);
+            out.push(if off.is_empty() {
+                c
+            } else {
+                c.why(off.join(", ")).next(
+                    "Run bin/cashcast moneywiz diagnose for each account, then fix the gap.",
+                    "agent",
+                )
+            });
+        }
+    }
+    out.push(coverage_check(user, today));
+    let (id, label, target) = ("budgets", "Budgets that count every row", "all");
+    out.push(match budgets_text(user, today, token) {
+        Err(e) => Check::unknown(id, group, label, target, format!("budgets check: {e}")),
+        Ok(text) => {
+            let line = text.lines().find(|l| l.contains("budgets count every row"));
+            let nums = line.and_then(|l| {
+                let mut it = l.split_whitespace();
+                let good: usize = it.next()?.parse().ok()?;
+                it.next()?; // "of"
+                let total: usize = it.next()?.parse().ok()?;
+                Some((good, total))
+            });
+            match nums {
+                None => Check::unknown(id, group, label, target, "the budgets check printed no total"),
+                Some((good, total)) => {
+                    let c = Check::new(id, group, label, if good == total { State::Pass } else { State::Open })
+                        .value(format!("{good} of {total}"), target)
+                        .on(today);
+                    if good == total {
+                        c
+                    } else {
+                        let named: Vec<String> = text
+                            .lines()
+                            .filter(|l| l.starts_with('|') && !l.contains("counts every row") && !l.starts_with("|---") && !l.starts_with("| Budget"))
+                            .filter_map(|l| {
+                                let cells: Vec<&str> = l.split('|').map(str::trim).collect();
+                                Some(format!("{}: {}", cells.get(1)?, cells.get(cells.len().checked_sub(2)?)?))
+                            })
+                            .collect();
+                        c.why(if named.is_empty() { format!("{} budgets leave out rows of their categories", total - good) } else { named.join("; ") })
+                            .next("Open each budget in MoneyWiz and tick the categories and accounts the check names.", "you")
+                    }
+                }
+            }
+        }
+    });
+    out
+}
+
+fn service_checks(user: &UserHome, today: NaiveDate) -> Vec<Check> {
+    use crate::tasks::{connectors, fetch};
+    let group = "Downloads";
+    let setting = |k: &str, d: i64| match crate::core::settings::get(k) {
+        Ok(crate::core::settings::Value::Int(n)) => n,
+        _ => d,
+    };
+    let (limit, crypto) = (
+        setting("fetch.stale_days", 35),
+        setting("fetch.crypto_stale_days", 31),
+    );
+    let all_label = format!("A download for each service: newest row within {limit} days");
+    let needs = connectors::load_all().map_err(|e| e.0).and_then(|specs| {
+        fetch::plan(&user.home, &specs, today, true, limit, crypto).map_err(|e| e.0)
+    });
+    let needs = match needs {
+        Ok(n) => n,
+        Err(e) => {
+            return vec![Check::unknown(
+                "downloads",
+                group,
+                &all_label,
+                "all fresh",
+                e,
+            )];
+        }
+    };
+    let balances: Value = std::fs::read_to_string(user.data().join("site-balances.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null);
+    let api_balances: Value = std::fs::read_to_string(user.data().join("api-balances.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null);
+    // A service is listed when it has an export, is turned on for scripted
+    // downloads (`fetch.scripts`) or has a recorded live balance. One with no
+    // export in the inbox stays in the table, open.
+    let turned_on = crate::core::settings::get("fetch.scripts")
+        .ok()
+        .and_then(|v| crate::fetch_run::enabled(&v.py_str()).ok())
+        .unwrap_or_default();
+    let needs: Vec<_> = needs
+        .into_iter()
+        .filter(|n| {
+            n.newest.is_some()
+                || turned_on.contains(&n.service)
+                || !balances[&n.service].is_null()
+                || !api_balances[&n.service].is_null()
+        })
+        .collect();
+    if needs.is_empty() {
+        return vec![Check::unknown(
+            "downloads",
+            group,
+            &all_label,
+            "all fresh",
+            "no service has an export in the inbox, is turned on in fetch.scripts or has a recorded balance",
+        )];
+    }
+    let start = week_start(today);
+    let mut out = Vec::new();
+    for n in needs {
+        let age = n.days_old.map_or("no rows".to_string(), |d| {
+            format!("newest row {}", days_text(d))
+        });
+        let fresh_dl = !n.stale;
+        let c = Check::new(
+            &format!("download-{}", n.service),
+            group,
+            &format!("{}: newest row within {} days", n.name, n.limit),
+            if fresh_dl { State::Pass } else { State::Open },
+        )
+        .value(age, &format!("within {} days", n.limit))
+        .on(n
+            .downloaded
+            .clone()
+            .or(n.newest.clone())
+            .unwrap_or_default());
+        out.push(if fresh_dl {
+            c
+        } else {
+            c.why(if n.newest.is_none() {
+                "no export in the inbox".to_string()
+            } else {
+                format!("the newest row is older than {} days", n.limit)
+            })
+            .next(
+                &format!(
+                    "Download a fresh export from {} (bin/cashcast fetch run {}).",
+                    n.name, n.service
+                ),
+                if n.route == "manual" { "you" } else { "agent" },
+            )
+        });
+        // A live balance comes from the site read (`fetch run`) or from the
+        // API store (`api balances`, `api record`): the newer day counts. Only
+        // the day is read here, never an amount.
+        let day_of = |v: &Value, svc: &str| {
+            v[svc]["fetched_on"]
+                .as_str()
+                .and_then(|d| d.parse::<NaiveDate>().ok())
+        };
+        let (site, api) = (
+            day_of(&balances, &n.service),
+            day_of(&api_balances, &n.service),
+        );
+        let (read, via_api) = match (site, api) {
+            (Some(s), Some(a)) if a > s => (Some(a), true),
+            (None, Some(a)) => (Some(a), true),
+            (s, _) => (s, false),
+        };
+        let ok = read.is_some_and(|d| d >= start);
+        let c = Check::new(
+            &format!("balance-{}", n.service),
+            group,
+            &format!("{}: live balance", n.name),
+            if ok { State::Pass } else { State::Open },
+        )
+        .value(
+            read.map_or("not read".to_string(), |d| {
+                format!("{} {d}", if via_api { "API read" } else { "read" })
+            }),
+            "read this week",
+        );
+        out.push(if ok {
+            c.on(read.map(|d| d.to_string()).unwrap_or_default())
+        } else {
+            c.why(match read {
+                Some(d) => format!("the balance was last read {d}, before this week"),
+                None => "no live balance has been recorded".to_string(),
+            })
+            .next(
+                &format!("Read the {} balance on its site and record it.", n.name),
+                "agent",
+            )
+        });
+    }
+    out
+}
+
+/// Every check of the weekly sync, in the order the table shows them.
+pub fn collect(user: &UserHome, today: NaiveDate, token: Option<&str>) -> Vec<Check> {
+    collect_with(user, today, token, None)
+}
+
+pub fn collect_with(
+    user: &UserHome,
+    today: NaiveDate,
+    token: Option<&str>,
+    view: Option<&Result<Value, String>>,
+) -> Vec<Check> {
+    let mut checks = service_checks(user, today);
+    checks.extend(moneywiz_checks(user, today, token, view));
+    let policy = crate::core::users::load_profile(user)
+        .ok()
+        .and_then(|p| {
+            p.get("investment_strategy")
+                .and_then(|v| serde_json::to_value(v).ok())
+        })
+        .unwrap_or(Value::Null);
+    checks.push(five_day_check(user, &policy, today));
+    checks.push(run_day_check(
+        "forecast-run",
+        "Forecast",
+        "Forecast run",
+        last_command_day(user, &["forecast"]),
+        today,
+        "no successful forecast run in the event log",
+        "Run bin/cashcast forecast.",
+    ));
+    checks.push(run_day_check(
+        "backtest-run",
+        "Forecast",
+        "Backtest run",
+        last_command_day(user, &["backtest"]),
+        today,
+        "no successful backtest run in the event log",
+        "Run bin/cashcast backtest.",
+    ));
+    let strategy = file_day(&user.out().join("investment-strategy.md"));
+    checks.push(run_day_check(
+        "strategy-run",
+        "Investments",
+        "Strategy and investment plan run",
+        strategy,
+        today,
+        "no saved strategy in the private out folder",
+        "Run bin/cashcast invest-plan.",
+    ));
+    checks.push(category_check(user, today, token));
+    checks.push(data_items_check(user, today));
+    checks.push(reminders_check(user, today));
+    checks.push(consent_check(user, today));
+    checks
+}
+
+/// The status as JSON: the overall line and one object per check, with the
+/// start-of-week value beside each where a baseline exists.
+pub fn build(user: &UserHome, today: NaiveDate) -> Value {
+    build_with(user, today, None, None)
+}
+
+pub fn build_with(
+    user: &UserHome,
+    today: NaiveDate,
+    token: Option<&str>,
+    view: Option<&Result<Value, String>>,
+) -> Value {
+    let mut checks = collect_with(user, today, token, view);
+    let base = read_baseline(user, today);
+    if let Some((_, values)) = &base {
+        for c in &mut checks {
+            c.baseline = values.get(&c.id).cloned();
+        }
+    }
+    let o = overall(&checks);
+    json!({
+        "overall": {
+            "finished": o.finished,
+            "passed": o.passed,
+            "total": o.total,
+            "line": o.line,
+            "style": if o.finished { "finished" } else { "warning" },
+        },
+        "baselineOn": base.map(|(on, _)| on),
+        "checks": checks.iter().map(Check::json).collect::<Vec<_>>(),
+    })
+}
+
+/// The CLI text: the line, then one row per check.
+pub fn cli_text(status: &Value) -> String {
+    let mut out = format!("{}\n", status["overall"]["line"].as_str().unwrap_or(""));
+    for c in status["checks"].as_array().into_iter().flatten() {
+        let s = |k: &str| c[k].as_str().unwrap_or("");
+        let mut row = format!(
+            "- [{}] {}: {} (target {})",
+            s("state"),
+            s("label"),
+            s("value"),
+            s("target")
+        );
+        if !s("measuredOn").is_empty() {
+            row += &format!(", measured {}", s("measuredOn"));
+        }
+        if let Some(b) = c["baseline"].as_str() {
+            row += &format!(", at week start {b}");
+        }
+        if !s("why").is_empty() {
+            row += &format!(". Why: {}", s("why"));
+        }
+        if !s("state").eq("pass") && !c["next"]["text"].as_str().unwrap_or("").is_empty() {
+            row += &format!(
+                ". Next ({}): {}",
+                c["next"]["who"].as_str().unwrap_or(""),
+                c["next"]["text"].as_str().unwrap_or("")
+            );
+        }
+        out += &(row + "\n");
+    }
+    out
+}

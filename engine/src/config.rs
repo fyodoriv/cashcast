@@ -111,10 +111,36 @@ pub struct MoneyWiz {
     /// sum to 0.00. `coverage` reopens them and warns when they stop.
     #[serde(default)]
     pub accepted_net_zero: BTreeMap<String, String>,
+    /// MoneyWiz row GID to "<YYYY-MM-DD>: reason": a row the owner chose to
+    /// leave as it is in the Fix categories view. The view never lists it again.
+    #[serde(default)]
+    pub accepted_rows: BTreeMap<String, String>,
+    /// MoneyWiz account name to "<YYYY-MM-DD>: reason": an account the owner
+    /// chose to leave out of earned and spent in the Fix categories view.
+    /// The history check no longer asks about it.
+    #[serde(default)]
+    pub accepted_accounts: BTreeMap<String, String>,
     /// Export account name to why MoneyWiz does not track it (an unused
     /// savings account): it is no longer listed as an unlinked export.
     #[serde(default)]
     pub not_tracked: BTreeMap<String, String>,
+    /// Export account name to the category path (such as "People/Gifts") of
+    /// a gift account: a savings account that holds money for someone else.
+    /// MoneyWiz does not track it. Money moved into it from a tracked account
+    /// is an expense in that category, and money back an income in it, not a
+    /// transfer. An empty value means "People/Gifts".
+    #[serde(default)]
+    pub gift_accounts: BTreeMap<String, String>,
+    /// `[moneywiz.budgets]`: what `moneywiz budgets --fix` may change besides
+    /// ticking missing categories.
+    #[serde(default)]
+    pub budgets: MoneyWizBudgets,
+    /// Pension MoneyWiz account name to the name of the account its own
+    /// payroll deductions come from. `edit --fixes` turns each "(member)"
+    /// row there into a transfer from that account (made out of net worth
+    /// when missing); "(employer)" rows stay income.
+    #[serde(default)]
+    pub payroll_clearing: BTreeMap<String, String>,
     /// MoneyWiz account name to why the bank wins there even when the sync
     /// moves MoneyWiz away from the bank's balance (rows typed in another
     /// form stand in for bank rows). The sync is not held: it sends the
@@ -222,6 +248,15 @@ pub struct Ledger {
     /// The holding ends at this number; its cost scales with it.
     #[serde(default)]
     pub held: BTreeMap<String, f64>,
+}
+
+/// `[moneywiz.budgets]`.
+#[derive(Deserialize, Default, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct MoneyWizBudgets {
+    /// Budgets (by exact name) that `moneywiz budgets --fix` deletes.
+    #[serde(default)]
+    pub delete: Vec<String>,
 }
 
 #[derive(Deserialize, Clone)]

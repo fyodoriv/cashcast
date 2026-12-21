@@ -7,6 +7,265 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] Fix categories picks survive a page reload
+  - **ID**: fix-view-picks-survive-reload
+  - **Tags**: web, fix-categories, tests
+  - **Details**: Found 2026-12-21 by the goal judges. The picks in the Fix categories view live in
+    component memory, so a reload loses the batch. Keep the batch in browser-page
+    `sessionStorage` (page-tab scope, cleared when the tab closes). Encode each name before
+    storing it: category paths hold "/" and names can hold "," or ":".
+  - **Files**: `web/src/views/FixCategories.tsx`, `web/src/test/fixcategories.test.tsx`
+  - **Acceptance**: a pick survives a remount; a name with "," ":" and "/" round-trips intact
+  - **Hypothesis**: storing the encoded batch means a reload loses 0 picks instead of all of them
+  - **Measurement**: `cd web && pnpm test fixcategories`; the new test picks a row with category
+    "A,B:C/D", remounts, and checks the batch still lists it
+  - **Success**: the new test passes and fails when the storage call is removed
+  - **Pivot**: if `sessionStorage` is blocked in the web app's shell, keep the batch in a server
+    side draft instead
+  - **Anchor**: Nielsen 1994, heuristic 5 (error prevention); judge findings 2026-12-21
+
+- [ ] Read the Fix categories, Weekly, Strategy and Forecast views on real data in a browser
+  - **ID**: views-real-data-proof
+  - **Tags**: web, owner, proof
+  - **Details**: Found 2026-12-21 by the goal judges. Nobody has read these four views on real
+    data in a browser, at 375 px and at desktop width. Owner opens `bin/cashcast web`; an attended
+    agent session reads each view and notes only structure and counts, never values.
+  - **Files**: `web/src/views/`, `tests/e2e/us-41-fix-categories.sh`, `tests/e2e/us-42-local-reports.sh`
+  - **Acceptance**: each view read at both widths; no horizontal page scroll at 375 px; the owner
+    confirms each view
+  - **Hypothesis**: real data shows layout or wording faults the synthetic fixture does not
+  - **Measurement**: `scripts/e2e.sh us41` and `scripts/e2e.sh us42` at a 375 px viewport pass with
+    no horizontal page scroll; count of views the owner confirms (target 4 of 4)
+  - **Success**: both scripts pass at 375 px and the owner confirms 4 of 4
+  - **Pivot**: if a view fails at 375 px, fix that view first and file the rest as separate tasks
+  - **Anchor**: WCAG 2.2 SC 1.4.10 (reflow); judge findings 2026-12-21
+
+- [ ] Decide whether the web app gets a translation layer (en-CA and ru)
+  - **ID**: web-labels-i18n-decision
+  - **Tags**: web, i18n, owner-decision
+  - **Details**: Found 2026-12-21. The web app has no translation layer and is English-only
+    today. A judge asks for en-CA and ru. The owner decides first: yes (which views first) or no
+    (record it in a decision note and close the task).
+  - **Files**: `web/src/` (labels), `docs/decisions/`
+  - **Acceptance**: the owner's answer is recorded; on yes, every label key exists in both catalogues
+  - **Hypothesis**: one catalogue per language removes hard-coded labels, so adding a language
+    needs no view change
+  - **Measurement**: if yes, `cd web && pnpm test i18n`: a test that every label key exists in
+    both catalogues
+  - **Success**: 0 keys missing in either catalogue
+  - **Pivot**: if the owner says no, write decision 0020 (English only) and delete this block
+  - **Anchor**: W3C i18n best practices (externalize strings); judge findings 2026-12-21
+
+- [ ] The transfer plan drops a bank whose site balance disagrees with an independent source
+  - **ID**: transfers-refuse-mismatched-balance
+  - **Tags**: transfers, safety, engine
+  - **Details**: Found 2026-12-21. `plan()` in `engine/src/transfers.rs` takes the balance map as
+    given. The cross-check against MoneyWiz or an export is only a skill step (2c). Add a check:
+    a site balance that differs from the independent source beyond a tolerance leaves that bank
+    out of the plan with a named reason (the bank id and "balance disagrees", no amount).
+  - **Files**: `engine/src/transfers.rs`, `engine/tests/transfers.rs`, `skills/bank-balances/SKILL.md`
+  - **Acceptance**: a mismatched balance drops the bank and names the reason; a matching one plans it
+  - **Hypothesis**: a code check catches a wrong site balance before a transfer is planned, which
+    a skill step cannot guarantee
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test transfers mismatched_site_balance_refuses_bank`
+    and `... --test transfers matching_site_balance_plans_the_bank`
+  - **Success**: both tests pass; the first fails when the check is removed
+  - **Pivot**: if more than 1 false drop in 4 weeklies, widen the tolerance or warn instead of drop
+  - **Anchor**: Saltzer and Schroeder 1975 (fail-safe defaults); skill step 2c
+
+- [ ] A leak test covers the Fix categories view and `moneywiz history --check` outputs
+  - **ID**: fix-view-json-canary-test
+  - **Tags**: privacy, tests, web
+  - **Details**: Found 2026-12-21. No leak test covers the fix-view JSON and the
+    `moneywiz history --check` output. Add canary amounts, payees and digits to a synthetic
+    fixture and assert none reaches the plain CLI output.
+  - **Files**: `engine/tests/web_fix.rs`, `engine/tests/moneywiz_history.rs`
+  - **Acceptance**: the canaries are absent from the plain output; the output holds counts only
+  - **Hypothesis**: a canary test turns a silent leak into a failing test
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test web_fix canary` and
+    `... --test moneywiz_history canary`
+  - **Success**: both pass, and fail when a canary is printed on purpose
+  - **Pivot**: if the web JSON must hold names for the owner's own page, scope the test to the
+    plain CLI output and gate the JSON by consent
+  - **Anchor**: AGENTS.md rules 5 and 8 (canary strings in tests); judge findings 2026-12-21
+
+- [ ] Record where the vault key, the telemetry key and `private/` live
+  - **ID**: privacy-keychain-and-private-location
+  - **Tags**: privacy, docs, owner-decision
+  - **Details**: Found 2026-12-21. Write in `docs/privacy.md` the decision that the paperwork
+    vault key and the telemetry key live in the macOS Keychain, and that `private/` sits inside
+    the checkout (gitignored, kept out by the allowlist). The owner confirms or changes it.
+  - **Files**: `docs/privacy.md`
+  - **Acceptance**: a decision line names both facts and the owner's answer
+  - **Hypothesis**: one stated decision stops judges and agents re-asking where keys and data live
+  - **Measurement**: `rg -n "Keychain" docs/privacy.md` shows the decision line
+  - **Success**: the line is present and the owner has confirmed it
+  - **Pivot**: if the owner moves `private/` outside the checkout, file a task for the path change
+  - **Anchor**: OWASP ASVS 2.10 (secrets storage); judge findings 2026-12-21
+
+- [ ] Views read a positive card balance as owed and flag a wallet with no rate
+  - **ID**: networth-card-sign-and-no-rate-tests
+  - **Tags**: net-total, tests, cards
+  - **Details**: Found 2026-12-21. Add tests that a positive card balance reads as owed in the
+    views and that a foreign wallet with no rate is flagged, not zeroed. Related, not equal:
+    `card-sign-auto-check` adds a warning in the sync and `net-total-other-edge-tests` covers the
+    strategy section only.
+  - **Files**: `engine/tests/net_total.rs`, `web/src/test/views.test.tsx`
+  - **Acceptance**: two named tests pass: a positive card balance shows as owed; a no-rate wallet
+    is listed as not counted and is not shown as 0
+  - **Hypothesis**: both edges already behave right and the tests lock them in
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test net_total positive_card_balance_reads_as_owed`
+    and `... --test net_total wallet_with_no_rate_is_flagged_not_zeroed`
+  - **Success**: both pass and fail when their branch is removed
+  - **Pivot**: if an edge fails, fix it first with the test as the failing reproduction
+  - **Anchor**: Myers, *The Art of Software Testing* (boundary values); judge findings 2026-12-21
+
+- [ ] Settle the open data-health items the weekly status lists
+  - **ID**: status-data-check-items
+  - **Tags**: weekly, data, status
+  - **Details**: Found 2026-12-21. The weekly status lists 8 open data-health items: unreadable
+    rows, unreadable files, own-move pairs that do not net to zero, and others. An agent settles
+    each item or names the owner step. Counts only; no names, amounts or payees in notes.
+  - **Files**: `engine/src/web_reports/`, `connectors/playbooks/moneywiz.md`
+  - **Acceptance**: the data check reads pass, or each remaining item names its owner step
+  - **Hypothesis**: each item has a cause the agent can settle or name, so the count falls to 0
+  - **Measurement**: `bin/cashcast weekly --status` shows the data check as pass (8 open items on 2026-12-21)
+  - **Success**: 8 open items -> 0
+  - **Pivot**: if an item has no fix, accept it through a named config entry with a reason and a date
+  - **Anchor**: ISO 8000-8 (data quality); judge findings 2026-12-21
+
+- [ ] Re-apply the fetcher behaviours left out of the weekly views PR after PR 94
+  - **ID**: fetchers-reapply-after-pr94
+  - **Tags**: fetchers, attended, weekly
+  - **Details**: PR 94 took a different version of the attended-download work, so this
+    branch's version stayed out of the weekly views PR. It lives on the local branch
+    `keep/1220-full` at bd23cc5a (never pushed). Left out, by file:
+    `fetchers/src/real-chrome.ts` (plain-Chrome attended batch: one window, a tab per
+    provider, a kept profile with the password manager, script disconnected during sign-in),
+    `fetchers/src/popup-reader.ts` (unknown pop-up text goes only to a local model; its
+    advice is checked before any click), `fetchers/src/sites/sunlife.ts` (close unnamed
+    survey and news dialogs; read the plan total only next to a known label),
+    `connectors/scripts/sunlife-history.js` (history script fix),
+    `fetchers/test/{real-chrome,popup-reader,sunlife-history}.test.ts` and the
+    `CASHCAST_POPUP_MODEL=off` line of `fetchers/test/helpers.ts`; the TD and Wealthsimple
+    dashboard recognition, grouped-download handling in `engine/src/fetch_run.rs`, and the
+    `fetch run` parts of `fetchers/src/cli.ts` and `site.ts` where main's version won; the docs
+    that describe them (`docs/privacy.md` pop-up and extension rows, the US-40 attended batch
+    line, `connectors/playbooks/sunlife.md`, the one-window rule in SKILL.md and README, two
+    AGENTS.md gotcha rows). Two sign-in URL patterns in that code are guesses.
+  - **Files**: the files above, on `keep/1220-full`
+  - **Acceptance**: each behaviour is re-applied on top of main as its own small PR with its
+    test, or dropped on purpose with a note here
+  - **Hypothesis**: re-applying them one by one on main's batch code keeps every test green
+    and removes the CAPTCHA loop in attended batches
+  - **Measurement**: `cd fetchers && pnpm test` and `scripts/e2e.sh us40`; count of listed
+    behaviours still open
+  - **Success**: open behaviours 7 -> 0 with both commands green
+  - **Pivot**: if two behaviours need more than 30 lines of change in main's batch code,
+    stop and write a decision note on which design wins
+  - **Anchor**: decision 0018 (scripted downloads); PR 94
+
+- [ ] Close the open items of the review-1220b follow-up
+  - **ID**: review-1220b-followups
+  - **Tags**: review, moneywiz, weekly
+  - **Details**: The re-review found 0 new must-fix. Details: the Fix round section of the
+    local review file review-1220b.md. Open items:
+    - weekly status, downloads: a bad `fetch.scripts` value drops services from the table again (finding 2, partly closed)
+    - weekly baseline: `take_baseline` collects before it checks the stored one
+    - payroll clearing guard allows a tracked bank account (finding 11, partly closed); the payee link is not copied
+    - calendar check has no freshness test (finding 13, partly closed)
+    - writer: the delete guard for split rows is still open; the Swift guards have no automated test
+    - cache clear after an action has no test
+    - review notes 14 to 18, 20, 21 and the 5 new notes
+  - **Files**: `engine/src/web_reports/`, `engine/src/moneywiz_edit.rs`, `engine/moneywiz-writer/MoneyWizWriter.swift`
+  - **Acceptance**: a re-review of those paths reports 0 open should-fix
+  - **Hypothesis**: each item closes with one small test or guard, so the re-review ends clean
+  - **Measurement**: a re-review of those paths; count of open should-fix items
+  - **Success**: open should-fix items from 7 groups -> 0
+  - **Pivot**: if an item needs a redesign, move it to its own task with an owner question
+  - **Anchor**: review-1220b.md (local review file)
+
+- [ ] Pension member rows with no employer row on their day wait for a re-download
+  - **ID**: pension-member-rows-as-transfers
+  - **Tags**: moneywiz, pension, transfers, owner-decision
+  - **Details**: Applied 2026-12-20: 90 member rows became transfers from the archived,
+    out-of-net-worth "Payroll clearing" account (`[moneywiz.payroll_clearing]`,
+    `moneywiz edit --payroll`), each on a day that also holds an employer row, so the label
+    is trusted. The pension balance, `diagnose` ("Last day off: none") and the sync dry run
+    (0 to add) are unchanged. 90 more rows read "member" on a day with no employer row: an
+    old download labels every payroll row "Member", so they stay income for now. Step: re-download
+    those dates from Sun Life (`connectors/playbooks/sunlife.md`), keep both files, then run
+    `bin/cashcast moneywiz edit --payroll --dry-run`. The line "Payroll rows: N to transfers,
+    N unsure, N employer" reports the unsure count; apply with `moneywiz edit --payroll`.
+  - **Files**: `engine/src/moneywiz_edit.rs` (`payroll_edits`), `connectors/playbooks/sunlife.md`,
+    `connectors/playbooks/moneywiz.md`
+  - **Acceptance**: the dry run reads "0 unsure", the pension account's member rows are all
+    transfers, the employer rows stay income, and `moneywiz sync --dry-run` shows 0 to add
+  - **Hypothesis**: a fresh download of the 90 dates labels each row correctly, so the planner
+    can move them without a payslip check
+  - **Measurement**: the "Payroll rows" line of `bin/cashcast moneywiz edit --payroll --dry-run`
+    (unsure 90 on 2026-12-20)
+  - **Success**: unsure 90 -> 0 and employer rows stay 96
+  - **Pivot**: if a new download still labels a whole day "Member", check that day against a
+    payslip and leave it as income by name in `profile.toml`
+  - **Anchor**: decision 0014 (net total north star); owner rule 2026-12-20 (member
+    deduction is a transfer of the owner's own money)
+
+- [ ] Refunds under the income category Return move to the expense category of their purchase
+  - **ID**: refunds-need-a-choice
+  - **Tags**: moneywiz, categories, refunds, owner-decision
+  - **Details**: Found 2026-12-20. Owner rule: a refund stays in the expense category of its
+    purchase and lowers that spending. `[[refund_match]]` moved the 15 clear matches
+    (applied 2026-12-20, verified 15 of 15). 92 rows remain: 35 whose fitting purchases sit
+    in several categories, and 57 with no purchase in the 120-day window. A longer window
+    made it worse (more "several"). The owner picks a category for each, in chunks by
+    month, or says a row is not a refund (cash back, a rebate) so it stays income.
+    Then add the choices as `[[row]]` category edits and apply.
+  - **Files**: `engine/src/moneywiz_edit.rs` (`[[refund_match]]`), `connectors/playbooks/moneywiz.md`
+  - **Acceptance**: no plain row is left in the income category Return except true income
+  - **Hypothesis**: filing each refund under its purchase makes the spending report show
+    the real net spending per category
+  - **Measurement**: the first line of `refund match` in
+    `bin/cashcast moneywiz edit --dry-run` with a `[[refund_match]]` rule (rows in Return);
+    on 2026-12-20: 92
+  - **Success**: rows in Return 92 -> 0
+  - **Pivot**: if over half of the 92 are not refunds, make a new income category for them
+    and retire the Return one
+  - **Anchor**: owner rule 2026-12-20 (a refund lowers the spending it undoes)
+
+- [ ] Raise the sanitized investment proposal from 6/6/6 to 8 each with the open reviewer notes
+  - **ID**: invest-proposal-judge-notes
+  - **Tags**: invest, strategy, review
+  - **Details**: Found 2026-12-20. Three judge rounds scored the sanitized proposal 5/6/5,
+    6/6/6 and 6/6/6 of 10: a plateau, so there is no fourth round yet. The quick text fixes
+    are in the proposal. These notes are open:
+    L1 show that the bank-to-bank move cuts net cost, with the fee facts per bank;
+    L3 check pending debits and autopays at both banks before the move date;
+    L5 name the move date and its settlement before the card payment;
+    L8 settle whether TFSA assets count toward layer 3 and also in the investments total;
+    A1 write what happens if the owner says no to the crypto interim risk;
+    A2 show how layer 1 reaches 100% (pay is the only source) and by when, as a range;
+    A3 add the crypto share of total investments next to the share of priced holdings;
+    A4 say what happens if the unclassified share stays above half after the market-data run;
+    A5 add a full-portfolio downside, not only priced holdings;
+    T2 name the source and read date of the RRSP room (latest notice of assessment plus
+    this year's earned income);
+    T3 name the bracket threshold behind the 43/57 split and its knowledge fact id.
+  - **Files**: `~/.local/state/cashcast/reports/invest-proposal-1220-sanitized.md` (private
+    report folder), `private/profile.toml` (`[investment_strategy]`),
+    `skills/money-strategy/references/investment-plan.md`
+  - **Acceptance**: three independent reviewers each score the sanitized proposal 8 or more
+    of 10, with no amounts or names in it
+  - **Hypothesis**: closing the eleven open notes lifts each reviewer's score by 2 points
+    because each note names a gap a reader could not rebuild from the text alone
+  - **Measurement**: three reviewer scores of 10 on the sanitized proposal (the judge
+    prompt in `/tmp/claude/workers/judge-round3.md`); 6/6/6 on 2026-12-20
+  - **Success**: every score at 8 or more, or three scores averaging 8
+  - **Pivot**: if two rounds in a row stay under 7 each, stop adding text and cut the
+    proposal to the decision, the ladder and the dated calendar only
+  - **Anchor**: three judge rounds on 2026-12-20 (5/6/5, 6/6/6, 6/6/6); owner rule that each
+    dated decision carries an action, a reason and a Plan B (AGENTS.md "Investment review")
+
 - [ ] Download scripts read only the bank logins from 1Password
   - **ID**: fetch-scoped-1password
   - **Tags**: fetch, security, 1password
@@ -31,6 +290,35 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if the Families plan has no service accounts, keep `--headed` and the owner
     signs in each week
   - **Anchor**: Saltzer and Schroeder 1975 (least privilege)
+
+- [ ] The MoneyWiz writer turns a plain pair with a fee, two currencies or a MoneyWiz-only side into one transfer
+  - **ID**: writer-plain-pair-to-transfer
+  - **Tags**: moneywiz, writer, transfers
+  - **Details**: Found 2026-12-20. Every move between the owner's own accounts is a transfer.
+    `moneywiz::find_moves` pairs the plain rows of such a move, but `edit --fixes` can only
+    delete the plain rows and let the next sync add one transfer link, and that works only
+    for the same amount in one currency with both sides backed by a bank row. A pair with a
+    fee between the sides, in two currencies, or with a side no bank file backs would lose
+    the fee or a side, so the sync report lists it under "Own moves still plain" as "by
+    hand". Add a writer operation (Core Data, never raw SQL, decision 0007) that turns the
+    two plain rows into one transfer in place, keeps a fee as its own fee row, and stores
+    both amounts for two currencies. Then `edit --fixes` plans it from `Moves::manual`.
+    Status 2026-12-20: the writer now turns one plain deposit into a transfer from a named
+    account (`to_transfers`, same day, amount and text; used for the pension). The four by-hand
+    moves each need the other plain side deleted, and two have a fee and two a second currency
+    between the sides, so none is safe with that op alone; the fee and two-amount parts are left.
+  - **Files**: `engine/moneywiz-writer/`, `engine/src/moneywiz_edit.rs`,
+    `engine/src/moneywiz.rs` (`find_moves`), `engine/tests/moneywiz_edit.rs`
+  - **Acceptance**: the "Own moves still plain" line "Convert in MoneyWiz by hand" counts 0
+    in a sync dry run, and each balance is unchanged
+  - **Hypothesis**: a writer operation that converts the pair in place removes the
+    by-hand moves without changing a balance
+  - **Measurement**: the "Convert in MoneyWiz by hand" total in the `Own moves still plain`
+    table of `bin/cashcast moneywiz sync --dry-run`
+  - **Success**: 0 by-hand moves (4 on 2026-12-20), and `moneywiz diagnose` shows no new gap
+  - **Pivot**: if MoneyWiz cannot store two amounts or a fee on one transfer, keep the pair
+    as two plain rows in one chosen category and report it as accepted
+  - **Anchor**: decision 0007 (the writer is the only code that writes MoneyWiz)
 
 - [ ] The stock plan account's negative cash matches its live site
   - **ID**: moneywiz-review-live-balances

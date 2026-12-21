@@ -101,16 +101,36 @@ fn items(sit: &Situation) -> Result<(Vec<Json>, Vec<String>), Unported> {
         {
             continue;
         }
+        // Someone else's money (`[moneywiz.not_tracked]`): never the owner's.
+        if sit.is_not_tracked(&name) {
+            continue;
+        }
+        // One source per account: a recorded (live) balance of a service wins
+        // over a summary account of the same service (precedence: recorded
+        // card, then recorded service balance, then the summary/export).
         // An `other` account (a wallet, hand-held cash, a savings account kept
-        // out of the forecast) counts in Cash, unless an API balance of the
-        // same service already holds it.
+        // out of the forecast, a group pension) counts in Cash, unless an API
+        // balance of the same service already holds it.
         let other = cls == "other";
         if other {
             let low = name.to_lowercase();
-            if rows
-                .iter()
-                .any(|r| r.kind == "cash" && low.contains(r.service.as_str()))
-            {
+            // A cash record of the service can hold the account. An investment
+            // record can hold it only when the account also shares a word with
+            // the record's own account name (a pension "Group ..." and "Group RRSP").
+            let holds = |r: &crate::strategy::situation::SourceRow| {
+                low.contains(r.service.as_str())
+                    && (r.kind == "cash"
+                        || (r.kind == "investment"
+                            && r.account
+                                .to_lowercase()
+                                .split(|c: char| !c.is_alphanumeric())
+                                .any(|w| {
+                                    w.chars().count() >= 3
+                                        && w != r.service
+                                        && low.split(|c: char| !c.is_alphanumeric()).any(|x| x == w)
+                                })))
+            };
+            if rows.iter().any(holds) {
                 continue;
             }
         }

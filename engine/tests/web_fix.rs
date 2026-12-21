@@ -1,0 +1,289 @@
+//! The "Fix categories" view's server side (US-41): turn the owner's picks
+//! into the edits file and remembered decisions. Synthetic rows only; every
+//! free-text value carries a canary.
+
+mod app;
+
+use app::{CANARY, Env, today};
+use cashcast_engine::moneywiz_edit;
+use cashcast_engine::web;
+use cashcast_engine::web_fix;
+use serde_json::{Value, json};
+
+fn pick(gid: &str, category: &str) -> Value {
+    json!({
+        "gid": gid, "account": format!("Acct {CANARY}"), "day": "2026-03-04",
+        "cents": 1234, "text": format!("Shop {CANARY} \"quoted\""), "category": category,
+    })
+}
+
+fn body(edits: Vec<Value>, accepted: Vec<Value>) -> String {
+    json!({ "edits": edits, "accepted": accepted }).to_string()
+}
+
+#[test]
+fn edits_toml_is_a_valid_edits_file_with_one_row_per_pick() {
+    let text = web_fix::edits_toml(&[
+        serde_json::from_value(pick("g1", "Food/Groceries")).unwrap(),
+        serde_json::from_value(pick("g2", "Work")).unwrap(),
+    ]);
+    let file: moneywiz_edit::EditsFile = toml::from_str(&text).unwrap();
+    assert_eq!(file.row.len(), 2);
+    assert_eq!(file.row[0].set_category.as_deref(), Some("Food/Groceries"));
+    assert_eq!(file.row[0].date, "2026-03-04");
+    assert!((file.row[0].amount - 12.34).abs() < 1e-9);
+    assert!(file.row[0].text.as_deref().unwrap().contains(CANARY));
+}
+
+#[test]
+fn stage_writes_the_edits_file_and_remembers_left_alone_rows() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let b = body(
+        vec![pick("g1", "Food/Groceries")],
+        vec![json!({"gid": "g9", "reason": "not a refund"})],
+    );
+    let r = web_fix::stage(&u, &b, today()).unwrap();
+    assert_eq!(r["edits"], 1);
+    assert_eq!(r["remembered"], 1);
+    let file = moneywiz_edit::load(&u.inbox().join(moneywiz_edit::EDITS_FILE)).unwrap();
+    assert_eq!(file.row.len(), 1);
+    let config = std::fs::read_to_string(u.config()).unwrap();
+    assert!(config.contains("[moneywiz.accepted_rows]"));
+    assert!(config.contains("\"g9\" = \"2026-10-18: not a refund\""));
+    // the app still reads its own config afterwards
+    let cfg: toml::Table = toml::from_str(&config).unwrap();
+    assert!(cfg["moneywiz"]["accepted_rows"]["g9"].is_str());
+}
+
+#[test]
+fn stage_never_overwrites_an_edits_file_the_owner_already_has() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::create_dir_all(u.inbox()).unwrap();
+    let path = u.inbox().join(moneywiz_edit::EDITS_FILE);
+    std::fs::write(&path, "# mine\n").unwrap();
+    let err = web_fix::stage(&u, &body(vec![pick("g1", "Work")], vec![]), today()).unwrap_err();
+    assert!(err.contains("moneywiz-edits.toml"), "{err}");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "# mine\n");
+}
+
+#[test]
+fn stage_replaces_its_own_earlier_file_so_a_second_preview_works() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    web_fix::stage(&u, &body(vec![pick("g1", "Work")], vec![]), today()).unwrap();
+    web_fix::stage(
+        &u,
+        &body(vec![pick("g2", "Food"), pick("g3", "Food")], vec![]),
+        today(),
+    )
+    .unwrap();
+    let file = moneywiz_edit::load(&u.inbox().join(moneywiz_edit::EDITS_FILE)).unwrap();
+    assert_eq!(file.row.len(), 2);
+}
+
+/// Picks staged earlier and not yet applied stay when the owner stages more
+/// (review 1220b, finding 12). A row picked again takes its newest category.
+#[test]
+fn stage_keeps_earlier_picks_that_are_not_applied_yet() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let at = |gid: &str, text: &str, category: &str| {
+        let mut p = pick(gid, category);
+        p["text"] = json!(format!("{text} {CANARY}"));
+        p
+    };
+    web_fix::stage(
+        &u,
+        &body(
+            vec![at("g1", "alpha", "Work"), at("g2", "beta", "Food")],
+            vec![],
+        ),
+        today(),
+    )
+    .unwrap();
+    let r = web_fix::stage(
+        &u,
+        &body(
+            vec![at("g3", "gamma", "Fun"), at("g1", "alpha", "Pets")],
+            vec![],
+        ),
+        today(),
+    )
+    .unwrap();
+    let file = moneywiz_edit::load(&u.inbox().join(moneywiz_edit::EDITS_FILE)).unwrap();
+    let mut got: Vec<(String, String)> = file
+        .row
+        .iter()
+        .map(|r| {
+            (
+                r.text
+                    .clone()
+                    .unwrap_or_default()
+                    .split(' ')
+                    .next()
+                    .unwrap()
+                    .to_string(),
+                r.set_category.clone().unwrap_or_default(),
+            )
+        })
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        [
+            ("alpha".to_string(), "Pets".to_string()),
+            ("beta".to_string(), "Food".to_string()),
+            ("gamma".to_string(), "Fun".to_string()),
+        ]
+    );
+    assert_eq!(r["edits"], 3, "the reply counts the whole staged file: {r}");
+}
+
+#[test]
+fn stage_refuses_a_pick_with_no_category_or_an_unknown_field() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    assert!(web_fix::stage(&u, &body(vec![pick("g1", "  ")], vec![]), today()).is_err());
+    let mut bad = pick("g1", "Work");
+    bad["delete"] = json!(true);
+    assert!(web_fix::stage(&u, &body(vec![bad], vec![]), today()).is_err());
+    assert!(!u.inbox().join(moneywiz_edit::EDITS_FILE).exists());
+}
+
+#[test]
+fn stage_keeps_the_existing_accepted_rows_and_comments() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::write(
+        u.config(),
+        "# my notes\n[moneywiz.accepted_rows]\n\"g1\" = \"2026-01-01: kept\"\n",
+    )
+    .unwrap();
+    web_fix::stage(
+        &u,
+        &body(
+            vec![],
+            vec![
+                json!({"gid": "g2", "reason": "leave as is"}),
+                json!({"gid": "g1", "reason": "again"}),
+            ],
+        ),
+        today(),
+    )
+    .unwrap();
+    let config = std::fs::read_to_string(u.config()).unwrap();
+    assert!(config.starts_with("# my notes\n"));
+    assert!(config.contains("\"g1\" = \"2026-01-01: kept\""));
+    assert!(!config.contains("again"));
+    assert!(config.contains("\"g2\" = \"2026-10-18: leave as is\""));
+    toml::from_str::<toml::Table>(&config).unwrap();
+}
+
+#[test]
+fn remembered_rows_do_not_come_back_in_the_list() {
+    let raw = json!({
+        "decisions": 3,
+        "groups": [{"word": "refund-in-income", "count": 3}],
+        "rows": [
+            {"gid": "a", "group": "refund-in-income"},
+            {"gid": "b", "group": "refund-in-income"},
+            {"gid": "c", "group": "refund-in-income"},
+        ],
+    });
+    let seen: std::collections::BTreeSet<String> = ["b".to_string()].into();
+    let out = web_fix::visible(raw, &seen);
+    assert_eq!(out["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(out["groups"][0]["count"], 2);
+    assert_eq!(out["decisions"], 2);
+}
+
+#[test]
+fn the_endpoints_need_the_token_and_the_loopback_host() {
+    let h = |host: &str, tok: &str| {
+        vec![
+            ("Host".to_string(), host.to_string()),
+            ("X-Cashcast-Token".to_string(), tok.to_string()),
+            ("Content-Type".to_string(), "application/json".to_string()),
+        ]
+    };
+    let get = web::handle(
+        "GET",
+        "/api/fix-categories",
+        &h("127.0.0.1:9", "bad"),
+        "t",
+        9,
+        today(),
+        b"",
+    );
+    assert_eq!(get.0, 401);
+    let post = web::handle(
+        "POST",
+        "/api/fix-categories/stage",
+        &h("127.0.0.1:9", "bad"),
+        "t",
+        9,
+        today(),
+        b"{}",
+    );
+    assert_eq!(post.0, 401);
+    let host = web::handle(
+        "POST",
+        "/api/fix-categories/stage",
+        &h("evil.example:9", "t"),
+        "t",
+        9,
+        today(),
+        b"{}",
+    );
+    assert_eq!(host.0, 403);
+}
+
+#[test]
+fn stage_writes_an_accounts_file_and_remembers_accounts_left_out() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let b = json!({
+        "accounts": [{"name": format!("Acct {CANARY}"), "net_worth": true}],
+        "accepted_accounts": [{"account": format!("Other {CANARY}"), "reason": "leave it out"}],
+    })
+    .to_string();
+    let r = web_fix::stage(&u, &b, today()).unwrap();
+    assert_eq!(r["accounts"], 1);
+    assert_eq!(r["remembered"], 1);
+    let path = std::path::PathBuf::from(r["accounts_file"].as_str().unwrap());
+    let file = moneywiz_edit::load_accounts(&path).unwrap();
+    assert_eq!(file.account.len(), 1);
+    assert_eq!(file.account[0].net_worth, Some(true));
+    let cfg: toml::Table = toml::from_str(&std::fs::read_to_string(u.config()).unwrap()).unwrap();
+    let kept = cfg["moneywiz"]["accepted_accounts"].as_table().unwrap();
+    assert_eq!(
+        kept[&format!("Other {CANARY}")].as_str(),
+        Some("2026-10-18: leave it out")
+    );
+}
+
+#[test]
+fn a_remembered_account_is_listed_back_and_hidden_from_the_account_list() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let b =
+        json!({"accepted_accounts": [{"account": "Gone", "reason": "leave it out"}]}).to_string();
+    web_fix::stage(&u, &b, today()).unwrap();
+    let raw = json!({
+        "decisions": 10,
+        "groups": [{"word": "off-net-worth", "count": 9}],
+        "rows": [],
+        "off_net_worth_accounts": [
+            {"account": "Gone", "kind": "bank", "rows": 4, "needs_decision": true},
+            {"account": "Kept", "kind": "card", "rows": 5, "needs_decision": true},
+        ],
+    });
+    let out = web_fix::rows_payload(&u, &raw.to_string()).unwrap();
+    let accts = out["off_net_worth_accounts"].as_array().unwrap();
+    assert_eq!(accts.len(), 1);
+    assert_eq!(accts[0]["account"], "Kept");
+    assert_eq!(out["groups"][0]["count"], 5);
+    assert_eq!(out["decisions"], 6);
+}

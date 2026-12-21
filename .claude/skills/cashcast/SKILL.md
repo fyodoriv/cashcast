@@ -1,6 +1,6 @@
 ---
 name: cashcast
-description: Guided, privacy-first run of Cashcast, a local financial assistant for people in Canada - cash forecast, money strategy, monthly review and reminders, built from bank, card, broker and budgeting-app exports. Use when the user runs /cashcast-start, says "start cashcast", or asks for a forecast or money plan from exports in this repo.
+description: Guided, privacy-first run of Cashcast, a local financial assistant for people in Canada - cash forecast, money strategy, monthly review and reminders, built from bank, card, broker and budgeting-app exports. Use when the user runs /cashcast-start, says "start cashcast", or asks for a forecast, an investment plan or a revision to an existing plan in this repo.
 ---
 
 # Cashcast: guided start
@@ -38,6 +38,16 @@ You run `bin/cashcast` commands, relay what they print, and ask questions.
   yourself and say 'done'."
 - **Files:** "The files stay on this computer. I won't open them; the app's
   code reads them locally."
+
+## Investment questions and revisions
+
+For every investment lookup, including the weekly holdings step, first refresh
+account evidence and prices under the five calendar days rule in
+skills/money-strategy/references/investment-plan.md.
+
+For an existing user's investment decision or feedback on their plan, follow
+`skills/money-strategy/references/investment-plan.md` after the privacy checks. Skip unrelated
+onboarding. A revision request alone does not start a weekly sync.
 
 ## Weekly session (the Sunday reminder)
 
@@ -201,6 +211,37 @@ While each site is open in step 1, collect statement and payment evidence
    tasks asking for the same work) and this week's moves, and a "Not up to date" list. It saves
    `out/weekly.html`. Watch each step on stderr. Investigate each failure immediately.
    Check the cause before retrying. Never replay a write without checking what saved.
+   **Update the investment strategy every week under result 5** when enabled.
+   Follow `skills/money-strategy/references/investment-plan.md` before the judge rounds.
+   Follow skills/money-strategy/references/weekly-reports.md for results 5 and 7.
+   For enabled reviews publish both pages with CASHCAST_PUBLISH_SUNDAY=1
+   after all corrections. The default user's existing sunday_file overrides
+   the generic path below. Verify both saves and the visible proposals.
+   Compare holdings and gains or losses with the last review. Reconcile
+   completed trades and verify the reserve after later dips. Refresh the
+   calendar and explain progress against the original 1-, 3- and 5-year dates.
+   Keep the same private `out/investment-strategy.html` and `out/investment-strategy.md`.
+   Link both by absolute local path. Never make dated copies or a new plan
+   for each round. Preserve holds until failed checks pass. Never trade.
+   When the investment review is enabled, run three sequential judge rounds in
+   this weekly session. Start with the gated reinvestment summary. Use an independent
+   reviewer for each round if available. Give reviewers only a sanitized proposal
+   and relative risk flags. Keep personal values, provider names and files private.
+   Revise the proposal after each critique before sending it to the next reviewer.
+   1. Check liquidity, family and housing reserves, and paid or pending orders.
+   2. Review the entire allocation. Compare doing nothing, redirecting contributions,
+      trimming holdings and replacing the portfolio. Include downside and overlap.
+   3. Check tax room, costs, the no-sale alternative and investing now versus fixed
+      instalments. Preserve original dates and prior holds. Never start an order.
+   Report each verdict, revision and final decision on the private weekly page.
+   Distinguish the engine's three rule checks from independent critiques. If a
+   reviewer or required data is unavailable, state the gap and keep the hold.
+   After the final forecast and judge rounds, apply any revised planning text
+   to the existing private strategy profile. Preserve owner settings and dates.
+   If inputs or advice changed, rerun `bin/cashcast invest-plan` and verify the
+   saved path, review date and milestones from consent-gated output. Keep blocked
+   actions on hold. If refresh fails, mark the report stale and explain why.
+   A retry replaces this week's review. It never starts a new allocation.
    No MoneyWiz on this computer (the weekly page says "Skipped: MoneyWiz is
    not on this computer"): skip 2b. The bank and card downloads in the inbox
    are the record, and the forecast, spending and strategy read them directly.
@@ -235,7 +276,12 @@ While each site is open in step 1, collect statement and payment evidence
    owner (count own money, cards and investments; leave out an employer's
    card, coins and closed accounts). Set many in one write with
    `moneywiz edit --accounts-file PATH` (dry run first), one with
-   `moneywiz edit --account NAME --net-worth yes|no`.
+   `moneywiz edit --account NAME --net-worth yes|no`. Every week, dry-run the
+   owner's saved accounts file: it must plan 0 flag changes. MoneyWiz dropped
+   six investment accounts out of net worth between two weeklies (2026-12-20);
+   reapply the approved file when it drifts and say so on the page. Then run
+   `bin/cashcast moneywiz budgets --check`: every budget must read "counts
+   every row", or the page names the account or subcategory to tick.
 2c. Verify with the banks before you finish the sync (owner rule,
    2026-11-22). For every bank and card account, compare the balance the
    sync dry run reads ("matches the bank (X)") with the balance on the live
@@ -357,9 +403,10 @@ While each site is open in step 1, collect statement and payment evidence
      proof and technical details. Read the finished page with all details
      closed. If any action, blocker or deadline disappears, move it out.
 5. Use short bullet lists and emoji headings. Lead with decisions and dates.
-   Results page first: one self-contained HTML file in
-   `~/.local/state/cashcast/reports/sunday-YYYY-MM-DD.html` (private, never an
-   Artifact) covering the 7 results of `commands/cashcast-weekly.md`: data per
+   Results page first: the Weekly view at `#/weekly` of `bin/cashcast web`
+   (private, never an Artifact; `bin/cashcast weekly --status` prints the sync status;
+   a standalone `~/.local/state/cashcast/reports/<user>/sunday.html` only while
+   `weekly.standalone_file` is on, off by default) covering the 7 results of `commands/cashcast-weekly.md`: data per
    bank, MoneyWiz state, the fewest moves with dates (cashcast never moves
    money), card lesson, forecast with suggestions and pivots, and the verdict.
    Lead the private page and chat with **Today** and **Rest of this week**.
@@ -385,6 +432,19 @@ While each site is open in step 1, collect statement and payment evidence
    possible: data gaps by a fresh download and sync, code gaps by a failing
    test, the fix and a merged PR, then rerun the step and rewrite the page.
    File a `TASKS.md` task only for a gap that needs the owner, and name it.
+   Owner rules of 2026-12-20 (the same list is in `commands/cashcast-weekly.md`):
+   reuse tabs that are already open and signed in, and never make the owner sign in
+   again; keep all cashcast tabs in one Chrome tab group named "Cashcast" (every tab group
+   an agent makes has a clear name); when scripted sign-in loops on a CAPTCHA, do not retry:
+   use a Claude in Chrome worker on the owner's personal Chrome as the fallback, and count each page a cloud
+   model reads, per service, in the report; check Wise every week through its API; accounts held
+   for other people go in `[moneywiz.gift_accounts]` (money moved in is a Gifts expense; they stay
+   out of net worth and the investment check); the weekly page is last week's page updated in
+   place, with a "What changed since last week" section and an "Improvements made this week"
+   section; after recording live balances, list the recorded names and remove duplicates with
+   `api record SERVICE --unset NAME` before the strategy runs; record only vested, sellable value
+   for a stock plan (never a "potential" or "unvested" value); for earned and spent since a day,
+   use `bin/cashcast moneywiz history`.
 
 ## Step 0: Introduce
 

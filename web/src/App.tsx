@@ -6,6 +6,7 @@ import { BankSync } from "./views/BankSync";
 import { Categories } from "./views/Categories";
 import { CitizenshipTest } from "./views/CitizenshipTest";
 import { Documents } from "./views/Documents";
+import { FixCategories } from "./views/FixCategories";
 import { Forecast } from "./views/Forecast";
 import { Groceries } from "./views/Groceries";
 import { Overview } from "./views/Overview";
@@ -13,6 +14,8 @@ import { PlanAhead } from "./views/PlanAhead";
 import { HoldingsView, KnowledgeView, PrivacyView, ServicesView } from "./views/Reference";
 import { Relocation } from "./views/Relocation";
 import { SectionView } from "./views/SectionView";
+import { Strategy } from "./views/Strategy";
+import { Weekly } from "./views/Weekly";
 
 export interface View {
   id: string;
@@ -32,6 +35,8 @@ export const VIEWS: View[] = [
   { id: "overview", label: "Home", group: "Plan", render: (plan, go) => <Overview plan={plan} go={go} /> },
   { id: "plan", label: "Plan ahead", group: "Plan", render: (plan) => <PlanAhead plan={plan} /> },
   { id: "forecast", label: "Forecast", group: "Plan", render: (plan) => <Forecast plan={plan} /> },
+  { id: "weekly", label: "Weekly report", group: "Plan", render: (plan) => <Weekly user={plan.user.name} /> },
+  { id: "strategy", label: "Strategy report", group: "Strategy", render: (plan) => <Strategy user={plan.user.name} /> },
   section("net", "Net total", ["net_total"]),
   section("review", "Monthly review", ["review"]),
   section("cashback", "Where to pay", ["cashback"]),
@@ -56,6 +61,12 @@ export const VIEWS: View[] = [
     group: "Reference",
     render: (plan) => <Categories user={plan.user.name} />,
   },
+  {
+    id: "fixcategories",
+    label: "Fix categories",
+    group: "Reference",
+    render: (plan) => <FixCategories user={plan.user.name} />,
+  },
   { id: "citizenship", label: "Citizenship test", group: "Reference", render: () => <CitizenshipTest /> },
   { id: "holdings", label: "Holdings", group: "Reference", render: (plan) => <HoldingsView plan={plan} /> },
   { id: "services", label: "Services", group: "Reference", render: (plan) => <ServicesView plan={plan} /> },
@@ -75,6 +86,8 @@ const ICONS: Record<string, string> = {
   overview: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
   plan: "M4 5h16M4 12h10M4 19h6M18 15l3 3-3 3",
   forecast: "M3 17l5-5 4 4 8-8M15 8h5v5",
+  weekly: "M5 4h14v16H5zM9 9h6M9 13h6M9 17h3",
+  strategy: "M4 20V10M10 20V4M16 20v-8M22 20H2",
   review: "M9 11l2 2 4-4M5 4h14v16H5z",
   cashback: "M3 7h18v10H3zM3 11h18M7 15h3",
   credit: "M12 3a9 9 0 1 0 9 9M12 12l6-6",
@@ -90,6 +103,7 @@ const ICONS: Record<string, string> = {
   privacy: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
   documents: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6",
   categories: "M4 6h7v5H4zM13 13h7v5h-7zM11 8h4v5",
+  fixcategories: "M5 12l4 4 10-10M4 20h16",
   actions: "M5 4l14 8-14 8z",
   citizenship: "M4 4h16v16H4zM8 12l3 3 5-6",
   groceries: "M3 4h2l2.5 11h11L21 7H6.2M9 20h.01M17 20h.01",
@@ -110,6 +124,12 @@ function Icon({ id }: { id: string }) {
       <path d={ICONS[id] ?? ICONS.more} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
+}
+
+/** A deep link such as #/weekly opens that view; an unknown name falls back to the last view. */
+function linkedView(): string | undefined {
+  const id = window.location.hash.match(/^#\/([\w-]+)/)?.[1];
+  return id && VIEWS.some((v) => v.id === id) ? id : undefined;
 }
 
 function storedView(): string {
@@ -133,12 +153,22 @@ export function Shell({
   setUser: (u: string) => void;
   initialView?: string;
 }) {
-  const [view, setView] = useState(initialView ?? storedView());
+  const [view, setView] = useState(initialView ?? linkedView() ?? storedView());
   const [more, setMore] = useState(false);
+  // A link to another view (#/weekly) switches the view without a reload.
+  useEffect(() => {
+    const onHash = () => {
+      const id = linkedView();
+      if (id) setView(id);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const go = (id: string) => {
     setView(id);
     setMore(false);
     document.querySelector("main")?.scrollIntoView?.({ block: "start" });
+    history.replaceState(null, "", `#/${id}`);
     try {
       localStorage.setItem("cashcast-view", id);
     } catch {
