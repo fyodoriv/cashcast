@@ -2645,9 +2645,9 @@ limits = "none"
     let Data::Reserve(r) = &ctx.result("reserve").unwrap().data else {
         panic!()
     };
-    // 33,500 idle at 5 % against 0 %: the planned account is the best gain, and it says so
+    // 33,500 idle at 5 % against the held 3 %: about 670 a year, and the label says it is to open
     assert!(r.savings_best.contains("(to open)"), "{}", r.savings_best);
-    assert!(r.savings_gain > 1000.0, "{}", r.savings_gain);
+    assert!(approx(r.savings_gain, 670.0), "{}", r.savings_gain);
     // its balance never reaches cash
     let s = sit(&u, today());
     let cash = s.cash_balance().map_err(|e| e.0).unwrap().unwrap();
