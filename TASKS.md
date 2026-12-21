@@ -156,8 +156,10 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Tags**: fetchers, td, attended
   - **Details**: Seen 2026-12-21 on the live window: the TD script saves the all-accounts file and the
     chequing activity, but the card link stops on `/waw/ezw/servlet/OCATransferInServlet` with an
-    almost empty body for over a minute, so step `download activity 3` stops as drift and nothing is
-    moved to the inbox. The card's Download panel (Select Period, then format) works when opened by hand.
+    almost empty body for over a minute. Since 2026-12-21 a stall skips that account only (the other
+    files are kept); the card's own rows still need the page to load. Needs one live look: the URL
+    sequence over 60 s after the card link is clicked, and the masked outline (roles and names) of the
+    page that finally loads, with its Download panel. The card's Download panel (Select Period, then format) works when opened by hand.
     The script already picks "since last statement" there (fixture `card.html`).
   - **Files**: `fetchers/src/sites/td.ts`, `fetchers/test/sites/td/fixture.ts`
   - **Acceptance**: a live TD run saves one file per account with activity and the card's rows after the last statement
