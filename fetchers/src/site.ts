@@ -646,6 +646,18 @@ export async function runContext(
       result.status = stop.status;
       result.reason = stop.reason;
       result.step = stop.step;
+      // A wait that ran out is a timeout, not a page change: say so (fixed words, never page text).
+      if (opts.headed && e instanceof Error && e.name === "TimeoutError") {
+        say(site.id, `timeout of ${/Timeout (\d+)ms/.exec(e.message)?.[1] ?? "?"} ms at ${stop.step}`, false);
+      }
+      // Files already saved by earlier steps stay in the inbox and are reported.
+      await mkdir(opts.inbox, { recursive: true });
+      for (const f of s.files) {
+        await rename(f.staged, join(opts.inbox, f.name)).catch(async () => {
+          await writeFile(join(opts.inbox, f.name), await readFile(f.staged), { mode: 0o600 });
+        });
+        result.files.push({ name: f.name, kind: f.kind });
+      }
       if (opts.shapeDir) {
         await mkdir(opts.shapeDir, { recursive: true, mode: 0o700 });
         const shape = await maskedShape(page).catch(() => "");
