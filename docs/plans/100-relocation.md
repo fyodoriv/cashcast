@@ -39,3 +39,8 @@ the final change to fit the headings.
 - Success: both themes reach at least 4.5:1, with zero regressions in editing or resetting dates.
 - Pivot: if either ratio is below 4.5:1, revise the date control before shipping.
 - Anchor: [WCAG 2.2 text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html).
+
+**Predicted** — Both themes reach 4.5:1.
+**Observed** — The original dark text pairing gave 2.34:1. The shared tokens give 13.34:1 in dark mode and 15.78:1 in light mode. The regression test failed on the old rule and passed with the fix.
+**Match** — Both color pairs meet the target. All 11 focused checks passed.
+**Lesson** — Native date fields need the form's background and foreground together, plus a matching calendar icon theme.

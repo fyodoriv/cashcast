@@ -1052,6 +1052,7 @@ ol.steps li {
 }
 .action-form input[type="text"],
 .action-form input[type="number"],
+.relocation-form input[type="date"],
 .action-form select,
 .actions-filter {
   width: 100%;
@@ -1664,6 +1665,10 @@ ul.tasks li,
 .relocation-saved {
   max-width: 24rem;
   margin-bottom: var(--space-md);
+}
+
+.relocation-form input[type="date"] {
+  color-scheme: light dark;
 }
 
 .relocation-form details {
