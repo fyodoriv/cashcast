@@ -353,6 +353,26 @@ fn options(ctx: &Ctx) -> Result<Vec<Json>, Unported> {
             ]));
         }
     }
+    if let Some(Data::Reserve(r)) = ctx.result("reserve").map(|s| &s.data)
+        && r.savings_gain > 0.0
+    {
+        out.push(Json::Obj(vec![
+            ("id".into(), s("savings-best-rate")),
+            (
+                "title".into(),
+                Json::Str(format!(
+                    "Keep savings in {}, the highest rate after fees among your sweep accounts",
+                    r.savings_best
+                )),
+            ),
+            ("section".into(), s("reserve")),
+            ("effect_year".into(), Json::Float(py::round(r.savings_gain, 2))),
+            (
+                "why".into(),
+                s("Same cash, higher rate: the gain is the rate difference on the balances that move."),
+            ),
+        ]));
+    }
     if let Some(Data::Cashback(plan)) = ctx.result("cashback").map(|s| &s.data) {
         let cards = wallet(sit)?;
         let spend = sit.annual_by_reward_category();

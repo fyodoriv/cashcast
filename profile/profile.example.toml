@@ -86,6 +86,21 @@ simplicity_threshold = 50      # ignore changes worth less than this per year
 # id = "td-all-inclusive"      # ids in knowledge/data/banks.toml
 # keep = 6500                  # what you keep in it (default: minimum + 500)
 
+# A savings account (counts as cash, in the reserve and the net total).
+# [[banking.accounts]]
+# id = "td-savings"
+# kind = "savings"
+# link = "td-all-inclusive"    # its chequing account at the same bank (default: the id's first word)
+# product = "wealthsimple-savings-premium"  # optional: rate, fee and wait from knowledge/data/savings.toml
+# rate = 0.03                  # yearly, as a decimal; beats the catalog
+# use = "sweep"                # reserve: the plan may draw on it | sweep: and move idle chequing cash into it | never: never moved, kept out of investing
+# withdraw_fee = 0             # dollars per withdrawal; above 0 it is not a free source
+# transfer_days = 0            # business days to reach chequing; above 0 it is not an instant source
+# moneywiz = "TD Savings"      # the MoneyWiz account that holds its balance (a chequing account takes it too, so the reserve section can show idle cash)
+# limits = "6 free withdrawals a month"   # shown beside its access time
+# status = "planned"           # not open yet: never counted as cash, never a source; the reserve section suggests opening it when it pays more
+# [transfers] min_sweep_gain = 25   # skip a sweep that gains less than this many dollars a year
+
 [strategy.categories]          # map your own category names to reward categories
 # "Food & Dining > Groceries" = "groceries"
 

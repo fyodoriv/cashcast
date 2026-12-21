@@ -461,7 +461,7 @@ pub fn gather(ctx: &Ctx) -> Result<Json, Unported> {
             "simplicity".into(),
             Json::Float(py::num(sit.goal("simplicity_threshold")).unwrap_or(50.0)),
         ),
-        ("cash".into(), opt(sit.cash_balance()?)),
+        ("cash".into(), opt(super::savings::investable_cash(sit)?)),
         ("reserve".into(), opt(reserve)),
         ("cash_rate".into(), Json::Float(cash_rate)),
         (

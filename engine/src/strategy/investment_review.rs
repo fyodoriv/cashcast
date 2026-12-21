@@ -356,7 +356,7 @@ fn build(
     let stale = stale || missing;
     let weekly_notes = list(policy, "weekly_hold");
     let cash = if weekly_notes.is_empty() {
-        sit.cash_balance().map_err(|e| e.0)?
+        super::savings::investable_cash(sit).map_err(|e| e.0)?
     } else {
         None
     };
@@ -369,7 +369,12 @@ fn build(
         _ => None,
     };
     let (timeline, low) = if weekly_notes.is_empty() {
-        liquidity::render(forecast, cash, floor)
+        liquidity::render(
+            forecast,
+            cash,
+            floor,
+            super::savings::never_total(sit).map_err(|e| e.0)?,
+        )
     } else {
         (String::new(), None)
     };

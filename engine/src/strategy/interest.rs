@@ -56,6 +56,19 @@ pub fn places(sit: &Situation) -> Result<Vec<Place>, Unported> {
             id: Some(a.get("id").cloned().unwrap_or(Json::Null)),
         });
     }
+    for h in super::savings::held(sit)? {
+        let Some(cad) = h.balance.filter(|b| *b > 0.0) else {
+            continue;
+        };
+        out.push(Place {
+            name: h.label.clone(),
+            cad,
+            rate: h.rate,
+            keep: false,
+            currency: "CAD".into(),
+            id: Some(Json::Str(h.id.clone())),
+        });
+    }
     Ok(out)
 }
 

@@ -2382,3 +2382,302 @@ fn every_view_shows_the_same_cash_with_its_date() {
     assert!(approx(num(headline.get("total")), want), "{headline:?}");
     assert_eq!(py::gets(headline, "asOf", ""), as_of);
 }
+
+// ---------- savings accounts (reserve section, net total options, investing gate) ----------
+
+const SAVINGS_PROFILE: &str = r#"
+[[banking.accounts]]
+id = "low-savings"
+kind = "savings"
+bank = "Alpha"
+name = "Low saver"
+moneywiz = "Low saver"
+rate = 0.02
+use = "sweep"
+
+[[banking.accounts]]
+id = "high-savings"
+kind = "savings"
+bank = "Beta"
+name = "High saver"
+moneywiz = "High saver"
+rate = 0.045
+transfer_days = 0
+use = "sweep"
+
+[[banking.accounts]]
+id = "kept-savings"
+kind = "savings"
+bank = "Gamma"
+name = "Kept apart"
+moneywiz = "Kept apart"
+rate = 0.0
+use = "never"
+"#;
+
+fn savings_person(env: &Env) -> UserHome {
+    let u = env.person(&[
+        ("Chequing", 40000.0),
+        ("Low saver", 20000.0),
+        ("High saver", 10000.0),
+        ("Kept apart", 5000.0),
+    ]);
+    append(&u.profile(), SAVINGS_PROFILE);
+    u
+}
+
+#[test]
+fn savings_reserve_ranks_accounts_and_names_the_yearly_gain() {
+    let env = Env::new();
+    let u = savings_person(&env);
+    let ctx = run(&u, today());
+    let t = md(&ctx, "reserve");
+    assert!(
+        t.contains("Savings accounts (counted in cash above)"),
+        "{t}"
+    );
+    assert!(t.contains("Beta High saver at 4.50%"), "{t}");
+    assert!(t.contains("never moved (counts as cash)"), "{t}");
+    // 20,000 moves from 2 % to 4.5 %: about 500 a year
+    let moved = task(&ctx, "reserve", "savings-to-high-savings").expect("a move task");
+    assert!(
+        moved.title.contains("Beta High saver") && moved.title.contains("$500"),
+        "{}",
+        moved.title
+    );
+    assert_eq!(moved.risk, "money");
+    // the gain reaches the net-total options
+    let input = read(&u.data().join("net-total-input.json"));
+    assert!(input.contains("savings-best-rate"), "{input}");
+}
+
+#[test]
+fn savings_flagged_never_count_as_cash_but_not_toward_investing() {
+    let env = Env::new();
+    let u = savings_person(&env);
+    let s = sit(&u, today());
+    let all = s.cash_balance().map_err(|e| e.0).unwrap().unwrap();
+    let gate = cashcast_engine::strategy::savings::investable_cash(&s)
+        .map_err(|e| e.0)
+        .unwrap()
+        .unwrap();
+    assert!(approx(all - gate, 5000.0), "{all} {gate}");
+}
+
+#[test]
+fn savings_without_a_sweep_account_rank_nothing_and_make_no_task() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0), ("Low saver", 20000.0)]);
+    append(
+        &u.profile(),
+        &SAVINGS_PROFILE.replace("use = \"sweep\"", "use = \"reserve\""),
+    );
+    let ctx = run(&u, today());
+    assert!(md(&ctx, "reserve").contains("nothing to rank"));
+    assert!(task(&ctx, "reserve", "savings-to-high-savings").is_none());
+}
+
+#[test]
+fn savings_capacity_shows_what_can_move_what_it_earns_and_what_must_stay() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0), ("Quick saver", 2000.0)]);
+    let text = std::fs::read_to_string(u.profile()).unwrap();
+    std::fs::write(
+        u.profile(),
+        text.replace("keep = 6500\n", "keep = 6500\nmoneywiz = \"Chequing\"\n"),
+    )
+    .unwrap();
+    append(
+        &u.profile(),
+        r#"
+[[banking.accounts]]
+id = "test-savings"
+kind = "savings"
+link = "test-package"
+bank = "Test Bank"
+name = "Saver"
+moneywiz = "Quick saver"
+rate = 0.04
+transfer_days = 0
+use = "sweep"
+limits = "none"
+"#,
+    );
+    let t = md(&run(&u, today()), "reserve");
+    assert!(
+        t.contains("How much can sit in savings you can withdraw from at once"),
+        "{t}"
+    );
+    // 40,000 in chequing, 6,500 stays: 33,500 idle at 4 %: 1,340 a year
+    assert!(t.contains("Total that can move: **$33,500.00**"), "{t}");
+    assert!(t.contains("$1,340.00 more a year"), "{t}");
+    assert!(t.contains("same day, no fee"), "{t}");
+    assert!(t.contains("What must stay in chequing"), "{t}");
+    assert!(t.contains("Test Bank Package"), "{t}");
+}
+
+#[test]
+fn a_planned_savings_account_becomes_one_open_task_and_is_never_counted_as_cash() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let text = std::fs::read_to_string(u.profile()).unwrap();
+    std::fs::write(
+        u.profile(),
+        text.replace("keep = 6500\n", "keep = 6500\nmoneywiz = \"Chequing\"\n"),
+    )
+    .unwrap();
+    append(
+        &u.profile(),
+        r#"
+[[banking.accounts]]
+id = "new-savings"
+kind = "savings"
+link = "test-package"
+bank = "Test Bank"
+name = "New saver"
+rate = 0.03
+use = "sweep"
+status = "planned"
+limits = "none"
+"#,
+    );
+    let ctx = run(&u, today());
+    let t = md(&ctx, "reserve");
+    assert!(
+        t.contains("Planned, not open yet: **Test Bank New saver**"),
+        "{t}"
+    );
+    let open = task(&ctx, "reserve", "open-new-savings").expect("an open task");
+    assert_eq!(open.risk, "settings");
+    // a planned account has no balance
+    let s = sit(&u, today());
+    let never = cashcast_engine::strategy::savings::never_total(&s)
+        .map_err(|e| e.0)
+        .unwrap();
+    assert_eq!(never, 0.0);
+    let held = cashcast_engine::strategy::savings::held(&s)
+        .map_err(|e| e.0)
+        .unwrap();
+    assert!(held[0].planned && held[0].balance.is_none());
+}
+
+// ---------- review findings (PR 109) ----------
+
+#[test]
+fn the_reserve_counts_savings_kept_apart_in_cash_but_not_toward_investing() {
+    let env = Env::new();
+    let u = savings_person(&env);
+    let ctx = run(&u, today());
+    let t = md(&ctx, "reserve");
+    // 40,000 + 20,000 + 10,000 + 5,000 kept apart: the same cash as every other view
+    assert!(t.contains("Cash now: $75,000.00"), "{t}");
+    assert!(t.contains("$5,000.00 is savings you keep apart"), "{t}");
+    let s = sit(&u, today());
+    let all = s.cash_balance().map_err(|e| e.0).unwrap().unwrap();
+    assert!(approx(all, 75000.0), "{all}");
+}
+
+#[test]
+fn a_sweep_account_with_a_wait_a_fee_or_an_unknown_wait_is_never_the_best_target() {
+    for edit in [
+        ("transfer_days = 0", "transfer_days = 5"),
+        ("transfer_days = 0", "transfer_days = 0\nwithdraw_fee = 2"),
+        ("transfer_days = 0\n", ""),
+    ] {
+        let env = Env::new();
+        let u = env.person(&[
+            ("Chequing", 40000.0),
+            ("Low saver", 20000.0),
+            ("High saver", 10000.0),
+        ]);
+        append(&u.profile(), &SAVINGS_PROFILE.replace(edit.0, edit.1));
+        let ctx = run(&u, today());
+        assert!(md(&ctx, "reserve").contains("nothing to rank"), "{edit:?}");
+        assert!(task(&ctx, "reserve", "savings-to-high-savings").is_none());
+    }
+}
+
+#[test]
+fn a_planned_account_leaves_the_held_best_label_and_gain_alone_and_makes_one_task() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0), ("Held saver", 1000.0)]);
+    let text = std::fs::read_to_string(u.profile()).unwrap();
+    std::fs::write(
+        u.profile(),
+        text.replace("keep = 6500\n", "keep = 6500\nmoneywiz = \"Chequing\"\n"),
+    )
+    .unwrap();
+    append(
+        &u.profile(),
+        r#"
+[[banking.accounts]]
+id = "held-savings"
+kind = "savings"
+link = "test-package"
+bank = "Test Bank"
+name = "Held"
+moneywiz = "Held saver"
+rate = 0.03
+transfer_days = 0
+use = "sweep"
+
+[[banking.accounts]]
+id = "new-savings"
+kind = "savings"
+link = "test-package"
+bank = "Test Bank"
+name = "New saver"
+rate = 0.05
+use = "sweep"
+status = "planned"
+limits = "none"
+"#,
+    );
+    let ctx = run(&u, today());
+    let opens: Vec<_> = ctx
+        .result("reserve")
+        .unwrap()
+        .tasks
+        .iter()
+        .filter(|t| t.id.starts_with("open-"))
+        .collect();
+    assert_eq!(opens.len(), 1, "{opens:?}");
+    let Data::Reserve(r) = &ctx.result("reserve").unwrap().data else {
+        panic!()
+    };
+    // 33,500 idle at 5 % against 0 %: the planned account is the best gain, and it says so
+    assert!(r.savings_best.contains("(to open)"), "{}", r.savings_best);
+    assert!(r.savings_gain > 1000.0, "{}", r.savings_gain);
+    // its balance never reaches cash
+    let s = sit(&u, today());
+    let cash = s.cash_balance().map_err(|e| e.0).unwrap().unwrap();
+    assert!(approx(cash, 41000.0), "{cash}");
+}
+
+#[test]
+fn a_planned_account_under_the_threshold_makes_no_task() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 6600.0)]);
+    let text = std::fs::read_to_string(u.profile()).unwrap();
+    std::fs::write(
+        u.profile(),
+        text.replace("keep = 6500\n", "keep = 6500\nmoneywiz = \"Chequing\"\n"),
+    )
+    .unwrap();
+    append(
+        &u.profile(),
+        r#"
+[[banking.accounts]]
+id = "new-savings"
+kind = "savings"
+link = "test-package"
+bank = "Test Bank"
+name = "New saver"
+rate = 0.03
+use = "sweep"
+status = "planned"
+"#,
+    );
+    let ctx = run(&u, today());
+    assert!(task(&ctx, "reserve", "open-new-savings").is_none());
+}

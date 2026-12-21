@@ -260,3 +260,450 @@ fn a_buffer_keeps_a_small_margin_above_keep_and_is_capped() {
         5
     );
 }
+
+// ---------- savings accounts ----------
+
+const SAVINGS: &str = r#"
+[[banking.accounts]]
+id = "alpha-savings"
+kind = "savings"
+link = "alpha-chequing"
+rate = 0.03
+transfer_days = 0
+use = "sweep"
+
+[[banking.accounts]]
+id = "beta-savings"
+kind = "savings"
+link = "beta-chequing"
+rate = 0.0
+use = "never"
+
+[[banking.accounts]]
+id = "hub-savings"
+kind = "savings"
+link = "hub-chequing"
+rate = 0.0225
+transfer_days = 0
+use = "sweep"
+"#;
+
+fn with_savings() -> transfers::Profile {
+    let text = PROFILE.replace("buffer = 0", "buffer = 0\nmin_sweep_gain = 25") + SAVINGS;
+    transfers::parse(&text).unwrap()
+}
+
+#[test]
+fn a_short_bank_draws_on_its_own_savings_before_any_cross_bank_move() {
+    let p = with_savings();
+    let b = balances(&[
+        ("hub-chequing", 40000),
+        ("alpha-chequing", 6000),
+        ("alpha-savings", 9000),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    let draws: Vec<_> = out
+        .moves
+        .iter()
+        .filter(|m| m.to == "alpha-chequing")
+        .collect();
+    assert_eq!(draws.len(), 1, "{:?}", out.moves);
+    let m = draws[0];
+    assert_eq!(
+        (m.from.as_str(), m.to.as_str()),
+        ("alpha-savings", "alpha-chequing")
+    );
+    assert!(m.same_bank && m.dollars >= 500 && m.dollars <= 550, "{m:?}");
+}
+
+#[test]
+fn savings_cover_only_what_they_hold_and_the_hub_sends_the_rest() {
+    let p = with_savings();
+    let b = balances(&[
+        ("hub-chequing", 40000),
+        ("alpha-chequing", 1000),
+        ("alpha-savings", 2000),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    let from_savings: u32 = out
+        .moves
+        .iter()
+        .filter(|m| m.from == "alpha-savings")
+        .map(|m| m.dollars)
+        .sum();
+    let from_hub: u32 = out
+        .moves
+        .iter()
+        .filter(|m| m.from == "hub-chequing" && m.to == "alpha-chequing")
+        .map(|m| m.dollars)
+        .sum();
+    assert!((1800..=2000).contains(&from_savings), "{from_savings}");
+    assert!(from_savings + from_hub >= 5500, "{from_savings} {from_hub}");
+}
+
+#[test]
+fn a_never_savings_account_is_not_drawn_on_and_not_swept_into() {
+    let p = with_savings();
+    let b = balances(&[
+        ("hub-chequing", 40000),
+        ("alpha-chequing", 6500),
+        ("beta-chequing", 3000),
+        ("beta-savings", 20000),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(
+        out.moves
+            .iter()
+            .all(|m| m.from != "beta-savings" && m.to != "beta-savings"),
+        "{:?}",
+        out.moves
+    );
+    assert!(
+        out.moves
+            .iter()
+            .any(|m| m.to == "beta-chequing" && m.from == "hub-chequing")
+    );
+}
+
+#[test]
+fn idle_cash_above_keep_sweeps_to_the_linked_savings_with_its_yearly_gain() {
+    let p = with_savings();
+    let b = balances(&[
+        ("hub-chequing", 15000),
+        ("alpha-chequing", 16500),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    let m = out
+        .moves
+        .iter()
+        .find(|m| m.to == "alpha-savings")
+        .expect("a sweep");
+    assert_eq!(m.from, "alpha-chequing");
+    assert!(m.same_bank && (9000..=10000).contains(&m.dollars), "{m:?}");
+    // 3 % on about $10,000: about $300 a year
+    assert!((25_000..=31_000).contains(&m.gain_cents), "{m:?}");
+    assert!(
+        !out.moves
+            .iter()
+            .any(|x| x.from == "alpha-chequing" && x.to == "hub-chequing")
+    );
+    assert_eq!(
+        out.gain_cents,
+        out.moves.iter().map(|m| m.gain_cents).sum::<i64>()
+    );
+    let text = transfers::render(&p, &b, &out);
+    assert!(text.contains("a year"), "{text}");
+    assert!(text.contains("Interest gained"), "{text}");
+}
+
+#[test]
+fn the_hub_sweeps_its_own_idle_cash_but_keeps_what_it_sends_out() {
+    let p = with_savings();
+    let b = balances(&[
+        ("hub-chequing", 30000),
+        ("alpha-chequing", 6000),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    let sent: u32 = out
+        .moves
+        .iter()
+        .filter(|m| m.from == "hub-chequing" && m.to != "hub-savings")
+        .map(|m| m.dollars)
+        .sum();
+    let swept: u32 = out
+        .moves
+        .iter()
+        .filter(|m| m.to == "hub-savings")
+        .map(|m| m.dollars)
+        .sum();
+    assert!(swept > 0, "{:?}", out.moves);
+    assert!(i64::from(sent + swept) <= 30000 - 15000, "{sent} {swept}");
+}
+
+#[test]
+fn a_sweep_whose_yearly_gain_is_under_the_threshold_is_skipped() {
+    let p = with_savings();
+    // $500 idle at 3 % is $15 a year: under $25
+    let b = balances(&[
+        ("hub-chequing", 15000),
+        ("alpha-chequing", 7000),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(
+        out.moves.iter().all(|m| m.to != "alpha-savings"),
+        "{:?}",
+        out.moves
+    );
+    assert_eq!(out.gain_cents, 0);
+}
+
+#[test]
+fn a_sweep_needs_a_higher_rate_than_the_chequing_account_pays() {
+    let text = PROFILE.replace("buffer = 0", "buffer = 0\nmin_sweep_gain = 1")
+        + &SAVINGS.replace("rate = 0.03", "rate = 0.01");
+    let text = text.replace(
+        "[[banking.accounts]]\nid = \"alpha-chequing\"\nkeep = 6500",
+        "[[banking.accounts]]\nid = \"alpha-chequing\"\nkeep = 6500\nrate = 0.02",
+    );
+    let p = transfers::parse(&text).unwrap();
+    let b = balances(&[
+        ("hub-chequing", 15000),
+        ("alpha-chequing", 20000),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(
+        out.moves.iter().all(|m| m.to != "alpha-savings"),
+        "{:?}",
+        out.moves
+    );
+}
+
+#[test]
+fn a_savings_account_with_a_wait_is_not_a_quick_source() {
+    let slow = SAVINGS.replace(
+        "transfer_days = 0\nuse = \"sweep\"\n\n[[banking.accounts]]\nid = \"beta",
+        "transfer_days = 2\nuse = \"sweep\"\n\n[[banking.accounts]]\nid = \"beta",
+    );
+    let p = transfers::parse(&(PROFILE.to_string() + &slow)).unwrap();
+    let b = balances(&[
+        ("hub-chequing", 40000),
+        ("alpha-chequing", 6000),
+        ("alpha-savings", 9000),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(
+        out.moves.iter().all(|m| m.from != "alpha-savings"),
+        "{:?}",
+        out.moves
+    );
+}
+
+#[test]
+fn a_savings_account_with_a_withdrawal_fee_is_not_a_free_source() {
+    let fee = SAVINGS.replace(
+        "use = \"sweep\"\n\n[[banking.accounts]]\nid = \"beta",
+        "use = \"sweep\"\nwithdraw_fee = 2\n\n[[banking.accounts]]\nid = \"beta",
+    );
+    let p = transfers::parse(&(PROFILE.to_string() + &fee)).unwrap();
+    let b = balances(&[
+        ("hub-chequing", 40000),
+        ("alpha-chequing", 6000),
+        ("alpha-savings", 9000),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(
+        out.moves.iter().all(|m| m.from != "alpha-savings"),
+        "{:?}",
+        out.moves
+    );
+}
+
+#[test]
+fn savings_profile_errors_name_the_problem() {
+    let bad_link = PROFILE.to_string()
+        + "\n[[banking.accounts]]\nid = \"x-savings\"\nkind = \"savings\"\nlink = \"nope\"\n";
+    assert!(transfers::parse(&bad_link).unwrap_err().contains("link"));
+    let bad_use = PROFILE.to_string()
+        + "\n[[banking.accounts]]\nid = \"x-savings\"\nkind = \"savings\"\nuse = \"spend\"\n";
+    assert!(transfers::parse(&bad_use).unwrap_err().contains("never"));
+    let hub_savings =
+        PROFILE.replace("hub = \"hub-chequing\"", "hub = \"alpha-savings\"") + SAVINGS;
+    assert!(
+        transfers::parse(&hub_savings)
+            .unwrap_err()
+            .contains("chequing")
+    );
+}
+
+#[test]
+fn a_planned_savings_account_is_never_a_source_or_a_sweep_target() {
+    let planned = SAVINGS.replace(
+        "rate = 0.03\nuse = \"sweep\"\n\n[[banking.accounts]]\nid = \"beta",
+        "rate = 0.03\nuse = \"sweep\"\nstatus = \"planned\"\n\n[[banking.accounts]]\nid = \"beta",
+    );
+    let text = PROFILE.replace("buffer = 0", "buffer = 0\nmin_sweep_gain = 25") + &planned;
+    let p = transfers::parse(&text).unwrap();
+    // short: it must not draw on the planned account
+    let b = balances(&[
+        ("hub-chequing", 40000),
+        ("alpha-chequing", 6000),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(
+        out.moves.iter().all(|m| m.from != "alpha-savings"),
+        "{:?}",
+        out.moves
+    );
+    // idle: it must not sweep into it
+    let b = balances(&[
+        ("hub-chequing", 15000),
+        ("alpha-chequing", 16500),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(
+        out.moves.iter().all(|m| m.to != "alpha-savings"),
+        "{:?}",
+        out.moves
+    );
+}
+
+// ---------- review findings (PR 109) ----------
+
+fn idle_alpha() -> BTreeMap<String, i64> {
+    balances(&[
+        ("hub-chequing", 15000),
+        ("alpha-chequing", 16500),
+        ("alpha-savings", 100),
+        ("beta-chequing", 4500),
+    ])
+}
+
+fn sweeps_into(out: &transfers::Plan, id: &str) -> bool {
+    out.moves.iter().any(|m| m.to == id)
+}
+
+#[test]
+fn a_sweep_target_with_a_wait_or_a_fee_takes_no_idle_cash() {
+    let base = transfers::parse(&(PROFILE.to_string() + SAVINGS)).unwrap();
+    assert!(sweeps_into(
+        &transfers::plan(&base, &idle_alpha()).unwrap(),
+        "alpha-savings"
+    ));
+    let slow = SAVINGS.replacen("transfer_days = 0", "transfer_days = 5", 1);
+    let p = transfers::parse(&(PROFILE.to_string() + &slow)).unwrap();
+    let out = transfers::plan(&p, &idle_alpha()).unwrap();
+    assert!(!sweeps_into(&out, "alpha-savings"), "{:?}", out.moves);
+    let fee = SAVINGS.replacen(
+        "transfer_days = 0",
+        "transfer_days = 0\nwithdraw_fee = 2",
+        1,
+    );
+    let p = transfers::parse(&(PROFILE.to_string() + &fee)).unwrap();
+    let out = transfers::plan(&p, &idle_alpha()).unwrap();
+    assert!(!sweeps_into(&out, "alpha-savings"), "{:?}", out.moves);
+}
+
+#[test]
+fn idle_cash_never_goes_into_a_never_account_even_when_it_pays_more() {
+    let never = SAVINGS.replace(
+        "link = \"beta-chequing\"\nrate = 0.0",
+        "link = \"beta-chequing\"\nrate = 0.05",
+    );
+    let p = transfers::parse(&(PROFILE.to_string() + &never)).unwrap();
+    let b = balances(&[
+        ("hub-chequing", 15000),
+        ("alpha-chequing", 6500),
+        ("beta-chequing", 16000),
+        ("beta-savings", 100),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(!sweeps_into(&out, "beta-savings"), "{:?}", out.moves);
+}
+
+#[test]
+fn a_savings_account_with_an_unknown_wait_is_not_a_quick_source_or_target() {
+    let unknown = SAVINGS.replace("transfer_days = 0\n", "");
+    let p = transfers::parse(&(PROFILE.to_string() + &unknown)).unwrap();
+    let short = balances(&[
+        ("hub-chequing", 40000),
+        ("alpha-chequing", 6000),
+        ("alpha-savings", 9000),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &short).unwrap();
+    assert!(
+        out.moves.iter().all(|m| m.from != "alpha-savings"),
+        "{:?}",
+        out.moves
+    );
+    let out = transfers::plan(&p, &idle_alpha()).unwrap();
+    assert!(!sweeps_into(&out, "alpha-savings"), "{:?}", out.moves);
+}
+
+#[test]
+fn a_profile_without_savings_parses_as_before() {
+    let text = PROFILE.to_string()
+        + "\n[[banking.accounts]]\nid = \"gamma-chequing\"\nkind = \"checking\"\nrate = 2.5\nuse = \"spend\"\nkeep = 100\n";
+    let p = transfers::parse(&text).expect("no stricter than main");
+    assert!(
+        p.accounts
+            .iter()
+            .any(|a| a.id == "gamma-chequing" && !a.savings)
+    );
+}
+
+const CATALOG: &str = r#"
+[[accounts]]
+id = "p1"
+rate = 0.01
+promo_rate = 0.04
+promo_ends = 2027-01-01
+confidence = "estimate"
+as_of = 2026-12-01
+transfer_days = 0
+"#;
+
+fn catalog_profile(product_line: &str) -> transfers::Profile {
+    let text = PROFILE.to_string()
+        + &format!(
+            "\n[[banking.accounts]]\nid = \"alpha-savings\"\nkind = \"savings\"\nlink = \"alpha-chequing\"\nuse = \"sweep\"\n{product_line}\n"
+        );
+    transfers::parse(&text).unwrap()
+}
+
+#[test]
+fn the_catalog_promo_and_its_estimate_label_reach_the_plan() {
+    let day = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+    let mut p = catalog_profile("product = \"p1\"");
+    p.apply_catalog(CATALOG, day("2026-12-21"));
+    let a = p.accounts.iter().find(|a| a.id == "alpha-savings").unwrap();
+    assert_eq!(a.rate, 0.04);
+    assert!(a.wait_known);
+    assert!(
+        a.rate_note.contains("promo") && a.rate_note.contains("estimate"),
+        "{}",
+        a.rate_note
+    );
+    let b = idle_alpha();
+    let out = transfers::plan(&p, &b).unwrap();
+    let text = transfers::render(&p, &b, &out);
+    assert!(
+        text.contains("catalog promo to 2027-01-01, estimate"),
+        "{text}"
+    );
+    let mut late = catalog_profile("product = \"p1\"");
+    late.apply_catalog(CATALOG, day("2027-02-01"));
+    let a = late
+        .accounts
+        .iter()
+        .find(|a| a.id == "alpha-savings")
+        .unwrap();
+    assert_eq!(a.rate, 0.01);
+    assert!(
+        a.rate_note.starts_with("catalog, estimate"),
+        "{}",
+        a.rate_note
+    );
+}
+
+#[test]
+fn a_chequing_account_that_pays_interest_in_the_catalog_is_not_treated_as_zero() {
+    let day = chrono::NaiveDate::parse_from_str("2026-12-21", "%Y-%m-%d").unwrap();
+    let mut p = catalog_profile("product = \"p1\"");
+    p.apply_catalog(CATALOG, day);
+    let out = transfers::plan(&p, &idle_alpha()).unwrap();
+    assert!(sweeps_into(&out, "alpha-savings"), "{:?}", out.moves);
+    p.apply_banks("[[accounts]]\nid = \"alpha-chequing\"\ninterest_rate = 0.05\n");
+    let out = transfers::plan(&p, &idle_alpha()).unwrap();
+    assert!(!sweeps_into(&out, "alpha-savings"), "{:?}", out.moves);
+}

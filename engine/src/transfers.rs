@@ -12,10 +12,42 @@ use std::collections::BTreeMap;
 
 use crate::money::fmt_cents;
 
+/// What the plan may do with a savings account (`use` in the profile).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Use {
+    /// Counts as cash and may fund its bank's chequing account, but never receives sweeps.
+    Reserve,
+    /// Like `Reserve`, and idle chequing cash above keep may be swept into it.
+    Sweep,
+    /// The plan never touches it (the owner keeps it apart).
+    Never,
+}
+
 #[derive(Debug, Clone)]
 pub struct Account {
     pub id: String,
     pub keep: i64,
+    /// A savings account: it has no keep and is never the hub or a card's funding account.
+    pub savings: bool,
+    /// Yearly interest as a decimal (0.0225 is 2.25 %).
+    pub rate: f64,
+    /// A savings account's chequing account at the same bank.
+    pub link: Option<String>,
+    pub use_: Use,
+    /// Cents a withdrawal costs. A savings account that charges one is not a free source.
+    pub withdraw_fee: i64,
+    /// Days until a withdrawal lands. Above 0 it is not an instant source.
+    pub transfer_days: u32,
+    /// The `knowledge/data/savings.toml` id that supplies what the profile leaves out.
+    pub product: Option<String>,
+    /// `status = "planned"`: not open yet. The plan never draws on it or sweeps into it.
+    pub planned: bool,
+    /// Which of rate, withdraw_fee and transfer_days the profile set itself.
+    pub set: [bool; 3],
+    /// The profile or the catalog states the wait. An unknown wait is not a quick source.
+    pub wait_known: bool,
+    /// Where the rate comes from when it is not the profile (catalog, promo, estimate).
+    pub rate_note: String,
 }
 
 #[derive(Debug, Clone)]
@@ -32,6 +64,8 @@ pub struct Profile {
     pub min_move: u32,
     /// Percent above `keep` each bank aims for, as a safety margin (0 to 20).
     pub buffer: u32,
+    /// Skip a sweep that gains less than this many dollars a year.
+    pub min_sweep_gain: u32,
     pub accounts: Vec<Account>,
     pub cards: Vec<Card>,
 }
@@ -42,6 +76,10 @@ pub struct Move {
     pub from: String,
     pub to: String,
     pub dollars: u32,
+    /// Both accounts are at one bank: instant and free, no e-Transfer, no daily limit.
+    pub same_bank: bool,
+    /// Yearly interest this move adds, in cents (a sweep into savings; else 0).
+    pub gain_cents: i64,
 }
 
 /// Pay a card's whole balance from its bank, after the money lands.
@@ -58,12 +96,15 @@ pub struct Plan {
     pub payments: Vec<Payment>,
     /// Cents each account needs (positive) or holds above its need (negative).
     pub gaps: BTreeMap<String, i64>,
+    /// Yearly interest all the sweeps add, in cents.
+    pub gain_cents: i64,
 }
 
 const DEFAULT_DAILY_LIMIT: u32 = 3000;
 const DEFAULT_MIN_MOVE: u32 = 100;
 const DEFAULT_BUFFER: u32 = 5;
 const MAX_BUFFER: u32 = 20;
+const DEFAULT_MIN_SWEEP_GAIN: u32 = 25;
 
 fn cents(v: Option<&toml::Value>) -> i64 {
     match v {
@@ -87,19 +128,94 @@ pub fn parse(text: &str) -> Result<Profile, String> {
             .cloned()
             .unwrap_or_default()
     };
-    let accounts: Vec<Account> = list("banking", "accounts")
-        .iter()
-        .filter_map(|a| {
-            Some(Account {
-                id: a.get("id")?.as_str()?.to_string(),
-                keep: cents(a.get("keep")),
-            })
-        })
-        .collect();
+    let word = |id: &str| id.split('-').next().unwrap_or(id).to_string();
+    let mut accounts: Vec<Account> = Vec::new();
+    for a in list("banking", "accounts") {
+        let Some(id) = a.get("id").and_then(|x| x.as_str()) else {
+            continue;
+        };
+        let savings = match a.get("kind").and_then(|x| x.as_str()) {
+            None | Some("chequing") => false,
+            Some("savings") => true,
+            // Main accepted any kind: a profile without savings keeps parsing as before.
+            Some(_) => false,
+        };
+        let use_ = match a.get("use").and_then(|x| x.as_str()) {
+            _ if !savings => Use::Reserve,
+            None => Use::Reserve,
+            Some("reserve") => Use::Reserve,
+            Some("sweep") => Use::Sweep,
+            Some("never") => Use::Never,
+            Some(other) => {
+                return Err(format!(
+                    "[[banking.accounts]] {id}: use = \"{other}\": use reserve, sweep or never"
+                ));
+            }
+        };
+        let rate = match a.get("rate") {
+            Some(toml::Value::Float(f)) => *f,
+            Some(toml::Value::Integer(i)) => *i as f64,
+            _ => 0.0,
+        };
+        if savings && !(0.0..=0.25).contains(&rate) {
+            return Err(format!(
+                "[[banking.accounts]] {id}: rate = {rate}: use a decimal like 0.0225 for 2.25 %"
+            ));
+        }
+        accounts.push(Account {
+            id: id.to_string(),
+            keep: cents(a.get("keep")),
+            savings,
+            rate,
+            link: a.get("link").and_then(|x| x.as_str()).map(str::to_string),
+            use_,
+            withdraw_fee: cents(a.get("withdraw_fee")),
+            transfer_days: a
+                .get("transfer_days")
+                .and_then(|x| x.as_integer())
+                .map_or(0, |d| d.max(0) as u32),
+            planned: a.get("status").and_then(|x| x.as_str()) == Some("planned"),
+            product: a
+                .get("product")
+                .and_then(|x| x.as_str())
+                .map(str::to_string),
+            set: [
+                a.get("rate").is_some(),
+                a.get("withdraw_fee").is_some(),
+                a.get("transfer_days").is_some(),
+            ],
+            wait_known: a.get("transfer_days").is_some(),
+            rate_note: String::new(),
+        });
+    }
     if accounts.is_empty() {
         return Err("profile.toml has no [[banking.accounts]] with an id and keep".into());
     }
-    let word = |id: &str| id.split('-').next().unwrap_or(id).to_string();
+    let chequing_ids: Vec<String> = accounts
+        .iter()
+        .filter(|a| !a.savings)
+        .map(|a| a.id.clone())
+        .collect();
+    if chequing_ids.is_empty() {
+        return Err("profile.toml has no chequing account in [[banking.accounts]]".into());
+    }
+    for a in accounts.iter_mut().filter(|a| a.savings) {
+        match &a.link {
+            Some(l) if !chequing_ids.contains(l) => {
+                return Err(format!(
+                    "[[banking.accounts]] {}: link = \"{l}\" is not a chequing account in [[banking.accounts]]",
+                    a.id
+                ));
+            }
+            Some(_) => {}
+            None => {
+                a.link = chequing_ids
+                    .iter()
+                    .find(|c| word(c) == word(&a.id))
+                    .cloned();
+            }
+        }
+    }
     let mut cards = Vec::new();
     for c in list("wallet", "cards") {
         let Some(id) = c.get("id").and_then(|x| x.as_str()) else {
@@ -107,7 +223,10 @@ pub fn parse(text: &str) -> Result<Profile, String> {
         };
         let paid_from = match c.get("paid_from").and_then(|x| x.as_str()) {
             Some(p) => p.to_string(),
-            None => match accounts.iter().find(|a| word(&a.id) == word(id)) {
+            None => match accounts
+                .iter()
+                .find(|a| !a.savings && word(&a.id) == word(id))
+            {
                 Some(a) => a.id.clone(),
                 None => continue, // no bank account to fund it from: not this plan's job
             },
@@ -123,11 +242,19 @@ pub fn parse(text: &str) -> Result<Profile, String> {
         .and_then(|t| t.get("hub"))
         .and_then(|h| h.as_str())
         .map(str::to_string)
-        .unwrap_or_else(|| accounts[0].id.clone());
-    if !accounts.iter().any(|a| a.id == hub) {
-        return Err(format!(
-            "[transfers] hub = \"{hub}\" is not in [[banking.accounts]]"
-        ));
+        .unwrap_or_else(|| chequing_ids[0].clone());
+    match accounts.iter().find(|a| a.id == hub) {
+        None => {
+            return Err(format!(
+                "[transfers] hub = \"{hub}\" is not in [[banking.accounts]]"
+            ));
+        }
+        Some(a) if a.savings => {
+            return Err(format!(
+                "[transfers] hub = \"{hub}\" is a savings account: the hub must be a chequing account"
+            ));
+        }
+        Some(_) => {}
     }
     let num = |k: &str, d: u32| {
         t.and_then(|t| t.get(k))
@@ -148,9 +275,98 @@ pub fn parse(text: &str) -> Result<Profile, String> {
         buffer: buffer as u32,
         daily_limit: num("daily_limit", DEFAULT_DAILY_LIMIT),
         min_move: num("min_move", DEFAULT_MIN_MOVE),
+        min_sweep_gain: t
+            .and_then(|t| t.get("min_sweep_gain"))
+            .and_then(|x| x.as_integer())
+            .map_or(DEFAULT_MIN_SWEEP_GAIN, |x| x.max(0) as u32),
         accounts,
         cards,
     })
+}
+
+impl Profile {
+    /// Fills a savings account's rate, withdrawal fee and wait from the
+    /// catalog (`knowledge/data/savings.toml`) where the profile sets none.
+    /// A live promo rate wins over the base rate, as in the reserve section.
+    pub fn apply_catalog(&mut self, text: &str, today: chrono::NaiveDate) {
+        let Ok(v) = toml::from_str::<toml::Value>(text) else {
+            return;
+        };
+        let Some(list) = v.get("accounts").and_then(|l| l.as_array()) else {
+            return;
+        };
+        let num = |v: Option<&toml::Value>| match v {
+            Some(toml::Value::Float(f)) => Some(*f),
+            Some(toml::Value::Integer(i)) => Some(*i as f64),
+            _ => None,
+        };
+        let text_of = |c: &toml::Value, k: &str, d: &str| {
+            c.get(k)
+                .map(|x| x.as_str().map_or(x.to_string(), str::to_string))
+                .unwrap_or_else(|| d.to_string())
+        };
+        for a in self.accounts.iter_mut().filter(|a| a.savings) {
+            let want = a.product.as_deref().unwrap_or(&a.id);
+            let Some(c) = list
+                .iter()
+                .rev()
+                .find(|c| c.get("id").and_then(|x| x.as_str()) == Some(want))
+            else {
+                continue;
+            };
+            if !a.set[0] {
+                let base = num(c.get("rate")).unwrap_or(a.rate);
+                let promo = num(c.get("promo_rate")).unwrap_or(0.0);
+                let ends = text_of(c, "promo_ends", "");
+                let live = promo > 0.0
+                    && chrono::NaiveDate::parse_from_str(&ends, "%Y-%m-%d")
+                        .is_ok_and(|d| d >= today);
+                let conf = text_of(c, "confidence", "estimate");
+                if live {
+                    a.rate = promo.max(base);
+                    a.rate_note = format!(
+                        "catalog promo to {ends}, {conf}, as of {}",
+                        text_of(c, "as_of", "?")
+                    );
+                } else {
+                    a.rate = base;
+                    a.rate_note = format!("catalog, {conf}, as of {}", text_of(c, "as_of", "?"));
+                }
+            }
+            if !a.set[1] {
+                a.withdraw_fee = cents(c.get("withdraw_fee"));
+            }
+            if !a.set[2] {
+                if let Some(d) = c.get("transfer_days").and_then(|x| x.as_integer()) {
+                    a.transfer_days = d.max(0) as u32;
+                    a.wait_known = true;
+                }
+            }
+        }
+    }
+
+    /// A chequing account that pays interest in `knowledge/data/banks.toml` earns
+    /// that rate, not 0 %, when the profile gives none. Same source as the reserve section.
+    pub fn apply_banks(&mut self, text: &str) {
+        let Ok(v) = toml::from_str::<toml::Value>(text) else {
+            return;
+        };
+        let Some(list) = v.get("accounts").and_then(|l| l.as_array()) else {
+            return;
+        };
+        for a in self.accounts.iter_mut().filter(|a| !a.savings && !a.set[0]) {
+            let found = list
+                .iter()
+                .rev()
+                .find(|c| c.get("id").and_then(|x| x.as_str()) == Some(a.id.as_str()));
+            let rate = match found.and_then(|c| c.get("interest_rate")) {
+                Some(toml::Value::Float(f)) => *f,
+                Some(toml::Value::Integer(i)) => *i as f64,
+                _ => continue,
+            };
+            a.rate = rate;
+        }
+    }
 }
 
 /// Runs of the same digit: 999 → 1, 2000 → 2, 1555 → 2, 1234 → 4.
@@ -206,6 +422,53 @@ pub fn payment(c: &Card, balances: &BTreeMap<String, i64>) -> i64 {
     }
 }
 
+/// A savings account that can fund `chequing` right now, for free: same bank,
+/// not flagged `never`, no wait and no withdrawal fee.
+fn quick_source<'a>(p: &'a Profile, chequing: &str) -> Option<&'a Account> {
+    p.accounts.iter().find(|s| {
+        s.savings
+            && !s.planned
+            && s.link.as_deref() == Some(chequing)
+            && s.use_ != Use::Never
+            && s.wait_known
+            && s.transfer_days == 0
+            && s.withdraw_fee == 0
+    })
+}
+
+/// A sweep of idle cash from `chequing` into its linked savings account:
+/// only when the savings account is flagged `sweep`, pays a higher rate, and
+/// the yearly gain reaches `min_sweep_gain`. `idle` is whole dollars.
+fn sweep(p: &Profile, chequing: &str, idle: u32) -> Option<Move> {
+    let from = p.accounts.iter().find(|a| a.id == chequing)?;
+    let to = p.accounts.iter().find(|s| {
+        s.savings
+            && !s.planned
+            && s.link.as_deref() == Some(chequing)
+            && s.use_ == Use::Sweep
+            && s.wait_known
+            && s.transfer_days <= 1
+            && s.withdraw_fee == 0
+    })?;
+    let more = to.rate - from.rate;
+    let dollars = easy_down(idle);
+    if more <= 0.0 || dollars < p.min_move {
+        return None;
+    }
+    let gain_cents = (f64::from(dollars) * 100.0 * more).round() as i64;
+    if gain_cents < i64::from(p.min_sweep_gain) * 100 {
+        return None;
+    }
+    Some(Move {
+        day: 1,
+        from: chequing.to_string(),
+        to: to.id.clone(),
+        dollars,
+        same_bank: true,
+        gain_cents,
+    })
+}
+
 /// Spreads one transfer over days so a sender stays under the daily limit.
 struct Schedule {
     limit: u32,
@@ -232,6 +495,8 @@ impl Schedule {
                 from: from.to_string(),
                 to: to.to_string(),
                 dollars: part,
+                same_bank: false,
+                gain_cents: 0,
             });
             *used += part;
             left = if left > part { easy_up(left - part) } else { 0 };
@@ -271,7 +536,7 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
     }
     let mut short: Vec<(String, u32)> = Vec::new();
     let mut extra: Vec<(String, u32)> = Vec::new();
-    for a in p.accounts.iter().filter(|a| a.id != p.hub) {
+    for a in p.accounts.iter().filter(|a| !a.savings && a.id != p.hub) {
         let Some(bal) = balances.get(&a.id) else {
             continue;
         };
@@ -284,7 +549,26 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
         let gap = aim(p, a) + cards - bal;
         out.gaps.insert(a.id.clone(), gap);
         if bal - cards < a.keep {
-            short.push((a.id.clone(), easy_up(dollars_up(gap))));
+            let mut need = easy_up(dollars_up(gap));
+            // Its own savings first: same bank, instant, free.
+            if let Some(s) = quick_source(p, &a.id)
+                && let Some(have) = balances.get(&s.id).map(|c| (c / 100).max(0) as u32)
+                && have > 0
+            {
+                let draw = if have >= need { need } else { easy_down(have) };
+                out.moves.push(Move {
+                    day: 1,
+                    from: s.id.clone(),
+                    to: a.id.clone(),
+                    dollars: draw,
+                    same_bank: true,
+                    gain_cents: 0,
+                });
+                need = if need > draw { easy_up(need - draw) } else { 0 };
+            }
+            if need > 0 {
+                short.push((a.id.clone(), need));
+            }
         } else if gap < 0 && (-gap) / 100 >= i64::from(p.min_move) {
             extra.push((a.id.clone(), ((-gap) / 100) as u32));
         }
@@ -308,11 +592,40 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
         }
     }
     for (from, left) in extra {
+        if let Some(m) = sweep(p, &from, left) {
+            out.moves.push(m);
+            continue;
+        }
         let back = easy_down(left);
         if back >= p.min_move {
             sched.send(&mut out.moves, &from, &p.hub, back);
         }
     }
+    // The hub's own idle cash: what it holds above its aim, its card payments
+    // and what it sends out. Money coming back is not counted until it lands.
+    if let Some(bal) = balances.get(&p.hub)
+        && let Some(hub) = p.accounts.iter().find(|a| a.id == p.hub)
+    {
+        let cards: i64 = out
+            .payments
+            .iter()
+            .filter(|x| x.from == p.hub)
+            .map(|x| x.cents)
+            .sum();
+        let sent: i64 = out
+            .moves
+            .iter()
+            .filter(|m| m.from == p.hub)
+            .map(|m| i64::from(m.dollars) * 100)
+            .sum();
+        let idle = bal - cards - sent - aim(p, hub);
+        if idle > 0
+            && let Some(m) = sweep(p, &p.hub, (idle / 100) as u32)
+        {
+            out.moves.push(m);
+        }
+    }
+    out.gain_cents = out.moves.iter().map(|m| m.gain_cents).sum();
     out.moves.sort_by(|a, b| {
         a.day
             .cmp(&b.day)
@@ -346,7 +659,27 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
             day = m.day;
             s += &format!("## Day {day}{}\n\n", if day == 1 { " (today)" } else { "" });
         }
-        let why = if m.to == p.hub {
+        let to_savings = p.accounts.iter().any(|a| a.savings && a.id == m.to);
+        let why = if m.same_bank && to_savings {
+            let rate = |id: &str| {
+                p.accounts
+                    .iter()
+                    .find(|a| a.id == id)
+                    .map_or(0.0, |a| a.rate)
+            };
+            format!(
+                "idle cash above keep: earns {:.2} % instead of {:.2} %, about ${} a year; same bank, instant, free",
+                rate(&m.to) * 100.0,
+                rate(&m.from) * 100.0,
+                fmt_cents(m.gain_cents)
+            )
+        } else if m.same_bank {
+            let mut w = "from its own savings: same bank, instant, free".to_string();
+            if plan.payments.iter().any(|x| x.from == m.to) {
+                w += "; covers the card payment";
+            }
+            w
+        } else if m.to == p.hub {
             "surplus back to the hub".to_string()
         } else {
             let keep = p
@@ -375,6 +708,26 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
     }
     if !plan.moves.is_empty() && !s.ends_with("\n\n") {
         s += "\n";
+    }
+    if plan.gain_cents > 0 {
+        s += &format!(
+            "## Interest gained\n\nThe sweeps above earn about **${} a year** more (check each bank's current rate before you move money).\n\n",
+            fmt_cents(plan.gain_cents)
+        );
+        let mut noted = false;
+        for m in plan.moves.iter().filter(|m| m.gain_cents > 0) {
+            if let Some(a) = p
+                .accounts
+                .iter()
+                .find(|a| a.id == m.to && !a.rate_note.is_empty())
+            {
+                s += &format!("- Rate of {}: {}.\n", a.id, a.rate_note);
+                noted = true;
+            }
+        }
+        if noted {
+            s += "\n";
+        }
     }
     if !plan.payments.is_empty() {
         s += "## Card payments (once the money is in)\n\n";
