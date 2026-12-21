@@ -46,6 +46,7 @@ pub mod ofx;
 pub mod paperwork;
 pub mod pdf;
 pub mod proof;
+mod relocation;
 pub mod strategy;
 pub mod summarize;
 pub mod tasks;

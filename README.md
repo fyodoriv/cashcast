@@ -65,6 +65,7 @@ From your exports, cashcast works out:
 - **Credit:** what each card should report, and when to pay it down.
 - **Cash:** how much cash to keep and where new money goes (FHSA, RRSP, TFSA).
 - **Tax:** your rates and the moves that cut tax.
+- **[Relocation](docs/relocation.md)** compares monthly savings on one remote salary across six Canadian cities, Canada, the UK and Australia. Save your own rent and spending estimates for each destination city. Refresh other prices on demand.
 - **Investment moves:** fees, account placement, idle cash, room, tax-loss harvesting and employer-stock concentration, ranked against "do nothing". Each gain is a range with its evidence; no stock picks or timing. You can challenge or override any move.
 - **Spending:** where the money goes, and cheaper alternatives.
 - **Spending checkup:** is last month more than usual, do you spend more than you earn, and how much interest and fees you paid, with APR in plain words (`bin/cashcast spending`).
@@ -79,7 +80,7 @@ the cash ahead and what to do next. **Plan ahead** shows month by month what
 comes in, what goes out, what you can invest and what to do, with a "what if"
 control for spending changes and one-off costs; the chart redraws as you
 change it. The other views are Net total (every option, refused ones with the reason), Forecast, Monthly review, Where to pay, Credit,
-Cash & investing, Tax, Payments, Budget, Alternatives, Documents (your notes,
+Cash & investing, Tax, [Relocation](docs/relocation.md), Payments, Budget, Alternatives, Documents (your notes,
 for example moved from Notion), Bank sync (collect fresh exports, see every bank and card row MoneyWiz lacks, then send them with one confirmed click; you record only cash), Groceries (compare stores for the items you type, spend per month, store fees, your grocery rules), Categories (each MoneyWiz category beside its cashcast match; pick changes, preview, apply with a backup, undo), Fix categories (every MoneyWiz row that needs a category decision, one pick each, applied in one confirmed batch with a backup), Weekly report (the Sunday report from your data: the weekly sync status first, then today, the rest of the week, MoneyWiz, cards, forecast, investments and open items, with a week picker and a print or save as PDF page) and Strategy report (the strategy sections and your saved investment plan, warnings kept visible), at `#/weekly` and `#/strategy`, Citizenship test (a timed 20-question mock test, practice by topic with reasons, and the questions you missed; public study facts only), Holdings, Services, Knowledge, Privacy and Actions (every command, with a form; hard-to-undo ones ask to confirm). Each person in the household picks themselves in the
 sidebar. On a phone, the main views sit in a bottom tab bar and the rest under
 More. Design notes and sources: [`docs/design.md`](docs/design.md).

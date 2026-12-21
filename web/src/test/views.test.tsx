@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { Shell, VIEWS } from "../App";
 import { ticks } from "../Chart";
@@ -43,6 +43,7 @@ const EXPECT: Record<string, RegExp> = {
   credit: /Target at close/,
   reserve: /Emergency fund/,
   tax: /marginal/,
+  relocation: /Compare what you could save after a move/,
   payments: /avoidable fee/,
   budget: /Budget proposals/,
   alternatives: /Test Costly/,
@@ -62,14 +63,16 @@ const EXPECT: Record<string, RegExp> = {
 };
 
 describe("every view renders the synthetic plan", () => {
-  it("has 25 views, each with an expectation", () => {
-    expect(VIEWS).toHaveLength(25);
+  it("has 26 views, each with an expectation", () => {
+    expect(VIEWS).toHaveLength(26);
     expect(Object.keys(EXPECT).sort()).toEqual(VIEWS.map((v) => v.id).sort());
   });
 
   for (const view of VIEWS) {
-    it(`renders ${view.label}`, () => {
-      render(<Shell plan={plan} users={users} user="alex" setUser={() => {}} initialView={view.id} />);
+    it(`renders ${view.label}`, async () => {
+      await act(async () => {
+        render(<Shell plan={plan} users={users} user="alex" setUser={() => {}} initialView={view.id} />);
+      });
       const main = screen.getByRole("main");
       expect(main.textContent).toMatch(EXPECT[view.id]);
       expect(main.textContent).not.toMatch(/CANARY/);

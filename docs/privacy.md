@@ -14,6 +14,7 @@ through an exit listed below, and only after that person says yes.
 | `private/users/<name>/consent.toml`, `.env` | grants, API tokens | the owner only; agents never edit them |
 | `private/users/<name>/logs/` | content-free events and errors | anyone debugging |
 | MoneyWiz's own database (`~/Library/Containers/com.moneywiz.*`) | your MoneyWiz ledger | the engine, from a temporary copy it deletes. Written only by `moneywiz edit` through Core Data, with your consent and settings (decision 0007). Agents never open it |
+| `private/users/<name>/data/relocation-*.json` | Named salary and cost scenarios, and the last usable prices per provider. They persist across local server restarts. | the owner through Relocation |
 | `private/users/<name>/docs/` | the owner's notes and records, for example the Notion copy in `docs/notion/` | the owner, in the web app's Documents view; agents never open it |
 | `out/investment-strategy*.html`, companion Markdown, `data/investment-history/` | Per-user reports replaced in place and daily aggregate snapshots, mode 600. Retained until the owner removes them. No brokerage identifiers | Owner. Agent text requires both strategy and aggregate access |
 | `data/moneywiz-sent.json`, `data/moneywiz-key`, `out/moneywiz-fixes.md` | keyed hashes (HMAC-SHA-256) of every link sent to MoneyWiz, with the day sent, never the rows; the random key for them; your list of rows to fix and conflicts. All mode 600 | the app; the owner only |
@@ -54,6 +55,7 @@ what goes out.
 | `calendar sync` | `local:calendar` | dated task titles (with amounts) and dates | Apple Calendar on this Mac, and iCloud if you sync Calendar |
 | `sync all` (Notion) | `cloud:notion`, plus `[notion] tasks_database` and your own token | task titles with every amount removed, due dates, the task kind (read, settings, money) and done ticks; never notes, balances or documents | your Notion tasks database (decision 0009) |
 | `optimize` | none | nothing: arithmetic on your own targets, cash and holdings | — |
+| Relocation, **Sync prices** | owner on the local web app | Fixed public tables, USD/CAD and nine preset places. Only Numbeo receives its API key. No salary, expenses, chosen city or scenario name leaves this Mac. | Statistics Canada, Bank of Canada, Livingcost.org and optionally Numbeo |
 | Actions view (`POST /api/actions/NAME`) | the same scopes as the command it runs | nothing new: it runs one CLI command for the owner, with the run's token, JSON only. Terminal-only commands (consent grant, the web app) are refused | — |
 | `notion import` | none | nothing: it reads a Notion export file on this computer and makes no network call | — |
 | Documents view (`bin/cashcast web`) | none | nothing: the page is served to this computer only, with the run's token. Its Content-Security-Policy blocks loading anything from the internet (images, fonts, scripts) | — |

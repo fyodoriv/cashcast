@@ -1632,6 +1632,115 @@ ul.tasks li,
   }
 }
 
+/* Relocation uses the shared form controls and the stacked comparison table. */
+.relocation-form,
+.relocation-form fieldset {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.relocation-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.relocation-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: var(--space-sm) var(--space-md);
+}
+
+.relocation-fields .action-field,
+.relocation-saved {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.relocation-saved {
+  max-width: 24rem;
+  margin-bottom: var(--space-md);
+}
+
+.relocation-form details {
+  margin-top: var(--space-sm);
+}
+
+.relocation-form summary,
+.relocation-sources summary {
+  min-height: 44px;
+  width: fit-content;
+  padding: var(--space-sm) 0;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.relocation-inputs button,
+.relocation-form summary,
+.relocation-sources summary {
+  transition: background-color 0.15s, color 0.15s, transform 0.15s;
+}
+
+.relocation-inputs button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.relocation-inputs summary:hover,
+.relocation-sources summary:hover {
+  color: var(--accent);
+}
+
+.relocation-inputs button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+table[aria-labelledby="relocation-results"] th.num {
+  white-space: normal;
+  vertical-align: bottom;
+}
+
+.relocation-place-note {
+  display: block;
+}
+
+.relocation-place-note.low {
+  color: var(--warn);
+  white-space: normal;
+}
+
+.relocation-sources {
+  overflow-wrap: anywhere;
+}
+
+.relocation-sources details + details {
+  border-top: 1px solid var(--line);
+}
+
+.relocation-sources a {
+  display: inline-block;
+  min-height: 44px;
+  padding-block: var(--space-xs);
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .relocation-inputs button,
+  .relocation-form summary,
+  .relocation-sources summary {
+    transition: none;
+  }
+
+  .relocation-inputs button:active {
+    transform: none;
+  }
+}
+
 /* ---- Fix categories: one pick per row, keyboard first ---- */
 .fix-progress {
   font-size: var(--text-lg, 1.125rem);

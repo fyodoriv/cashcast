@@ -12,6 +12,7 @@ import { Groceries } from "./views/Groceries";
 import { Overview } from "./views/Overview";
 import { PlanAhead } from "./views/PlanAhead";
 import { HoldingsView, KnowledgeView, PrivacyView, ServicesView } from "./views/Reference";
+import { Relocation } from "./views/Relocation";
 import { SectionView } from "./views/SectionView";
 import { Strategy } from "./views/Strategy";
 import { Weekly } from "./views/Weekly";
@@ -42,6 +43,12 @@ export const VIEWS: View[] = [
   section("credit", "Credit", ["credit"]),
   section("reserve", "Cash & investing", ["reserve", "invest", "invest_plan"]),
   section("tax", "Tax", ["tax"]),
+  {
+    id: "relocation",
+    label: "Relocation",
+    group: "Strategy",
+    render: (plan) => <Relocation key={plan.user.name} user={plan.user.name} />,
+  },
   section("payments", "Payments", ["payments"]),
   section("budget", "Budget", ["budget"]),
   section("alternatives", "Alternatives", ["alternatives", "banking"]),
@@ -86,6 +93,7 @@ const ICONS: Record<string, string> = {
   credit: "M12 3a9 9 0 1 0 9 9M12 12l6-6",
   reserve: "M4 10l8-6 8 6M6 10v8M10 10v8M14 10v8M18 10v8M4 20h16",
   tax: "M6 3h9l3 3v15H6zM9 12h6M9 16h6",
+  relocation: "M5 10a7 7 0 0 1 14 0c0 5-7 11-7 11S5 15 5 10zM12 8v4M10 10h4",
   payments: "M4 6h16v12H4zM8 10h.01M12 14h4",
   budget: "M12 3v9h9A9 9 0 1 1 12 3z",
   alternatives: "M7 7h10l-3-3M17 17H7l3 3",

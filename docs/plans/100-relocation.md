@@ -1,0 +1,33 @@
+# Relocation comparison · #100
+
+**Hypothesis** — With one gross Ontario remote salary, a person can see how a move changes monthly savings and reopen the assumptions later.
+**Measurement** — Run `cargo test --manifest-path engine/Cargo.toml --lib relocation -- --include-ignored` and `cd web && pnpm test relocation`. Check the Relocation table against hand-calculated synthetic cases.
+**Success** — Six Canadian cities and at least two countries comparable, zero cent errors in fixture savings, zero lost scenarios after reload, zero private inputs sent to cost providers.
+**Pivot** — If any case fails, revise the model. Withhold unsupported results. Preserve prior prices on every failed refresh.
+**Anchor** — [Issue 100](https://github.com/fyodoriv/cashcast/issues/100) and [Vision](../VISION.md) on net total and boundaries.
+
+1. [x] Isolate the branch and define the measurements.
+2. [x] Compare Toronto, Montréal, Ottawa, Vancouver, Victoria and Calgary.
+3. [x] Extend to countries and sync comparable source data.
+4. [x] Verify edits, source dates, constraints, privacy and full gate.
+
+The 14 focused Rust checks include the live public providers and offline
+Numbeo contract. The browser check saved and reopened a synthetic scenario,
+counted six city rows and four country-view rows including the baseline,
+and checked the page width on a phone. The full local check and hosted
+Linux and fresh-Mac checks passed on the feature commit. Recheck after
+the final change to fit the headings.
+
+## Personal city estimates
+
+- Baseline: zero editable destination costs per scenario.
+- Hypothesis: a person can reuse a dated rent or non-rent estimate after a price refresh without changing other places.
+- Measurement: `cargo test --manifest-path engine/Cargo.toml --lib relocation` and `cd web && pnpm test relocation`. Check the monthly comparison and saved scenario.
+- Success: both fields editable per destination, zero cent errors, zero lost edits, zero changes to unrelated rows and zero personal inputs in provider calls.
+- Pivot: revise precedence or storage on one mismatch or disclosure.
+- Anchor: [Issue 100](https://github.com/fyodoriv/cashcast/issues/100) and the owner's request for local estimates with source and date.
+
+**Predicted** — Rent and other costs can be set independently with no effect on unrelated places.
+**Observed** — 15 offline Rust checks and four focused UI tests passed. The tests cover saved edits, a provider price change, missing prices, zero rent, reset and switching the baseline.
+**Match** — The measured cases met the prediction. The sync adapter still accepts no scenario inputs.
+**Lesson** — Keep the estimates in the named scenario so different budgets can use the same price cache.

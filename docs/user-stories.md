@@ -124,11 +124,11 @@ story and its tests in the same commit.
 ## US-13: Plan ahead in the web app
 
 - **As** a person, **I want** a local web app with a plan-ahead timeline, a what-if control and every strategy view, **so that** I can plan months ahead and switch views without reading a long document.
-- **Metric**: views rendered from the API, guarded by `web/src/test/views.test.tsx` (15 of 15). **Target**: 15/15, and only this computer can open it.
+- **Metric**: views rendered from the API, guarded by `web/src/test/views.test.tsx`. **Target**: every view, and only this computer can open it.
 
 | Case | Test | Log event |
 |---|---|---|
-| happy | `tests/e2e/us-13-web.sh` | `web_started` |
+| happy | `tests/e2e/us-13-web.sh` (including [Relocation](relocation.md), six cities, three countries and saved personal city costs after reload) | `web_started` |
 | error | `tests/e2e/us-13-web.sh` (no token, no data) | `web_started` |
 
 ## US-14: Record only cash in MoneyWiz; one command adds the rest

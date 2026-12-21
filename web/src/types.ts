@@ -352,6 +352,64 @@ export interface Groceries {
   rules: string[];
 }
 
+/** Personal estimates are monthly CAD. A null amount uses the selected price source. */
+export interface RelocationEstimate {
+  rent: number | null;
+  spending: number | null;
+  source: string;
+  date: string;
+}
+
+/** Amounts are in CAD. Salary and tax overrides are annual. Living costs are monthly. */
+export interface RelocationScenario {
+  name: string;
+  gross: number | null;
+  rent: number | null;
+  spending: number | null;
+  baseline: string;
+  restriction: "ON" | "CA" | "any";
+  provider: "official" | "numbeo" | "livingcost";
+  mode: "cities" | "countries";
+  updated?: string;
+  gbTax?: number | null;
+  gbPayroll?: number | null;
+  auTax?: number | null;
+  auPayroll?: number | null;
+  estimates?: Record<string, RelocationEstimate>;
+}
+
+interface RelocationPlace {
+  id: string;
+  place: string;
+  region: string;
+}
+
+/** All comparison amounts are monthly CAD. */
+export interface RelocationRow extends RelocationPlace {
+  allowed: boolean;
+  tax: number | null;
+  payroll: number | null;
+  net: number | null;
+  rent: number | null;
+  spending: number | null;
+  total: number | null;
+  savings: number | null;
+  delta: number | null;
+  sources: string[];
+  notes: string[];
+}
+
+export type RelocationAction = "compare" | "save" | "sync";
+
+export interface RelocationData {
+  scenario: RelocationScenario;
+  saved: RelocationScenario[];
+  cities: RelocationPlace[];
+  rows: RelocationRow[];
+  notes: string[];
+  asOf: string;
+}
+
 // GET /api/fix-categories (engine/src/web_fix.rs over `moneywiz history --check --rows-json`): private rows, for the owner's page only.
 export interface FixGroup {
   word: string;
