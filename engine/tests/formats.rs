@@ -278,3 +278,30 @@ fn tinkoff_windows_1251_comma_decimals_skips_failed_and_uses_payment_amount() {
     // The card number is private: never in the row text.
     assert!(e.txns.iter().all(|t| !t.text.contains("CANARY-TK1")));
 }
+
+/// Writes one CSV under `name` in a scratch folder and loads it.
+fn load_text(name: &str, csv: &str) -> Export {
+    let dir = std::env::temp_dir().join(format!("cashcast-formats-{}-text", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    std::fs::write(&path, csv).unwrap();
+    export::load(&path, &LoadOptions::default()).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+#[test]
+fn wealthsimple_credit_card_statement_with_post_date_and_details_reads() {
+    // The credit card statement download names its columns with underscores
+    // and prints a post date beside the transaction date.
+    let csv = "transaction_date,post_date,type,details,amount,currency\n\
+2026-09-02,2026-09-03,Purchase,CANARY-WC01 SHOP,10.00,CAD\n\
+2026-09-03,2026-09-04,Purchase,CANARY-WC02 SHOP,11.00,CAD\n\
+2026-09-04,2026-09-05,Purchase,CANARY-WC03 SHOP,12.00,CAD\n\
+2026-09-05,2026-09-06,Purchase,CANARY-WC04 SHOP,13.00,CAD\n\
+2026-09-06,2026-09-07,Purchase,CANARY-WC05 SHOP,14.00,CAD\n\
+2026-09-07,2026-09-08,Payment,CANARY-WC06 PAYMENT,-60.00,CAD\n";
+    let e = load_text("credit-card-statement-transactions-2026-10-01.csv", csv);
+    assert_eq!(e.format, "wealthsimple-credit-statement-csv");
+    assert!(e.bad_lines.is_empty(), "{:?}", e.bad_lines);
+    assert_eq!(dates(&e)[0], "2026-09-02");
+    assert_eq!(cents(&e), [-1_000, -1_100, -1_200, -1_300, -1_400, 6_000]);
+}

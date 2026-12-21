@@ -460,3 +460,72 @@ fn uncategorized_check_ignores_pay_and_transfers() {
         .map(|c| c.count);
     assert_eq!(n, Some(1), "only the e-transfer deposit is uncategorized");
 }
+
+/// One export with a transfer column: both sides of each own-account move.
+fn transfer_pairs_csv(rows: &[(&str, &str, &str, &str)]) -> String {
+    let mut out = vec!["Account,Date,Description,Amount,Transfer,Currency".to_string()];
+    for (account, date, amount, other) in rows {
+        out.push(format!(
+            "{account},{date},MOVE CANARY60,{amount},{other},CAD"
+        ));
+    }
+    out.join("\n")
+}
+
+fn pair_check(s: &summarize::Summary) -> (usize, String) {
+    let c = s
+        .checks
+        .iter()
+        .find(|c| {
+            c.name
+                .starts_with("own-account transfer pairs that do not net")
+        })
+        .unwrap();
+    (c.count, c.detail.clone())
+}
+
+#[test]
+fn a_transfer_fee_or_exchange_spread_is_booked_as_spending_not_as_a_gap() {
+    // Bank A sends 500.00 and Wise receives 498.50: 1.50 was lost on the way.
+    // The same day, an equal pair nets to zero by itself.
+    let csv = transfer_pairs_csv(&[
+        ("Bank A", "2026-03-01", "-500.00", "Wise"),
+        ("Wise", "2026-03-02", "498.50", "Bank A"),
+        ("Bank A", "2026-03-05", "-100.00", "Wise"),
+        ("Wise", "2026-03-05", "100.00", "Bank A"),
+    ]);
+    let (s, text, _) = run("pair-fee", &[("moves.csv", csv)], "");
+    assert_eq!(pair_check(&s).0, 0, "{}", pair_check(&s).1);
+    assert_eq!(
+        total(&s.spending_cents, "Transfer fees and exchange spread"),
+        150
+    );
+    let fees = s
+        .checks
+        .iter()
+        .find(|c| c.name.starts_with("own-account transfers that lost a fee"))
+        .unwrap();
+    assert_eq!(fees.count, 1);
+    assert!(!text.contains("CANARY"), "private text leaked");
+}
+
+#[test]
+fn a_transfer_gap_that_is_no_fee_stays_and_names_its_reason() {
+    // 200.00 out, 150.00 in: too large to be a fee. A second pair holds only
+    // one side.
+    let csv = transfer_pairs_csv(&[
+        ("Bank A", "2026-03-01", "-200.00", "Card B"),
+        ("Card B", "2026-03-01", "150.00", "Bank A"),
+        ("Bank A", "2026-04-01", "-300.00", "Card C"),
+        ("Card C", "2026-02-01", "-5.00", ""),
+    ]);
+    let (s, _, _) = run("pair-gap", &[("moves.csv", csv)], "");
+    let (count, detail) = pair_check(&s);
+    assert_eq!(count, 2, "{detail}");
+    assert!(detail.contains("amounts differ"), "{detail}");
+    assert!(detail.contains("one side only"), "{detail}");
+    assert!(
+        !s.spending_cents
+            .contains_key("Transfer fees and exchange spread")
+    );
+}

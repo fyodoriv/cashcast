@@ -198,6 +198,28 @@ fn td_chequing_signs_from_running_balance_and_columns() {
 }
 
 #[test]
+fn td_chequing_interest_rate_summary_line_is_no_unread_row() {
+    // Under the closing balance TD prints the interest summary: an average
+    // balance, a rate and the period it covers. It has two dates and no
+    // transaction, and the rows already lead to the closing balance.
+    let text = format!(
+        "{TD_CHEQUING}CANARY AVERAGE BALANCE $2,000.00      0.05%      JAN 1 - JAN 31      0.08\n"
+    );
+    let e = parse(&text);
+    assert!(e.bad_lines.is_empty(), "{:?}", e.bad_lines);
+    assert_eq!(e.txns.len(), 4);
+    assert!(
+        e.notes[0].contains("balances checked on 1"),
+        "{:?}",
+        e.notes
+    );
+    // `columns` still names the line, and why it is no row.
+    let out = pdf::columns_text(&text, "s.pdf", "s");
+    assert!(out.contains("an interest summary line"), "{out}");
+    assert!(!out.contains("CANARY"), "{out}");
+}
+
+#[test]
 fn td_chequing_reads_the_boxed_header_with_labels_above_values() {
     // The real layout: labels on one line, values two lines below, and the
     // period dates under a "Statement From - To" label with a blank between.
@@ -234,6 +256,38 @@ fn scotiabank_visa_trailing_minus_is_a_payment() {
         ]
     );
     assert_eq!(account(&e), "Credit card …8765");
+}
+
+#[test]
+fn scotiabank_visa_trailing_minus_after_a_space_is_a_payment() {
+    // A long amount prints "1,250.00 -": the minus sits after a space.
+    let text = SCOTIA_VISA.replace("250.00-", "250.00 -");
+    let e = parse(&text);
+    assert!(e.bad_lines.is_empty(), "{:?}", e.bad_lines);
+    assert_eq!(rows(&e)[1], ("2023-11-20".into(), 25_000));
+}
+
+#[test]
+fn scotiabank_visa_overpaid_statement_ends_on_its_account_balance() {
+    // After an overpayment the amount to pay is 0.00 and the account's own
+    // balance is a credit, printed with a trailing minus in the summary box.
+    let text = SCOTIA_VISA.replace("250.00-", "300.00-").replace(
+        "       New Balance                                               25.50\n",
+        "       New Balance                                                0.00\n\
+             \x20      Account Balance                                           24.50-\n",
+    );
+    let e = parse(&text);
+    assert!(e.bad_lines.is_empty(), "{:?}", e.bad_lines);
+    assert_eq!(
+        rows(&e),
+        [
+            ("2023-11-14".into(), -2_000),
+            ("2023-11-20".into(), 30_000),
+            ("2023-12-01".into(), -550),
+        ]
+    );
+    // The account's balance is the credit, so the chain of statements holds it.
+    assert_eq!(e.statements[0].closing, 2_450);
 }
 
 #[test]

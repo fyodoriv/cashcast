@@ -517,6 +517,26 @@ impl Columns {
                 ..Columns::default()
             });
         }
+        // Wealthsimple credit card "statement transactions" download: a post
+        // date beside the transaction date, and a type and details column.
+        if has(&[
+            "transaction_date",
+            "post_date",
+            "type",
+            "details",
+            "amount",
+            "currency",
+        ]) {
+            return Some(Columns {
+                label: Some("wealthsimple-credit-statement-csv"),
+                date: at("transaction_date")?,
+                amount: at("amount"),
+                currency: at("currency"),
+                descriptions: some(&["type", "details"]),
+                date_formats: vec!["%Y-%m-%d"],
+                ..Columns::default()
+            });
+        }
         let mut sorted = keys.to_vec();
         sorted.sort();
         if sorted

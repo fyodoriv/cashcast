@@ -308,7 +308,7 @@ static FULL_DATES: LazyLock<[Regex; 4]> = LazyLock::new(|| {
     ]
 });
 static AMOUNT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(\()?(-)?\s?\$?\s?(-)?(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(\))?(-|\s?CR\b)?")
+    Regex::new(r"(?i)(\()?(-)?\s?\$?\s?(-)?(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(\))?(-|\s?CR\b|\s-\s*$)?")
         .unwrap()
 });
 
@@ -699,7 +699,17 @@ fn read(text: &str) -> Result<Read, String> {
 
         // Opening and closing balances.
         let opening = OPENING.iter().filter_map(|k| lower.find(k)).min();
-        let closing = CLOSING.iter().filter_map(|k| lower.find(k)).min();
+        // A card statement's summary box may also print the account's own
+        // balance ("Account Balance"), a credit after an overpayment while
+        // "New Balance" says 0.00. It is one more closing candidate.
+        let account_balance = (kind == Kind::Card && opening.is_none())
+            .then(|| lower.find("account balance"))
+            .flatten();
+        let closing = CLOSING
+            .iter()
+            .filter_map(|k| lower.find(k))
+            .chain(account_balance)
+            .min();
         let mut was_balance = false;
         for (at, is_open) in [(opening, true), (closing, false)] {
             let Some(at) = at else { continue };
@@ -765,6 +775,14 @@ fn read(text: &str) -> Result<Read, String> {
         let head = line[..found[0].start].to_lowercase();
         if SKIP.iter().any(|k| head.contains(k)) {
             seen.push((line_no, Seen::Rejected("a summary line")));
+            continue;
+        }
+
+        // A chequing interest summary (average balance, a rate and the dates
+        // of its period) names two dates and posts nothing. The rows already
+        // lead to the closing balance, so it is no missing row.
+        if kind == Kind::Chequing && shorts.len() == 2 && line.contains('%') {
+            seen.push((line_no, Seen::Rejected("an interest summary line")));
             continue;
         }
 
@@ -1086,12 +1104,10 @@ pub fn parse(text: &str, name: &str, stem: &str, opts: &LoadOptions) -> Result<E
             // Owed amounts: new = previous + purchases - payments. A card
             // statement may print more than one "previous balance" (a cash
             // back box has its own): one printed pair must add up.
-            Kind::Card => s.opening.zip(s.closing).map(|_| {
-                let opens = s.balances.iter().filter(|b| b.1);
-                opens
-                    .flat_map(|o| s.balances.iter().filter(|c| !c.1).map(move |c| (o.2, c.2)))
-                    .any(|(p, n)| p - sum == n)
-            }),
+            Kind::Card => s
+                .opening
+                .zip(s.closing)
+                .map(|_| card_pair(s, sum).is_some()),
             Kind::Chequing => {
                 let ends = s.opening.zip(s.closing).map(|(o, c)| o + sum == c);
                 if ends == Some(false) || s.mismatches > 0 {
@@ -1170,8 +1186,12 @@ pub fn parse(text: &str, name: &str, stem: &str, opts: &LoadOptions) -> Result<E
             .sum();
         let (opening, closing) = match r.kind {
             Kind::Chequing if open + sum == close => (open, close),
-            // Owed amounts: the account's balance is the negative.
-            Kind::Card if open - sum == close => (-open, -close),
+            // Owed amounts: the account's balance is the negative. The pair
+            // that adds up (the printed box may hold several).
+            Kind::Card => match card_pair(s, sum) {
+                Some((p, n)) => (-p, -n),
+                None => continue,
+            },
             _ => continue,
         };
         let st = crate::export::Statement {
@@ -1201,6 +1221,17 @@ pub fn parse(text: &str, name: &str, stem: &str, opts: &LoadOptions) -> Result<E
             .push("no account number found: the account is the file name".into());
     }
     Ok(export)
+}
+
+/// The printed (previous, new) balance pair of a card statement that the
+/// rows lead from one to the other: new = previous + purchases - payments.
+/// A cash back box has its own "previous balance", so several may print.
+fn card_pair(s: &Segment, sum: i64) -> Option<(i64, i64)> {
+    s.balances
+        .iter()
+        .filter(|o| o.1)
+        .flat_map(|o| s.balances.iter().filter(|c| !c.1).map(move |c| (o.2, c.2)))
+        .find(|(p, n)| p - sum == *n)
 }
 
 /// The first failing row, for `first-error` only: that one raw line.
