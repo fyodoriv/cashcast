@@ -93,6 +93,79 @@ pub struct Context {
     pub rates: Rates,
 }
 
+/// Everything `check` reads: the open store, the context and the options.
+pub struct Inputs {
+    pub store: Store,
+    pub ctx: Context,
+    pub since: NaiveDate,
+}
+
+/// Opens MoneyWiz and builds the context the history reports read, in order:
+/// the store, the start day, the inbox exports, coverage (with the trades),
+/// the context and the rates. `moneywiz history` and the web app's Fix
+/// categories read both call this one function, so they cannot drift.
+/// `since_flag` None: the config's start day, else the earliest row.
+pub fn load_inputs(
+    home: &std::path::Path,
+    cfg: &crate::config::Config,
+    since_flag: Option<NaiveDate>,
+    connectors_dir: &std::path::Path,
+    today: NaiveDate,
+) -> Result<Inputs, String> {
+    let db = moneywiz::find_db(cfg.moneywiz.as_ref())?;
+    let inbox_dir = home.join("inbox");
+    let store = moneywiz::open(&db)?;
+    let since = match since_flag {
+        Some(d) => d,
+        None => default_since(
+            &store,
+            cfg.moneywiz.as_ref().and_then(|m| m.since.as_deref()),
+        )
+        .ok_or("MoneyWiz holds no rows to start from; pass --since")?,
+    };
+    let exports = crate::inbox::load_exports(&inbox_dir, cfg)?;
+    let connectors = crate::moneywiz_coverage::load_connectors(connectors_dir);
+    let mut c = crate::moneywiz_coverage::coverage(
+        &store,
+        &exports,
+        cfg.moneywiz.as_ref(),
+        &connectors,
+        today,
+    )?;
+    crate::moneywiz_coverage::add_trades(&mut c, &store, &inbox_dir, cfg, today);
+    let mut ctx = context(
+        &store,
+        &exports,
+        cfg.moneywiz.as_ref(),
+        cfg.currencies.base.as_deref(),
+        &c,
+    )?;
+    ctx.rates = crate::fx_rates::load(&ctx.home, &currencies(&store, since), since, today);
+    Ok(Inputs { store, ctx, since })
+}
+
+/// The web app's Fix categories read: `moneywiz history --check --rows-json`
+/// with its defaults (by year, no large list), as JSON text, run inside the
+/// calling process so the PDF text kept by `pdf::text_of` serves the next read.
+/// The caller has checked the owner's token: the text holds bank text.
+pub fn rows_json(home: &std::path::Path, today: NaiveDate) -> Result<String, String> {
+    let cfg = match std::fs::read_to_string(home.join("cashcast.toml")) {
+        Ok(text) => crate::config::parse(&text)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => crate::config::Config::default(),
+        Err(e) => return Err(format!("cannot read cashcast.toml: {e}")),
+    };
+    let connectors =
+        std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../connectors"));
+    let i = load_inputs(home, &cfg, None, &connectors, today)?;
+    let options = Options {
+        since: i.since,
+        today,
+        by: By::Year,
+        large_cents: None,
+    };
+    Ok(check_json(&check(&i.store, &i.ctx, &options), true).to_string())
+}
+
 /// Builds the context from the same inputs `moneywiz coverage` and the sync
 /// use. `base` is `[currencies] base`; without it the home currency is the
 /// one most rows are in. `coverage` is the finished `moneywiz coverage`.

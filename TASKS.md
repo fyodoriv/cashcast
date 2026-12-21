@@ -1106,23 +1106,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P2
 
-- [ ] Fix categories first read takes seconds after every change
-  - **ID**: fix-categories-cold-read
-  - **Tags**: web, fix-categories, speed
-  - **Details**: Found 2026-12-21. On the owner's data `moneywiz history --check` took 13.6 to 18.1 s (median
-    16.7 s). One profiled run: open store 890 ms, `coverage` 10,230 ms, `add_trades` 9,134 ms, context and rates
-    1,342 ms, `check` 27 ms. The page now keeps the read until MoneyWiz, the inbox or the config changes, so
-    only the first read after a change is slow. `check` needs only which rows a bank export backs
-    (`bank_backed`), not the whole coverage report.
-  - **Files**: `engine/src/main.rs` (`history`), `engine/src/moneywiz_coverage.rs`, `engine/src/moneywiz_history.rs`
-  - **Acceptance**: `moneywiz history --check` on the owner's data takes under 5 s with the same counts
-  - **Hypothesis**: computing only `bank_backed` instead of the full coverage report removes about 19 of 21 s
-  - **Measurement**: time `moneywiz history --check --today DAY` three times on the owner's data, output discarded;
-    the parity row and `engine/tests/moneywiz_history.rs` still pass
-  - **Success**: median under 5 s and 0 count differences against the full path
-  - **Pivot**: if `bank_backed` needs most of the coverage work, keep the cache and warm it at app start in the background
-  - **Anchor**: profile of 2026-12-21 in this task; Nielsen 1993 (0.1, 1 and 10 s response limits)
-
 - [ ] The sync warns when a card's file balance has the wrong sign
   - **ID**: card-sign-auto-check
   - **Tags**: moneywiz, sync, cards, safety

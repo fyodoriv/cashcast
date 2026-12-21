@@ -93,8 +93,64 @@ pub fn tool_available() -> bool {
     tool().is_some()
 }
 
-/// The PDF's text, laid out in columns. Private: only this module reads it.
+/// How many times `pdftotext` ran in this process (tests and the profile read it).
+static EXTRACTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn extractions() -> usize {
+    EXTRACTIONS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// One kept PDF text: the file's size and modification time when it was read.
+type KeptText = (u64, Option<std::time::SystemTime>, String);
+
+/// Kept PDF texts by path. Lifecycle scope: process scope, in memory only:
+/// nothing is written to disk, to a temp folder or to a log. An entry holds
+/// while the file's size and modification time stay the same; a changed file
+/// drops only its own entry. The map is emptied when it passes `KEPT_TEXTS`
+/// files. Delete this cache if `pdftotext` becomes fast enough to run on
+/// every read.
+static KEPT: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, KeptText>>> =
+    std::sync::Mutex::new(None);
+
+/// Most files kept at once.
+const KEPT_TEXTS: usize = 2000;
+
+/// Forgets every kept text (tests).
+pub fn forget_text_cache() {
+    if let Ok(mut kept) = KEPT.lock() {
+        *kept = None;
+    }
+}
+
+/// The PDF's text, laid out in columns, kept while the file is unchanged
+/// (see `KEPT`). Private: only this module reads it.
 pub fn text_of(path: &Path) -> Result<String, String> {
+    let stamp = std::fs::metadata(path)
+        .ok()
+        .map(|m| (m.len(), m.modified().ok()));
+    if let Some((len, modified)) = stamp
+        && let Ok(kept) = KEPT.lock()
+        && let Some((l, m, text)) = kept.as_ref().and_then(|k| k.get(path))
+        && *l == len
+        && *m == modified
+    {
+        return Ok(text.clone());
+    }
+    let text = extract(path)?;
+    if let Some((len, modified)) = stamp
+        && let Ok(mut kept) = KEPT.lock()
+    {
+        let map = kept.get_or_insert_with(Default::default);
+        if map.len() >= KEPT_TEXTS {
+            map.clear();
+        }
+        map.insert(path.to_path_buf(), (len, modified, text.clone()));
+    }
+    Ok(text)
+}
+
+fn extract(path: &Path) -> Result<String, String> {
+    EXTRACTIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tool = tool().ok_or(
         "reading PDF statements needs pdftotext. Install it: brew install poppler".to_string(),
     )?;
