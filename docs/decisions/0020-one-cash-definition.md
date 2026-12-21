@@ -1,0 +1,58 @@
+# 20. One definition of cash, one cash floor, no food budgets
+
+- **Status**: accepted
+
+## Context
+
+Three numbers all said "cash" and differed on one day: the Net total's Cash
+(bank accounts, wallets, foreign balances and API cash), the reserve's "cash
+now" (bank accounts and API cash only) and the forecast's opening cash (bank
+accounts only, no conversion, not-tracked accounts included). Two numbers
+also said "floor": the forecast's cash floor (the `[floor]` tables) and the
+reserve's "invest above" line (three months of spending plus one month of
+float). Home said "can invest above your cash floor" while Cash and investing
+said "keep building cash first".
+
+The owner asked for one definition, no food budget, and one floor that fits
+a job change in 2027.
+
+## Decision
+
+- **Cash** is every account the owner can spend from within days, in CAD at
+  today's rate: bank accounts (chequing and savings), cash wallets,
+  foreign-currency balances, and the cash a service API reports. It is not an
+  investment, not crypto and not money held for someone else
+  (`[moneywiz.not_tracked]`). Card debt is shown apart, as debt.
+- One function builds it: `strategy::cash::position`. The Net total builds
+  its cash lines in the same pass, so its Cash row, the reserve check, the
+  investing gate, the forecast's opening cash (`cash::apply_opening`, used by
+  `bin/cashcast forecast` and the strategy) and the web headline
+  (`headline.cash`) show the same number on the same day.
+- Each view that shows cash also shows the day of its oldest balance. A stale
+  wallet makes that date old on purpose: the reading is only as fresh as its
+  oldest line.
+- A deliberate subset gets another word. "Opening cash" is the cash at the
+  start of the forecast, "month-end cash" is the forecast's later months,
+  "Bank accounts" is the bank part of the Net total.
+- **One floor.** `model::configured_floor` reads the owner's `[floor]` tables
+  (else `[forecast] floor`). The forecast keeps that amount, and the reserve's
+  "invest above" line, the investing gate and the Net total's cash boundary
+  all read the same amount. The old formula (months of spending plus a month
+  of float) is the fallback only when no floor is set.
+- **No food budgets.** Budget proposals (the strategy `budget` section and
+  `moneywiz budgets`) leave out any top-level category that names food,
+  dining, groceries, restaurants or eating out
+  (`budget_rules::FOOD_BUDGET_WORDS`). Spending reports still show food
+  spending.
+
+## Consequences
+
+- Wallets and foreign balances now count in the forecast's opening cash and
+  the reserve check, so both can read higher than before. A wallet read long
+  ago shows in the as-of date and the Net total's stale list.
+- An account that is not cash but is classed `other` (for example a group
+  pension) is counted as cash until the owner classes it `excluded` or lists it
+  in `[moneywiz.not_tracked]`.
+- The savings-account work adds savings accounts through the same function
+  (they are class `cash`), so they join the number everywhere at once.
+- Enforced by the test `every_view_shows_the_same_cash_with_its_date`.

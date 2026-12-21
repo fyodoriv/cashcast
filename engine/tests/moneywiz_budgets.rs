@@ -485,3 +485,23 @@ fn the_budgets_delete_setting_is_read() {
     .unwrap();
     assert_eq!(cfg.moneywiz.unwrap().budgets.delete, vec!["CANARYMONTHLY"]);
 }
+
+#[test]
+fn a_food_or_dining_group_is_never_proposed_a_budget() {
+    let rows = vec![
+        txn(1, 1, "2026-10-01", -50_000, &["Food & Dining", "Restaurants"], 1),
+        txn(2, 1, "2026-10-02", -40_000, &["Groceries", "Store"], 1),
+        txn(3, 1, "2026-10-03", -30_000, &["Eating Out"], 1),
+        txn(4, 1, "2026-10-04", -20_000, &["Leisure", "Music"], 1),
+    ];
+    let all = render(&store(rows.clone()), &[], day("2026-11-30"), 0);
+    assert!(all.contains("| Leisure |"), "{all}");
+    for word in ["Food & Dining", "Groceries", "Eating Out"] {
+        assert!(!all.contains(&format!("| {word} |")), "{word} proposed:\n{all}");
+    }
+    assert!(all.contains("never proposes a budget for food"), "{all}");
+    // Naming the group does not bring it back.
+    let named = render(&store(rows), &["Food & Dining".into(), "Leisure".into()], day("2026-11-30"), 0);
+    assert!(!named.contains("| Food & Dining |"), "{named}");
+    assert!(named.contains("| Leisure |"), "{named}");
+}
