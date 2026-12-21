@@ -17,3 +17,12 @@ counted six city rows and four country-view rows including the baseline,
 and checked the page width on a phone. The full local check and hosted
 Linux and fresh-Mac checks passed on the feature commit. Recheck after
 the final change to fit the headings.
+
+## Personal city estimates
+
+- Baseline: zero editable destination costs per scenario.
+- Hypothesis: a person can reuse a dated rent or non-rent estimate after a price refresh without changing other places.
+- Measurement: `cargo test --manifest-path engine/Cargo.toml --lib relocation` and `cd web && pnpm test relocation`. Check the monthly comparison and saved scenario.
+- Success: both fields editable per destination, zero cent errors, zero lost edits, zero changes to unrelated rows and zero personal inputs in provider calls.
+- Pivot: revise precedence or storage on one mismatch or disclosure.
+- Anchor: [Issue 100](https://github.com/fyodoriv/cashcast/issues/100) and the owner's request for local estimates with source and date.
