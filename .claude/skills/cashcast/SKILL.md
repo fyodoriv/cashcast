@@ -97,6 +97,14 @@ While each site is open in step 1, collect statement and payment evidence
    and providers with no active accounts. Reuse this session's open tabs.
    Prefer Playwright for pending, enabled providers with `actions:site-fetch`.
    Use a single command such as `bin/cashcast fetch run td,cibc --headed`.
+   One-window rule: every attended path (`fetch run --headed`, `open-signins.ts`)
+   opens one Chrome window with a tab per bank in the kept profile `shared`,
+   which holds 1Password. Never open a second window; a running one is reused.
+   If the run says 1Password is missing, tell the owner to install it in that
+   window once. The run detects a finished sign-in by itself (a signed-in page
+   address, or a tab that left its login page and stayed quiet) and continues:
+   start the waiting run first, then ask the owner to sign in. No step needs a
+   chat confirmation such as "signed in". A tab the owner used is never reloaded.
    Replace the example with the active pending IDs. Skip completed, already open,
    inactive and API-only services. Add `--monthly` when due. Never launch on a
    dry run or unattended schedule. Send one sign-in prompt for the visible
@@ -109,6 +117,7 @@ While each site is open in step 1, collect statement and payment evidence
    Use regular Chrome only for an approved fallback or an explicit preference.
    When the owner authorizes regular Chrome on Mac and `agent:browser-read`
    is granted, run `node fetchers/src/open-signins.ts --regular-chrome ID ...`
+   (it opens tabs in the one kept window, not the owner's own profile)
    once with the remaining provider IDs. Never launch on a dry run.
    Check that each tab is visible and on the expected site. Send one sign-in prompt
    listing the providers. The owner enters credentials and codes in the tabs.

@@ -7,7 +7,8 @@
 // as `op://` references only, never values. It prints one JSON line per provider.
 
 import { runBatch } from "./batch.ts";
-import { type Options, runSite } from "./site.ts";
+import { dirname } from "node:path";
+import { type Options, type Result, runSite } from "./site.ts";
 import { SITES } from "./sites/index.ts";
 
 function arg(args: string[], flag: string): string | undefined {
@@ -30,7 +31,8 @@ async function attended(args: string[]) {
   const fixtures = arg(args, "--fixtures");
   const waitMs = Number(arg(args, "--wait-seconds") ?? 600) * 1000;
   const stepMs = Number(arg(args, "--step-seconds") ?? 30) * 1000;
-  if (!args.includes("--headed") || args.includes("--profile") ||
+  const profile = arg(args, "--profile");
+  if (!args.includes("--headed") || (args.includes("--profile") && !profile) ||
       !ids.length || ids.some(id => !Object.hasOwn(SITES, id)) || new Set(ids).size !== ids.length ||
       !inbox || !balances || !today || !/^\d{4}-\d{2}-\d{2}$/.test(today) ||
       (args.includes("--fixtures") && !fixtures) ||
@@ -45,7 +47,7 @@ async function attended(args: string[]) {
     }
   }
   await runBatch(ids.map(id => SITES[id]), {
-    inbox, balances, today, fixtures, waitMs, stepMs, monthly: args.includes("--monthly"),
+    inbox, balances, today, fixtures, waitMs, stepMs, profile, monthly: args.includes("--monthly"),
     shapeDir: arg(args, "--shape-dir"), chrome: process.env.CASHCAST_FETCH_CHROME || undefined,
   }, result => process.stdout.write(JSON.stringify(result) + "\n"));
 }
@@ -80,12 +82,22 @@ async function main() {
     monthly: args.includes("--monthly"),
     fixtures: arg(args, "--fixtures"),
     shapeDir: arg(args, "--shape-dir"),
-    waitMs: Number(arg(args, "--wait-seconds") ?? 300) * 1000,
+    waitMs: Number(arg(args, "--wait-seconds") ?? (args.includes("--headed") ? 1080 : 300)) * 1000,
     stepMs: Number(arg(args, "--step-seconds") ?? 30) * 1000,
     usernameRef: refOnly(process.env.CASHCAST_FETCH_USERNAME_REF),
     passwordRef: refOnly(process.env.CASHCAST_FETCH_PASSWORD_REF),
     chrome: process.env.CASHCAST_FETCH_CHROME || undefined,
   };
+  // A real attended run is one window in the kept profile, like a batch of one.
+  if (opts.headed && !opts.fixtures && !opts.headless) {
+    const lines: Result[] = [];
+    await runBatch([site], {
+      inbox: opts.inbox, balances: dirname(opts.balances), today: opts.today, monthly: opts.monthly,
+      waitMs: opts.waitMs, stepMs: opts.stepMs, shapeDir: opts.shapeDir, chrome: opts.chrome, profile: opts.profile,
+    }, r => lines.push(r));
+    process.stdout.write(`${JSON.stringify(lines[0])}\n`);
+    return;
+  }
   const result = await runSite(site, opts);
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }

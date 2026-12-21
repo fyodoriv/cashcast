@@ -519,8 +519,10 @@ fn launch(
             .to_string_lossy()
             .to_string(),
     ]);
-    if !batch {
-        // One Chrome profile per user and service, outside the repo and iCloud.
+    {
+        // One Chrome profile per user, outside the repo and iCloud. An attended
+        // run (a batch or one site) is one window with a tab per service, in
+        // the profile `shared`, which keeps the person's password manager.
         let profile = std::env::var_os("CASHCAST_BROWSER_PROFILES")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
@@ -528,7 +530,7 @@ fn launch(
                     .join(".local/state/cashcast/browser")
             })
             .join(&user.name)
-            .join(&service);
+            .join(if opts.headed { "shared" } else { service.as_str() });
         args.extend(["--profile".into(), profile.to_string_lossy().to_string()]);
     }
     if opts.headed {
@@ -600,6 +602,10 @@ fn launch(
                 if batch {
                     if line
                         == "cashcast-fetch: batch: Finish signing in directly in each Cashcast browser window."
+                        || line
+                            == "cashcast-fetch: batch: Finish signing in on each tab of the Cashcast browser window."
+                        || line
+                            == "cashcast-fetch: batch: No password manager in this window yet: install 1Password in it once (Chrome Web Store), sign in to it, then rerun."
                     {
                         eprintln!("{line}");
                     }

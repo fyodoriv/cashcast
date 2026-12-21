@@ -55,8 +55,8 @@ export const td: Site = {
     const p = s.page;
     await s.step("read balances", async () => {
       if (await p.locator(`${summary} ${accountRow}`).first().isVisible()) {
-        await readSummary(s, /^banking$/i, "bank");
-        await readSummary(s, /^credit cards$/i, "card");
+        await readSummary(s, /^banking\s*$/i, "bank");
+        await readSummary(s, /^credit cards\s*$/i, "card");
         return;
       }
       await readAccounts(s, p.getByRole("table", { name: /banking/i }), "bank", /^account$/i, /^balance$/i);
@@ -89,6 +89,36 @@ export const td: Site = {
       }
       await s.download("all-accounts", "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
     });
+    // The all-accounts download holds only the most recent statement period, so
+    // rows since the last statement come from each account's Account Activity page
+    // (30 days or more; overlapping rows are dropped on import). Seen 2026-12-21.
+    const links = p.locator(`${summary} ${accountRow} a`);
+    const accountCount = await links.count();
+    for (let i = 0; i < accountCount; i++) {
+      await s.step(`download activity ${i + 1}`, async () => {
+        await s.click(p.locator(`${summary} ${accountRow} a`).nth(i));
+        const none = p.getByText(/no transactions found/i);
+        await s.see(p.getByRole("link", { name: /filter by date range/i }).or(none));
+        if (await none.isVisible()) {
+          // An account with no activity has no Download button: nothing to save.
+          await s.click(p.getByRole("link", { name: /^my accounts$/i }).first());
+          await s.see(p.locator(`${summary} ${accountRow}`).first());
+          return;
+        }
+        await s.click(p.getByRole("button", { name: /^download$/i }).first());
+        const dialog = p.getByRole("dialog").first();
+        await s.see(dialog);
+        const format = dialog.getByRole("combobox", { name: /download format/i });
+        // TD remembers the last format: the list option and the shown value would both match.
+        if (!/\bquicken\b/i.test(await format.innerText())) {
+          await s.click(format);
+          await s.click(p.getByRole("option", { name: /\bquicken$/i }));
+        }
+        await s.download(`activity-${i + 1}`, "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
+        await s.click(p.getByRole("link", { name: /^my accounts$/i }).first());
+        await s.see(p.locator(`${summary} ${accountRow}`).first());
+      });
+    }
     if (!s.opts.monthly) return;
     const keys = await s.step("list statement accounts", async () => {
       const hrefs = await p.getByRole("link", { name: /statements/i }).evaluateAll((as) =>
