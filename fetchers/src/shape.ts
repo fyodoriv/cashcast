@@ -38,7 +38,7 @@ export async function maskedShape(page: Page, timeoutMs = 3000): Promise<string>
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      readShape(page),
+      readAllFrames(page),
       new Promise<string>((resolve) => { timer = setTimeout(() => resolve(""), timeoutMs); }),
     ]);
   } finally {
@@ -46,7 +46,22 @@ export async function maskedShape(page: Page, timeoutMs = 3000): Promise<string>
   }
 }
 
-async function readShape(page: Page): Promise<string> {
+/** The main page, then every child frame (an old page can be only a frameset).
+ * Frames are numbered, never named by address. */
+async function readAllFrames(page: Page): Promise<string> {
+  const main = await readShape(page);
+  const parts = [main];
+  let n = 0;
+  for (const frame of page.frames()) {
+    if (frame === page.mainFrame()) continue;
+    n += 1;
+    const shape = await readShape(frame).catch(() => "");
+    if (shape) parts.push(`frame ${n}:\n${shape}`);
+  }
+  return parts.join("\n");
+}
+
+async function readShape(page: Page | import("playwright-core").Frame): Promise<string> {
   return page.evaluate((vocab: string[]) => {
     const V = new Set(vocab);
     const KEEP = new Set(["A", "BUTTON", "TH", "LEGEND", "TABLE"]);

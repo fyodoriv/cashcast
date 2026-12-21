@@ -25,7 +25,7 @@ export const scotiabank: Site = {
   dialogs: [/download/i],
   async run(s) {
     const p = s.page;
-    await s.step("read balances", async () => {
+    await s.soft("read balances", async () => {
       await readAccounts(s, p.getByRole("table", { name: /banking/i }), "bank", /^account$/i, /^balance$/i);
       await readAccounts(s, p.getByRole("table", { name: /credit cards/i }), "card", /^account$/i, /^balance$/i);
     });

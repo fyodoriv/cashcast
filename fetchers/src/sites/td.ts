@@ -35,6 +35,8 @@ async function readSummary(s: Session, title: RegExp, kind: "bank" | "card") {
 export const td: Site = {
   id: "td",
   start: "https://easyweb.td.com/",
+  // Seen 2026-12-21: My Accounts is easyweb.td.com/ui/ew/...; its sign-in is authentication.td.com.
+  signedInAddress: { host: "easyweb.td.com", path: "/ui/ew/" },
   signedIn: (p) => p.getByRole("heading", { name: /^accounts overview$/i })
     .or(p.locator(`${summary} ${accountRow}`)),
   signIn: {
@@ -136,6 +138,7 @@ export const td: Site = {
       });
       } catch (e) {
         if (!(e instanceof Stop) || e.reason !== "drift") throw e;
+        s.gaps.push(`download activity ${i + 1}`);
         say("td", `skipped download activity ${i + 1} (${e.reason}); the other accounts continue`, false);
         // Back to the overview once; if that fails too, stop trying more accounts.
         const back = p.locator(`${summary} ${accountRow}`).first();

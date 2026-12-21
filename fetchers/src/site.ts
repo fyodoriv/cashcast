@@ -87,6 +87,10 @@ export interface Site {
   start: string;
   /** Landmark that shows the person is signed in. */
   signedIn: (p: Page) => Locator;
+  /** A second way in, for a page without the landmark: the parsed address (exact
+   * host, path prefix) of a signed-in page seen on a real run. Counts only while no
+   * password or code field shows, and only after it holds for `ADDRESS_HOLD_MS`. */
+  signedInAddress?: { host: string; path: string };
   /** Absent: the site signs in with a passkey only (the person approves). */
   signIn?: SignIn;
   /** Known pop-ups (promotions, surveys) the adapter closes by itself. */
@@ -271,6 +275,8 @@ export class Session {
   unknownPopup = false;
   /** The page is the person's own tab (real Chrome path): never navigate it first. */
   reuse = false;
+  /** Steps skipped on a page change. The run still reports them: never a full "ok". */
+  gaps: string[] = [];
 
   constructor(site: Site, opts: SessionOptions, ctx: BrowserContext, page: Page, stage: string) {
     this.site = site;
@@ -291,8 +297,28 @@ export class Session {
       return out;
     } catch (e) {
       const stop = this.classify(e);
-      if (this.opts.headed) say(this.site.id, `stopped at ${name} (${stop.reason})`, false);
+      if (this.opts.headed) {
+        say(this.site.id, `stopped at ${name} (${stop.reason})`, false);
+        if (e instanceof Error && e.name === "TimeoutError") {
+          // Fixed words and our own locator text only: never the page's text.
+          const ms = /Timeout (\d+)ms/.exec(e.message)?.[1] ?? "?";
+          const waits = e.message.split("\n").filter((l) => /^\s*- waiting for (getBy|locator\()/.test(l)).slice(0, 2).map((l) => l.trim().slice(0, 160));
+          say(this.site.id, `timeout ${ms} ms at ${name}${waits.length ? `: ${waits.join(" | ")}` : ""}`, false);
+        } else if (stop.reason === "drift") say(this.site.id, `no timeout at ${name}: the page differs from the script`, false);
+      }
       throw stop;
+    }
+  }
+
+  /** Like `step`, but a page change (drift) skips this step, notes the gap and goes on.
+   * Popups, blocks and a closed browser still stop the run. */
+  async soft(name: string, fn: () => Promise<void>): Promise<void> {
+    try {
+      await this.step(name, fn);
+    } catch (e) {
+      if (!(e instanceof Stop) || e.reason !== "drift") throw e;
+      this.gaps.push(name);
+      if (this.opts.headed) say(this.site.id, `skipped ${name} (drift); the rest continues`, false);
     }
   }
 
@@ -508,6 +534,8 @@ async function signIn(s: Session) {
       // Passkey-only: the person approves in the window.
       return (await site.signedIn(page).first().isVisible()) ? "in" : "person";
     }
+    // A page the address rule knows is checked below, not waited on here.
+    if (onSignedInAddress(page, site)) return "person";
     try {
       await either.first().waitFor({ state: "visible", timeout: opts.stepMs });
     } catch (e) {
@@ -534,17 +562,43 @@ async function signIn(s: Session) {
     });
   }
   // Anything left (a code, a passkey, the whole sign-in) is the person's.
-  const fast = await site.signedIn(page).first().isVisible().catch(() => false);
-  if (fast) return;
+  if (await waitSignedIn(page, site, Math.min(opts.stepMs, 4000))) return;
   if (!opts.headed) throw new Stop("session", "sign in", "waiting");
   if (opts.onWait) {
     say(site.id, "finish signing in", false);
     opts.onWait();
   } else say(site.id, `finish signing in to ${site.id} in its window (passkey or code). Waiting up to ${Math.round(opts.waitMs / 60000)} minutes.`, !opts.fixtures);
+  if (!(await waitSignedIn(page, site, opts.waitMs))) throw new Stop("session", "sign in", "waiting");
+}
+
+export const ADDRESS_HOLD_MS = 2000;
+
+/** The page's parsed address matches the site's signed-in rule (never the query or text). */
+export function onSignedInAddress(page: Page, site: Site): boolean {
+  const rule = site.signedInAddress;
+  if (!rule) return false;
   try {
-    await site.signedIn(page).first().waitFor({ state: "visible", timeout: opts.waitMs });
+    const u = new URL(page.url());
+    return u.protocol === "https:" && u.host === rule.host && u.pathname.startsWith(rule.path);
   } catch {
-    throw new Stop("session", "sign in", "waiting");
+    return false;
+  }
+}
+
+/** Signed in: the landmark shows, or the address rule holds for ADDRESS_HOLD_MS with
+ * no password or code field visible. Polls until `timeoutMs`. */
+export async function waitSignedIn(page: Page, site: Site, timeoutMs: number): Promise<boolean> {
+  const end = Date.now() + timeoutMs;
+  let since = 0;
+  const fields = page.locator('input[type=password], input[autocomplete="one-time-code"], input[name*="otp" i]');
+  for (;;) {
+    if (await site.signedIn(page).first().isVisible().catch(() => false)) return true;
+    if (onSignedInAddress(page, site) && !(await fields.first().isVisible().catch(() => false))) {
+      since ||= Date.now();
+      if (Date.now() - since >= ADDRESS_HOLD_MS) return true;
+    } else since = 0;
+    if (Date.now() >= end) return false;
+    await new Promise((r) => setTimeout(r, 250));
   }
 }
 
@@ -646,12 +700,8 @@ export async function runContext(
       result.status = stop.status;
       result.reason = stop.reason;
       result.step = stop.step;
-      // A wait that ran out is a timeout, not a page change: say so (fixed words, never page text).
-      if (opts.headed && e instanceof Error && e.name === "TimeoutError") {
-        say(site.id, `timeout of ${/Timeout (\d+)ms/.exec(e.message)?.[1] ?? "?"} ms at ${stop.step}`, false);
-      }
       // Files already saved by earlier steps stay in the inbox and are reported.
-      await mkdir(opts.inbox, { recursive: true });
+      if (s.files.length) await mkdir(opts.inbox, { recursive: true });
       for (const f of s.files) {
         await rename(f.staged, join(opts.inbox, f.name)).catch(async () => {
           await writeFile(join(opts.inbox, f.name), await readFile(f.staged), { mode: 0o600 });
@@ -662,7 +712,8 @@ export async function runContext(
         await mkdir(opts.shapeDir, { recursive: true, mode: 0o700 });
         const shape = await maskedShape(page).catch(() => "");
         if (shape) {
-          await writeFile(join(opts.shapeDir, `${site.id}-${opts.today}.txt`), `step: ${stop.step}\n${shape}`, {
+          const at = (() => { try { const u = new URL(page.url()); return `${u.host}${u.pathname}`; } catch { return "?"; } })();
+          await writeFile(join(opts.shapeDir, `${site.id}-${opts.today}.txt`), `step: ${stop.step}\naddress: ${at}\n${shape}`, {
             mode: 0o600,
           });
         }
@@ -679,6 +730,12 @@ export async function runContext(
     }
     await writeFile(opts.balances, JSON.stringify(s.balances), { mode: 0o600 });
     result.balances = s.balances.length;
+    if (s.gaps.length) {
+      // Files and balances are kept, but the run is not "ok": a step was skipped.
+      result.status = "stopped";
+      result.reason = "drift";
+      result.step = s.gaps[0];
+    }
     return result;
   } catch {
     result.status = "stopped";

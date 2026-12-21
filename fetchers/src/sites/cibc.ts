@@ -23,7 +23,7 @@ export const cibc: Site = {
   async run(s) {
     const p = s.page;
     const account = p.getByRole("combobox", { name: /^account:?$/i });
-    await s.step("read balances", async () => {
+    await s.soft("read balances", async () => {
       // Grouped cards need a separate live check. Never infer IDs from order.
       if (await grouped(p).isVisible()) return;
       await readAccounts(s, p.getByRole("table", { name: /bank accounts/i }), "bank", /^account$/i, /^balance$/i);
@@ -42,7 +42,7 @@ export const cibc: Site = {
       return values;
     });
     for (const [i, value] of accounts.entries()) {
-      await s.step(`download account ${i + 1}`, async () => {
+      await s.soft(`download account ${i + 1}`, async () => {
         await account.selectOption(value);
         const software = p.getByRole("combobox", { name: /^financial management software:?$/i });
         const from = p.getByLabel(/^from$/i).filter({ visible: true });

@@ -10,6 +10,8 @@ export const paypal: Site = {
   id: "paypal",
   start: "https://www.paypal.com/signin",
   signedIn: (p) => p.getByRole("heading", { name: /^(home|summary)$/i }),
+  // Seen 2026-12-21 on the owner's signed-in tab: www.paypal.com/myaccount/summary (no Home or Summary heading).
+  signedInAddress: { host: "www.paypal.com", path: "/myaccount/" },
   signIn: {
     username: (p) => p.getByLabel(/^email or mobile number$/i),
     password: (p) => p.getByLabel(/^password$/i),
