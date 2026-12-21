@@ -6,7 +6,7 @@
 // only the tab list (`/json/list`) and compares each URL in code. A URL is never
 // printed or logged. `attachToTab` connects Playwright after that, once.
 import { spawn, type ChildProcess } from "node:child_process";
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile, readlink, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 
@@ -22,19 +22,30 @@ export const SIGNED_IN_URL: Record<string, RegExp> = {
   td: /^https:\/\/easyweb\.td\.com\/ui\/ew\//,
 };
 
-/** The argument list. The three "backgrounding" flags matter: without them
- * Chrome 159 never answers a DevTools attach while a second tab sits in the
- * background, and `connectOverCDP` times out (seen 2026-12-21). No `--enable-automation`, no `--disable-extensions`,
- * no `--headless`: this is the person's own Chrome window and extensions. */
-export function chromeArgv(opts: { profile: string; urls: string[] }): string[] {
+/** Mock keychain + basic password store: cookies are encrypted with a fixed
+ * key instead of the login keychain's "Chrome Safe Storage". A profile first
+ * used with these flags keeps its cookies readable only with these flags, so
+ * every launch of the kept profile passes the same pair. */
+export const KEYCHAIN_FLAGS = ["--use-mock-keychain", "--password-store=basic"];
+
+/** The argument list. No `--enable-automation`, no `--disable-extensions`,
+ * no `--headless`: this is the person's own Chrome window and extensions.
+ *
+ * `port: false` is the sign-in window. Measured with signin-probe.ts: any
+ * `--remote-debugging-port` makes Chrome report `navigator.webdriver === true`
+ * to every page, with nothing attached. It was the only difference from a
+ * Chrome started with no flags. So the person signs in with no port, and
+ * `handOver` relaunches with one only after sign-in ends.
+ * `restore` brings the sign-in tabs back, with their session cookies. */
+export function chromeArgv(opts: { profile: string; urls: string[]; port?: boolean; restore?: boolean }): string[] {
   return [
     `--user-data-dir=${opts.profile}`,
-    "--remote-debugging-port=0",
-    "--use-mock-keychain",
-    "--password-store=basic",
+    ...(opts.port === false ? [] : ["--remote-debugging-port=0"]),
+    // Owner rule: Chrome started by code never touches the login keychain.
+    ...KEYCHAIN_FLAGS,
     "--no-first-run",
-    "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows",
     "--no-default-browser-check",
+    ...(opts.restore ? ["--restore-last-session"] : []),
     // No URL: an empty page. The batch opens its tabs later, one by one.
     ...(opts.urls.length ? opts.urls : ["about:blank"]),
   ];
@@ -322,4 +333,81 @@ export function ownPages<T extends { url(): string }>(pages: T[], urls: string[]
     left.splice(at, 1);
     return true;
   });
+}
+
+/** The sign-in window: Chrome with no debugging port and nothing attached.
+ * The person signs in here, on pages that see an ordinary browser. */
+export interface SignInChrome {
+  /** Quits Chrome the way a person would (SIGTERM is a clean quit), so the
+   * profile and its session are written to disk. */
+  quit: () => Promise<void>;
+}
+
+/** True when a Chrome already holds the profile (its SingletonLock names a
+ * live process). A second window of the same profile is never started. */
+export async function profileInUse(profile: string): Promise<boolean> {
+  const link = await readlink(join(profile, "SingletonLock")).catch(() => "");
+  const pid = Number(link.split("-").pop());
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+export async function launchSignInChrome(opts: {
+  profile: string;
+  urls: string[];
+  executable?: string;
+}): Promise<SignInChrome> {
+  if (await profileInUse(opts.profile)) throw new Error("profile in use");
+  const child: ChildProcess = spawn(opts.executable ?? CHROME_APP,
+    chromeArgv({ profile: opts.profile, urls: opts.urls, port: false }), { stdio: "ignore" });
+  let exited = false;
+  child.once("exit", () => { exited = true; });
+  child.once("error", () => { exited = true; });
+  await sleep(500);
+  if (exited) throw new Error("Chrome did not start");
+  return {
+    quit: async () => {
+      if (exited) return;
+      const gone = new Promise<void>(r => child.once("exit", () => r()));
+      child.kill("SIGTERM");
+      await Promise.race([gone, sleep(15_000)]);
+      if (!exited) throw new Error("Chrome did not quit");
+    },
+  };
+}
+
+/** Sign-in is over (the person clicked "done"): quit the no-port window and
+ * start the same profile with a debugging port and the same tabs restored.
+ * Session cookies survive because the quit was clean and `--restore-last-session`
+ * is set (measured: signin-chrome.test.ts). */
+export async function handOver(signIn: SignInChrome, opts: {
+  profile: string;
+  executable?: string;
+  timeoutMs?: number;
+}): Promise<RealChrome> {
+  await signIn.quit();
+  await rm(join(opts.profile, "DevToolsActivePort"), { force: true });
+  const child: ChildProcess = spawn(opts.executable ?? CHROME_APP,
+    chromeArgv({ profile: opts.profile, urls: [], restore: true }), { stdio: "ignore" });
+  let exited = false;
+  child.once("exit", () => { exited = true; });
+  child.once("error", () => { exited = true; });
+  const deadline = Date.now() + (opts.timeoutMs ?? 30_000);
+  let port = 0;
+  while (Date.now() < deadline && !exited) {
+    const n = Number((await readFile(join(opts.profile, "DevToolsActivePort"), "utf8").catch(() => "")).split("\n")[0]);
+    if (Number.isInteger(n) && n > 0) { port = n; break; }
+    await sleep(200);
+  }
+  if (!port) { if (!exited) child.kill("SIGTERM"); throw new Error("Chrome did not start"); }
+  return {
+    port,
+    close: async () => {
+      if (exited) return;
+      const gone = new Promise<void>(r => child.once("exit", () => r()));
+      if (!(await closeOverCdp(port).catch(() => false))) child.kill("SIGTERM");
+      await Promise.race([gone, sleep(10_000)]);
+      if (!exited) child.kill("SIGKILL");
+    },
+  };
 }
