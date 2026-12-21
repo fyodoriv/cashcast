@@ -13,7 +13,7 @@ copy; each person's data stays in their own folder.
 **Start with Claude Code (one step):** open Claude Code (or Codex) and say:
 
 ```text
-Install or update cashcast on this machine by following https://github.com/fyodoriv/cashcast/blob/HEAD/INSTALL.md (it updates an existing clone). Ask whether I only use cashcast or also contribute to it. Then run `scripts/doctor.sh` and fix every failing line with me. Audit the money skills and commands already on this machine against cashcast's and propose adopt or merge for each one. From now on, extend cashcast instead of building local copies. Then start cashcast for the first time with `/cashcast` and walk me through what it needs from me. At the end, list anything that could work better and offer an issue or PR for each.
+Install or update cashcast on this machine by following https://github.com/fyodoriv/cashcast/blob/HEAD/INSTALL.md (it updates an existing clone). Ask whether I only use cashcast or also contribute to it. Run `scripts/setup.sh` from the checkout as the guide directs. Then run `scripts/doctor.sh` and fix every failing line with me. Audit the money skills and commands already on this machine against cashcast's and propose adopt or merge for each one. From now on, extend cashcast instead of building local copies. Then start cashcast for the first time with `/cashcast` and walk me through what it needs from me. At the end, list anything that could work better and offer an issue or PR for each.
 ```
 
 The agent explains the plan, asks one round of questions (use or contribute,
