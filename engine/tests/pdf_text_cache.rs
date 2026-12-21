@@ -100,3 +100,30 @@ fn a_second_pass_over_133_pdfs_costs_no_extractions() {
         "second pass {second_ms} ms vs first {first_ms} ms"
     );
 }
+
+#[test]
+fn prefetch_reads_many_pdfs_at_once_and_each_runs_once() {
+    let env = Env::new();
+    fake_tool(&env, "0.05");
+    let files = pdfs(&env.tmp.join("inbox"), 133);
+    pdf::forget_text_cache();
+    let base = pdf::extractions();
+    let t = Instant::now();
+    pdf::prefetch_text(&files);
+    let ms = t.elapsed().as_millis();
+    println!("pdf prefetch: files=133 ms={ms} (one after another: about 6,650 ms)");
+    assert_eq!(pdf::extractions() - base, 133, "each PDF runs once");
+    assert!(
+        ms < 3000,
+        "133 PDFs took {ms} ms: they were not read at once"
+    );
+    // The loaders that follow find every text kept.
+    for f in &files {
+        pdf::text_of(f).unwrap();
+    }
+    assert_eq!(
+        pdf::extractions() - base,
+        133,
+        "the second look runs nothing"
+    );
+}

@@ -540,9 +540,7 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
         Ok(list) => {
             let open: Vec<_> = list
                 .iter()
-                .filter(|(name, c)| {
-                    *c > 0 && !is_information(name)
-                })
+                .filter(|(name, c)| *c > 0 && !is_information(name))
                 .collect();
             // One check line is one item, however many rows it counts.
             let n = open.len() as i64;
@@ -805,8 +803,17 @@ fn kept(
         .and_then(|e| std::fs::metadata(e).ok())
         .map(|m| format!("{}@{:?}", m.len(), m.modified().ok()))
         .unwrap_or_default();
-    let key = format!("{tag}|{}|{today}|{build}", user.home.display());
-    super::cache::get_or_run(&key, READ_KEPT_SECS, || {
+    // With a key that names MoneyWiz, the inbox and the config files, a read
+    // stays kept for an hour: a change to any of them reads again. Without
+    // one (no MoneyWiz database found), the short time to live applies.
+    let (key, ttl) = match crate::web_fix::read_key(user, today) {
+        Some(k) => (format!("{tag}|{k}"), crate::web_fix::KEPT_SECS),
+        None => (
+            format!("{tag}|{}|{today}|{build}", user.home.display()),
+            READ_KEPT_SECS,
+        ),
+    };
+    super::cache::get_or_run(&key, ttl, || {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
             .unwrap_or_else(|_| Err("the read stopped unexpectedly".to_string()))
             .map_err(|e| e.chars().take(200).collect())
@@ -820,7 +827,7 @@ pub fn sync_view(user: &UserHome, today: NaiveDate, _token: Option<&str>) -> Res
     let raw = kept(user, "sync-view", today, || {
         let cfg = load_cfg(user)?;
         let db = crate::moneywiz::find_db(cfg.moneywiz.as_ref())?;
-        let exports = crate::inbox::load_exports(&user.home.join("inbox"), &cfg)?;
+        let exports = crate::shared_reads::exports(&user.home, &cfg, today)?;
         let connectors = crate::moneywiz_coverage::load_connectors(
             &crate::core::paths::root().join("connectors"),
         );
@@ -840,19 +847,13 @@ pub fn coverage_totals(
         let cfg = load_cfg(user)?;
         let db = crate::moneywiz::find_db(cfg.moneywiz.as_ref())?;
         let store = crate::moneywiz::open(&db)?;
-        let inbox_dir = user.home.join("inbox");
-        let exports = crate::inbox::load_exports(&inbox_dir, &cfg)?;
-        let connectors = crate::moneywiz_coverage::load_connectors(
-            &crate::core::paths::root().join("connectors"),
-        );
-        let mut c = crate::moneywiz_coverage::coverage(
+        let c = crate::shared_reads::coverage(
+            &user.home,
+            &cfg,
             &store,
-            &exports,
-            cfg.moneywiz.as_ref(),
-            &connectors,
+            &crate::core::paths::root().join("connectors"),
             today,
         )?;
-        crate::moneywiz_coverage::add_trades(&mut c, &store, &inbox_dir, &cfg, today);
         let (day, covered, rows, to_add) = crate::moneywiz_coverage::since_summary(&c)
             .ok_or("no `since` day under [moneywiz] in cashcast.toml: coverage has no start day")?;
         Ok(format!("{day} {covered} {rows} {to_add}"))
@@ -928,18 +929,14 @@ pub fn category_result(
         cfg.moneywiz.as_ref().and_then(|m| m.since.as_deref()),
     )
     .ok_or("MoneyWiz holds no rows to start from")?;
-    let inbox_dir = user.home.join("inbox");
-    let exports = crate::inbox::load_exports(&inbox_dir, &cfg)?;
-    let connectors =
-        crate::moneywiz_coverage::load_connectors(&crate::core::paths::root().join("connectors"));
-    let mut c = crate::moneywiz_coverage::coverage(
+    let exports = crate::shared_reads::exports(&user.home, &cfg, today)?;
+    let c = crate::shared_reads::coverage(
+        &user.home,
+        &cfg,
         &store,
-        &exports,
-        cfg.moneywiz.as_ref(),
-        &connectors,
+        &crate::core::paths::root().join("connectors"),
         today,
     )?;
-    crate::moneywiz_coverage::add_trades(&mut c, &store, &inbox_dir, &cfg, today);
     let mut ctx = hist::context(
         &store,
         &exports,
@@ -1128,7 +1125,10 @@ fn moneywiz_checks(
 /// the limit, so the value names both days and a Pass never shows a value
 /// outside its target.
 pub fn download_text(n: &crate::tasks::fetch::Need, today: NaiveDate) -> (String, String, String) {
-    let label = format!("{}: newest row or saved file within {} days", n.name, n.limit);
+    let label = format!(
+        "{}: newest row or saved file within {} days",
+        n.name, n.limit
+    );
     let target = format!("newest row or saved file within {} days", n.limit);
     let Some(row_days) = n.days_old else {
         return (label, "no export in the inbox".to_string(), target);
@@ -1283,6 +1283,27 @@ fn service_checks(user: &UserHome, today: NaiveDate) -> Vec<Check> {
     out
 }
 
+/// Starts the slow in-process reads of the status at the same time. They
+/// share the exports and the coverage (`shared_reads`), and each one keeps its
+/// own result (`kept`), so the checks that follow find them ready. The numbers
+/// are the same as when they run one after another.
+pub fn prewarm(user: &UserHome, today: NaiveDate, token: Option<&str>) {
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let _ = sync_view(user, today, token);
+        });
+        s.spawn(|| {
+            let _ = coverage_totals(user, today);
+        });
+        s.spawn(|| {
+            let _ = category_decisions(user, today);
+        });
+        s.spawn(|| {
+            let _ = budgets_text(user, today, token);
+        });
+    });
+}
+
 /// Every check of the weekly sync, in the order the table shows them.
 pub fn collect(user: &UserHome, today: NaiveDate, token: Option<&str>) -> Vec<Check> {
     collect_with(user, today, token, None)
@@ -1294,6 +1315,7 @@ pub fn collect_with(
     token: Option<&str>,
     view: Option<&Result<Value, String>>,
 ) -> Vec<Check> {
+    prewarm(user, today, token);
     let mut checks = service_checks(user, today);
     checks.extend(moneywiz_checks(user, today, token, view));
     let policy = crate::core::users::load_profile(user)

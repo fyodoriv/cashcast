@@ -14,6 +14,7 @@ import type {
   RelocationData,
   RelocationScenario,
   StrategyReport,
+  SyncStatus,
   UserSummary,
   Weekly,
 } from "./types";
@@ -118,4 +119,7 @@ export async function runAction(
 
 export const fetchWeekly = (user: string, week?: string, refresh?: boolean) =>
   get<Weekly>(`/api/weekly?${q(user)}${week ? `&week=${encodeURIComponent(week)}` : ""}${refresh ? "&refresh=1" : ""}`);
+/** The status table alone: it paints first while the rest of the report loads. */
+export const fetchWeeklyStatus = (user: string) =>
+  get<{ status: SyncStatus }>(`/api/weekly-status?${q(user)}`).then((r) => r.status);
 export const fetchStrategy = (user: string) => get<StrategyReport>(`/api/strategy?${q(user)}`);

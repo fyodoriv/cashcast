@@ -762,6 +762,14 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
                     pyjson::loads(&v.to_string()).ok_or_else(|| error_json(500, "bad report JSON"))
                 })
         }
+        "/api/weekly-status" => {
+            // The status table alone (the same call `/api/weekly` makes for its
+            // `status`), so the page can paint it before the rest arrives.
+            let u = who()?;
+            let st = crate::web_reports::status::build_with(&u, today, Some(token), None);
+            pyjson::loads(&serde_json::json!({ "status": st }).to_string())
+                .ok_or_else(|| error_json(500, "bad report JSON"))
+        }
         "/api/docs" => {
             let u = who()?;
             Ok(match query(q, "q") {
@@ -1320,7 +1328,7 @@ pub fn serve(port: u16) -> Result<(), AppError> {
             crate::core::events::log(&u, "web_started", &[]);
         }
     }
-    warm_fix_categories();
+    warm_reads(token.clone());
     clear_on_signal();
     let token = std::sync::Arc::new(token);
     for stream in listener.incoming() {
@@ -1334,13 +1342,15 @@ pub fn serve(port: u16) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Starts the Fix categories read in a background thread, so the first open
-/// finds it kept (and the PDF texts it read stay in memory for later changes).
-/// Failures are ignored: the view shows them when it asks itself.
-fn warm_fix_categories() {
-    std::thread::spawn(|| {
+/// Starts the slow reads in a background thread, so the first open of the
+/// Weekly report and of Fix categories finds them kept (and the PDF texts they
+/// read stay in memory for later changes). Failures are ignored: each view
+/// shows its own when it asks.
+fn warm_reads(token: String) {
+    std::thread::spawn(move || {
         let Ok(u) = paths::resolve(None) else { return };
         let today = chrono::Local::now().date_naive();
+        crate::web_reports::status::prewarm(&u, today, Some(&token));
         let _ = crate::web_fix::cached_read(&u, today, || {
             crate::moneywiz_history::rows_json(&u.home, today)
                 .map_err(|e| serde_json::json!({ "error": e }).to_string())

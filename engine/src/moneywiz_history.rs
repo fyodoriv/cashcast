@@ -113,7 +113,6 @@ pub fn load_inputs(
     today: NaiveDate,
 ) -> Result<Inputs, String> {
     let db = moneywiz::find_db(cfg.moneywiz.as_ref())?;
-    let inbox_dir = home.join("inbox");
     let store = moneywiz::open(&db)?;
     let since = match since_flag {
         Some(d) => d,
@@ -123,16 +122,8 @@ pub fn load_inputs(
         )
         .ok_or("MoneyWiz holds no rows to start from; pass --since")?,
     };
-    let exports = crate::inbox::load_exports(&inbox_dir, cfg)?;
-    let connectors = crate::moneywiz_coverage::load_connectors(connectors_dir);
-    let mut c = crate::moneywiz_coverage::coverage(
-        &store,
-        &exports,
-        cfg.moneywiz.as_ref(),
-        &connectors,
-        today,
-    )?;
-    crate::moneywiz_coverage::add_trades(&mut c, &store, &inbox_dir, cfg, today);
+    let exports = crate::shared_reads::exports(home, cfg, today)?;
+    let c = crate::shared_reads::coverage(home, cfg, &store, connectors_dir, today)?;
     let mut ctx = context(
         &store,
         &exports,
