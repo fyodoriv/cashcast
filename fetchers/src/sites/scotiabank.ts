@@ -4,7 +4,7 @@
 // statements that open as PDF blobs. connectors/playbooks/scotiabank.md has
 // the same steps by hand.
 
-import { promo, type Site } from "../site.ts";
+import { promo, say, type Site } from "../site.ts";
 import { readAccounts } from "./common.ts";
 
 interface Statement {
@@ -43,13 +43,34 @@ export const scotiabank: Site = {
       await s.soft(`account ${i + 1}`, async () => {
         // A real click: these links ignore element.click() from page scripts.
         await s.click(accounts().nth(i));
-        await s.see(p.getByRole("heading", { name: /^account details$/i }));
+        // Two account pages seen: "Download transactions" with a dialog, and
+        // (2026-12-21) a "Download" menu with "Download as Quicken".
+        const dialogButton = p.getByRole("button", { name: /^download transactions$/i });
+        const menu = p.getByRole("button", { name: /^download$/i });
+        await s.see(dialogButton.or(menu));
         const key = new URL(p.url()).searchParams.get("accountKey") ?? "";
-        await s.click(p.getByRole("button", { name: /^download transactions$/i }));
-        const dialog = p.getByRole("dialog", { name: /download/i });
-        await s.see(dialog);
-        await dialog.getByLabel(/quicken|qfx/i).check();
-        await s.download(`account-${i + 1}`, "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
+        if (await dialogButton.first().isVisible()) {
+          await s.click(dialogButton);
+          const dialog = p.getByRole("dialog", { name: /download/i });
+          await s.see(dialog);
+          await dialog.getByLabel(/quicken|qfx/i).check();
+          await s.download(`account-${i + 1}`, "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
+        } else {
+          // Ask for every transaction the bank still has; the import drops repeats.
+          const period = p.locator("select").filter({ has: p.locator("option", { hasText: /all available transactions/i }) }).first();
+          if (await period.count()) {
+            const all = await period.locator("option", { hasText: /all available transactions/i }).first().getAttribute("value");
+            if (all !== null) await period.selectOption(all, { force: true });
+          }
+          await s.click(menu);
+          // An empty account answers with a dialog instead of a file: nothing to fetch, not a gap.
+          try {
+            await s.download(`account-${i + 1}`, "qfx", () => s.click(p.getByRole("button", { name: /quicken/i })));
+          } catch (e) {
+            if (!(await p.getByRole("heading", { name: /^no transactions to download$/i }).isVisible())) throw e;
+            say("scotiabank", `account ${i + 1}: nothing to download`, false);
+          }
+        }
         if (s.opts.monthly && key) {
           const statements = await s.json<Statement[]>(
             `https://secure.scotiabank.com/my-accounts/api/statements?accountKey=${encodeURIComponent(key)}`,

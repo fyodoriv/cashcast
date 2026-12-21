@@ -59,6 +59,31 @@ export function scotiabankCards(): Files {
     <ul>${row(1, "CANARY-ACCOUNT", "3456")}${row(3, "No download here", "7777")}${row(2, "Momentum Savings", "1122")}</ul>`,
     TRUSTED,
   );
-  files[`${h}/account-3.html`] = html(`<h1>Account details</h1><a href="/">Accounts</a>`);
+  // The account page outlined 2026-12-21: a named heading, a "Download" menu and a period select.
+  const account = (n: number) => html(
+    `<h1>CANARY-ACCOUNT</h1>
+    <select id="period"><option value="now">Current statement period</option><option value="all">All available transactions (up to 9 years)</option></select>
+    <button type="button" aria-label="Download" onclick="${reveal("m")}"></button>
+    <div id="m" hidden><button type="button">Download as PDF</button>
+    <button type="button" onclick="if (document.getElementById('period').value === 'all') location.href='/export-${n}.qfx'">Download as Quicken</button></div>`,
+  );
+  files[`${h}/account-1.html`] = account(1);
+  files[`${h}/account-2.html`] = account(2);
+  files[`${h}/account-3.html`] = html(`<h1>No download here</h1>`);
+  return files;
+}
+
+/** An account with nothing to download says so in a dialog (seen 2026-12-21). */
+export function scotiabankEmptyAccount(): Files {
+  const h = "www.scotiaonline.scotiabank.com";
+  const files = scotiabankCards();
+  files[`${h}/index.html`] = String(files[`${h}/index.html`])
+    .replace(/<li><div><a[^>]*account-3\.html.*?<\/li>/, "")
+    .replace("<ul>", `${accounts("Banking", [["Momentum Savings 98765 00011 22", "$10.00"]])}${accounts("Credit cards", [["Scene+ Visa 4538 *** 6789", "-$20.00"]])}<ul>`);
+  files[`${h}/account-2.html`] = html(
+    `<h1>USD Savings</h1><button type="button" aria-label="Download" onclick="${reveal("m")}"></button>
+    <div id="m" hidden><button type="button" onclick="${reveal("none")}">Download as Quicken</button></div>
+    <div role="dialog" id="none" hidden><h1>No transactions to download</h1></div>`,
+  );
   return files;
 }

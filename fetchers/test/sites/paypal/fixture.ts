@@ -1,28 +1,27 @@
-import { CSV, field, html, reveal, type Files } from "../../helpers.ts";
+import { CSV, html, type Files } from "../../helpers.ts";
 
+/** The report page as outlined 2026-12-21: a format select behind a custom
+ * button, "Create Report", and a table with one "Download" per finished report.
+ * "Refresh" stays on the
+ * page after the new report is built (seen 2026-12-21). */
 export function paypal(): Files {
   const h = "www.paypal.com";
+  const row = (file: string, date: string) =>
+    `<tr><td>Balance affecting</td><td>${date}</td><td>CSV</td><td><button type="button" onclick="location.href='/${file}'">Download</button></td></tr>`;
   return {
     [`${h}/signin.html`]: html(`<h1>Summary</h1><a href="/activity.html">Activity</a>`),
-    [`${h}/activity.html`]: html(
-      `<button type="button" onclick="${reveal("f")}">Download</button>
-      <div id="f" hidden>${field("From", `<input>`, "from")}${field("To", `<input>`, "to")}
-      ${field("Format", `<select><option>PDF</option><option>CSV</option></select>`, "fmt")}
-      <button type="button" id="mk">Create report</button></div><div id="ready"></div>`,
-      `document.getElementById("mk").onclick = () => setTimeout(() => {
-        document.getElementById("ready").innerHTML = '<a href="/report.csv">Download report</a>';
-      }, 500);`,
+    [`${h}/reports/dlog.html`]: html(
+      `<select style="display:none"><option>Format</option><option>CSV</option><option>PDF</option></select>
+      <button type="button" id="mk">Create Report</button>
+      <button type="button" id="again" hidden>Refresh</button>
+      <table><thead><tr><th>Report type</th><th>Request date</th><th>Format</th><th>Action</th></tr></thead>
+      <tbody id="rows">${row("old.csv", "Nov 1, 2026")}</tbody></table>`,
+      `document.getElementById("mk").onclick = () => { document.getElementById("again").hidden = false; };
+      document.getElementById("again").onclick = () => {
+        document.getElementById("rows").insertAdjacentHTML("afterbegin", ${JSON.stringify(row("report.csv", "Dec 21, 2026"))});
+      };`,
     ),
     [`${h}/report.csv`]: CSV,
+    [`${h}/old.csv`]: "OLD,REPORT\n",
   };
-}
-
-/** Seen 2026-12-21: the Activity page has no Download button; the report form
- * is on its own page. */
-export function paypalReportsPage(): Files {
-  const h = "www.paypal.com";
-  const files = paypal();
-  files[`${h}/reports/dlog.html`] = String(files[`${h}/activity.html`]).replace('<div id="f" hidden>', '<div id="f">');
-  files[`${h}/activity.html`] = html(`<h1>Activity</h1><input aria-label="Search">`);
-  return files;
 }

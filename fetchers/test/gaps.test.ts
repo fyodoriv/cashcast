@@ -71,3 +71,16 @@ test("cibc: an error page that stays stops with its own step, not as a missed si
   const r = await run(cibc, files, signInWait);
   assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "error", "bank error page"], JSON.stringify(r.result));
 });
+
+test("cibc: the last account (the card) is taken first, from the fresh form", async () => {
+  const files = fx.cibc();
+  const dl = "www.cibconline.cibc.com/download.html";
+  // Seen 2026-12-21: after other downloads the card form starts no download; asked first, it does.
+  files[dl] = String(files[dl]).replace(
+    `location.href = "/export-"`,
+    `if (document.getElementById("acct").value === "a2" && sessionStorage.did) return; sessionStorage.did = "1"; location.href = "/export-"`,
+  );
+  const r = await run(cibc, files, { stepMs: 2500 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.equal(r.result.files.length, 2, JSON.stringify(r.result));
+});

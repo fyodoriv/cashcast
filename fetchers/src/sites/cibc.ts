@@ -43,7 +43,8 @@ export const cibc: Site = {
       if (values.length === 0) throw Object.assign(new Error("no accounts"), { name: "TimeoutError" });
       return values;
     });
-    for (const [i, value] of accounts.entries()) {
+    // Last first (the card): after other downloads the card form started none (seen 2026-12-21).
+    for (const [i, value] of [...accounts.entries()].reverse()) {
       await s.soft(`download account ${i + 1}`, async () => {
         await account.selectOption(value);
         const software = p.getByRole("combobox", { name: /^financial management software:?$/i });

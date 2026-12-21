@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SITES } from "../../../src/sites/index.ts";
 import { balances, ls, run, TODAY as D } from "../../helpers.ts";
-import { scotiabank, scotiabankCards } from "./fixture.ts";
+import { scotiabank, scotiabankCards, scotiabankEmptyAccount } from "./fixture.ts";
 
 test("scotiabank: real clicks open each account and download its QFX", async () => {
   const r = await run(SITES.scotiabank, scotiabank());
@@ -32,4 +32,10 @@ test("scotiabank: account links without tables are opened; a gap stays visible",
   assert.equal(r.result.status, "stopped", JSON.stringify(r.result));
   assert.equal(r.result.step, "read balances");
   assert.deepEqual(await ls(r.inbox), [`scotiabank-account-1-${D}.qfx`, `scotiabank-account-3-${D}.qfx`]);
+});
+
+test("scotiabank: an account with nothing to download is not a gap", async () => {
+  const r = await run(SITES.scotiabank, scotiabankEmptyAccount(), { stepMs: 2500 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`scotiabank-account-1-${D}.qfx`]);
 });
