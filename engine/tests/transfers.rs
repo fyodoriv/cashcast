@@ -526,8 +526,8 @@ fn savings_profile_errors_name_the_problem() {
 #[test]
 fn a_planned_savings_account_is_never_a_source_or_a_sweep_target() {
     let planned = SAVINGS.replace(
-        "rate = 0.03\nuse = \"sweep\"\n\n[[banking.accounts]]\nid = \"beta",
-        "rate = 0.03\nuse = \"sweep\"\nstatus = \"planned\"\n\n[[banking.accounts]]\nid = \"beta",
+        "transfer_days = 0\nuse = \"sweep\"\n\n[[banking.accounts]]\nid = \"beta",
+        "transfer_days = 0\nuse = \"sweep\"\nstatus = \"planned\"\n\n[[banking.accounts]]\nid = \"beta",
     );
     let text = PROFILE.replace("buffer = 0", "buffer = 0\nmin_sweep_gain = 25") + &planned;
     let p = transfers::parse(&text).unwrap();
