@@ -284,8 +284,10 @@ impl Scenario {
                         notes.push(format!("Different rent estimate from {other} · CAD {:.2} ({}). Samples and locations differ. No averaging.",alt.rent,alt.date));
                     }
                 }
-            } else {
+            } else if estimate.is_some() {
                 notes.push("Provider prices unavailable. Personal estimates still apply.".into())
+            } else {
+                notes.push("Prices unavailable. Sync this provider or choose another.".into())
             }
             let rent = if current {
                 self.rent
@@ -450,6 +452,11 @@ mod tests {
         let rows = input.rows(&prices, day());
         assert_eq!(rows[0]["id"], "calgary");
         assert!(rows[1]["savings"].is_null());
+        assert!(
+            !rows[1]["notes"]
+                .to_string()
+                .contains("Personal estimates still apply")
+        );
     }
     #[test]
     fn personal_estimates_only_replace_entered_destination_costs() {

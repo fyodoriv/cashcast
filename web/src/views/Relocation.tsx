@@ -144,6 +144,11 @@ function Results({ data, changed }: { data: RelocationData; changed: boolean }) 
   );
 }
 
+function activeEstimates(estimates: RelocationScenario["estimates"]) {
+  const entries = Object.entries(estimates ?? {}).filter(([, e]) => e.rent !== null || e.spending !== null);
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
 function CityEstimates({
   cities,
   draft,
@@ -155,14 +160,14 @@ function CityEstimates({
   asOf: string;
   onChange: (estimates: RelocationScenario["estimates"]) => void;
 }) {
-  const editCity = (id: string, change: Partial<RelocationEstimate>) => {
+  const active = activeEstimates(draft.estimates);
+  const editCity = (id: string, change: Partial<RelocationEstimate> | null) => {
     const estimates = { ...draft.estimates };
     const before = estimates[id] ?? { rent: null, spending: null, source: "", date: asOf };
-    const next = { ...before, ...change };
-    if (next.rent === null && next.spending === null) {
+    if (change === null) {
       delete estimates[id];
     } else {
-      estimates[id] = next;
+      estimates[id] = { ...before, ...change };
     }
     onChange(Object.keys(estimates).length ? estimates : undefined);
   };
@@ -178,7 +183,7 @@ function CityEstimates({
       {cities
         .filter((city) => city.id !== draft.baseline)
         .map((city) => {
-          const estimate = draft.estimates?.[city.id];
+          const estimate = active?.[city.id];
           return (
             <fieldset key={city.id}>
               <legend>{city.place}</legend>
@@ -213,11 +218,7 @@ function CityEstimates({
                         onChange={(event) => editCity(city.id, { date: event.currentTarget.value })}
                       />
                     </label>
-                    <button
-                      className="cat-btn"
-                      type="button"
-                      onClick={() => editCity(city.id, { rent: null, spending: null })}
-                    >
+                    <button className="cat-btn" type="button" onClick={() => editCity(city.id, null)}>
                       Reset {city.place} estimate
                     </button>
                   </>
@@ -278,7 +279,7 @@ export function Relocation({ user, api = realApi }: { user: string; api?: Reloca
     setError("");
     setStatus("");
     try {
-      const next = await api.run(user, action, scenario);
+      const next = await api.run(user, action, { ...scenario, estimates: activeEstimates(scenario.estimates) });
       setData(next);
       setDraft(next.scenario);
       if (action === "compare") setStatus("Comparison updated.");
@@ -346,7 +347,12 @@ export function Relocation({ user, api = realApi }: { user: string; api?: Reloca
                 <div className="relocation-fields">
                   <label className="action-field">
                     Current city
-                    <select value={draft.baseline} onChange={(event) => edit({ baseline: event.target.value })}>
+                    <select
+                      value={draft.baseline}
+                      onChange={(event) => {
+                        if (event.currentTarget.form?.reportValidity()) edit({ baseline: event.target.value });
+                      }}
+                    >
                       {data.cities.map((city) => (
                         <option key={city.id} value={city.id}>
                           {city.place}, {city.region}
@@ -383,6 +389,7 @@ export function Relocation({ user, api = realApi }: { user: string; api?: Reloca
                     <select
                       value={draft.mode}
                       onChange={(event) => {
+                        if (!event.currentTarget.form?.reportValidity()) return;
                         const mode = event.target.value as RelocationScenario["mode"];
                         edit({
                           mode,
@@ -484,7 +491,7 @@ export function Relocation({ user, api = realApi }: { user: string; api?: Reloca
             data={data}
             changed={
               COMPARISON_FIELDS.some((key) => draft[key] !== data.scenario[key]) ||
-              !sameEstimates(draft.estimates, data.scenario.estimates)
+              !sameEstimates(activeEstimates(draft.estimates), data.scenario.estimates)
             }
           />
         </>

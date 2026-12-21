@@ -164,6 +164,30 @@ describe("Relocation", () => {
     expect(screen.queryByText(/Inputs changed/)).toBeNull();
   });
 
+  it("retains the source and date when replacing the last amount", async () => {
+    render(<Relocation user="demo" api={{ load: async () => data, run: vi.fn() }} />);
+    fireEvent.click(await screen.findByText("Use your own city cost estimates"));
+    const rent = "Calgary rent per month (CAD)";
+    change(rent, "200");
+    change("Calgary source (optional)", "Test listing");
+    change("Calgary estimate date", "2026-09-03");
+    change(rent, "");
+    change(rent, "250");
+    expect((screen.getByLabelText("Calgary source (optional)") as HTMLInputElement).value).toBe("Test listing");
+    expect((screen.getByLabelText("Calgary estimate date") as HTMLInputElement).value).toBe("2026-09-03");
+  });
+
+  it("keeps invalid estimates visible until corrected", async () => {
+    render(<Relocation user="demo" api={{ load: async () => data, run: vi.fn() }} />);
+    fireEvent.click(await screen.findByText("Use your own city cost estimates"));
+    change("Calgary rent per month (CAD)", "200");
+    change("Calgary estimate date", "");
+    change("Places to compare", "countries");
+    expect((screen.getByLabelText("Places to compare") as HTMLSelectElement).value).toBe("cities");
+    change("Current city", "calgary");
+    expect((screen.getByLabelText("Current city") as HTMLSelectElement).value).toBe("toronto");
+  });
+
   it("shows sync progress and keeps the draft if price sync fails", async () => {
     let rejectSync: ((error: Error) => void) | undefined;
     const run = vi.fn<RelocationApi["run"]>(
