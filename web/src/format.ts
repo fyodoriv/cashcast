@@ -20,6 +20,14 @@ export function dayLabel(iso: string): string {
   return new Date(y, m - 1, d).toLocaleDateString("en-CA", { month: "short", day: "numeric" });
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Mar 4, 2024" from YYYY-MM-DD: the full date, with its year, the same in every locale. */
+export function dateLabel(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${MONTHS[m - 1] ?? "?"} ${d}, ${y}`;
+}
+
 export const monthOf = (isoDate: string) => isoDate.slice(0, 7);
 
 /** "Sun, Oct 18" from YYYY-MM-DD: a date people read, never ISO. */
