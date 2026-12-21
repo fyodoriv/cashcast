@@ -122,6 +122,31 @@ pub fn forget_text_cache() {
     }
 }
 
+/// Reads the text of these PDFs at the same time (up to 8 `pdftotext` at once)
+/// and keeps it (see `KEPT`), so the loaders that follow find each one kept.
+/// A failure is left for the loader to report, as it does today.
+pub fn prefetch_text(paths: &[PathBuf]) {
+    let todo: Vec<&PathBuf> = paths.iter().collect();
+    if todo.len() < 2 {
+        return;
+    }
+    let threads = std::thread::available_parallelism()
+        .map_or(2, |n| n.get())
+        .min(8);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..threads.min(todo.len()) {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(path) = todo.get(i) else { break };
+                    let _ = text_of(path);
+                }
+            });
+        }
+    });
+}
+
 /// The PDF's text, laid out in columns, kept while the file is unchanged
 /// (see `KEPT`). Private: only this module reads it.
 pub fn text_of(path: &Path) -> Result<String, String> {

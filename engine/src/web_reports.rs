@@ -91,7 +91,9 @@ pub fn budgets_view(text: &str) -> Value {
         .map(|l| l.replace("**", ""))
         .collect();
     let empty = if rows.is_empty() {
-        text.lines().find(|l| l.contains("holds no budget")).map(str::to_string)
+        text.lines()
+            .find(|l| l.contains("holds no budget"))
+            .map(str::to_string)
     } else {
         None
     };
@@ -404,6 +406,21 @@ pub fn weekly(
         })
         .map(|r| json!({"month": r["month"], "end": r["end"]}))
         .unwrap_or(Value::Null);
+    // The slow reads run at the same time; each keeps its result for the
+    // lines below, which then find them ready.
+    let early = crate::fetch_run::verified_for(user, today);
+    std::thread::scope(|s| {
+        s.spawn(|| status::prewarm(user, today, token));
+        if !early.is_empty() {
+            s.spawn(|| {
+                let mut a = vec!["transfers"];
+                for b in &early {
+                    a.extend(["--balance", b.as_str()]);
+                }
+                let _ = status::run_engine(user, &a, token);
+            });
+        }
+    });
     let view = status::sync_view(user, today, token);
     let moneywiz = match &view {
         Ok(v) => json!({

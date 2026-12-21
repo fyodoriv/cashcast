@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { TableWrap } from "../TableWrap";
-import { fetchWeekly } from "../api";
+import { fetchWeekly, fetchWeeklyStatus } from "../api";
 import { dayLabel, friendlyDates, money, monthLabel, pct } from "../format";
 import type {
   AccountRow,
@@ -15,9 +15,11 @@ import { ActionsTable, Block, Calendar, FiveDayTable, Lines, ReportButton, Secti
 
 export interface WeeklyApi {
   load: (user: string, week?: string, refresh?: boolean) => Promise<WeeklyData>;
+  /** The live status table alone, to paint before the full report arrives. */
+  status?: (user: string) => Promise<SyncStatus>;
 }
 
-const realApi: WeeklyApi = { load: fetchWeekly };
+const realApi: WeeklyApi = { load: fetchWeekly, status: fetchWeeklyStatus };
 
 const WORD: Record<CheckState, string> = {
   pass: "Pass",
@@ -172,6 +174,7 @@ function BudgetsTable({ block }: { block: BudgetsBlock }) {
 /** The weekly report: what the Sunday page showed, rendered from the engine's data. */
 export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi }) {
   const [data, setData] = useState<WeeklyData | null>(null);
+  const [early, setEarly] = useState<SyncStatus | null>(null);
   const [week, setWeek] = useState<string | undefined>(undefined);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -184,6 +187,13 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
     setBusy(true);
     const fresh = force.current;
     force.current = false;
+    // The status table alone is ready sooner: show it while the report loads.
+    if (!week && api.status) {
+      api
+        .status(user)
+        .then((st) => live && setEarly(st))
+        .catch(() => {});
+    }
     api
       .load(user, week, fresh || undefined)
       .then((d) => {
@@ -235,6 +245,7 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
         </p>
       )}
       {!data && !error && <p className="muted">Reading this week's report…</p>}
+      {!data && early && <StatusBlock status={early} />}
       {data && <Body data={data} />}
     </section>
   );

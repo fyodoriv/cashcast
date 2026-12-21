@@ -334,7 +334,7 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
 
 /// How long a read stays kept at most (seconds). The key already follows
 /// every input; this only bounds a change the key cannot see.
-const KEPT_SECS: u64 = 3600;
+pub(crate) const KEPT_SECS: u64 = 3600;
 
 /// Modification time and size of a file as text, or `-` when it is missing.
 fn stamp(path: &std::path::Path) -> String {
@@ -347,7 +347,7 @@ fn stamp(path: &std::path::Path) -> String {
 /// the day, MoneyWiz's database (and its write-ahead files), the inbox's
 /// files (names, sizes and times only: nothing in them is read) and the
 /// config. `None` when the database cannot be found: such a read is never kept.
-fn read_key(user: &UserHome, today: NaiveDate) -> Option<String> {
+pub(crate) fn read_key(user: &UserHome, today: NaiveDate) -> Option<String> {
     let cfg = std::fs::read_to_string(user.config()).unwrap_or_default();
     let parsed = crate::config::parse(&cfg).ok()?;
     let db = crate::moneywiz::find_db(parsed.moneywiz.as_ref()).ok()?;

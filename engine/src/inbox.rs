@@ -159,6 +159,13 @@ fn load(dir: &Path, cfg: &Config, with_moneywiz: bool) -> Result<Inbox, String> 
             dir.display()
         ));
     }
+    // Each PDF's text is read once, many at a time; the loop below finds it kept.
+    let pdfs: Vec<PathBuf> = paths
+        .iter()
+        .filter(|p| crate::pdf::is_pdf_path(p))
+        .cloned()
+        .collect();
+    crate::pdf::prefetch_text(&pdfs);
     let mut files = Vec::new();
     let mut failed = Vec::new();
     let mut ledger_files = Vec::new();

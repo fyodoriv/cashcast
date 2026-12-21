@@ -656,6 +656,67 @@ fn the_fix_categories_route_reads_in_process_and_agrees_with_the_status() {
 }
 
 #[test]
+fn the_reads_share_one_exports_load_and_a_changed_file_loads_again() {
+    use cashcast_engine::shared_reads;
+    use std::sync::Arc;
+    let env = Env::new();
+    let u = mw_person(&env);
+    let cfg =
+        cashcast_engine::config::parse(&std::fs::read_to_string(u.config()).unwrap()).unwrap();
+    shared_reads::forget();
+    let a = shared_reads::exports(&u.home, &cfg, today()).unwrap();
+    let b = shared_reads::exports(&u.home, &cfg, today()).unwrap();
+    assert!(
+        Arc::ptr_eq(&a, &b),
+        "the second reader shares the first load"
+    );
+    // Readers that start together still load once.
+    shared_reads::forget();
+    let (x, y) = std::thread::scope(|s| {
+        let h1 = s.spawn(|| shared_reads::exports(&u.home, &cfg, today()).unwrap());
+        let h2 = s.spawn(|| shared_reads::exports(&u.home, &cfg, today()).unwrap());
+        (h1.join().unwrap(), h2.join().unwrap())
+    });
+    assert!(Arc::ptr_eq(&x, &y), "two readers at once share one load");
+    // A changed inbox file loads again.
+    append(
+        &u.home.join("inbox").join("bank.csv"),
+        "2026-09-30,Chequing,EXTRA CANARY06,-5.00,\n",
+    );
+    let c = shared_reads::exports(&u.home, &cfg, today()).unwrap();
+    assert!(!Arc::ptr_eq(&x, &c), "a changed file is read again");
+}
+
+#[test]
+fn the_status_numbers_are_the_same_kept_or_read_fresh() {
+    use cashcast_engine::{shared_reads, web_reports::cache};
+    let env = Env::new();
+    let u = mw_person(&env);
+    shared_reads::forget();
+    cache::clear();
+    let cold = status::build(&u, today());
+    let warm = status::build(&u, today());
+    shared_reads::forget();
+    cache::clear();
+    let again = status::build(&u, today());
+    assert_eq!(cold, warm, "kept reads give the same numbers");
+    assert_eq!(
+        cold, again,
+        "reads rebuilt from nothing give the same numbers"
+    );
+}
+
+#[test]
+fn the_status_route_is_the_status_the_weekly_report_holds() {
+    let env = Env::new();
+    let u = mw_person(&env);
+    let _ = &u;
+    let alone = json(&call("/api/weekly-status?user=alex"));
+    let full = json(&call("/api/weekly?user=alex"));
+    assert_eq!(alone["status"], full["status"]);
+}
+
+#[test]
 fn statistics_check_items_count_items_not_rows() {
     let env = Env::new();
     let u = env.person(&[("Chequing", 40000.0)]);
@@ -838,7 +899,10 @@ fn a_service_with_a_balance_but_no_export_is_open_and_the_label_names_the_real_t
         "{c}"
     );
     assert!(
-        c["label"].as_str().unwrap().contains("newest row or saved file within"),
+        c["label"]
+            .as_str()
+            .unwrap()
+            .contains("newest row or saved file within"),
         "{c}"
     );
     for c in s["checks"].as_array().unwrap() {
@@ -1113,7 +1177,10 @@ fn a_download_pass_never_shows_a_value_outside_its_target() {
         stale: true,
         ..need
     };
-    assert_eq!(status::download_text(&none, today()).1, "no export in the inbox");
+    assert_eq!(
+        status::download_text(&none, today()).1,
+        "no export in the inbox"
+    );
 }
 
 #[test]
@@ -1124,7 +1191,10 @@ fn transfers_without_live_balances_say_so_instead_of_printing_a_cli_error() {
     let t = &w["transfers"];
     assert!(t["error"].is_null(), "{t}");
     assert!(
-        t["notRead"].as_str().unwrap().contains("needs live balances"),
+        t["notRead"]
+            .as_str()
+            .unwrap()
+            .contains("needs live balances"),
         "{t}"
     );
 }

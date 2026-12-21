@@ -883,6 +883,26 @@ describe("weekly report view", () => {
     expect(heads[1]).toBe("Today");
   });
 
+  it("paints the status table first while the rest of the report is still loading", async () => {
+    const data = weeklyData([check("a", "pass"), check("b", "open")]);
+    let release: (d: WeeklyData) => void = () => {};
+    const slow = new Promise<WeeklyData>((r) => {
+      release = r;
+    });
+    render(
+      <Weekly
+        user="alex"
+        api={{ load: () => slow, status: async () => data.status as NonNullable<WeeklyData["status"]> }}
+      />,
+    );
+    const line = await screen.findByRole("status");
+    expect(line.textContent).toBe("Weekly sync: not finished, 1 of 2 checks pass");
+    expect(screen.getByText(/Reading this week's report/)).toBeTruthy();
+    release(data);
+    await waitFor(() => expect(screen.queryByText(/Reading this week's report/)).toBeNull());
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+  });
+
   it("says finished only when every check passes", async () => {
     const data = weeklyData([check("a", "pass"), check("b", "pass")]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);

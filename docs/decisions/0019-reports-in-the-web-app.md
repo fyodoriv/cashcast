@@ -56,6 +56,16 @@ reports to be rendered by the local app from engine data, so the files go away.
   day, engine build, MoneyWiz database and write-ahead file times, the inbox's
   file names, sizes and times, and the config file. A change to any of them
   reads again, and only a changed PDF is extracted again.
+- The Weekly status needed three full reads (sync view, coverage, category
+  check), each loading the exports and rebuilding the coverage: 43 s cold on
+  real data. They now share one exports load and one coverage build
+  (`shared_reads`, process scope, memory only, one entry each, keyed like the
+  Fix categories read), the PDFs are read up to eight at a time
+  (`pdf::prefetch_text`), the reads run at the same time (`status::prewarm`),
+  and each stays kept for an hour under the input-stamped key. `bin/cashcast
+  web` warms them at launch. `GET /api/weekly-status` returns the status table
+  alone, so the Weekly view paints it before the rest of the report. Every
+  number is the same as the old path (tests compare kept and rebuilt reads).
 
 ## Consequences
 
