@@ -31,3 +31,11 @@ the final change to fit the headings.
 **Observed** — 15 offline Rust checks and four focused UI tests passed. The tests cover saved edits, a provider price change, missing prices, zero rent, reset and switching the baseline.
 **Match** — The measured cases met the prediction. The sync adapter still accepts no scenario inputs.
 **Lesson** — Keep the estimates in the named scenario so different budgets can use the same price cache.
+
+## Estimate date contrast
+
+- Hypothesis: sharing the form palette keeps dates readable after a theme change. The date input currently inherits muted text over the browser's white background.
+- Measurement: run `cd web && pnpm test a11y relocation` and compare the rendered foreground and background of the date control in both themes.
+- Success: both themes reach at least 4.5:1, with zero regressions in editing or resetting dates.
+- Pivot: if either ratio is below 4.5:1, revise the date control before shipping.
+- Anchor: [WCAG 2.2 text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html).
