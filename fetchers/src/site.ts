@@ -269,6 +269,8 @@ export class Session {
   balances: Balance[] = [];
   stage: string;
   unknownPopup = false;
+  /** The page is the person's own tab (real Chrome path): never navigate it first. */
+  reuse = false;
 
   constructor(site: Site, opts: SessionOptions, ctx: BrowserContext, page: Page, stage: string) {
     this.site = site;
@@ -494,9 +496,13 @@ async function watchPopups(s: Session) {
 
 async function signIn(s: Session) {
   const { page, site, opts } = s;
-  await s.step("open sign-in", async () => {
-    await page.goto(site.start, { timeout: opts.stepMs });
-  });
+  // A tab the person already used is left where it is: loading the start page
+  // again can end the bank's session.
+  if (!s.reuse) {
+    await s.step("open sign-in", async () => {
+      await page.goto(site.start, { timeout: opts.stepMs });
+    });
+  }
   const form = site.signIn;
   const state = await s.step("sign in", async () => {
     const either = form ? site.signedIn(page).or(form.password(page)) : site.signedIn(page);
@@ -547,7 +553,7 @@ async function signIn(s: Session) {
 /** Lets sites in this profile start several downloads at once (an export
  * dialog that saves one CSV per account). Chrome asks the person otherwise,
  * and a script cannot answer. Only this cashcast profile changes. */
-async function allowDownloads(profile: string) {
+export async function allowDownloads(profile: string) {
   const dir = join(profile, "Default");
   const file = join(dir, "Preferences");
   let prefs: any = {};
@@ -581,19 +587,31 @@ export async function runSite(site: Site, opts: Options): Promise<Result> {
   });
 }
 
+/** Fixture routes and the PDF hook, once per browser context. */
+export async function prepareContext(ctx: BrowserContext, fixtures?: string) {
+  if (fixtures) await routeFixtures(ctx, fixtures);
+  await ctx.addInitScript(BLOB_HOOK);
+}
+
 /** The service owns its context and staging directory until this call ends. */
-export async function runContext(site: Site, opts: SessionOptions, open: () => Promise<BrowserContext>): Promise<Result> {
+export async function runContext(
+  site: Site,
+  opts: SessionOptions,
+  open: () => Promise<BrowserContext>,
+  /** Real Chrome path: the tab the person signed in on. Use it, open none, and leave the window open. */
+  existing?: Page,
+): Promise<Result> {
   const result: Result = { service: site.id, status: "ok", step: "start", files: [], balances: 0 };
   let ctx: BrowserContext | undefined;
   let stage: string | undefined;
   try {
     stage = await mkdtemp(join(tmpdir(), "cashcast-fetch-"));
     ctx = await open();
-    if (opts.fixtures) await routeFixtures(ctx, opts.fixtures);
-    await ctx.addInitScript(BLOB_HOOK);
-    const page = ctx.pages()[0] ?? (await ctx.newPage());
+    if (!existing) await prepareContext(ctx, opts.fixtures);
+    const page = existing ?? ctx.pages()[0] ?? (await ctx.newPage());
     page.setDefaultTimeout(opts.stepMs);
     const s = new Session(site, opts, ctx, page, stage);
+    s.reuse = !!existing;
     // During manual sign-in the person handles login dialogs. A prompt they
     // already cleared must not mark the following account page as blocked.
     const manual = opts.headed && !opts.passwordRef;
@@ -635,7 +653,7 @@ export async function runContext(site: Site, opts: SessionOptions, open: () => P
     result.reason = "blocked";
     return result;
   } finally {
-    await ctx?.close().catch(() => {});
+    if (!existing) await ctx?.close().catch(() => {});
     if (stage) await rm(stage, { recursive: true, force: true });
   }
 }

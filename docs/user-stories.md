@@ -452,7 +452,7 @@ After separate site checks, `weekly --after-fetch` skips scripted logins, keeps 
 
 A history-only download requires a separate balance check. Casa can export from Vaults without showing a total. An ambiguous or malformed total stops that script.
 
-The attended batch tests cover isolated sign-ins, partial completion, stale retries and simultaneous runs.
+The attended batch tests cover isolated sign-ins, partial completion, stale retries and simultaneous runs. A headed run is one plain Chrome process: one window, a tab per bank, in the kept profile with the password manager; a second batch reuses the window (`fetchers/test/one-window.test.ts`).
 The download tests cover grouped account selection and the two-step CSV dialog. For CIBC the Quicken menu can load after each account selection. Test both form layouts in `fetchers/test/sites/cibc/cases.ts`.
 
 

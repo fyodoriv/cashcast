@@ -10,7 +10,10 @@ for (const summary of [false, true]) {
   test(`td: balances and the all-accounts QFX (${summary ? "summary" : "overview"})`, async () => {
     const r = await run(SITES.td, td(summary));
     assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-    assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
+    // The summary layout also downloads each account's activity (since the last statement); the first account has none.
+    assert.deepEqual(await ls(r.inbox), summary
+      ? [`td-activity-2-${D}.qfx`, `td-all-accounts-${D}.qfx`]
+      : [`td-all-accounts-${D}.qfx`]);
     assert.deepEqual(await balances(r.balances), [
       { key: "8901", kind: "bank", amount: 200000 },
       { key: "4321", kind: "card", amount: 7510 },
@@ -53,7 +56,7 @@ test("td: close the unnamed Radar offer without taking the offer", async () => {
   files[path] = String(files[path]).replace("</body>", offer + "</body>");
   const r = await run(SITES.td, files);
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-  assert.equal((await ls(r.inbox)).length, 1);
+  assert.equal((await ls(r.inbox)).length, 2);
 });
 
 test("td: monthly adds the newest e-statement of each account", async () => {
@@ -81,5 +84,5 @@ test("td: choose Quicken and select each group in Download Account Activity", as
     </div>`);
   const r = await run(SITES.td, files);
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-  assert.equal((await ls(r.inbox)).length, 1);
+  assert.equal((await ls(r.inbox)).length, 2);
 });

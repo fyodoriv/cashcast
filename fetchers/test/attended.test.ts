@@ -57,8 +57,9 @@ test("the batch CLI saves a ready export while two other sign-ins wait", async t
   ]);
   assert.deepEqual(await readdir(balances), ["td-balances.json"]);
   const files = await readdir(inbox);
-  assert.equal(files.length, 1);
-  assert.match(files[0], /^td-.*\.qfx$/);
+  // The all-accounts file plus the one account with activity (TD per-account download).
+  assert.equal(files.length, 2);
+  for (const f of files) assert.match(f, /^td-.*\.qfx$/);
 });
 
 test("both sites run together in one browser with separate cookies", { timeout: 120_000 }, async t => {
