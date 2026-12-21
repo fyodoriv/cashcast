@@ -180,7 +180,10 @@ fn a_card_paid_from_the_hub_needs_no_transfer() {
     assert_eq!(out.payments[0].card, "hub-visa");
     let text = transfers::render(&p, &b, &out);
     assert!(text.contains("full current balance of hub-visa"), "{text}");
-    assert!(text.contains("| hub-chequing | 40,000.00 | 35,000.00 |"), "{text}");
+    assert!(
+        text.contains("| hub-chequing | 40,000.00 | 35,000.00 |"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -196,7 +199,10 @@ fn a_bank_above_keep_gets_no_top_up_and_a_card_in_credit_is_left() {
     assert!(out.moves.is_empty(), "{:?}", out.moves);
     assert!(out.payments.is_empty());
     let text = transfers::render(&p, &b, &out);
-    assert!(text.contains("alpha-visa has a credit of $165.00"), "{text}");
+    assert!(
+        text.contains("alpha-visa has a credit of $165.00"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -511,9 +517,6 @@ fn savings_profile_errors_name_the_problem() {
     let bad_link = PROFILE.to_string()
         + "\n[[banking.accounts]]\nid = \"x-savings\"\nkind = \"savings\"\nlink = \"nope\"\n";
     assert!(transfers::parse(&bad_link).unwrap_err().contains("link"));
-    let bad_use = PROFILE.to_string()
-        + "\n[[banking.accounts]]\nid = \"x-savings\"\nkind = \"savings\"\nuse = \"spend\"\n";
-    assert!(transfers::parse(&bad_use).unwrap_err().contains("never"));
     let hub_savings =
         PROFILE.replace("hub = \"hub-chequing\"", "hub = \"alpha-savings\"") + SAVINGS;
     assert!(
@@ -633,7 +636,7 @@ fn a_savings_account_with_an_unknown_wait_is_not_a_quick_source_or_target() {
 #[test]
 fn a_profile_without_savings_parses_as_before() {
     let text = PROFILE.to_string()
-        + "\n[[banking.accounts]]\nid = \"gamma-chequing\"\nkind = \"checking\"\nrate = 2.5\nuse = \"spend\"\nkeep = 100\n";
+        + "\n[[banking.accounts]]\nid = \"gamma-chequing\"\nkind = \"checking\"\nrate = 2.5\nkeep = 100\n";
     let p = transfers::parse(&text).expect("no stricter than main");
     assert!(
         p.accounts
@@ -706,4 +709,197 @@ fn a_chequing_account_that_pays_interest_in_the_catalog_is_not_treated_as_zero()
     p.apply_banks("[[accounts]]\nid = \"alpha-chequing\"\ninterest_rate = 0.05\n");
     let out = transfers::plan(&p, &idle_alpha()).unwrap();
     assert!(!sweeps_into(&out, "alpha-savings"), "{:?}", out.moves);
+}
+
+// ---------- second review of PR 109 ----------
+
+const HUB_SAVINGS: &str = r#"
+[[banking.accounts]]
+id = "hub-savings"
+kind = "savings"
+link = "hub-chequing"
+rate = 0.03
+transfer_days = 0
+use = "sweep"
+"#;
+
+fn into(out: &transfers::Plan, from: &str, to: &str) -> u32 {
+    out.moves
+        .iter()
+        .filter(|m| m.from == from && m.to == to)
+        .map(|m| m.dollars)
+        .sum()
+}
+
+#[test]
+fn finding1_a_short_hub_gets_its_shortfall_before_any_sweep() {
+    let p = with_savings();
+    let b = balances(&[
+        ("hub-chequing", 2000),
+        ("alpha-chequing", 30000),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    let back = into(&out, "alpha-chequing", "hub-chequing");
+    let swept = into(&out, "alpha-chequing", "alpha-savings");
+    assert!(back >= 13000, "{:?}", out.moves);
+    assert!(i64::from(back + swept) <= 30000 - 6500, "{:?}", out.moves);
+}
+
+#[test]
+fn finding1_a_short_hub_draws_on_its_own_quick_savings() {
+    let p = transfers::parse(&(PROFILE.to_string() + HUB_SAVINGS)).unwrap();
+    let b = balances(&[
+        ("hub-chequing", 2000),
+        ("hub-savings", 20000),
+        ("alpha-chequing", 6500),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(
+        into(&out, "hub-savings", "hub-chequing") >= 13000,
+        "{:?}",
+        out.moves
+    );
+}
+
+fn one_savings(extra: &str) -> String {
+    PROFILE.to_string()
+        + &format!(
+            "\n[[banking.accounts]]\nid = \"x-never\"\nlink = \"alpha-chequing\"\nrate = 0.05\ntransfer_days = 0\n{extra}\n"
+        )
+}
+
+#[test]
+fn finding2_an_unknown_use_acts_as_never_and_warns() {
+    let p = transfers::parse(&one_savings("kind = \"savings\"\nuse = \"Never\""))
+        .expect("an unknown use is a warning, not an error");
+    let b = balances(&[
+        ("hub-chequing", 15000),
+        ("alpha-chequing", 30000),
+        ("x-never", 9000),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(
+        out.moves
+            .iter()
+            .all(|m| m.from != "x-never" && m.to != "x-never"),
+        "{:?}",
+        out.moves
+    );
+    let text = transfers::render(&p, &b, &out);
+    assert!(
+        text.contains("x-never") && text.contains("use = \"Never\""),
+        "{text}"
+    );
+}
+
+#[test]
+fn finding2_a_mistyped_kind_or_a_misplaced_field_is_an_error_that_names_it() {
+    for (extra, field) in [
+        ("kind = \"saving\"\nuse = \"never\"", "kind"),
+        ("use = \"never\"", "use"),
+        ("status = \"planned\"", "status"),
+        ("kind = \"savings\"\nstatus = \"planed\"", "status"),
+    ] {
+        let err = transfers::parse(&one_savings(extra)).expect_err(extra);
+        assert!(
+            err.contains(field) && err.contains("x-never"),
+            "{extra}: {err}"
+        );
+    }
+}
+
+#[test]
+fn finding4_a_card_cannot_be_paid_from_a_savings_account() {
+    let text = one_savings("kind = \"savings\"\nuse = \"never\"")
+        + "\n[[wallet.cards]]\nid = \"x-visa\"\ntarget = 0\npaid_from = \"x-never\"\n";
+    let err = transfers::parse(&text).expect_err("paid_from a savings account");
+    assert!(err.contains("paid_from") && err.contains("x-visa"), "{err}");
+}
+
+fn two_savings(first: (&str, &str), second: (&str, &str)) -> transfers::Profile {
+    let account = |(id, rate): (&str, &str)| {
+        format!(
+            "\n[[banking.accounts]]\nid = \"{id}\"\nkind = \"savings\"\nlink = \"alpha-chequing\"\nrate = {rate}\ntransfer_days = 0\nuse = \"sweep\"\n"
+        )
+    };
+    transfers::parse(&(PROFILE.to_string() + &account(first) + &account(second))).unwrap()
+}
+
+#[test]
+fn finding6_a_sweep_picks_the_best_rate_not_the_first_listed() {
+    let p = two_savings(("low-savings", "0.005"), ("high-savings", "0.03"));
+    let b = balances(&[
+        ("hub-chequing", 15000),
+        ("alpha-chequing", 30000),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(sweeps_into(&out, "high-savings"), "{:?}", out.moves);
+    assert!(!sweeps_into(&out, "low-savings"), "{:?}", out.moves);
+}
+
+#[test]
+fn finding6_a_draw_picks_a_funded_source_that_covers_the_need() {
+    let p = two_savings(("empty-savings", "0.01"), ("full-savings", "0.02"));
+    let b = balances(&[
+        ("hub-chequing", 40000),
+        ("alpha-chequing", 1000),
+        ("empty-savings", 0),
+        ("full-savings", 9000),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(
+        into(&out, "full-savings", "alpha-chequing") >= 5500,
+        "{:?}",
+        out.moves
+    );
+}
+
+#[test]
+fn no_move_ever_touches_a_never_account_however_it_is_typed() {
+    let hub = "\n[[banking.accounts]]\nid = \"y-never\"\nkind = \"savings\"\nlink = \"hub-chequing\"\nrate = 0.09\ntransfer_days = 0\n";
+    let mut checked = 0;
+    for kind in ["savings", "saving", "Savings", ""] {
+        for use_ in ["never", "Never", "NEVER", "nevr", " never", ""] {
+            let kind_line = if kind.is_empty() {
+                String::new()
+            } else {
+                format!("kind = \"{kind}\"\n")
+            };
+            let text = one_savings(&format!("{kind_line}use = \"{use_}\""))
+                + hub
+                + &format!("use = \"{use_}\"\n");
+            let Ok(p) = transfers::parse(&text) else {
+                continue; // a config error moves nothing
+            };
+            for (hub_bal, alpha, held) in [
+                (2000, 30000, 50000),
+                (40000, 100, 50000),
+                (100, 100, 50000),
+                (90000, 90000, 0),
+            ] {
+                let b = balances(&[
+                    ("hub-chequing", hub_bal),
+                    ("alpha-chequing", alpha),
+                    ("x-never", held),
+                    ("y-never", held),
+                    ("beta-chequing", 4500),
+                ]);
+                let out = transfers::plan(&p, &b).unwrap();
+                checked += 1;
+                assert!(
+                    out.moves
+                        .iter()
+                        .all(|m| !m.from.ends_with("-never") && !m.to.ends_with("-never")),
+                    "kind {kind:?} use {use_:?}: {:?}",
+                    out.moves
+                );
+            }
+        }
+    }
+    assert!(checked > 0, "no config parsed: the test checked nothing");
 }
