@@ -190,6 +190,14 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
             .map_or(Json::Null, |r| num(Some(strategy::forecast::f(r.floor)))),
         _ => Json::Null,
     };
+    // The one definition of cash (`strategy/cash.rs`) and the day its oldest balance was read.
+    let cash = match strategy::cash::position(&ctx.sit)? {
+        Some(p) => obj(vec![
+            ("total", num(Some(p.total))),
+            ("asOf", p.as_of.map_or(Json::Null, Json::Str)),
+        ]),
+        None => Json::Null,
+    };
     let marginal = match ctx.result("tax").map(|x| &x.data) {
         Some(Data::Tax(t)) => Json::Float(t.marginal),
         _ => Json::Null,
@@ -229,6 +237,7 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
         ("emergencyFund", emergency),
         ("investAbove", above),
         ("forecastFloor", forecast_floor),
+        ("cash", cash),
         ("marginalRate", marginal),
     ]);
     let sections = ctx

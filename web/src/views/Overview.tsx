@@ -1,6 +1,6 @@
 import { Chart } from "../Chart";
 import { TaskList } from "../Tasks";
-import { money, monthLabel, pct, sign, weekdayLabel } from "../format";
+import { friendlyDates, money, monthLabel, pct, sign, weekdayLabel } from "../format";
 import type { NetTotal, Plan } from "../types";
 
 interface Tile {
@@ -118,6 +118,12 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
     },
   ];
   const secondary: Tile[] = [
+    {
+      label: "Cash now",
+      value: money(h.cash?.total ?? null),
+      sub: h.cash?.asOf ? `oldest balance read ${friendlyDates(h.cash.asOf)}` : "spendable accounts, in CAD",
+      view: "net",
+    },
     { label: "Invest cash above", value: money(h.investAbove), view: "reserve" },
     { label: "Marginal tax rate", value: pct(h.marginalRate), view: "tax" },
   ];

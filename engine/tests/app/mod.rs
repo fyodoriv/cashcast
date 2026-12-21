@@ -321,7 +321,7 @@ pub fn apply(profile: &str) -> String {
         "# service = \"chexy\"",
         "service = \"test-rent\"\nfee_rate = 0.015\nmembership_fee = 150\nmembership_rate = 0.015\ncodes_as = \"recurring\"",
     );
-    t = t.replace("# \"Food & Dining\" = 800", "\"Food\" = 700");
+    t = t.replace("# \"Leisure\" = 200", "\"Leisure\" = 700");
     t = t.replace("# symbol = \"ACME\"", "symbol = \"EMPL\"");
     t = t.replace(
         "symbols = []",

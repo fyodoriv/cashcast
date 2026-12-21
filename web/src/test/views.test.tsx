@@ -1136,3 +1136,26 @@ describe("strategy report view", () => {
     expect(await screen.findByText(/Keep the reserve/)).toBeTruthy();
   });
 });
+
+describe("one cash number", () => {
+  const withCash = {
+    ...plan,
+    headline: { ...plan.headline, cash: { total: 34567.89, asOf: "2026-10-12" } },
+  } as Plan;
+
+  it("Home and the forecast show the same cash with the day its oldest balance was read", () => {
+    for (const view of ["overview", "forecast"]) {
+      render(<Shell plan={withCash} users={users} user="alex" setUser={() => {}} initialView={view} />);
+      const text = screen.getByRole("main").textContent ?? "";
+      expect(text, view).toMatch(/\$34,568/);
+      expect(text, view).toMatch(/oldest balance read Oct 12, 2026/);
+      cleanup();
+    }
+  });
+
+  it("says nothing about cash when the engine knows none", () => {
+    const none = { ...plan, headline: { ...plan.headline, cash: null } } as Plan;
+    render(<Shell plan={none} users={users} user="alex" setUser={() => {}} initialView="forecast" />);
+    expect(screen.getByRole("main").textContent).not.toMatch(/Opening cash/);
+  });
+});

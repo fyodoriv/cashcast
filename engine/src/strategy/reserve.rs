@@ -3,7 +3,7 @@
 
 use super::banking::title;
 use super::py::{self, commas, getf, money, obj, pct};
-use super::situation::Unported;
+use super::situation::{Situation, Unported};
 use super::{Ctx, Data, Section, Task};
 use crate::core::pyjson::Json;
 
@@ -53,6 +53,22 @@ pub fn invest_order(profile: &Json, marginal: Option<f64>) -> Vec<(String, f64, 
     order
 }
 
+/// The owner's configured cash floor as (total, emergency part), or None.
+/// The emergency part is the `[floor.emergency]` group; a single
+/// `[forecast] floor` counts wholly as the emergency fund.
+fn configured_floor(sit: &Situation) -> Option<(f64, f64)> {
+    let cfg = crate::forecast::read_toml(&sit.home.join("cashcast.toml")).ok()?;
+    let parts = crate::forecast::model::configured_floor(&cfg).ok()??;
+    let f = crate::strategy::forecast::f;
+    let total: f64 = parts.iter().map(|(_, v)| f(*v)).sum();
+    let emergency: f64 = parts
+        .iter()
+        .filter(|(k, _)| k.starts_with("emergency"))
+        .map(|(_, v)| f(*v))
+        .sum();
+    (total > 0.0).then_some((total, if emergency > 0.0 { emergency } else { total }))
+}
+
 #[derive(Debug)]
 pub struct ReserveData {
     pub emergency: f64,
@@ -67,14 +83,21 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         sec.line("- Spending unknown yet: import exports or set `goals.monthly_spending`.");
         return Ok(sec);
     }
-    let months = py::num(sit.goal("emergency_months")).unwrap_or(3.0);
-    let (emergency, float_) = (spend * months, spend);
+    let configured = configured_floor(sit);
+    let (emergency, float_, months) = match configured {
+        // The one cash floor (decision 0020): the forecast keeps this much, so does the gate.
+        Some((total, emergency)) => (emergency, total - emergency, emergency / spend),
+        None => {
+            let months = py::num(sit.goal("emergency_months")).unwrap_or(3.0);
+            (spend * months, spend, months)
+        }
+    };
     let threshold = emergency + float_;
     sec.line(format!("- Monthly spending: {}.", money(spend)));
     sec.line(format!(
         "- Emergency fund: **{}** ({} months). Keep it in cash or a high-interest account.",
         money(emergency),
-        g(months)
+        g((months * 10.0).round() / 10.0)
     ));
     sec.line(format!(
         "- Monthly float: {} so card payments never bounce.",
@@ -84,11 +107,18 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         "- Invest anything above **{}** of total cash.",
         money(threshold)
     ));
-    if let Some(cash) = sit.cash_balance()? {
+    if configured.is_some() {
+        sec.line("- That is your cash floor from `cashcast.toml`: the forecast keeps the same amount.");
+    }
+    if let Some(position) = super::cash::position(sit)? {
+        let cash = position.total;
+        let read = position
+            .as_of
+            .map_or(String::new(), |d| format!(" (oldest balance read {d})"));
         let extra = cash - threshold;
         if extra > 0.0 {
             sec.line(format!(
-                "- Cash now: {} → **{} can be invested**.",
+                "- Cash now: {}{read} → **{} can be invested**.",
                 money(cash),
                 money(extra)
             ));
@@ -103,7 +133,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
             );
         } else {
             sec.line(format!(
-                "- Cash now: {}, {} below reserve + float: keep building cash first.",
+                "- Cash now: {}{read}, {} below reserve + float: keep building cash first.",
                 money(cash),
                 money(-extra)
             ));

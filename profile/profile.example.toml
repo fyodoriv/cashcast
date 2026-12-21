@@ -90,7 +90,7 @@ simplicity_threshold = 50      # ignore changes worth less than this per year
 # "Food & Dining > Groceries" = "groceries"
 
 [budget]                       # monthly budget per category path
-# "Food & Dining" = 800
+# "Leisure" = 200
 
 [employer_stock]
 # symbol = "ACME"              # flags concentration above 10% of investments

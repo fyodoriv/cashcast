@@ -9,6 +9,7 @@
 
 pub mod api;
 pub mod bills;
+pub mod budget_rules;
 pub mod cards;
 pub mod charges;
 pub mod config;

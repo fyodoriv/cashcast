@@ -383,7 +383,7 @@ fn recurring_payments_none_found_and_older_summaries() {
 fn budget_vs_actual_and_proposals() {
     let env = Env::new();
     let t = md(&run(&person(&env), today()), "budget");
-    assert!(t.contains("| Food |") && t.contains("Budget proposals"));
+    assert!(t.contains("| Leisure |") && t.contains("Budget proposals"));
 }
 
 #[test]
@@ -1029,8 +1029,8 @@ fn add_account(u: &UserHome, name: &str, class: &str, cents: i64, currency: &str
 
 /// Accounts classed `other` (hand-held cash, a savings account kept out of
 /// the forecast, foreign wallets) were in no part of the net total, so Cash
-/// was low (2026-12-06). They count in Cash once, and stay out of the
-/// forecast's cash (the reserve's figure).
+/// was low (2026-12-06). They count in Cash once, and since decision 0020
+/// the reserve's and the forecast's cash use the same definition.
 #[test]
 fn net_total_counts_other_accounts_in_cash_once() {
     let env = Env::new();
@@ -1049,7 +1049,10 @@ fn net_total_counts_other_accounts_in_cash_once() {
         "{by:?}"
     );
     assert!(md(&ctx, "net_total").contains("Wallets and other accounts"));
-    assert!(approx(cash(&u, today()), reserve_cash), "not forecast cash");
+    assert!(
+        approx(cash(&u, today()), reserve_cash + 500.0),
+        "the reserve's cash counts the same wallets"
+    );
     let input = read(&u.data().join("net-total-input.json"));
     assert!(!input.contains("CANARY"));
 }
@@ -2316,4 +2319,66 @@ fn spending_counts_salary_as_earned() {
         "{t}"
     );
     assert!(task(&ctx, "spending", "spending-over-income").is_none());
+}
+
+#[test]
+fn budget_proposals_never_include_a_food_group() {
+    let env = Env::new();
+    // The fixture has no owner budget for Food: the old code proposed one.
+    let t = md(&run(&person(&env), today()), "budget");
+    assert!(t.contains("Budget proposals"), "{t}");
+    assert!(!t.contains("\"Food\" ="), "a food budget was proposed:\n{t}");
+    assert!(t.contains("never proposes a budget for food"), "{t}");
+}
+
+/// One definition of cash (decision 0020): the reserve check, the investing
+/// gate, the Net total, the forecast's opening cash and the web headline all
+/// show the same number for one fixture, with the day the oldest balance was
+/// read. A wallet and a foreign wallet count; a not-tracked account and a
+/// card do not.
+#[test]
+fn every_view_shows_the_same_cash_with_its_date() {
+    let env = Env::new();
+    let u = worth(&env);
+    add_account(&u, "Pocket money CANARYCASH1", "other", 50_000, "CAD");
+    add_account(&u, "Held for another CANARYCASH2", "cash", 700_000, "CAD");
+    append(
+        &u.config(),
+        "\n[moneywiz.not_tracked]\n\"Held for another CANARYCASH2\" = \"someone else's\"\n",
+    );
+    let ctx = run(&u, today());
+    let position = cashcast_engine::strategy::cash::position(&sit(&u, today()))
+        .map_err(|e| e.0)
+        .unwrap()
+        .expect("a cash position");
+    let want = position.total;
+    assert!(want > 20_000.0, "the wallet is counted: {want}");
+    // 1. Situation.cash_balance (the reserve check and the investing gate).
+    assert!(approx(cash(&u, today()), want));
+    // 2. The Net total's Cash.
+    let by = net(&ctx).get("by_kind").unwrap();
+    assert!(approx(num(by.get("cash")), want), "net total {by:?} vs {want}");
+    // 3. The reserve section prints it, with its date.
+    let reserve = md(&ctx, "reserve");
+    assert!(
+        reserve.contains(&format!("Cash now: ${}", money(want))),
+        "{reserve}"
+    );
+    let as_of = position.as_of.clone().expect("an as-of date");
+    assert!(reserve.contains(&as_of), "{reserve}");
+    // 4. The forecast starts from it.
+    match &ctx.result("forecast").unwrap().data {
+        Data::Forecast(f) => {
+            let opening = cashcast_engine::strategy::forecast::f(f.rows[0].month_start);
+            assert!(approx(opening, want), "forecast opening {opening} vs {want}");
+        }
+        _ => panic!("no forecast: {}", md(&ctx, "forecast")),
+    }
+    // 5. The web headline.
+    let plan = cashcast_engine::web::plan_payload(&u, today())
+        .map_err(|e| e.0)
+        .unwrap();
+    let headline = plan.get("headline").unwrap().get("cash").unwrap();
+    assert!(approx(num(headline.get("total")), want), "{headline:?}");
+    assert_eq!(py::gets(headline, "asOf", ""), as_of);
 }

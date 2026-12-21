@@ -95,6 +95,7 @@ pub fn render(store: &Store, tops: &[String], today: NaiveDate, cut: u32) -> Str
         .map_or(String::new(), |(c, _)| c.clone());
     let mut by: BTreeMap<String, Spend> = BTreeMap::new();
     let mut other: BTreeMap<(String, String), i64> = BTreeMap::new();
+    let mut left_food = false;
     for t in &store.txns {
         let Some(top) = t.category.first() else {
             continue;
@@ -104,6 +105,10 @@ pub fn render(store: &Store, tops: &[String], today: NaiveDate, cut: u32) -> Str
         }
         // Only expense categories: income rows are not spending.
         if t.category_kind == Some(2) {
+            continue;
+        }
+        if crate::budget_rules::is_food_group(top) {
+            left_food = true;
             continue;
         }
         let name = match tops.iter().find(|w| w.eq_ignore_ascii_case(top)) {
@@ -140,8 +145,11 @@ pub fn render(store: &Store, tops: &[String], today: NaiveDate, cut: u32) -> Str
          so the monthly amount also pays for rare big costs.\n\n",
         year[0].0, year[0].1, year[11].0, year[11].1
     );
+    if left_food {
+        out.push_str(&format!("- {}\n", crate::budget_rules::FOOD_BUDGET_NOTE));
+    }
     for w in tops {
-        if !by.contains_key(w) {
+        if !by.contains_key(w) && !crate::budget_rules::is_food_group(w) {
             out.push_str(&format!(
                 "- No spending under \"{w}\" in these months. `moneywiz categories list` lists the names.\n"
             ));

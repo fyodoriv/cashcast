@@ -297,7 +297,13 @@ fn load_inputs(
     };
     let cfg = read_toml(&home.join("cashcast.toml"))?;
     match model::inputs_from(&cfg, &summary, today)? {
-        Ok(inputs) => Ok(Some((inputs, model::load_history(&summary)?))),
+        Ok(mut inputs) => {
+            // One definition of cash: the same opening as the strategy and the web app.
+            let sit = crate::strategy::situation::Situation::load_for_cash(home, today)
+                .map_err(|e| Failure(e.0))?;
+            crate::strategy::cash::apply_opening(&mut inputs, &sit).map_err(|e| Failure(e.0))?;
+            Ok(Some((inputs, model::load_history(&summary)?)))
+        }
         Err(MissingInputs(problems)) => {
             say!(
                 o,

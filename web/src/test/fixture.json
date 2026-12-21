@@ -1891,7 +1891,7 @@
   "applied": 0,
   "categories": [
    {
-    "cashcast": "Food",
+    "cashcast": null,
     "incomeRows": 0,
     "kind": "expense",
     "path": "Food",
@@ -3356,6 +3356,10 @@
   "forecastAccuracy": null,
   "headline": {
    "canInvest": 5362.5,
+   "cash": {
+    "asOf": null,
+    "total": 40000.0
+   },
    "emergencyFund": 5767.5,
    "forecastFloor": 5800.0,
    "investAbove": 7690.0,
@@ -3611,7 +3615,7 @@
    },
    {
     "id": "budget",
-    "markdown": "## Budget vs actual\n\nMonth Sep 2026 and the year so far (9 months).\n\n| Category | Budget/month | Actual | Over/under | Year so far | Year budget | Used |\n|---|---|---|---|---|---|---|\n| Food | $700.00 | $950.00 | +$250.00 | $7,650.00 | $8,400.00 | 91.07% |\n\n- Over budget by more than 10% last month: Food.\n\n**Budget proposals** (12-month average, rounded up; copy into `[budget]` to adopt):\n\n- \"Travel\" = 600\n- \"Income tax\" = 400\n- \"Bills\" = 80\n- \"Fees\" = 10\n",
+    "markdown": "## Budget vs actual\n\n\n**Budget proposals** (12-month average, rounded up; copy into `[budget]` to adopt):\n\n- \"Travel\" = 600\n- \"Income tax\" = 400\n- \"Bills\" = 80\n- \"Fees\" = 10\n\n- Cashcast never proposes a budget for food, dining, groceries or eating out.\n",
     "title": "Budget vs actual"
    },
    {

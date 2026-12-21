@@ -44,7 +44,10 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     let fail = |e: model::Failure| Unported(format!("forecast: {}", e.0));
     let cfg = crate::forecast::read_toml(&sit.home.join("cashcast.toml")).map_err(fail)?;
     let inputs = match model::inputs_from(&cfg, summary, sit.today).map_err(fail)? {
-        Ok(i) => i,
+        Ok(mut i) => {
+            super::cash::apply_opening(&mut i, sit)?;
+            i
+        }
         Err(MissingInputs(problems)) => {
             sec.line(format!(
                 "- The forecast needs answers first: {}. Run `bin/cashcast status`.",

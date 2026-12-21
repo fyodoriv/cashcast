@@ -67,7 +67,7 @@ task tax-filing-2026 | File your 2026 tax return | 2027-04-30 | Self-employed: f
 - Emergency fund: **$7,350.00** (3 months). Keep it in cash or a high-interest account.
 - Monthly float: $2,450.00 so card payments never bounce.
 - Invest anything above **$9,800.00** of total cash.
-- Cash now: $73,447.28 → **$63,647.28 can be invested**.
+- Cash now: $73,447.28 (oldest balance read 2026-10-02) → **$63,647.28 can be invested**.
   - Includes Wise CAD: $75.25.
   - Includes Wise USD: 1,234.50 USD = $1,760.03 CAD (Bank of Canada 1.4257, 2026-11-13).
   - Includes Kraken CAD: $12.00.
@@ -249,7 +249,7 @@ task invest-cash-drag | Move $63,647 above your reserve to a higher-rate safe ac
 ## Balance forecast
 
 - 15 months from Oct 2026: income $99,000.00, expenses $36,750.00.
-- **Can invest $126,450.00** while keeping the $7,400.00 floor.
+- **Can invest $128,297.28** while keeping the $7,400.00 floor.
 - Lowest month-end cash: $7,400.00 in Oct 2026.
 - Full table and editable workbook: `bin/cashcast forecast`.
 

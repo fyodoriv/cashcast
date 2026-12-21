@@ -124,9 +124,12 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
             None => tops.push((top, v)),
         }
     }
+    let left_food = tops
+        .iter()
+        .any(|(k, v)| !keys.contains(k) && *v > 0.0 && crate::budget_rules::is_food_group(k));
     let mut proposals: Vec<(String, i64)> = tops
         .iter()
-        .filter(|(k, v)| !keys.contains(k) && *v > 0.0)
+        .filter(|(k, v)| !keys.contains(k) && *v > 0.0 && !crate::budget_rules::is_food_group(k))
         .map(|(k, v)| (k.clone(), (v / 10.0).ceil() as i64 * 10))
         .collect();
     if !proposals.is_empty() {
@@ -139,6 +142,10 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         for (k, v) in &proposals {
             sec.line(format!("- \"{k}\" = {v}"));
         }
+    }
+    if left_food {
+        sec.line("");
+        sec.line(format!("- {}", crate::budget_rules::FOOD_BUDGET_NOTE));
     }
     sec.data = Data::Budget;
     Ok(sec)

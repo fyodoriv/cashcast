@@ -240,6 +240,23 @@ impl Situation {
         })
     }
 
+    /// A situation for the cash position alone: the profile is optional, so the
+    /// forecast, which never needs one, can read the same cash as the strategy.
+    pub fn load_for_cash(home: &Path, today: NaiveDate) -> Result<Self, Unported> {
+        let profile = read_toml(&home.join("profile.toml"))?.unwrap_or(Json::Obj(Vec::new()));
+        Ok(Situation {
+            home: home.to_path_buf(),
+            name: String::new(),
+            config: read_toml(&home.join("cashcast.toml"))?.unwrap_or(Json::Obj(Vec::new())),
+            summary: read_json(&home.join("data").join("summary.json"))?,
+            holdings: read_json(&home.join("data").join("holdings.json"))?,
+            api_balances: read_json(&home.join("data").join("api-balances.json"))?,
+            profile,
+            today,
+            notes: RefCell::new(Vec::new()),
+        })
+    }
+
     pub fn knowledge(&self, name: &str) -> Result<Json, Unported> {
         knowledge(name, Some(&self.home))
     }
@@ -677,55 +694,8 @@ impl Situation {
         self.not_tracked_words().iter().any(|u| *u == words)
     }
 
-    /// Cash in CAD: the summary's cash accounts plus API cash not already in them.
+    /// Cash in CAD by the one definition in `strategy/cash.rs`.
     pub fn cash_balance(&self) -> Result<Option<f64>, Unported> {
-        let given = obj(&self.config, "balances");
-        let (mut total, mut known) = (0.0f64, false);
-        let accounts: Vec<Json> = self
-            .summary
-            .as_ref()
-            .map(|s| list(s, "accounts").to_vec())
-            .unwrap_or_default();
-        for a in &accounts {
-            if gets(a, "class", "") != "cash" {
-                continue;
-            }
-            let name = gets(a, "name", "");
-            if self.is_not_tracked(&name) {
-                continue;
-            }
-            if let Some(v) = given.get(&name) {
-                total += py::num(Some(v)).unwrap_or(0.0);
-                known = true;
-            } else if let Some(c) = a.get("balance_cents").filter(|v| !matches!(v, Json::Null)) {
-                let cur = a
-                    .get("currency")
-                    .filter(|v| v.truthy())
-                    .map_or("CAD".to_string(), Json::py_str);
-                match self.to_cad(py::num(Some(c)).unwrap_or(0.0) / 100.0, &cur)? {
-                    Some(cad) => {
-                        total += cad;
-                        known = true;
-                    }
-                    None => {
-                        let shown = a.get("currency").map_or("None".into(), Json::py_str);
-                        self.note(format!(
-                            "No CAD rate for {shown}: add it to knowledge/foreign_cash.toml."
-                        ));
-                    }
-                }
-            }
-        }
-        for row in self.rows_of("cash")? {
-            if row.counted {
-                total += row.cad.unwrap_or(0.0);
-                known = true;
-            }
-        }
-        Ok(if known {
-            Some(py::round(total, 2))
-        } else {
-            None
-        })
+        Ok(super::cash::position(self)?.map(|p| p.total))
     }
 }

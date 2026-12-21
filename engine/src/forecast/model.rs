@@ -290,6 +290,40 @@ fn date_of(v: &toml::Value) -> Option<NaiveDate> {
     }
 }
 
+/// The cash floor the owner set, as named parts: the `[floor]` tables, else
+/// `[forecast] floor`. None when none is set. The forecast, the reserve line
+/// and the investing gate all read this one value (decision 0020).
+pub fn configured_floor(cfg: &toml::Table) -> Result<Option<Vec<(String, Decimal)>>, Failure> {
+    let bad = |what: &str| Failure(format!("cashcast.toml: {what} has the wrong type"));
+    let fc = table(cfg, "forecast");
+    match cfg.get("floor") {
+        Some(toml::Value::Table(floor)) => {
+            let mut parts: Vec<(String, Decimal)> = Vec::new();
+            let mut put = |k: String, v: Decimal| match parts.iter_mut().find(|(n, _)| *n == k) {
+                Some(slot) => slot.1 = v,
+                None => parts.push((k, v)),
+            };
+            for (group, items) in floor {
+                if let toml::Value::Table(items) = items {
+                    for (k, v) in items {
+                        put(format!("{group}: {k}"), dec(v).ok_or_else(|| bad("floor"))?);
+                    }
+                } else {
+                    put(group.clone(), dec(items).ok_or_else(|| bad("floor"))?);
+                }
+            }
+            Ok(Some(parts))
+        }
+        _ => match fc.and_then(|f| f.get("floor")) {
+            Some(v) => Ok(Some(vec![(
+                "Cash floor".to_string(),
+                dec(v).ok_or_else(|| bad("forecast.floor"))?,
+            )])),
+            None => Ok(None),
+        },
+    }
+}
+
 /// Merges the owner's answers with what the engine detected.
 pub fn inputs_from(
     cfg: &toml::Table,
@@ -489,29 +523,9 @@ pub fn inputs_from(
         None
     };
 
-    let parts = match cfg.get("floor") {
-        Some(toml::Value::Table(floor)) => {
-            let mut parts = Vec::new();
-            for (group, items) in floor {
-                if let toml::Value::Table(items) = items {
-                    for (k, v) in items {
-                        put(
-                            &mut parts,
-                            &format!("{group}: {k}"),
-                            dec(v).ok_or_else(|| bad("floor"))?,
-                        );
-                    }
-                } else {
-                    put(&mut parts, group, dec(items).ok_or_else(|| bad("floor"))?);
-                }
-            }
-            parts
-        }
-        _ if fc.contains_key("floor") => vec![(
-            "Cash floor".to_string(),
-            dec(&fc["floor"]).ok_or_else(|| bad("forecast.floor"))?,
-        )],
-        _ => {
+    let parts = match configured_floor(cfg)? {
+        Some(parts) => parts,
+        None => {
             let spend = hist.monthly_spending(start) * Decimal::from(3) / Decimal::from(100);
             let default = spend.round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero)
                 * Decimal::from(100);

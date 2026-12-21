@@ -80,8 +80,24 @@ fn recorded_cards(sit: &Situation) -> Vec<(String, Recorded)> {
     out
 }
 
+/// The net total's kind for an account class: "cash" for bank accounts and wallets.
+fn kind_of(class: &str) -> &'static str {
+    match class {
+        "cash" | "other" => "cash",
+        _ => "debt",
+    }
+}
+
 /// (items, missing): every source of the net total as one signed CAD value, and what is not counted yet.
 fn items(sit: &Situation) -> Result<(Vec<Json>, Vec<String>), Unported> {
+    items_and_cash(sit, &mut Vec::new())
+}
+
+/// `items`, and every line that counts as cash (see `strategy/cash.rs`) pushed to `cash`.
+pub(super) fn items_and_cash(
+    sit: &Situation,
+    cash: &mut Vec<super::cash::CashLine>,
+) -> Result<(Vec<Json>, Vec<String>), Unported> {
     let mut out = Vec::new();
     let mut missing = Vec::new();
     let given = obj(&sit.config, "balances");
@@ -156,6 +172,13 @@ fn items(sit: &Situation) -> Result<(Vec<Json>, Vec<String>), Unported> {
             }
             continue;
         };
+        if kind_of(&cls) == "cash" {
+            cash.push(super::cash::CashLine {
+                name: name.clone(),
+                cad: py::round(cad, 2),
+                as_of: a.get("last_date").map(Json::py_str),
+            });
+        }
         let (label, kind) = match cls.as_str() {
             "cash" => ("Bank accounts", "cash"),
             "other" => ("Wallets and other accounts", "cash"),
@@ -207,6 +230,13 @@ fn items(sit: &Situation) -> Result<(Vec<Json>, Vec<String>), Unported> {
             missing.push(format!("{label}: no CAD price"));
             continue;
         };
+        if r.kind == "cash" {
+            cash.push(super::cash::CashLine {
+                name: label.clone(),
+                cad,
+                as_of: Some(r.fetched_on.py_str()),
+            });
+        }
         out.push(Json::Obj(vec![
             ("label".into(), Json::Str(label)),
             ("kind".into(), Json::Str(r.kind.clone())),

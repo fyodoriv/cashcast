@@ -1,6 +1,6 @@
 import { ForecastFan } from "../ForecastFan";
 import { TableWrap } from "../TableWrap";
-import { money, monthLabel, pct, sign } from "../format";
+import { friendlyDates, money, monthLabel, pct, sign } from "../format";
 import type { Plan } from "../types";
 import { SectionText } from "./SectionView";
 
@@ -27,6 +27,13 @@ export function Forecast({ plan }: { plan: Plan }) {
             ? "The shaded band is the 80 % range: in past months, the real month-end cash landed inside a band this wide 8 times out of 10."
             : "A likely range shows here once there are a few months of history to check the forecast against."}
         </p>
+        {plan.headline.cash && (
+          <p className="lead">
+            Opening cash: <b>{money(plan.headline.cash.total)}</b>
+            {plan.headline.cash.asOf ? ` (oldest balance read ${friendlyDates(plan.headline.cash.asOf)})` : ""}. The
+            same figure as Home, Net total and Cash &amp; investing.
+          </p>
+        )}
         {plan.headline.lowestMonthEnd != null && plan.headline.lowestMonth && (
           <p className="lead">
             Lowest month end: <b>{money(plan.headline.lowestMonthEnd)}</b> in {monthLabel(plan.headline.lowestMonth)}.{" "}

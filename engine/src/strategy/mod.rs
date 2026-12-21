@@ -4,6 +4,7 @@
 pub mod alternatives;
 pub mod banking;
 pub mod budget;
+pub mod cash;
 pub mod cashback;
 pub mod credit;
 pub mod crypto;
