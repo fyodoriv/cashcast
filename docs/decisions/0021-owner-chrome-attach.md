@@ -47,6 +47,10 @@ live proof settles both.
    attached to its own tab, never to the context (`runContext`, scope `tab`).
 4. It never types a password or code and never solves a CAPTCHA; the owner
    signs in (or 1Password fills) in the tab. Passwords stay `op://` references.
+   The run detects a finished sign-in itself: attached to its own tab, it
+   waits (`--wait-seconds`) until the bank's signed-in page shows, then goes
+   on. No step needs a chat message such as "signed in". Test:
+   `owner mode notices a finished sign-in on its own tab...`.
 5. It prints no endpoint, no tab title, no URL. Only the fixed status line.
 6. Chrome's own consent stays the gate: the owner switches remote debugging on
    and allows each session. cashcast cannot switch it on.

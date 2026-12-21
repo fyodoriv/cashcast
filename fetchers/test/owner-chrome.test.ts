@@ -21,12 +21,14 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { chromium } from "playwright-core";
 import { CANARIES, TODAY, serve } from "./helpers.ts";
 import { td } from "./site-fixtures.ts";
 import { ownerEndpoint } from "../src/owner-chrome.ts";
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-const CHROME = process.env.CASHCAST_FETCH_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+// Same browser the other fetcher tests use: the Playwright one on CI, a named Chrome when set.
+const CHROME = process.env.CASHCAST_FETCH_CHROME || chromium.executablePath();
 const FOREIGN = ["CANARY-FOREIGN-ONE", "CANARY-FOREIGN-TWO"];
 
 async function until<T>(fn: () => Promise<T | undefined>, ms = 120_000): Promise<T> {
@@ -65,7 +67,8 @@ test("owner mode with no remote debugging blocks every bank and prints no path",
   assert.ok(!stderr.includes(dir));
 });
 
-test("attached to a running Chrome, a bank downloads in its own tab and foreign tabs stay untouched", async t => {
+/** One stand-in Chrome with two foreign tabs; `delayed` shows the bank's signed-in page only after 4 s. */
+async function attachedRun(t: import("node:test").TestContext, delayed: boolean) {
   const hits: Record<string, number> = {};
   const server: Server = createServer((req, res) => {
     hits[req.url ?? ""] = (hits[req.url ?? ""] ?? 0) + 1;
@@ -76,12 +79,23 @@ test("attached to a running Chrome, a bank downloads in its own tab and foreign 
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const profile = await mkdtemp(join(tmpdir(), "cashcast-owner-chrome-"));
   const work = await mkdtemp(join(tmpdir(), "cashcast-owner-run-"));
-  const fixtures = await serve(td(true));
+  const bank = td(true);
+  if (delayed) {
+    // Signed out at first: the page the bank shows after sign-in appears by itself later.
+    for (const k of Object.keys(bank)) {
+      bank[k] = (bank[k] as string).replace("<h1>My Accounts</h1>", "<h1 id=\"late\" hidden>My Accounts</h1><script>setTimeout(() => late.hidden = false, 4000)</script>");
+    }
+  }
+  const fixtures = await serve(bank);
   let chrome: ChildProcess | undefined;
   t.after(async () => {
-    chrome?.kill();
+    if (chrome && chrome.exitCode === null) {
+      const gone = new Promise(r => chrome!.once("exit", r));
+      chrome.kill();
+      await gone; // Chrome writes to its profile until it exits
+    }
     server.close();
-    for (const p of [profile, work, fixtures]) await rm(p, { recursive: true, force: true });
+    for (const p of [profile, work, fixtures]) await rm(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
   // The stand-in for the owner's Chrome: it listens like the chrome://inspect switch does.
   chrome = spawn(CHROME, [
@@ -103,14 +117,17 @@ test("attached to a running Chrome, a bank downloads in its own tab and foreign 
 
   const inbox = join(work, "inbox");
   const balances = join(work, "balances");
+  const started = Date.now();
   const { stdout, stderr } = await promisify(execFile)(process.execPath, [
     cli, "batch", "td", "--headed", "--owner-chrome", "--fixtures", fixtures, "--today", TODAY,
-    "--inbox", inbox, "--balances", balances, "--shape-dir", join(work, "shapes"), "--wait-seconds", "5",
+    "--inbox", inbox, "--balances", balances, "--shape-dir", join(work, "shapes"), "--wait-seconds", delayed ? "60" : "5",
   ], { timeout: 180_000, env: { ...process.env, CASHCAST_OWNER_CHROME_DIR: profile } });
 
   const results = stdout.trim().split("\n").map(l => JSON.parse(l));
   assert.deepEqual(results.map(r => [r.service, r.status]), [["td", "ok"]], stdout + stderr);
-  assert.equal((await readdir(inbox)).length, 1);
+  // td now saves the all-accounts file and one file per account (main, #114): count what the run reports.
+  assert.ok(results[0].files.length >= 1);
+  assert.equal((await readdir(inbox)).length, results[0].files.length);
   // The foreign canaries and the endpoint reach no output and no saved file. The
   // inbox export holds its own synthetic rows by design, so only the bank-page
   // canaries are checked on output and balances.
@@ -123,5 +140,16 @@ test("attached to a running Chrome, a bank downloads in its own tab and foreign 
   for (const text of [stdout, stderr]) for (const c of CANARIES) assert.ok(!text.includes(c));
   // Chrome still runs; the foreign tabs are the only tabs left, each loaded once.
   assert.deepEqual(await list(), before);
-  for (const c of FOREIGN) assert.equal(hits[`/${c}`], 1);
+  for (const c of FOREIGN) assert.equal(hits[`/${c}`], 1, JSON.stringify(hits));
+  return { results, ms: Date.now() - started };
+}
+
+test("attached to a running Chrome, a bank downloads in its own tab and foreign tabs stay untouched", async t => {
+  await attachedRun(t, false);
+});
+
+test("owner mode notices a finished sign-in on its own tab and goes on with no message from the person", async t => {
+  const { results, ms } = await attachedRun(t, true);
+  assert.equal(results[0].status, "ok");
+  assert.ok(ms >= 3500, "the run waited for the page that shows a finished sign-in");
 });
