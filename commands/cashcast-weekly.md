@@ -126,8 +126,7 @@ Owner rules of 2026-12-20 for the weekly:
 - Reuse tabs that are already open and signed in. Never make the owner sign in again.
   Keep all cashcast tabs in one Chrome tab group named "Cashcast". Every tab group an agent
   makes has a clear name.
-- When scripted sign-in loops on a CAPTCHA, do not retry. Use the plain-Chrome batch path (the
-  script stays disconnected during sign-in). As the fallback, use a Claude in Chrome worker on the
+- When scripted sign-in loops on a CAPTCHA, do not retry. As the fallback, use a Claude in Chrome worker on the
   owner's personal Chrome. In the report, count each page a cloud model reads, per service.
 - Check Wise every week through its API (`bin/cashcast api balances wise`). The owner is
   sometimes paid there.
