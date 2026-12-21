@@ -97,10 +97,12 @@ export const td: Site = {
     for (let i = 0; i < accountCount; i++) {
       await s.step(`download activity ${i + 1}`, async () => {
         await s.click(p.locator(`${summary} ${accountRow} a`).nth(i));
-        const none = p.getByText(/no transactions found/i);
+        const none = p.getByText(/no transactions found/i).locator("visible=true").first();
         // A bank account shows a date-range filter; a card shows its statement period.
         const download = p.getByRole("button", { name: /^download$/i }).first();
         await s.see(download.or(none));
+        // The Download button shows before the rows load: give an empty account time to say so.
+        await none.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
         if (await none.isVisible()) {
           // An account with no activity has no Download button: nothing to save.
           await s.click(p.getByRole("link", { name: /^my accounts$/i }).first());
