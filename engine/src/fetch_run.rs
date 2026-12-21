@@ -478,6 +478,15 @@ fn op_token(user: &UserHome) -> Option<String> {
     crate::core::http::secret(user, OP_TOKEN).ok()
 }
 
+/// `fetch.browser`: `own` (default) or `owner` (the person's running Chrome).
+pub fn owner_browser() -> Result<bool, AppError> {
+    match settings::get("fetch.browser")?.py_str().as_str() {
+        "own" => Ok(false),
+        "owner" => Ok(true),
+        _ => Err(err("fetch.browser must be own or owner".to_string())),
+    }
+}
+
 /// Runs one service's script and returns its checked status line.
 fn launch(
     user: &UserHome,
@@ -486,7 +495,9 @@ fn launch(
     day: NaiveDate,
     cfg: &ServiceConfig,
 ) -> Result<Vec<Line>, AppError> {
-    let batch = services.len() > 1;
+    // Owner's Chrome always runs as a batch: one new tab per bank, no profile.
+    let owner = owner_browser()?;
+    let batch = services.len() > 1 || owner;
     let service = services.join(",");
     let (program, mut args) = fetcher()?;
     let fetch_dir = user.data().join("fetch");
@@ -533,8 +544,11 @@ fn launch(
             .join(if opts.headed { "shared" } else { service.as_str() });
         args.extend(["--profile".into(), profile.to_string_lossy().to_string()]);
     }
-    if opts.headed {
+    if opts.headed || owner {
         args.push("--headed".into());
+    }
+    if owner {
+        args.push("--owner-chrome".into());
     }
     if opts.monthly {
         args.push("--monthly".into());

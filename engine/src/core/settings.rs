@@ -54,7 +54,7 @@ pub struct Setting {
     pub help: &'static str,
 }
 
-pub const SETTINGS: [Setting; 13] = [
+pub const SETTINGS: [Setting; 14] = [
     Setting {
         key: "web.autostart",
         kind: Kind::Bool,
@@ -108,6 +108,12 @@ pub const SETTINGS: [Setting; 13] = [
         kind: Kind::Str,
         default: || Value::Str("none".into()),
         help: "banks whose exports `fetch run` downloads with a script, no AI on the page: none, all, or a list such as cibc,td",
+    },
+    Setting {
+        key: "fetch.browser",
+        kind: Kind::Str,
+        default: || Value::Str("own".into()),
+        help: "which Chrome `fetch run` drives: own (a window cashcast starts) or owner (your running Chrome; each bank opens in a new tab, no other tab is touched; needs remote debugging switched on at chrome://inspect/#remote-debugging; decision 0021)",
     },
     Setting {
         key: "telemetry.enabled",

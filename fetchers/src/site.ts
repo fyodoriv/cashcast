@@ -238,7 +238,7 @@ async function fixture(dir: string, href: string, method: string) {
 /** Serve every request from the fixtures folder and refuse any other: a test
  * run never reaches the internet. A file named `*.qfx|csv|pdf|xlsx|zip` is
  * sent as an attachment (a download); `?inline=1` sends a PDF to show in a tab. */
-async function routeFixtures(ctx: BrowserContext, dir: string) {
+async function routeFixtures(ctx: BrowserContext | Page, dir: string) {
   await ctx.route("**/*", async (route) => {
     const req = route.request();
     if (/^(data|blob):/.test(req.url())) return route.continue();
@@ -327,8 +327,7 @@ export class Session {
       this.page.waitForEvent("download", { timeout: this.opts.stepMs }),
       trigger(),
     ]);
-    const path = await dl.path();
-    await this.save(name, kind, await readFile(path));
+    await this.save(name, kind, await downloadBytes(dl, this.stage));
   }
 
   /** Collects every download `trigger` starts until `names.length` arrived.
@@ -340,8 +339,7 @@ export class Session {
     const done = new Promise<void>((resolve, reject) => {
       timer = setTimeout(() => reject(Object.assign(new Error("downloads"), { name: "TimeoutError" })), this.opts.stepMs);
       listener = (dl) => {
-        dl.path()
-          .then((path) => readFile(path))
+        downloadBytes(dl, this.stage)
           .then((bytes) => {
             got.push(bytes);
             if (got.length === names.length) resolve();
@@ -550,6 +548,19 @@ async function signIn(s: Session) {
   }
 }
 
+/** The bytes of a download. A browser that Playwright only attached to (the
+ * owner's own Chrome) keeps the file on its side: `path()` fails there, so the
+ * file is streamed into this run's staging folder instead. */
+async function downloadBytes(dl: import("playwright-core").Download, stage: string): Promise<Buffer> {
+  try {
+    return await readFile(await dl.path());
+  } catch {
+    const copy = join(stage, `dl-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    await dl.saveAs(copy);
+    return readFile(copy);
+  }
+}
+
 /** Lets sites in this profile start several downloads at once (an export
  * dialog that saves one CSV per account). Chrome asks the person otherwise,
  * and a script cannot answer. Only this cashcast profile changes. */
@@ -600,15 +611,24 @@ export async function runContext(
   open: () => Promise<BrowserContext>,
   /** Real Chrome path: the tab the person signed in on. Use it, open none, and leave the window open. */
   existing?: Page,
+  /** "tab": the context is the owner's own browser. Fixtures, the blob hook and
+   * the close apply to the one new tab this run opens, never to the context,
+   * so no other tab of that browser is touched (decision 0021). */
+  scope: "context" | "tab" = "context",
 ): Promise<Result> {
   const result: Result = { service: site.id, status: "ok", step: "start", files: [], balances: 0 };
   let ctx: BrowserContext | undefined;
+  let tab: Page | undefined;
   let stage: string | undefined;
   try {
     stage = await mkdtemp(join(tmpdir(), "cashcast-fetch-"));
     ctx = await open();
-    if (!existing) await prepareContext(ctx, opts.fixtures);
-    const page = existing ?? ctx.pages()[0] ?? (await ctx.newPage());
+    const page = existing ?? (scope === "tab" ? (tab = await ctx.newPage()) : (ctx.pages()[0] ?? (await ctx.newPage())));
+    const own = scope === "tab" ? page : ctx;
+    if (!existing) {
+      if (opts.fixtures) await routeFixtures(own, opts.fixtures);
+      await own.addInitScript(BLOB_HOOK);
+    }
     page.setDefaultTimeout(opts.stepMs);
     const s = new Session(site, opts, ctx, page, stage);
     s.reuse = !!existing;
@@ -653,7 +673,10 @@ export async function runContext(
     result.reason = "blocked";
     return result;
   } finally {
-    if (!existing) await ctx?.close().catch(() => {});
+    if (existing) {
+      // The window stays open; only this run's own tab is closed in owner mode.
+    } else if (scope === "tab") await tab?.close().catch(() => {});
+    else await ctx?.close().catch(() => {});
     if (stage) await rm(stage, { recursive: true, force: true });
   }
 }

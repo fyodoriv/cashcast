@@ -706,3 +706,32 @@ fn history_without_balances_is_not_a_live_check() {
     assert!(report.contains("No live balance"), "{report}");
     assert!(!report.contains("then `bin/cashcast transfers`"));
 }
+
+#[test]
+fn owner_browser_runs_one_bank_as_a_batch_in_the_owners_chrome() {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "td");
+    std::fs::write(
+        dir.join("fetcher.sh"),
+        "#!/bin/sh\necho \"$*\" >> \"$FAKE_DIR/calls\"\n",
+    )
+    .unwrap();
+    // The default keeps the cashcast window: one service, its own profile.
+    let _ = run(&["td"]);
+    let own = read(&dir.join("calls"));
+    assert!(own.starts_with("run td") && own.contains("--profile"), "{own}");
+    assert!(!own.contains("--owner-chrome"), "{own}");
+    std::fs::remove_file(dir.join("calls")).unwrap();
+    let (code, _, err) = cli(&["config", "set", "fetch.browser", "owner"]);
+    assert_eq!(code, 0, "{err}");
+    let _ = run(&["td"]);
+    let owner = read(&dir.join("calls"));
+    assert!(owner.starts_with("batch td"), "{owner}");
+    assert!(owner.contains("--owner-chrome") && owner.contains("--headed"), "{owner}");
+    assert!(!owner.contains("--profile"), "{owner}");
+    cli(&["config", "set", "fetch.browser", "sideways"]);
+    let (code, out, err) = run(&["td"]);
+    assert_ne!(code, 0);
+    assert!(format!("{out}{err}").contains("fetch.browser must be own or owner"));
+    unset("CASHCAST_FETCHER");
+}
