@@ -72,13 +72,19 @@ test("cibc: an error page that stays stops with its own step, not as a missed si
   assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "error", "bank error page"], JSON.stringify(r.result));
 });
 
-test("cibc: the last account (the card) is taken first, from the fresh form", async () => {
+test("cibc: the card form that replaces the account form is waited for", async () => {
   const files = fx.cibc();
   const dl = "www.cibconline.cibc.com/download.html";
-  // Seen 2026-12-21: after other downloads the card form starts no download; asked first, it does.
+  // Picking the card swaps the form a moment later. Until then the old one is
+  // still on screen and starts nothing.
   files[dl] = String(files[dl]).replace(
-    `location.href = "/export-"`,
-    `if (document.getElementById("acct").value === "a2" && sessionStorage.did) return; sessionStorage.did = "1"; location.href = "/export-"`,
+    "</body>",
+    `<script>document.getElementById("acct").addEventListener("change", (e) => {
+      if (e.target.value !== "a2") return;
+      const real = document.getElementById("dl");
+      const act = real.onclick; real.onclick = null;
+      setTimeout(() => { for (const id of ["from", "to"]) document.getElementById(id).value = ""; real.onclick = act; }, 900);
+    });</script></body>`,
   );
   const r = await run(cibc, files, { stepMs: 2500 });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));

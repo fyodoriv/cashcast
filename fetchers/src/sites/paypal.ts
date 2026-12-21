@@ -5,6 +5,19 @@
 
 import { promo, Stop, type Site } from "../site.ts";
 
+/** The dates in a text such as "Dec 21, 2026", as YYYY-MM-DD, in order. */
+function dates(text: string): string[] {
+  return (text.match(/[A-Z][a-z]{2,8} \d{1,2}, \d{4}/g) ?? []).map((d) => {
+    const t = new Date(d);
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+  });
+}
+const days = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
+const spanDays = (text: string) => {
+  const [from, to] = dates(text);
+  return from && to ? days(from, to) : 0;
+};
+
 export const paypal: Site = {
   id: "paypal",
   start: "https://www.paypal.com/signin",
@@ -31,6 +44,15 @@ export const paypal: Site = {
       await top().waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 10_000) }).catch(() => {});
       return { top: (await top().isVisible()) ? await top().innerText() : "", count: await download.count() };
     });
+    // The page's default is "Since last download": a short report that would look
+    // complete. Ask for six months and read the box back (seen 2026-12-21).
+    await s.step("set date range", async () => {
+      const box = p.getByLabel(/^date range$/i).first();
+      await s.click(box);
+      await s.click(p.getByRole("listitem").filter({ hasText: /^\s*past 6 months\s*$/i }));
+      const chosen = await box.inputValue();
+      if (!/past 6 months/i.test(chosen) && spanDays(chosen) < 90) throw new Stop("drift", s.current);
+    });
     await s.step("request report", async () => {
       // The page already offers CSV; set it in case it was changed.
       const format = p.locator("select").filter({ has: p.locator("option", { hasText: /^CSV$/ }) });
@@ -46,7 +68,10 @@ export const paypal: Site = {
       for (;;) {
         await p.waitForTimeout(Math.min(2000, poll));
         const now = (await top().isVisible()) ? await top().innerText() : "";
-        if (now && (now !== before.top || (await download.count()) > before.count)) break;
+        // Ours only: a row added or changed, asked for today, covering 90 days or more.
+        const [asked, from, to] = dates(now);
+        const fresh = now !== before.top || (await download.count()) > before.count;
+        if (fresh && asked === s.opts.today && from && to && days(from, to) >= 90) break;
         if (Date.now() >= end) throw new Stop("drift", "download report");
         if (await refresh().isVisible()) {
           await s.click(refresh());

@@ -43,10 +43,13 @@ export const cibc: Site = {
       if (values.length === 0) throw Object.assign(new Error("no accounts"), { name: "TimeoutError" });
       return values;
     });
-    // Last first (the card): after other downloads the card form started none (seen 2026-12-21).
-    for (const [i, value] of [...accounts.entries()].reverse()) {
+    for (const [i, value] of accounts.entries()) {
       await s.soft(`download account ${i + 1}`, async () => {
         await account.selectOption(value);
+        // The card has its own form, swapped in a moment later: the old one is
+        // still on screen and starts no download (seen 2026-12-21).
+        await p.waitForTimeout(1500);
+        await p.waitForLoadState("networkidle", { timeout: s.opts.stepMs }).catch(() => {});
         const software = p.getByRole("combobox", { name: /^financial management software:?$/i });
         const from = p.getByLabel(/^from$/i).filter({ visible: true });
         // Selecting an account can replace the form after selectOption resolves.

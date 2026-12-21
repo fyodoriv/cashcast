@@ -6,10 +6,16 @@ import { join } from "node:path";
 import { CSV, ls, run, TODAY as D } from "../../helpers.ts";
 import { paypal } from "./fixture.ts";
 
-test("paypal: creates a report, waits for it and downloads the new one", async () => {
+test("paypal: asks for six months and downloads the report it made", async () => {
   const r = await run(SITES.paypal, paypal(), { stepMs: 4000, waitMs: 20_000 });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), [`paypal-activity-${D}.csv`]);
   assert.equal(await readFile(join(r.inbox, `paypal-activity-${D}.csv`), "utf8"), String(CSV), "the new report, not an old one");
 });
 
+
+test("paypal: a date range that cannot be set stops at a named step and saves nothing", async () => {
+  const r = await run(SITES.paypal, paypal(["Since last download"]), { stepMs: 2500, waitMs: 8000 });
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "set date range"], JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), []);
+});
