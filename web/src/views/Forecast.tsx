@@ -8,7 +8,7 @@ export function Forecast({ plan }: { plan: Plan }) {
   const thisMonth = plan.today.slice(0, 7);
   const rows = plan.forecast.filter((r) => r.month >= thisMonth);
   const acc = plan.forecastAccuracy;
-  const floor = plan.headline.investAbove;
+  const floor = plan.headline.forecastFloor;
   // The 80 % range comes from past forecast misses; with too little history there is none to show.
   const hasRange = rows.some((r) => r.low != null && r.high != null);
   return (

@@ -46,6 +46,58 @@ fn cents_of(text: &str) -> Option<i64> {
 
 /// The rows of the transfer plan text (`bin/cashcast transfers`): each move
 /// (from, to, amount, by when, why) and each card payment. Day 1 is today.
+/// Why the transfer plan is empty when no live balance was read today.
+pub const TRANSFERS_NEED_BALANCES: &str = "Not read this week: the transfer plan needs live balances. Read each balance on its site (weekly step 2c), then refresh.";
+
+/// The coverage the status check uses (`moneywiz coverage`, since the
+/// `[moneywiz] since` day), as one number and its start day. One measure
+/// for the whole weekly view.
+pub fn coverage_value(totals: Result<(NaiveDate, usize, usize, usize), String>) -> Value {
+    match totals {
+        Ok((since, covered, rows, _)) if rows > 0 => json!({
+            "percent": (covered as f64 * 1000.0 / rows as f64).round() / 10.0,
+            "since": since.to_string(),
+        }),
+        _ => Value::Null,
+    }
+}
+
+/// `moneywiz budgets --check` text as data: the table headers and rows, the
+/// "N of M" line and the notes, so the view needs no markdown.
+pub fn budgets_view(text: &str) -> Value {
+    let cells = |l: &str| -> Vec<String> {
+        l.trim()
+            .trim_matches('|')
+            .split('|')
+            .map(|c| c.trim().replace("**", ""))
+            .collect()
+    };
+    let table: Vec<&str> = text.lines().filter(|l| l.starts_with('|')).collect();
+    let headers = table.first().map(|l| cells(l)).unwrap_or_default();
+    let rows: Vec<Vec<String>> = table
+        .iter()
+        .skip(1)
+        .filter(|l| !l.starts_with("|---"))
+        .map(|l| cells(l))
+        .collect();
+    let summary = text
+        .lines()
+        .find(|l| l.contains("budgets count every row"))
+        .unwrap_or("")
+        .to_string();
+    let notes: Vec<String> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("- "))
+        .map(|l| l.replace("**", ""))
+        .collect();
+    let empty = if rows.is_empty() {
+        text.lines().find(|l| l.contains("holds no budget")).map(str::to_string)
+    } else {
+        None
+    };
+    json!({"headers": headers, "rows": rows, "summary": summary, "notes": notes, "empty": empty})
+}
+
 pub fn transfer_rows(text: &str, today: NaiveDate) -> Vec<Value> {
     let mut rows = Vec::new();
     let mut day = 1_i64;
@@ -357,14 +409,10 @@ pub fn weekly(
         Ok(v) => json!({
             "accounts": v["accounts"].as_array().map_or(0, Vec::len),
             "toAdd": v["accounts"].as_array().map_or(0, |a| a.iter().map(|x| x["add"].as_array().map_or(0, Vec::len)).sum::<usize>()),
-            "coverage": v["coverage"]["percent"],
+            "coverage": coverage_value(status::coverage_totals(user, today)),
             "links": v["links"],
             "rows": account_rows(v),
         }),
-        Err(e) => json!({"error": e}),
-    };
-    let text = |r: Result<String, String>| match r {
-        Ok(t) => json!({"text": t}),
         Err(e) => json!({"error": e}),
     };
     let balances = crate::fetch_run::verified_for(user, today);
@@ -372,11 +420,18 @@ pub fn weekly(
     for b in &balances {
         args.extend(["--balance", b.as_str()]);
     }
-    let transfers = match status::run_engine(user, &args, token) {
-        Ok(t) => json!({"rows": transfer_rows(&t, today), "text": t}),
-        Err(e) => json!({"rows": [], "error": e}),
+    let transfers = if balances.is_empty() {
+        json!({"rows": [], "notRead": TRANSFERS_NEED_BALANCES})
+    } else {
+        match status::run_engine(user, &args, token) {
+            Ok(t) => json!({"rows": transfer_rows(&t, today), "text": t}),
+            Err(e) => json!({"rows": [], "error": e}),
+        }
     };
-    let budgets = text(status::budgets_text(user, today, token));
+    let budgets = match status::budgets_text(user, today, token) {
+        Ok(t) => budgets_view(&t),
+        Err(e) => json!({"error": e}),
+    };
     let st = status::build_with(user, today, token, Some(&view));
     Ok(json!({
         "user": plan["user"],
@@ -394,7 +449,7 @@ pub fn weekly(
         "forecast": {
             "rows": rows,
             "low": low,
-            "floor": plan["headline"]["investAbove"],
+            "floor": plan["headline"]["forecastFloor"],
             "accuracy": plan["forecastAccuracy"],
         },
         "netTotal": plan["netTotal"],

@@ -172,7 +172,7 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
           <Chart
             months={rows.map((r) => r.month)}
             line={rows.map((r) => r.end)}
-            floor={h.investAbove}
+            floor={h.forecastFloor}
             label="Month-end cash for the months ahead"
             height={200}
             tooltip={(i) => (

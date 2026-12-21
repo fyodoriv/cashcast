@@ -183,6 +183,13 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
         Some(Data::Reserve(r)) => (num(Some(r.emergency)), num(Some(r.threshold))),
         _ => (Json::Null, Json::Null),
     };
+    let forecast_floor = match ctx.result("forecast").map(|x| &x.data) {
+        Some(Data::Forecast(fc)) => fc
+            .rows
+            .first()
+            .map_or(Json::Null, |r| num(Some(strategy::forecast::f(r.floor)))),
+        _ => Json::Null,
+    };
     let marginal = match ctx.result("tax").map(|x| &x.data) {
         Some(Data::Tax(t)) => Json::Float(t.marginal),
         _ => Json::Null,
@@ -221,6 +228,7 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
         ("pivot", pivot),
         ("emergencyFund", emergency),
         ("investAbove", above),
+        ("forecastFloor", forecast_floor),
         ("marginalRate", marginal),
     ]);
     let sections = ctx

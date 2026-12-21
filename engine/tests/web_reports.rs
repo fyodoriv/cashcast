@@ -825,7 +825,7 @@ fn a_service_with_a_balance_but_no_export_is_open_and_the_label_names_the_real_t
         "{c}"
     );
     assert!(
-        c["label"].as_str().unwrap().contains("newest row within"),
+        c["label"].as_str().unwrap().contains("newest row or saved file within"),
         "{c}"
     );
     for c in s["checks"].as_array().unwrap() {
@@ -1048,4 +1048,91 @@ fn the_statistics_check_names_each_item_with_a_next_step() {
         assert!(who == "agent" || who == "you", "{i}");
     }
     assert_eq!(items[0]["count"], 6000);
+}
+
+#[test]
+fn information_lines_are_not_statistics_decisions() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("summary.json"),
+        r#"{"checks":[
+        {"name":"rows converted to CAD","count":40},
+        {"name":"accounts with a guessed class","count":3},
+        {"name":"split-transaction candidates","count":2},
+        {"name":"rows passed through an other account (income and the same amount out within days; counted as neither)","count":5},
+        {"name":"files that could not be read","count":1}]}"#,
+    )
+    .unwrap();
+    let s = status::build(&u, today());
+    let c = find(&s, "data-check-items");
+    let items = c["items"].as_array().expect("an items list");
+    assert_eq!(items.len(), 1, "{c}");
+    assert_eq!(items[0]["name"], "files that could not be read");
+    assert_eq!(c["value"], "1");
+}
+
+#[test]
+fn a_download_pass_never_shows_a_value_outside_its_target() {
+    use cashcast_engine::tasks::fetch::Need;
+    let need = Need {
+        service: "svc".into(),
+        name: "CANARY Bank".into(),
+        newest: Some("2026-10-04".into()),
+        days_old: Some(14),
+        downloaded: Some("2026-10-16".into()),
+        stale: false,
+        limit: 6,
+        route: "manual",
+        login_url: String::new(),
+        action: String::new(),
+    };
+    let (label, value, target) = status::download_text(&need, today());
+    assert!(value.contains("newest row 14 days ago"), "{value}");
+    assert!(value.contains("file saved 2 days ago"), "{value}");
+    assert!(target.contains("saved file within 6 days"), "{target}");
+    assert!(label.contains("saved file"), "{label}");
+    let none = Need {
+        newest: None,
+        days_old: None,
+        downloaded: None,
+        stale: true,
+        ..need
+    };
+    assert_eq!(status::download_text(&none, today()).1, "no export in the inbox");
+}
+
+#[test]
+fn transfers_without_live_balances_say_so_instead_of_printing_a_cli_error() {
+    let env = Env::new();
+    weekly_person(&env);
+    let w = json(&call("/api/weekly?user=alex"));
+    let t = &w["transfers"];
+    assert!(t["error"].is_null(), "{t}");
+    assert!(
+        t["notRead"].as_str().unwrap().contains("needs live balances"),
+        "{t}"
+    );
+}
+
+#[test]
+fn the_weekly_coverage_is_the_status_checks_measure() {
+    let since = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+    let c = cashcast_engine::web_reports::coverage_value(Ok((since, 999, 1000, 0)));
+    assert_eq!(c["percent"], 99.9);
+    assert_eq!(c["since"], "2026-01-01");
+    assert!(cashcast_engine::web_reports::coverage_value(Err("x".into())).is_null());
+    assert!(cashcast_engine::web_reports::coverage_value(Ok((since, 0, 0, 0))).is_null());
+}
+
+#[test]
+fn the_budgets_check_becomes_a_table_with_notes() {
+    let text = "# MoneyWiz budgets check\n\n| Budget | Per period | Check |\n|---|---:|---|\n| CANARY A | $10 | counts every row |\n| CANARY B | $20 | no category ticked |\n\n1 of 2 budgets count every row of their categories.\n\n## To fix in MoneyWiz\n\n- **CANARY B**: no category is ticked.\n";
+    let v = cashcast_engine::web_reports::budgets_view(text);
+    assert_eq!(v["headers"][0], "Budget");
+    assert_eq!(v["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(v["rows"][1][2], "no category ticked");
+    assert!(v["summary"].as_str().unwrap().starts_with("1 of 2"));
+    assert_eq!(v["notes"][0], "CANARY B: no category is ticked.");
 }
