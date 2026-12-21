@@ -54,7 +54,7 @@ pub struct Setting {
     pub help: &'static str,
 }
 
-pub const SETTINGS: [Setting; 12] = [
+pub const SETTINGS: [Setting; 13] = [
     Setting {
         key: "web.autostart",
         kind: Kind::Bool,
@@ -126,6 +126,12 @@ pub const SETTINGS: [Setting; 12] = [
         kind: Kind::Str,
         default: || Value::Str("sunday".into()),
         help: "weekday of the one weekly session reminder that holds every weekly and monthly task (`off`: each task syncs on its own)",
+    },
+    Setting {
+        key: "weekly.standalone_file",
+        kind: Kind::Bool,
+        default: || Value::Bool(false),
+        help: "also write the old standalone Sunday HTML file (off: the Weekly view of the web app replaces it; files already written stay on disk)",
     },
 ];
 

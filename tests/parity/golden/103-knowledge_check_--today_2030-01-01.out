@@ -30,6 +30,8 @@ MoneyWiz (record cash by hand; one command adds and fixes the rest):
   moneywiz edit [--dry-run] [--fixes] [--account NAME --archived yes|no --net-worth yes|no] [--accounts-file FILE] | moneywiz probe [--ui]
   moneywiz income [--category NAME]          money in per month under one category (default Employer)
   moneywiz budgets [--category A,B] [--cut N]  spend per category, monthly rollover budgets N% lower
+  moneywiz budgets --fix [--dry-run]  tick the categories a budget misses, delete the budgets named in [moneywiz.budgets] delete
+  moneywiz history [--since DAY] [--by year|month] [--large N] [--check]  earned and spent per period in one currency (--large lists rows, owner-only; --check lists anomalies, counts only)
 Documents (private notes, for example moved from Notion):
   notion import EXPORT.zip [--delete-source]   read a Notion "Markdown & CSV" export, offline
 Paperwork (private, sealed on this Mac, Terminal only):
@@ -41,7 +43,7 @@ Reminders, services, knowledge:
   changes [list | show ID | done ID | undo ID]   bank and card settings to change (browser, with your yes)
   optimize [--input FILE]                     where new money goes to reach your target weights
   connectors list | connectors show SERVICE | action SERVICE ACTION
-  api balances SERVICE | api download SERVICE | api etrade-auth | api record SERVICE --set NAME=AMOUNT
+  api balances SERVICE | api download SERVICE | api etrade-auth | api record SERVICE --set NAME=AMOUNT | api record SERVICE --unset NAME
   fetch plan [--all] | fetch collect [--minutes N]
   sync all | sync status | sync install | sync uninstall   Reminders, Calendar and Notion tasks in step (hourly once installed)
   sync sheets SHEET_ID [RANGE]

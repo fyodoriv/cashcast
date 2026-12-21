@@ -1,9 +1,20 @@
 ---
 name: money-strategy
-description: Builds and explains the person's full money strategy - card routing, credit targets, reserve and investing order, tax moves, payments, budget, alternatives and a dated checklist. Use when the user asks "how should I use my cards", "what should I do with my money", "make me a plan", or after their profile changes. Don't use for a month-by-month list of which card to use (use card-calendar) or to execute any transaction.
+description: Builds and revises personal investment plans, portfolio reshuffles and dated savings decisions. Also explains the full money strategy - card routing, credit targets, reserve and investing order, tax moves, payments, budget, alternatives and a dated checklist. Use when the user asks "how should I use my cards", "what should I do with my money", "make me a plan", or after their profile changes. Don't use for a month-by-month list of which card to use (use card-calendar) or to execute any transaction.
 ---
 
 # Money strategy
+
+## Investment decisions and plan revisions
+
+For a portfolio, account switch, disputed reserve forecast or an unclear
+investment report, follow [the investment plan guide](references/investment-plan.md).
+Start with the decision the owner needs. Skip unrelated card setup. Use
+`invest-challenge` for a disagreement with a ranked move and
+`optimize-stocks` for arithmetic on confirmed targets. Keep the same
+private report for follow-up questions and weekly reviews.
+
+## Full money review
 
 1. Check the profile has the basics: province, income, room, wallet cards
    (with limits and statement close days), bank packages, rent. Ask only for

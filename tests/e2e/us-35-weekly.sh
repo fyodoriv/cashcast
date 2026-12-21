@@ -41,6 +41,7 @@ person() {
 
 us35_happy_one_run_checks_overlaps_and_moves() {
   person agent:aggregates agent:strategy
+  ok config set weekly.standalone_file true  # the old standalone file is off by default
   ok weekly --dry-run --today 2026-11-17
   # Every step ran, each under its own heading, in order.
   has "# Weekly cashcast session, Tue Nov 17, 2026"
@@ -125,3 +126,91 @@ run_test us35_after_fetch_skips_only_the_scripted_downloads
 run_test us35_happy_one_run_checks_overlaps_and_moves
 run_test us35_error_moves_withheld_without_consent
 run_test us35_owner_terminal_sees_every_step
+
+publish_sunday() {
+  local day="$1"
+  CASHCAST_PUBLISH_SUNDAY=1 "$CLI" invest-plan --today "$day" <<HTML
+<!doctype html><html lang="en"><meta name="viewport" content="width=device-width">
+<!--cashcast-review $day--><h1>This week</h1><!--cashcast-actions-->
+<section id="invest"><h2>Investments</h2><!--cashcast-strategy--></section></html>
+HTML
+}
+us35_investment_review_refreshes_without_a_clear_forecast() {
+  person agent:aggregates agent:strategy
+  ok config set weekly.standalone_file true  # the old standalone file is off by default
+  export HOME="$T"
+  local h
+  h="$(home alex)"
+  mkdir -p "$h/inbox"
+  cp "$FIXTURES/ledger-wealthsimple-activity.csv" "$h/inbox/activity.csv"
+  cat >> "$h/profile.toml" <<'PROFILE'
+[investment_strategy]
+enabled = true
+year = 2026
+rrsp_target = 750
+providers = ["wealthsimple"]
+goals = "Protect near-term savings"
+roadmap_start = "2026-11-17"
+actions_as_of = "2026-11-17"
+weekly_actions = [
+  { when = "Today", action = "Protect the first payment", why = "Income arrives later.", plan_b = "If it clears, keep the balance available." },
+  { when = "After payday", action = "Restore the reserve", why = "The next bill could use it.", plan_b = "If pay is late, defer the deposit." },
+  { when = "Next week", action = "Keep investments on hold", why = "Costs are missing.", plan_b = "If resolved, recalculate." }
+]
+PROFILE
+  ok weekly --after-fetch --today 2026-11-17
+  has "investment-strategy.html" "Hold the extra" "Why I would wait"
+  local sunday="$HOME/.local/state/cashcast/reports/alex/sunday.html"
+  publish_sunday 2026-11-17 > "$T/first"
+  for file in "$sunday" "$h/out/weekly.html" "$h/out/investment-strategy.html"; do
+    grep -q 'class="priorities"' "$file" || fail "missing proposed actions"
+    grep -q 'Protect the first payment' "$file" || fail "missing first action"
+    grep -q "Refresh before investing" "$file" || fail "missing five-day hold"
+  done
+  if publish_sunday 2026-11-24 > "$T/rejected" 2>&1; then fail "accepted stale priorities"; fi
+  grep -q 'Protect the first payment' "$sunday" || fail "lost the previous Sunday page"
+  has "1. Liquidity" "2. Portfolio risk" "3. Tax and timing"
+  grep -q 'href="investment-strategy.html"' "$h/out/weekly.html" || fail "weekly report link"
+  grep -q 'href="investment-strategy.md"' "$h/out/weekly.html" || fail "weekly Markdown link"
+  grep -q 'Hold the extra' "$h/out/investment-strategy.md" || fail "blocked review"
+  grep -q 'Protect near-term savings' "$h/out/investment-strategy.html" || fail "missing policy"
+  test -s "$h/data/investment-history/2026-11-17.json" || fail "missing baseline"
+  ok weekly --dry-run --today 2026-11-18
+  has 'investment-strategy-preview.html'
+  grep -q 'href="investment-strategy-preview.md"' "$h/out/weekly.html" || fail "preview Markdown link"
+  test ! -e "$h/data/investment-history/2026-11-18.json" || fail "dry run changed history"
+  grep -q '2026-11-17 · All amounts' "$h/out/investment-strategy.html" || fail "preview replaced plan"
+  sed 's/actions_as_of = "2026-11-17"/actions_as_of = "2026-11-24"/;s/Protect the first payment/Keep the cleared funds available/' "$h/profile.toml" > "$T/updated"
+  mv "$T/updated" "$h/profile.toml"
+  ok weekly --after-fetch --today 2026-11-24
+  publish_sunday 2026-11-24 > "$T/second"
+  for file in "$sunday" "$h/out/weekly.html" "$h/out/investment-strategy.html" "$h/out/investment-strategy.md"; do
+    grep -q 'Keep the cleared funds available' "$file" || fail "missing second action"
+    if grep -q 'Protect the first payment' "$file"; then fail "stale action"; fi
+    grep -q "Refresh before investing" "$file" || fail "missing five-day hold"
+  done
+  grep -q 'investment-strategy.html' "$sunday" || fail "Sunday link missing"
+  grep -q 'investment-strategy.md' "$sunday" || fail "Sunday Markdown missing"
+  grep -q 'href="investment-strategy.html"' "$h/out/weekly.html" || fail "weekly link changed"
+  for format in md html; do
+    local plan="$h/out/investment-strategy.$format"
+    grep -q '2026-11-24 · All amounts' "$plan" || fail "stale $format"
+    grep -q 'November 2031' "$plan" || fail "lost long-term milestone"
+  done
+  grep -q 'Compared with 2026-11-17' "$h/out/investment-strategy.md" || fail "missing changes"
+  ok invest-plan --today 2026-11-24
+  has "Investment strategy" "Realized results" "investment-strategy.html"
+  test ! -e "$h/out/investment-history" || fail "dated report copies"
+  grep -q 'Compared with 2026-11-17' "$h/out/investment-strategy.html" || fail "retry lost baseline"
+  no_canary_on_disk alex
+}
+us35_investment_requires_both_scopes() {
+  person agent:strategy
+  export HOME="$T"
+  printf '\n[investment_strategy]\nenabled = true\ngoals = "Private investment policy"\n' >> "$(home alex)/profile.toml"
+  ok weekly --after-fetch --today 2026-11-17
+  has "investment-strategy.html"
+  lacks "Private investment policy" "Hold the extra"
+}
+run_test us35_investment_review_refreshes_without_a_clear_forecast
+run_test us35_investment_requires_both_scopes

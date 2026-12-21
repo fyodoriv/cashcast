@@ -41,3 +41,7 @@ compare the month's forecast with what happened (income, spending, month-end cas
 
 Results first, improvements second (owner rule, 2026-11-22). Put nothing into Reminders or
 Calendar until the owner confirms the direction; then run `bin/cashcast sync all`.
+
+After the last correction, repeat the paired publication in
+skills/money-strategy/references/weekly-reports.md for enabled reviews.
+Include the close results and keep the same two links.

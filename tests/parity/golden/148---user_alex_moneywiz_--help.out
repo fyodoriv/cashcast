@@ -3,14 +3,15 @@ usage: bin/cashcast moneywiz [-h] [--dry-run] [--name NAME] [--ops OPS]
                              [--account ACCOUNT] [--archived {yes,no}]
                              [--net-worth {yes,no}]
                              [--accounts-file ACCOUNTS_FILE] [--from FROM]
-                             [--to TO] [--check] [--list] [--resend]
-                             [--record-since RECORD_SINCE]
-                             [--category CATEGORY] [--cut CUT]
-                             {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income,budgets}
+                             [--to TO] [--check] [--payroll] [--fix] [--list]
+                             [--resend] [--record-since RECORD_SINCE]
+                             [--category CATEGORY] [--cut CUT] [--since SINCE]
+                             [--by {year,month}] [--large LARGE]
+                             {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income,budgets,history}
                              [{list,suggest,new,migrate,rollback}]
 
 positional arguments:
-  {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income,budgets}
+  {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income,budgets,history}
   {list,suggest,new,migrate,rollback}
                         categories: what to do
 
@@ -37,7 +38,17 @@ options:
   --from FROM           resync: first day to check again, YYYY-MM-DD
   --to TO               resync: last day to check again, YYYY-MM-DD
   --check               categorize: hide every 5th row you categorized and
-                        report how often learning agrees
+                        report how often learning agrees; budgets: check each
+                        MoneyWiz budget against the rows; history: list the
+                        anomalies in the report (counts only)
+  --payroll             edit: turn the "(member)" payroll rows of the accounts
+                        in [moneywiz.payroll_clearing] into transfers from
+                        their clearing account (--fixes does this too; --dry-
+                        run previews)
+  --fix                 budgets: tick the parent and subcategories a budget
+                        misses and delete the budgets named in
+                        [moneywiz.budgets] delete (a backup first; --dry-run
+                        previews)
   --list                categorize: also list the rows with no category found
                         (private: day, account, amount, payee)
   --resend              sync: send again the rows MoneyWiz held once and lacks
@@ -50,6 +61,12 @@ options:
                         budget, comma separated (default all)
   --cut CUT             budgets: how much less to spend than the last 12
                         months, in percent (default 15)
+  --since SINCE         history: first day, YYYY-MM-DD (default: [moneywiz]
+                        since, else the earliest MoneyWiz row)
+  --by {year,month}     history: group earned and spent by year (default) or
+                        month
+  --large LARGE         history: also list the single rows of this amount or
+                        more that count, for example 5000 (owner-only)
 exit 0
 == users/alex/data/api-balances.json
 {

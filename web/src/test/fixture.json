@@ -39,6 +39,24 @@
     {
      "choices": null,
      "default": null,
+     "flag": "--status",
+     "help": "print the status of the latest weekly sync (one line, then one row per check) and run nothing else",
+     "kind": "flag",
+     "name": "status",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--json",
+     "help": "with --status: the same status as JSON",
+     "kind": "flag",
+     "name": "json",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
      "flag": "--dry-run",
      "help": "show what MoneyWiz and the task list would change; change neither",
      "kind": "flag",
@@ -1151,6 +1169,15 @@
     },
     {
      "choices": null,
+     "default": null,
+     "flag": "--unset",
+     "help": "record: remove these recorded names for the service (NAME,NAME); prints only removed or not found, never a value",
+     "kind": "text",
+     "name": "unset",
+     "required": false
+    },
+    {
+     "choices": null,
      "default": "CAD",
      "flag": "--currency",
      "help": "record: the currency of the amounts",
@@ -1318,7 +1345,8 @@
       "probe",
       "categories",
       "income",
-      "budgets"
+      "budgets",
+      "history"
      ],
      "default": null,
      "flag": null,
@@ -1469,9 +1497,27 @@
      "choices": null,
      "default": null,
      "flag": "--check",
-     "help": "categorize: hide every 5th row you categorized and report how often learning agrees",
+     "help": "categorize: hide every 5th row you categorized and report how often learning agrees; budgets: check each MoneyWiz budget against the rows; history: list the anomalies in the report (counts only)",
      "kind": "flag",
      "name": "check",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--payroll",
+     "help": "edit: turn the \"(member)\" payroll rows of the accounts in [moneywiz.payroll_clearing] into transfers from their clearing account (--fixes does this too; --dry-run previews)",
+     "kind": "flag",
+     "name": "payroll",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--fix",
+     "help": "budgets: tick the parent and subcategories a budget misses and delete the budgets named in [moneywiz.budgets] delete (a backup first; --dry-run previews)",
+     "kind": "flag",
+     "name": "fix",
      "required": false
     },
     {
@@ -1518,6 +1564,36 @@
      "kind": "text",
      "name": "cut",
      "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--since",
+     "help": "history: first day, YYYY-MM-DD (default: [moneywiz] since, else the earliest MoneyWiz row)",
+     "kind": "text",
+     "name": "since",
+     "required": false
+    },
+    {
+     "choices": [
+      "year",
+      "month"
+     ],
+     "default": null,
+     "flag": "--by",
+     "help": "history: group earned and spent by year (default) or month",
+     "kind": "choice",
+     "name": "by",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--large",
+     "help": "history: also list the single rows of this amount or more that count, for example 5000 (owner-only)",
+     "kind": "text",
+     "name": "large",
+     "required": false
     }
    ],
    "command": "bin/cashcast moneywiz",
@@ -1526,7 +1602,7 @@
     "edit": "changes rows in MoneyWiz",
     "sync": "adds rows to MoneyWiz"
    },
-   "help": "compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category; budgets proposes monthly rollover budgets below the last 12 months",
+   "help": "compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category; budgets proposes monthly rollover budgets below the last 12 months; history totals earned and spent per year or month since a start day, in one currency",
    "name": "moneywiz",
    "terminal_only": null,
    "terminal_only_choices": {},
@@ -3334,9 +3410,9 @@
    "superficial_loss_flags": []
   },
   "knowledge": {
-   "estimates": 19,
-   "facts": 231,
-   "files": 13,
+   "estimates": 24,
+   "facts": 237,
+   "files": 14,
    "heuristics": 24,
    "problems": [],
    "stale": [],
@@ -3376,6 +3452,12 @@
      "name": "foreign_cash",
      "reviewBy": "2026-12-31",
      "title": "Foreign cash: exchange rates, conversion, T1135 and interest"
+    },
+    {
+     "asOf": "2026-12-20",
+     "name": "fx_monthly",
+     "reviewBy": "2027-03-20",
+     "title": "Monthly exchange rates for currencies without a Bank of Canada series"
     },
     {
      "asOf": "2026-10-19",

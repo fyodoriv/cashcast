@@ -128,3 +128,73 @@ symbols = []                   # tickers you want screened, e.g. ["XEQT.TO", "VF
 # kind = "settings"            # read | settings | money
 # every = "month"              # optional: week | 2 weeks | month | year; each date is its own task
 # notes = "your checklist"     # goes to Reminders and Calendar, never to Notion
+
+# Optional notes for the Weekly view of the web app: one table per Sunday, written by the agent.
+# Numbers are never written here; the view reads them from the engine.
+# [[weekly_notes]]
+# week = "2026-11-15"            # the Sunday this review belongs to
+# today = ["Pay the card in full."]
+# rest_of_week = ["Wed: check the rent card."]
+# changed = ["The forecast low moved to January."]
+# improvements = ["The weekly page now shows the five-day check."]
+# checked = ["Three judge rounds on the proposed actions."]
+# asks = [{ title = "Sign in to the broker", steps = ["Open the site.", "Read the balance."] }]
+
+# Optional private weekly investment strategy. See README for account mapping.
+# [investment_strategy]
+# Optional guided weekly fields. Keep the original filename for an existing default report.
+# Set only after checking the broker. Dates are local and expire after five days.
+# account_checks = [{account="Example", holdings_as_of="2026-11-12", balance_as_of="2026-11-12", orders_as_of="2026-11-12"}]
+# An account with no pending orders (a group pension) may say so: orders = "not-applicable"
+# (only that exact value; holdings and balance dates stay required).
+# account_checks = [{account="Pension", holdings_as_of="2026-11-12", balance_as_of="2026-11-12", orders="not-applicable"}]
+
+# sunday_file = "sunday.html"
+# actions_as_of = "2026-11-17"
+# weekly_actions = [
+#   { when = "Today", action = "Keep the reserve", why = "Rent is due.", plan_b = "If pay is late, defer purchases." },
+#   { when = "Payday", action = "Cover bills", why = "Avoid fees.", plan_b = "If bills change, update the forecast." },
+#   { when = "Sunday", action = "Pause new buys", why = "Orders are pending.", plan_b = "If settled, review surplus." }
+# ]
+# calendar_rule = "Protect bills and emergency savings first."
+# calendar = [
+#   { by = "2027-01-15", title = "Protect bill money", action = "Keep the next payment in cash.", why = "It falls due before payday.", plan_b = "If it already cleared, keep only the remaining bills covered.", done = false },
+# ]
+# enabled = true
+# providers = ["sunlife", "wealthsimple"]
+# exclude_accounts = ["Outside portfolio"]
+# goals = "Keep savings accessible for near-term expenses."
+# year = 2026
+# rrsp_target = 0              # total additional Wealthsimple deposits planned for this year
+# other_deductions = 0         # expected deductions apart from posted RRSP contributions
+# roadmap_start = "2026-01-01" # keep this fixed across weekly reviews
+# year_one = "Protect essential expenses."
+# year_three = "Prepare for known spending."
+# year_five = "Review the housing budget."
+# decision = "Use only confirmed long-term savings."
+# sale_reason = "Compare the proposed holdings with your allocation."
+# core_reason = "Preserve diversification."
+# uncertain_income = ["Example bonus"]  # match the extra_income entry in cashcast.toml
+# restructure = [{ account = "Example", symbols = ["AA","BB"], label = "Review overlap", why = "Check both funds.", targets = [{symbol = "BB", weight = 1.0}] }]
+# tfsa_calendar = "Check the year of any withdrawal before putting money back."
+# risk_plan = "Check the largest exposures."
+# repeat_workplace = false     # true projects the same workplace deposits next year
+# next_payroll = 0             # next year's expected workplace deposits
+# family_funded = false
+# payroll_confirmed = false    # also set payroll_reserve to remaining deposits after reconciliation
+# destination = "Check the receiving account and the time horizon."
+# sources = [{ account = "Taxable", symbol = "ABC" }]
+# exposures = [{ bucket = "TFSA", label = "Sector funds", symbols = ["ABC"], review = "Check diversification." }]
+# allocation_rule = "Review the combined allocation each quarter."
+# stress = [{ label = "Sector", symbols = ["ABC"], fall = 0.3, illustrative_share = 0.2 }]
+# sleeves = [{ label = "Long-term", accounts = ["Taxable"], action = "Check overlap." }]
+# cash_checked_on = "YYYY-MM-DD"   # expires after this date
+# protected_in_cash = 0            # additional savings within both cash figures
+# committed_in_cash = 0            # outstanding commitments still in both figures
+# free_cash = 0                    # separately verified net ceiling
+# cost_checked_on = "YYYY-MM-DD"
+# incremental_sale_cost = 0        # tax, fees and spreads for the shortfall
+# sale_advantage_verified = false   # compare pay and waiting first
+# staging_start = "YYYY-MM-DD"     # only for an already designated pool
+# staging_total = 0                # original total
+# staging_paid = 0                 # cumulative settled purchases

@@ -9,7 +9,7 @@
 //! writer checks the expected amount and date again before it changes
 //! anything. Reports hold counts and edit numbers only.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use chrono::NaiveDate;
@@ -31,6 +31,8 @@ pub struct EditsFile {
     pub category: Vec<CategorySpec>,
     #[serde(default)]
     pub recategorize: Vec<RecategorizeSpec>,
+    #[serde(default)]
+    pub refund_match: Vec<RefundMatchSpec>,
     /// MoneyWiz pk → the paired bank row's text (`bank_text`). A row the
     /// owner typed under another payee still matches by the bank's name.
     #[serde(skip)]
@@ -51,15 +53,109 @@ pub fn bank_text(bank: &[Txn], sync: &Plan) -> HashMap<i64, String> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecategorizeSpec {
-    /// Case-insensitive parts of the payee, description or memo.
+    /// Case-insensitive parts of the payee, description or memo. May be empty
+    /// when a selector below is given: every row the selectors pass then moves.
+    #[serde(default)]
     pub words: Vec<String>,
+    /// Match each word as a whole word ("vest" no longer matches "invest").
+    #[serde(default)]
+    pub whole_word: bool,
+    /// Only rows in this MoneyWiz account (its name).
+    pub account: Option<String>,
+    /// Only rows now in this category path, or "none" for rows with none.
+    pub from_category: Option<String>,
+    /// Only money in ("in") or money out ("out").
+    pub sign: Option<String>,
+    /// Last day, YYYY-MM-DD (the day itself counts).
+    pub until: Option<String>,
     /// Rows holding any of these stay as they are.
     #[serde(default)]
     pub exclude: Vec<String>,
     /// First day, YYYY-MM-DD.
     pub since: String,
-    /// A category path, such as "Work/AI".
+    /// A category path, such as "Work/AI", or "none" to clear the category.
     pub set_category: String,
+}
+
+/// Refunds filed under an income category (such as "Return") belong in the
+/// expense category of the purchase they undo. For each such row, look for
+/// the purchase: an earlier outflow within `window_days` that is as large or
+/// larger. Payee words decide first; else the same account and the exact
+/// amount. When all fitting purchases share one category, the refund moves
+/// there. Any other row stays and is counted as "needs a choice".
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RefundMatchSpec {
+    /// The category the refunds sit in now. Default "Return".
+    #[serde(default = "default_refund_from")]
+    pub from_category: String,
+    /// How many days before the refund the purchase may be. Default 120.
+    #[serde(default = "default_refund_window")]
+    pub window_days: i64,
+    /// First refund day, YYYY-MM-DD. Default: every day.
+    pub since: Option<String>,
+}
+
+fn default_refund_from() -> String {
+    "Return".into()
+}
+
+fn default_refund_window() -> i64 {
+    120
+}
+
+/// What one `[[refund_match]]` rule found. Counts and category names only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefundCount {
+    pub rule: usize,
+    pub from: String,
+    pub rows: usize,
+    pub clear: usize,
+    /// Fitting purchases sit in more than one category.
+    pub several: usize,
+    /// No fitting purchase.
+    pub none: usize,
+    /// Target category → refunds moving there.
+    pub targets: Vec<(String, usize)>,
+}
+
+/// Words too common in a bank's text to name a payee.
+const REFUND_STOP_WORDS: [&str; 19] = [
+    "refund",
+    "return",
+    "credit",
+    "debit",
+    "payment",
+    "purchase",
+    "transfer",
+    "deposit",
+    "etransfer",
+    "visa",
+    "card",
+    "interac",
+    "canada",
+    "online",
+    "point",
+    "sale",
+    "reversal",
+    "adjustment",
+    "from",
+];
+
+/// A payee word that this many purchases share is too common to match a refund.
+const COMMON_WORD_PURCHASES: usize = 4;
+
+/// The payee-like words of a row's text: 4+ characters, with a letter.
+fn payee_words(text: &str) -> BTreeSet<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| {
+            w.chars().count() >= 4
+                && w.chars().any(char::is_alphabetic)
+                && !REFUND_STOP_WORDS.contains(w)
+        })
+        .map(str::to_string)
+        .collect()
 }
 
 /// One row to change, as the owner sees it in MoneyWiz.
@@ -139,6 +235,48 @@ pub struct WriterPlan {
     /// Rows MoneyWiz shows as pending, to mark cleared (with `fixes`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clear: Vec<ClearEdit>,
+    /// Budgets to tick more categories in, or to delete (`budgets --fix`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub budgets: Vec<BudgetEdit>,
+    /// Cash accounts to create, out of net worth (`payroll_clearing`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub new_accounts: Vec<NewAccount>,
+    /// Plain deposits to turn into transfers from another account.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to_transfers: Vec<ToTransfer>,
+}
+
+/// A cash account to create, counted out of net worth. Skipped when an
+/// account of that name exists.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NewAccount {
+    pub name: String,
+    pub currency: String,
+}
+
+/// A plain deposit that becomes a transfer from the account `from_name`:
+/// the same day and amount, so its own account's balance does not change.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ToTransfer {
+    pub gid: String,
+    pub expect_amount: f64,
+    pub expect_date: String,
+    pub from_name: String,
+    /// The receiving account's name: `verify` looks for the transfer there.
+    #[serde(default)]
+    pub account_name: String,
+}
+
+/// One budget, found by name: tick these category paths, or delete it.
+/// `expect_categories` is how many it ticked when the plan was made.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct BudgetEdit {
+    pub name: String,
+    pub expect_categories: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tick: Vec<Vec<String>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delete: bool,
 }
 
 /// A pending row to mark cleared (MoneyWiz status 2).
@@ -404,6 +542,24 @@ pub struct CategoryOp {
     pub move_kind: Option<i64>,
 }
 
+/// What one `[[recategorize]]` rule matched. Counts and account names only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleCount {
+    /// 1-based rule number in the file.
+    pub rule: usize,
+    pub rows: usize,
+    pub accounts: Vec<(String, usize)>,
+}
+
+/// `text` holds `word` with no letter or digit right before or after it.
+fn has_whole_word(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(i, m)| {
+        let before = text[..i].chars().next_back();
+        let after = text[i + m.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    })
+}
+
 pub struct Resolved {
     pub plan: WriterPlan,
     /// Problems by edit number. No payees, no amounts.
@@ -417,6 +573,10 @@ pub struct Resolved {
     pub transfers: usize,
     /// Per `[[recategorize]]` word: rows it matched. Counts only.
     pub matched: Vec<(String, usize)>,
+    /// Per `[[recategorize]]` rule: rows matched and the accounts they sit in.
+    pub rules: Vec<RuleCount>,
+    /// Per `[[refund_match]]` rule: how many refunds found their purchase.
+    pub refunds: Vec<RefundCount>,
     /// Account flags (net worth, archived) already as asked.
     pub flags_already: usize,
 }
@@ -574,14 +734,30 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
         }
     }
     let mut matched = Vec::new();
+    let mut rules = Vec::new();
     for (n, spec) in file.recategorize.iter().enumerate() {
         let n = n + 1;
         let Ok(since) = NaiveDate::parse_from_str(spec.since.trim(), "%Y-%m-%d") else {
             problems.push(format!("recategorize #{n}: since must be YYYY-MM-DD"));
             continue;
         };
-        let path = split_path(&spec.set_category);
-        if !paths.contains(&path) {
+        let until = match spec.until.as_deref().map(str::trim) {
+            None => None,
+            Some(d) => match NaiveDate::parse_from_str(d, "%Y-%m-%d") {
+                Ok(d) => Some(d),
+                Err(_) => {
+                    problems.push(format!("recategorize #{n}: until must be YYYY-MM-DD"));
+                    continue;
+                }
+            },
+        };
+        let clear = spec.set_category.trim().eq_ignore_ascii_case("none");
+        let path = if clear {
+            Vec::new()
+        } else {
+            split_path(&spec.set_category)
+        };
+        if !clear && !paths.contains(&path) {
             problems.push(format!(
                 "recategorize #{n}: set_category names no category (add it in a [[category]] block)"
             ));
@@ -593,6 +769,45 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
             ));
             continue;
         }
+        let account = match spec.account.as_deref().map(str::trim) {
+            None => None,
+            Some(name) => match store.accounts.iter().find(|a| a.name == name) {
+                Some(a) => Some(a.pk),
+                None => {
+                    problems.push(format!(
+                        "recategorize #{n}: no MoneyWiz account with that name"
+                    ));
+                    continue;
+                }
+            },
+        };
+        // None: any category. Some(None): rows with no category. Some(Some(p)): that path.
+        let from: Option<Option<Vec<String>>> = match spec.from_category.as_deref().map(str::trim) {
+            None => None,
+            Some(t) if t.eq_ignore_ascii_case("none") => Some(None),
+            Some(t) => {
+                let split = split_path(t);
+                let whole = paths.iter().find(|p| p.join("/") == t).cloned();
+                match whole.or_else(|| paths.contains(&split).then_some(split)) {
+                    Some(p) => Some(Some(p)),
+                    None => {
+                        problems.push(format!(
+                            "recategorize #{n}: from_category names no category"
+                        ));
+                        continue;
+                    }
+                }
+            }
+        };
+        let sign = match spec.sign.as_deref().map(str::trim) {
+            None => None,
+            Some("in") => Some(true),
+            Some("out") => Some(false),
+            Some(_) => {
+                problems.push(format!("recategorize #{n}: sign must be \"in\" or \"out\""));
+                continue;
+            }
+        };
         let lower = |v: &[String]| -> Vec<String> {
             v.iter()
                 .map(|w| w.trim().to_lowercase())
@@ -601,20 +816,65 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
         };
         let words = lower(&spec.words);
         let exclude = lower(&spec.exclude);
+        if words.is_empty() && !spec.words.is_empty() {
+            problems.push(format!("recategorize #{n}: words holds only blank entries"));
+            continue;
+        }
+        let selected = account.is_some() || from.is_some() || sign.is_some() || until.is_some();
+        if words.is_empty() && !selected {
+            problems.push(format!(
+                "recategorize #{n}: add words, or a selector (account, from_category, sign, until)"
+            ));
+            continue;
+        }
         let mut counts = vec![0usize; words.len()];
+        let mut rule_rows = 0usize;
+        let mut by_account: BTreeMap<String, usize> = BTreeMap::new();
         for t in &store.txns {
-            if t.date < since || !is_plain(&t.entity) || t.gid.is_empty() {
+            // A row split over several categories cannot change category in place.
+            if t.date < since || !is_plain(&t.entity) || t.gid.is_empty() || t.split {
+                continue;
+            }
+            if until.is_some_and(|u| t.date > u)
+                || account.is_some_and(|a| t.account != a)
+                || sign.is_some_and(|s| (t.cents > 0) != s)
+                || from.as_ref().is_some_and(|f| match f {
+                    None => !t.category.is_empty(),
+                    Some(p) => t.category != *p,
+                })
+            {
                 continue;
             }
             let bank = file.bank_text.get(&t.pk).map_or("", String::as_str);
             let text = format!("{} {} {bank}", t.text, t.memo).to_lowercase();
-            let Some(w) = words.iter().position(|w| text.contains(w.as_str())) else {
-                continue;
+            let found = |w: &String| {
+                if spec.whole_word {
+                    has_whole_word(&text, w)
+                } else {
+                    text.contains(w.as_str())
+                }
+            };
+            let hit = if words.is_empty() {
+                None
+            } else {
+                match words.iter().position(found) {
+                    Some(w) => Some(w),
+                    None => continue,
+                }
             };
             if exclude.iter().any(|x| text.contains(x.as_str())) {
                 continue;
             }
-            counts[w] += 1;
+            if let Some(w) = hit {
+                counts[w] += 1;
+            }
+            rule_rows += 1;
+            let name = store
+                .accounts
+                .iter()
+                .find(|a| a.pk == t.account)
+                .map_or("?", |a| a.name.as_str());
+            *by_account.entry(name.to_string()).or_default() += 1;
             // An earlier edit of the row wins: a [[row]] category or an
             // earlier [[recategorize]] block. One with no category takes it.
             if let Some(&j) = by_gid.get(&t.gid) {
@@ -645,12 +905,156 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
             });
         }
         matched.extend(words.into_iter().zip(counts));
+        rules.push(RuleCount {
+            rule: n,
+            rows: rule_rows,
+            accounts: by_account.into_iter().collect(),
+        });
+    }
+
+    let mut refunds = Vec::new();
+    for (n, spec) in file.refund_match.iter().enumerate() {
+        let n = n + 1;
+        let from = spec.from_category.trim();
+        let from_path = match paths.iter().find(|p| p.join("/") == from) {
+            Some(p) => p.clone(),
+            None => {
+                problems.push(format!(
+                    "refund_match #{n}: from_category names no category"
+                ));
+                continue;
+            }
+        };
+        let since = match spec.since.as_deref().map(str::trim) {
+            None => None,
+            Some(d) => match NaiveDate::parse_from_str(d, "%Y-%m-%d") {
+                Ok(d) => Some(d),
+                Err(_) => {
+                    problems.push(format!("refund_match #{n}: since must be YYYY-MM-DD"));
+                    continue;
+                }
+            },
+        };
+        let text_of = |t: &MwTxn| {
+            let bank = file.bank_text.get(&t.pk).map_or("", String::as_str);
+            format!("{} {} {bank}", t.text, t.memo)
+        };
+        // Purchases: plain outflows in an expense category, with their words.
+        let purchases: Vec<(&MwTxn, BTreeSet<String>)> = store
+            .txns
+            .iter()
+            .filter(|t| {
+                is_plain(&t.entity)
+                    && t.cents < 0
+                    && !t.category.is_empty()
+                    && t.category != from_path
+            })
+            .map(|t| (t, payee_words(&text_of(t))))
+            .collect();
+        // A word that many purchases share (a city, a chain) says nothing
+        // about one refund: it is no evidence.
+        let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+        for (_, w) in &purchases {
+            for word in w {
+                *seen.entry(word.as_str()).or_default() += 1;
+            }
+        }
+        let common: BTreeSet<String> = seen
+            .into_iter()
+            .filter(|(_, n)| *n >= COMMON_WORD_PURCHASES)
+            .map(|(w, _)| w.to_string())
+            .collect();
+        let mut rec = RefundCount {
+            rule: n,
+            from: from.to_string(),
+            rows: 0,
+            clear: 0,
+            several: 0,
+            none: 0,
+            targets: Vec::new(),
+        };
+        let mut targets: BTreeMap<String, usize> = BTreeMap::new();
+        for t in &store.txns {
+            if !is_plain(&t.entity)
+                || t.cents <= 0
+                || t.gid.is_empty()
+                || t.category != from_path
+                || since.is_some_and(|d| t.date < d)
+            {
+                continue;
+            }
+            rec.rows += 1;
+            // A split row cannot change category in place: the owner decides.
+            if t.split {
+                rec.several += 1;
+                continue;
+            }
+            let mut words = payee_words(&text_of(t));
+            words.retain(|w| !common.contains(w));
+            let fits: Vec<&(&MwTxn, BTreeSet<String>)> = purchases
+                .iter()
+                .filter(|(p, _)| {
+                    let age = (t.date - p.date).num_days();
+                    (0..=spec.window_days).contains(&age) && -p.cents >= t.cents
+                })
+                .collect();
+            let by_words: Vec<_> = fits
+                .iter()
+                .filter(|(_, w)| !w.is_disjoint(&words))
+                .collect();
+            let cats: BTreeSet<&Vec<String>> = if by_words.is_empty() {
+                fits.iter()
+                    .filter(|(p, _)| p.account == t.account && -p.cents == t.cents)
+                    .map(|(p, _)| &p.category)
+                    .collect()
+            } else {
+                by_words.iter().map(|(p, _)| &p.category).collect()
+            };
+            let cats_len = cats.len();
+            let mut it = cats.into_iter();
+            let (Some(path), None) = (it.next(), it.next()) else {
+                if cats_len == 0 {
+                    rec.none += 1;
+                } else {
+                    rec.several += 1;
+                }
+                continue;
+            };
+            rec.clear += 1;
+            *targets.entry(path.join("/")).or_default() += 1;
+            if by_gid.contains_key(&t.gid) {
+                continue;
+            }
+            by_gid.insert(t.gid.clone(), plan.rows.len());
+            plan.rows.push(RowEdit {
+                entity: t.entity.clone(),
+                gid: t.gid.clone(),
+                expect_amount: dollars(t.cents),
+                expect_date: t.date.to_string(),
+                amount: None,
+                category: Some(path.clone()),
+                category_kind: store
+                    .path_kinds
+                    .get(path)
+                    .is_some_and(|k| k.len() > 1)
+                    .then_some(1),
+                payee: None,
+                memo: None,
+                date: None,
+                delete: false,
+                account: None,
+                unlink: false,
+            });
+        }
+        rec.targets = targets.into_iter().collect();
+        refunds.push(rec);
     }
 
     let mut transfers = 0;
     if let Some((bank, sync)) = fixes {
         fix_edits(store, bank, sync, &mut plan, &mut by_gid);
         transfers = transfer_edits(store, bank, sync, &mut plan, &mut by_gid);
+        gift_edits(store, bank, sync, &mut plan, &mut by_gid);
         fold_edits(store, sync, &mut plan, &mut by_gid);
         date_kept_corrections(store, sync, &mut plan, &mut by_gid);
         // The bank is the record: a row it holds is not pending. MoneyWiz
@@ -729,6 +1133,8 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
         rows_already,
         transfers,
         matched,
+        rules,
+        refunds,
         flags_already: 0,
     }
 }
@@ -778,6 +1184,71 @@ fn transfer_edits(
         }
     }
     pairs.len()
+}
+
+/// Sets the gift category on the plain rows that stand for money moved to or
+/// from a `[moneywiz.gift_accounts]` account (`Plan::gift`): an expense (or
+/// an income, for money back) in that category, not a transfer side.
+fn gift_edits(
+    store: &Store,
+    bank: &[Txn],
+    sync: &Plan,
+    plan: &mut WriterPlan,
+    by_gid: &mut HashMap<String, usize>,
+) {
+    for ap in sync.accounts.iter().filter(|ap| !ap.stock_plan) {
+        for &(pk, i) in &ap.pairs {
+            let (Some(path), Some(t)) = (sync.gift.get(&i), store.txns.iter().find(|t| t.pk == pk))
+            else {
+                continue;
+            };
+            if !matches!(
+                t.entity.as_str(),
+                "WithdrawTransaction" | "DepositTransaction"
+            ) || t.gid.is_empty()
+                || t.is_correction()
+                || t.holding.is_some()
+                || t.split
+                || t.cents == 0
+                || t.cents != bank[i].cents
+                || t.category == *path
+            {
+                continue;
+            }
+            let want = if t.cents < 0 { 1 } else { 2 };
+            let kinds = store.path_kinds.get(path).map_or(&[][..], |k| &k[..]);
+            if !kinds.is_empty() && !kinds.contains(&want) {
+                continue;
+            }
+            let kind = (kinds.len() > 1).then_some(want);
+            match by_gid.get(&t.gid) {
+                Some(&j) => {
+                    if !plan.rows[j].delete {
+                        plan.rows[j].category = Some(path.clone());
+                        plan.rows[j].category_kind = kind;
+                    }
+                }
+                None => {
+                    by_gid.insert(t.gid.clone(), plan.rows.len());
+                    plan.rows.push(RowEdit {
+                        entity: t.entity.clone(),
+                        gid: t.gid.clone(),
+                        expect_amount: dollars(t.cents),
+                        expect_date: t.date.to_string(),
+                        amount: None,
+                        category: Some(path.clone()),
+                        category_kind: kind,
+                        payee: None,
+                        memo: None,
+                        date: None,
+                        delete: false,
+                        account: None,
+                        unlink: false,
+                    });
+                }
+            }
+        }
+    }
 }
 
 /// `None` when MoneyWiz already shows every change the spec asks for.
@@ -884,6 +1355,14 @@ fn row_edit_any(
     if t.gid.is_empty() {
         return Err("this MoneyWiz database has no GID for the row".into());
     }
+    // The writer refuses a category change or a delete on a row split over
+    // several categories: say so here, before it stops the whole batch.
+    if t.split && (spec.delete || spec.set_category.is_some() || spec.set_category_path.is_some()) {
+        return Err(
+            "this row is split over several categories: change or delete it in MoneyWiz itself"
+                .into(),
+        );
+    }
     if spec.delete {
         let changes = spec.set_amount.is_some()
             || spec.set_category.is_some()
@@ -920,6 +1399,8 @@ fn row_edit_any(
     let category = match spec.set_category.as_deref() {
         _ if spec.set_category_path.is_some() => spec.set_category_path.clone(),
         None => None,
+        // "none" clears the category (an empty path).
+        Some(text) if text.trim().eq_ignore_ascii_case("none") => Some(Vec::new()),
         Some(text) => {
             let mut fits = paths
                 .iter()
@@ -940,7 +1421,10 @@ fn row_edit_any(
             }
         }
     };
-    if category.as_ref().is_some_and(|c| !paths.contains(c)) {
+    if category
+        .as_ref()
+        .is_some_and(|c| !c.is_empty() && !paths.contains(c))
+    {
         return Err("set_category names no category (add it in a [[category]] block)".into());
     }
     // Two categories may share a path (one income, one expense): the kind
@@ -1689,6 +2173,27 @@ pub fn render(r: &Resolved, plan_path: &str) -> String {
     for (word, n) in &r.matched {
         out.push_str(&format!("recategorize \"{word}\": {n} rows\n"));
     }
+    for rule in &r.rules {
+        out.push_str(&format!(
+            "recategorize rule #{}: {} rows\n",
+            rule.rule, rule.rows
+        ));
+        for (account, n) in &rule.accounts {
+            out.push_str(&format!("  rule #{} in {account}: {n} rows\n", rule.rule));
+        }
+    }
+    for rf in &r.refunds {
+        out.push_str(&format!(
+            "refund match #{}: {} rows in {}: {} clear, {} needs a choice (several categories), {} need a choice (no purchase)\n",
+            rf.rule, rf.rows, rf.from, rf.clear, rf.several, rf.none
+        ));
+        for (target, n) in &rf.targets {
+            out.push_str(&format!(
+                "  refund match #{} -> {target}: {n} rows\n",
+                rf.rule
+            ));
+        }
+    }
     out.push_str(&format!("{} opening balances\n", p.accounts.len()));
     let plural =
         |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
@@ -1788,6 +2293,9 @@ pub fn is_empty(p: &WriterPlan) -> bool {
         && p.archive.is_empty()
         && p.net_worth.is_empty()
         && p.clear.is_empty()
+        && p.budgets.is_empty()
+        && p.new_accounts.is_empty()
+        && p.to_transfers.is_empty()
 }
 
 /// Checks that a store holds every change in the plan. Returns the report
@@ -1870,6 +2378,43 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
             missing.push(format!("net worth #{}: not changed", n + 1));
         }
     }
+    for (n, a) in plan.new_accounts.iter().enumerate() {
+        let ok = store
+            .accounts
+            .iter()
+            .any(|x| x.name == a.name && !x.net_worth);
+        if !ok {
+            missing.push(format!("new account #{}: not there", n + 1));
+        }
+    }
+    for (n, e) in plan.to_transfers.iter().enumerate() {
+        let gone = !store.txns.iter().any(|t| t.gid == e.gid);
+        // The deposit sits in the plain row's account and comes from the
+        // named sender: the same day and amount elsewhere is not this row.
+        let pk_of = |name: &str| {
+            let mut named = store.accounts.iter().filter(|a| a.name == name);
+            match (named.next(), named.next()) {
+                (Some(a), None) => Some(a.pk),
+                _ => None,
+            }
+        };
+        let (to, from) = (pk_of(&e.account_name), pk_of(&e.from_name));
+        let placed = to.is_some()
+            && from.is_some()
+            && store.txns.iter().any(|t| {
+                t.entity == "TransferDepositTransaction"
+                    && t.date.to_string() == e.expect_date
+                    && t.cents == cents(e.expect_amount)
+                    && Some(t.account) == to
+                    && t.other_account == from
+            });
+        if !(gone && placed) {
+            missing.push(format!(
+                "transfer #{}: the plain row is not a transfer",
+                n + 1
+            ));
+        }
+    }
     for (n, h) in plan.holdings.iter().enumerate() {
         let now = store.holdings.iter().find(|o| o.gid == h.gid);
         let left = now.map_or(0.0, |o| o.shares);
@@ -1934,6 +2479,8 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
         + plan.accounts.len()
         + plan.archive.len()
         + plan.net_worth.len()
+        + plan.new_accounts.len()
+        + plan.to_transfers.len()
         + plan.categories.len()
         + usize::from(plan.expect_tree.is_some());
     let mut out = format!(
@@ -1945,4 +2492,119 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
         out.push_str(&format!("- {m}\n"));
     }
     (out, missing.len())
+}
+
+/// What `payroll_edits` found: member rows made transfers, member rows left
+/// because the label may be wrong, and employer rows (never changed).
+#[derive(Debug, Default, PartialEq)]
+pub struct PayrollCounts {
+    pub converted: usize,
+    pub unsure: usize,
+    pub employer: usize,
+}
+
+/// `[moneywiz.payroll_clearing]`: in each pension account, a plain deposit
+/// labelled "(member)" becomes a transfer from the clearing account; an
+/// "(employer)" row stays income. The label is in MoneyWiz's own text or in the
+/// bank's text for the row the sync paired with it. An old download labelled every payroll row
+/// "member", so a member row counts only on a day that also holds an
+/// employer row; any other member row is "unsure" and left alone. A row that
+/// is already a transfer is not planned again.
+pub fn payroll_edits(
+    store: &Store,
+    clearing: &std::collections::BTreeMap<String, String>,
+    bank_text: &HashMap<i64, String>,
+    plan: &mut WriterPlan,
+) -> (PayrollCounts, Vec<String>) {
+    let mut counts = PayrollCounts::default();
+    let mut problems = Vec::new();
+    for (pension, clear) in clearing {
+        let account = match one_account(store, pension) {
+            Ok(a) => a,
+            Err(p) => {
+                problems.push(p);
+                continue;
+            }
+        };
+        let named = store
+            .accounts
+            .iter()
+            .filter(|a| a.name == clear.trim())
+            .count();
+        if named > 1 {
+            problems.push(format!("{named} MoneyWiz accounts are named \"{clear}\""));
+            continue;
+        }
+        let label = |t: &crate::moneywiz::MwTxn, word: &str| {
+            format!(
+                "{} {} {}",
+                t.text,
+                t.memo,
+                bank_text.get(&t.pk).map_or("", String::as_str)
+            )
+            .to_lowercase()
+            .contains(&format!("({word})"))
+        };
+        let rows: Vec<_> = store
+            .txns
+            .iter()
+            .filter(|t| t.account == account.pk && t.entity == "DepositTransaction")
+            .collect();
+        let employer_days: BTreeSet<_> = rows
+            .iter()
+            .filter(|t| label(t, "employer"))
+            .map(|t| t.date)
+            .collect();
+        counts.employer += rows.iter().filter(|t| label(t, "employer")).count();
+        // A day that already holds a transfer was settled by an earlier run:
+        // the sync pairs that day's equal bank rows in a new order, so a plain
+        // row there may read "member" though it is the employer row.
+        let settled: BTreeSet<_> = store
+            .txns
+            .iter()
+            .filter(|t| t.account == account.pk && t.entity == "TransferDepositTransaction")
+            .map(|t| t.date)
+            .collect();
+        let mut moved = false;
+        let mut warned = false;
+        let clearing_counts = store
+            .accounts
+            .iter()
+            .any(|a| a.name == clear.trim() && a.net_worth);
+        for t in rows.iter().filter(|t| label(t, "member")) {
+            if settled.contains(&t.date) {
+                counts.employer += 1;
+            } else if !employer_days.contains(&t.date) {
+                counts.unsure += 1;
+            } else if t.gid.is_empty() {
+                problems.push("a member row has no Core Data id".into());
+            } else if clearing_counts {
+                // Each payroll row would lower the clearing account's balance.
+                if !warned {
+                    problems.push(format!(
+                        "the clearing account \"{}\" is in net worth: each payroll row would lower it; use an account that is out of net worth",
+                        clear.trim()
+                    ));
+                    warned = true;
+                }
+            } else {
+                counts.converted += 1;
+                moved = true;
+                plan.to_transfers.push(ToTransfer {
+                    gid: t.gid.clone(),
+                    expect_amount: dollars(t.cents),
+                    expect_date: t.date.to_string(),
+                    from_name: clear.trim().to_string(),
+                    account_name: account.name.clone(),
+                });
+            }
+        }
+        if moved && named == 0 && !plan.new_accounts.iter().any(|a| a.name == clear.trim()) {
+            plan.new_accounts.push(NewAccount {
+                name: clear.trim().to_string(),
+                currency: account.currency.clone(),
+            });
+        }
+    }
+    (counts, problems)
 }

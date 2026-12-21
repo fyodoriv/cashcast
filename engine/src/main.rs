@@ -105,6 +105,17 @@ fn run() -> Result<(), String> {
     if args.first().map(String::as_str) == Some("cli") {
         std::process::exit(cashcast_engine::core::cli::run(&args[1..]));
     }
+    // `pdf-columns FILE`: the masked outline of one PDF statement anywhere
+    // (a file in Downloads that `fetch collect` skips). Layout words and cell
+    // shapes only, never a value or a name.
+    if args.first().map(String::as_str) == Some("pdf-columns") {
+        let path = args.get(1).ok_or("pdf-columns needs a FILE")?;
+        print!(
+            "{}",
+            cashcast_engine::pdf::columns(std::path::Path::new(path))
+        );
+        return Ok(());
+    }
     if args.first().map(String::as_str) == Some("proof") {
         std::process::exit(cashcast_engine::proof::main(&args[1..]));
     }
@@ -425,6 +436,14 @@ fn run() -> Result<(), String> {
                         cashcast_engine::moneywiz_income::render(&store, &top, today, 24)
                     );
                 }
+                Some("budgets") if args.iter().any(|a| a == "--check") => {
+                    let store = moneywiz::open(&db)?;
+                    let budgets = moneywiz::budgets(&db)?;
+                    print!(
+                        "{}",
+                        cashcast_engine::moneywiz_budgets::check(&store, &budgets, today)
+                    );
+                }
                 Some("budgets") => {
                     let store = moneywiz::open(&db)?;
                     let tops: Vec<String> = flag("--category")
@@ -619,6 +638,98 @@ fn run() -> Result<(), String> {
                     )?;
                     moneywiz_coverage::add_trades(&mut c, &store, &inbox_dir, &cfg, today);
                     print!("{}", moneywiz_coverage::render(&c, today));
+                }
+                Some("history") => {
+                    use cashcast_engine::moneywiz_history as hist;
+                    let parse_day = |name: &str, d: &str| {
+                        chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d")
+                            .map_err(|_| format!("{name} must be YYYY-MM-DD"))
+                    };
+                    // The start day: the flag, else the profile's, else the
+                    // earliest MoneyWiz row (below, once the store is open).
+                    let since_flag = match flag("--since") {
+                        Some(d) => Some(parse_day("--since", &d)?),
+                        None => None,
+                    };
+                    let by = match flag("--by").as_deref() {
+                        None | Some("year") => hist::By::Year,
+                        Some("month") => hist::By::Month,
+                        Some(_) => return Err("--by is year or month".into()),
+                    };
+                    let large_cents = flag("--large")
+                        .map(|n| {
+                            n.replace(',', "")
+                                .parse::<f64>()
+                                .ok()
+                                .filter(|v| *v > 0.0)
+                                .map(|v| (v * 100.0).round() as i64)
+                                .ok_or("--large is an amount such as 5000")
+                        })
+                        .transpose()?;
+                    let store = moneywiz::open(&db)?;
+                    let since = match since_flag {
+                        Some(d) => d,
+                        None => hist::default_since(
+                            &store,
+                            cfg.moneywiz.as_ref().and_then(|m| m.since.as_deref()),
+                        )
+                        .ok_or("MoneyWiz holds no rows to start from; pass --since")?,
+                    };
+                    let exports = inbox::load_exports(&inbox_dir, &cfg)?;
+                    let dir = flag("--connectors").map(PathBuf::from).unwrap_or_else(|| {
+                        PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../connectors"))
+                    });
+                    let connectors = moneywiz_coverage::load_connectors(&dir);
+                    let mut c = moneywiz_coverage::coverage(
+                        &store,
+                        &exports,
+                        cfg.moneywiz.as_ref(),
+                        &connectors,
+                        today,
+                    )?;
+                    moneywiz_coverage::add_trades(&mut c, &store, &inbox_dir, &cfg, today);
+                    let mut ctx = hist::context(
+                        &store,
+                        &exports,
+                        cfg.moneywiz.as_ref(),
+                        cfg.currencies.base.as_deref(),
+                        &c,
+                    )?;
+                    ctx.rates = cashcast_engine::fx_rates::load(
+                        &ctx.home,
+                        &hist::currencies(&store, since),
+                        since,
+                        today,
+                    );
+                    let options = hist::Options {
+                        since,
+                        today,
+                        by,
+                        large_cents,
+                    };
+                    if args.iter().any(|a| a == "--rows-json") {
+                        // The rows to decide on: bank text and account names,
+                        // so only the owner's web app (its token) may ask.
+                        let given = std::env::var("CASHCAST_OWNER_UI").unwrap_or_default();
+                        let in_root = std::fs::canonicalize(&home).ok().is_some_and(|h| {
+                            std::fs::canonicalize(cashcast_engine::core::paths::private_root())
+                                .is_ok_and(|r| h.starts_with(r))
+                        });
+                        if !in_root || !cashcast_engine::tasks::start::owner_token_ok(&given) {
+                            return Err("--rows-json is for the web app only (it shows bank text); use --check".into());
+                        }
+                        println!(
+                            "{}",
+                            hist::check_json(&hist::check(&store, &ctx, &options), true)
+                        );
+                    } else if args.iter().any(|a| a == "--check") {
+                        print!(
+                            "{}",
+                            hist::render_check(&hist::check(&store, &ctx, &options), &options)
+                        );
+                    } else {
+                        print!("{}", hist::render(&store, &ctx, &options));
+                    }
                 }
                 // Rows with their bank text: only for the owner's web app, which passes
                 // its access token as CASHCAST_OWNER_UI. Agents and the CLI get the
@@ -898,6 +1009,32 @@ fn run() -> Result<(), String> {
                             resolved.problems.extend(problems);
                         }
                     }
+                    // `--payroll` (also part of `--fixes`): payroll rows become transfers.
+                    if let Some(m) = cfg.moneywiz.as_ref()
+                        && args.iter().any(|a| a == "--fixes" || a == "--payroll")
+                    {
+                        // The "(member)" label may be only in the bank's text for the row.
+                        let bank = if let Ok(ex) = inbox::load_exports(&inbox_dir, &cfg)
+                            && let Ok(p) = moneywiz::plan(&store, &ex, cfg.moneywiz.as_ref())
+                        {
+                            moneywiz_edit::bank_text(&ex.txns, &p)
+                        } else {
+                            Default::default()
+                        };
+                        let (n, problems) = moneywiz_edit::payroll_edits(
+                            &store,
+                            &m.payroll_clearing,
+                            &bank,
+                            &mut resolved.plan,
+                        );
+                        resolved.problems.extend(problems);
+                        if !m.payroll_clearing.is_empty() {
+                            println!(
+                                "Payroll rows: {} to transfers, {} unsure (left as they are), {} employer (stay income).",
+                                n.converted, n.unsure, n.employer
+                            );
+                        }
+                    }
                     // `--account NAME --archived yes|no`: archive the account,
                     // or show it again so the sync can add rows there.
                     let yes_no = |name: &str| -> Result<Option<bool>, String> {
@@ -937,6 +1074,21 @@ fn run() -> Result<(), String> {
                             }
                         }
                     }
+                    if args.iter().any(|a| a == "--budgets") {
+                        // `budgets --fix`: tick what a budget misses, delete the named ones.
+                        let del = cfg.moneywiz.as_ref().map(|m| m.budgets.delete.clone());
+                        let (edits, problems) = cashcast_engine::moneywiz_budgets::fix_edits(
+                            &store,
+                            &moneywiz::budgets(&db)?,
+                            &del.unwrap_or_default(),
+                            today,
+                        );
+                        print!(
+                            "{}",
+                            cashcast_engine::moneywiz_budgets::render_fix(&edits, &problems)
+                        );
+                        resolved.plan.budgets = edits;
+                    }
                     let data = home.join("data");
                     std::fs::create_dir_all(&data)
                         .map_err(|e| format!("cannot create {}: {e}", data.display()))?;
@@ -964,6 +1116,10 @@ fn run() -> Result<(), String> {
                         .map_err(|e| format!("the edit plan is damaged: {e}"))?;
                     let (report, missing) = moneywiz_edit::verify(&moneywiz::open(&target)?, &plan);
                     print!("{report}");
+                    let (budget_report, budget_missing) =
+                        cashcast_engine::moneywiz_budgets::verify_fix(&target, &plan.budgets);
+                    print!("{budget_report}");
+                    let missing = missing + budget_missing;
                     if missing > 0 {
                         return Err(format!("{missing} changes are not in the database"));
                     }

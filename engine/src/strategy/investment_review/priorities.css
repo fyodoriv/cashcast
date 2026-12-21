@@ -1,0 +1,11 @@
+aside[aria-label="Proposed actions"]{margin:16px 0 24px;color:#123d36;text-align:left}
+aside[aria-label="Proposed actions"] h2{font:700 19px/1.3 system-ui;margin:0 0 10px;border:0;padding:0}
+section.priorities{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;padding:0;margin:0;background:none;overflow-wrap:anywhere}
+.priorities article{border-radius:12px;border:1px solid #bfd7cf;border-top:4px solid #19715c;background:white;padding:15px;display:flex;flex-direction:column;gap:8px;break-inside:avoid}
+.priorities article:first-child{background:#e1f3e8;border-color:#94bcae;border-top-color:#146552}
+.priorities article small{font:750 12px/1.4 system-ui;letter-spacing:.06em;text-transform:uppercase;color:#226254}
+.priorities article h3{margin:0;font:700 19px/1.25 system-ui;letter-spacing:-.02em;color:#123d36}
+.priorities article p{font:400 15px/1.45 system-ui;margin:0;color:#294b44}
+.priorities article p:last-child{margin-top:auto;border-top:1px solid #c2d8ce;padding-top:9px;font-size:14px}
+.priorities article b{color:#784407}
+@media(max-width:600px){section.priorities{gap:8px;grid-template-columns:1fr}.priorities article{padding:12px;gap:5px}}

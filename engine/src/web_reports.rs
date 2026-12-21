@@ -1,0 +1,454 @@
+//! The weekly report and the strategy, as data for two views of the local web
+//! app (`GET /api/weekly`, `GET /api/strategy`). They replace the hand-built
+//! standalone Sunday page and the strategy HTML file.
+//!
+//! Numbers come from the engine at request time. Text the agent writes each
+//! week comes from the private profile (decision 0019): `[[weekly_notes]]` for
+//! the week's notes, and the `[investment_strategy]` keys the weekly already
+//! sets (`weekly_actions`, `weekly_hold`, `calendar`, `account_checks`).
+//! Nothing here uploads anything: the routes sit behind the same loopback host
+//! and token check as every other route in `web.rs`.
+
+pub mod status;
+
+use crate::core::paths::UserHome;
+use crate::core::pyjson;
+use chrono::NaiveDate;
+use serde_json::{Value, json};
+
+pub mod cache;
+
+pub use status::{take_baseline, take_weekly_baseline};
+
+/// An error reply: (HTTP status, message).
+pub type Fail = (u16, String);
+
+/// True while the old standalone Sunday file is still written (setting
+/// `weekly.standalone_file`, off by default; a file written earlier stays on disk).
+pub fn standalone_file_on() -> bool {
+    crate::core::settings::get("weekly.standalone_file").is_ok_and(|v| v.truthy())
+}
+
+/// The line the weekly prints so the owner can open the report. It holds no
+/// token: the page keeps the token from the link `bin/cashcast` printed.
+pub fn open_line(port: u16) -> String {
+    format!(
+        "Open this week's report: http://127.0.0.1:{port}/#/weekly (run bin/cashcast first if it is closed). \
+         No standalone Sunday file is written. To write the old one too: bin/cashcast config set weekly.standalone_file true"
+    )
+}
+
+/// Whole cents of a money text such as "1,200.50" or "-3.10".
+fn cents_of(text: &str) -> Option<i64> {
+    let t: String = text.trim().chars().filter(|c| *c != ',').collect();
+    t.parse::<f64>().ok().map(|f| (f * 100.0).round() as i64)
+}
+
+/// The rows of the transfer plan text (`bin/cashcast transfers`): each move
+/// (from, to, amount, by when, why) and each card payment. Day 1 is today.
+pub fn transfer_rows(text: &str, today: NaiveDate) -> Vec<Value> {
+    let mut rows = Vec::new();
+    let mut day = 1_i64;
+    let mut last_day = 1_i64;
+    let mut in_payments = false;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("## Day ") {
+            day = rest
+                .split(|c: char| !c.is_ascii_digit())
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(1);
+            last_day = day;
+            in_payments = false;
+        } else if line.starts_with("## ") {
+            in_payments = line.starts_with("## Card payments");
+        } else if let Some(item) = line.strip_prefix("- ") {
+            if in_payments {
+                // "Pay the full current balance of CARD from BANK: $AMOUNT"
+                if let Some(rest) = item.strip_prefix("Pay the full current balance of ")
+                    && let Some((card, tail)) = rest.split_once(" from ")
+                    && let Some((bank, amount)) = tail.rsplit_once(": ")
+                {
+                    rows.push(json!({
+                        "kind": "payment",
+                        "from": bank,
+                        "to": card,
+                        "amount": amount,
+                        "by": (today + chrono::Duration::days(last_day - 1)).to_string(),
+                        "why": "pay the full card balance once the money is in",
+                    }));
+                }
+            } else if let Some((pair, tail)) = item.split_once(": **")
+                && let Some((from, to)) = pair.split_once(" \u{2192} ")
+                && let Some((amount, why)) = tail.split_once("** (")
+            {
+                rows.push(json!({
+                    "kind": "move",
+                    "from": from,
+                    "to": to,
+                    "amount": amount,
+                    "by": (today + chrono::Duration::days(day - 1)).to_string(),
+                    "why": why.trim_end_matches(')'),
+                }));
+            }
+        }
+    }
+    rows
+}
+
+/// One row per MoneyWiz account from the Bank sync view: MoneyWiz balance,
+/// bank balance, the difference, and the last day of its export.
+pub fn account_rows(view: &Value) -> Vec<Value> {
+    let Some(list) = view["accounts"].as_array() else {
+        return Vec::new();
+    };
+    list.iter()
+        .map(|a| {
+            let note = a["balance"].as_str().unwrap_or("");
+            // "MoneyWiz X vs bank Y after sync" | "matches the bank (Y)" | "MoneyWiz X after sync"
+            let (mw, bank): (Option<&str>, Option<&str>) =
+                if let Some(rest) = note.strip_prefix("MoneyWiz ") {
+                    match rest.split_once(" vs bank ") {
+                        Some((x, y)) => (Some(x), y.strip_suffix(" after sync")),
+                        None => (rest.strip_suffix(" after sync"), None),
+                    }
+                } else if let Some(y) = note
+                    .strip_prefix("matches the bank (")
+                    .and_then(|r| r.strip_suffix(')'))
+                {
+                    (Some(y), Some(y))
+                } else {
+                    (None, None)
+                };
+            let diff = match (mw.and_then(cents_of), bank.and_then(cents_of)) {
+                (Some(m), Some(b)) => Some(m - b),
+                _ => None,
+            };
+            json!({
+                "account": a["moneywiz"],
+                "moneywiz": mw,
+                "bank": bank,
+                "difference": diff.map(|d| crate::money::fmt_cents(d.abs())),
+                "off": diff.map(|d| d != 0),
+                "lastDay": a["to"],
+                "note": note,
+            })
+        })
+        .collect()
+}
+
+fn strings(v: &Value, key: &str) -> Vec<String> {
+    v[key]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn profile_value(user: &UserHome, key: &str) -> Value {
+    crate::core::users::load_profile(user)
+        .ok()
+        .and_then(|p| p.get(key).and_then(|v| serde_json::to_value(v).ok()))
+        .unwrap_or(Value::Null)
+}
+
+/// The Sunday that ends the week `today` belongs to the review of: the most
+/// recent Sunday on or before `today`.
+fn current_week(today: NaiveDate) -> NaiveDate {
+    status::week_start(today)
+}
+
+fn note_entry(n: &Value) -> Value {
+    json!({
+        "today": strings(n, "today"),
+        "restOfWeek": strings(n, "rest_of_week"),
+        "changed": strings(n, "changed"),
+        "improvements": strings(n, "improvements"),
+        "checked": strings(n, "checked"),
+        "asks": n["asks"].as_array().map(|a| a.iter().map(|x| json!({
+            "title": x["title"].as_str().unwrap_or(""),
+            "steps": strings(x, "steps"),
+        })).collect::<Vec<_>>()).unwrap_or_default(),
+    })
+}
+
+fn actions_block(policy: &Value, today: NaiveDate) -> Value {
+    let as_of = policy["actions_as_of"].as_str().unwrap_or("").to_string();
+    let rows: Vec<Value> = policy["weekly_actions"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|r| {
+                    json!({
+                        "when": r["when"].as_str().unwrap_or(""),
+                        "action": r["action"].as_str().unwrap_or(""),
+                        "why": r["why"].as_str().unwrap_or(""),
+                        "planB": r["plan_b"].as_str().unwrap_or(""),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // The investment brief shows these only on the day they were set.
+    let stale = as_of != today.to_string();
+    json!({"asOf": as_of, "stale": stale, "rows": rows})
+}
+
+fn holds(policy: &Value) -> Value {
+    json!(
+        policy["weekly_hold"]
+            .as_array()
+            .map(|a| a
+                .iter()
+                .map(|h| match h.as_str() {
+                    Some(text) => json!({"title": "", "text": text}),
+                    None => json!({
+                        "title": h["title"].as_str().unwrap_or(""),
+                        "text": h["text"].as_str().unwrap_or(""),
+                    }),
+                })
+                .collect::<Vec<_>>())
+            .unwrap_or_default()
+    )
+}
+
+fn calendar(policy: &Value) -> Value {
+    json!(
+        policy["calendar"]
+            .as_array()
+            .map(|a| a
+                .iter()
+                .map(|c| json!({
+                    "by": c["by"].as_str().unwrap_or(""),
+                    "title": c["title"].as_str().unwrap_or(""),
+                    "action": c["action"].as_str().unwrap_or(""),
+                    "why": c["why"].as_str().unwrap_or(""),
+                    "planB": c["plan_b"].as_str().unwrap_or(""),
+                    "done": c["done"].as_bool().unwrap_or(false),
+                }))
+                .collect::<Vec<_>>())
+            .unwrap_or_default()
+    )
+}
+
+fn five_day(user: &UserHome, policy: &Value, today: NaiveDate) -> Value {
+    let listed = status::evidence_accounts(user, policy);
+    let rows = status::five_day_rows_for(policy, today, listed.as_deref().ok());
+    // A list that was not read never reads as verified.
+    let all = listed.is_ok() && !rows.is_empty() && rows.iter().all(|r| r.4 == "Verified");
+    json!({
+        "allVerified": all,
+        "unread": listed.as_ref().err(),
+        "rows": rows.iter().map(|r| json!({
+            "account": r.0, "holdings": r.1, "balance": r.2, "orders": r.3, "status": r.4, "cause": r.5,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn plan_json(user: &UserHome, today: NaiveDate) -> Result<Value, Fail> {
+    let plan = crate::web::plan_payload(user, today)
+        .map_err(|e| (500, format!("not ported yet: {}", e.0)))?;
+    serde_json::from_str(&pyjson::dumps(&plan, None, false)).map_err(|e| (500, e.to_string()))
+}
+
+/// `GET /api/weekly?user=&week=`: the weekly report of one week.
+pub fn weekly(
+    user: &UserHome,
+    today: NaiveDate,
+    week: Option<&str>,
+    token: Option<&str>,
+    refresh: bool,
+) -> Result<Value, Fail> {
+    if refresh {
+        cache::clear();
+    }
+    let live_week = current_week(today);
+    let notes = profile_value(user, "weekly_notes");
+    let mut weeks: Vec<String> = notes
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|n| n["week"].as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    weeks.push(live_week.to_string());
+    weeks.sort();
+    weeks.dedup();
+    weeks.reverse();
+    let asked = match week {
+        None => live_week,
+        Some(w) => w
+            .parse::<NaiveDate>()
+            .map_err(|_| (400, "week is a Sunday date such as 2026-10-18".to_string()))?,
+    };
+    let note = notes
+        .as_array()
+        .and_then(|a| {
+            a.iter()
+                .find(|n| n["week"].as_str() == Some(&asked.to_string()))
+        })
+        .map(note_entry)
+        .unwrap_or_else(|| note_entry(&Value::Null));
+    let policy = profile_value(user, "investment_strategy");
+    let plan = plan_json(user, today)?;
+    if asked != live_week {
+        // A past week keeps its notes and the numbers stored when its run started.
+        // Live numbers are not kept for past weeks, so none are shown.
+        let past = status::baseline_for_week(user, asked).map(|(on, values, labels)| {
+            json!({
+                "takenOn": on,
+                "rows": values.iter().map(|(id, v)| json!({
+                    "id": id,
+                    "label": labels.get(id).unwrap_or(id),
+                    "value": v,
+                })).collect::<Vec<_>>(),
+            })
+        });
+        return Ok(json!({
+            "user": plan["user"],
+            "today": today.to_string(),
+            "week": asked.to_string(),
+            "weeks": weeks,
+            "live": false,
+            "numbersAsOf": today.to_string(),
+            "status": Value::Null,
+            "pastBaseline": past,
+            "notes": note,
+            "actions": actions_block(&policy, today),
+            "holds": holds(&policy),
+            "calendar": calendar(&policy),
+            "forecast": {"rows": [], "low": Value::Null, "floor": Value::Null, "accuracy": Value::Null},
+            "netTotal": Value::Null,
+            "cards": Value::Null,
+            "tasks": [],
+            "moneywiz": {"rows": []},
+            "transfers": {"rows": []},
+            "budgets": {},
+            "fiveDay": {"allVerified": false, "rows": []},
+        }));
+    }
+    let this_month = today.format("%Y-%m").to_string();
+    let rows: Vec<Value> = plan["forecast"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|r| r["month"].as_str().unwrap_or("") >= this_month.as_str())
+                .take(6)
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    let low = rows
+        .iter()
+        .min_by(|a, b| {
+            a["end"]
+                .as_f64()
+                .unwrap_or(f64::MAX)
+                .total_cmp(&b["end"].as_f64().unwrap_or(f64::MAX))
+        })
+        .map(|r| json!({"month": r["month"], "end": r["end"]}))
+        .unwrap_or(Value::Null);
+    let view = status::sync_view(user, today, token);
+    let moneywiz = match &view {
+        Ok(v) => json!({
+            "accounts": v["accounts"].as_array().map_or(0, Vec::len),
+            "toAdd": v["accounts"].as_array().map_or(0, |a| a.iter().map(|x| x["add"].as_array().map_or(0, Vec::len)).sum::<usize>()),
+            "coverage": v["coverage"]["percent"],
+            "links": v["links"],
+            "rows": account_rows(v),
+        }),
+        Err(e) => json!({"error": e}),
+    };
+    let text = |r: Result<String, String>| match r {
+        Ok(t) => json!({"text": t}),
+        Err(e) => json!({"error": e}),
+    };
+    let balances = crate::fetch_run::verified_for(user, today);
+    let mut args = vec!["transfers"];
+    for b in &balances {
+        args.extend(["--balance", b.as_str()]);
+    }
+    let transfers = match status::run_engine(user, &args, token) {
+        Ok(t) => json!({"rows": transfer_rows(&t, today), "text": t}),
+        Err(e) => json!({"rows": [], "error": e}),
+    };
+    let budgets = text(status::budgets_text(user, today, token));
+    let st = status::build_with(user, today, token, Some(&view));
+    Ok(json!({
+        "user": plan["user"],
+        "today": today.to_string(),
+        "week": asked.to_string(),
+        "weeks": weeks,
+        "live": true,
+        "pastBaseline": Value::Null,
+        "numbersAsOf": today.to_string(),
+        "status": st,
+        "notes": note,
+        "actions": actions_block(&policy, today),
+        "holds": holds(&policy),
+        "calendar": calendar(&policy),
+        "forecast": {
+            "rows": rows,
+            "low": low,
+            "floor": plan["headline"]["investAbove"],
+            "accuracy": plan["forecastAccuracy"],
+        },
+        "netTotal": plan["netTotal"],
+        "cards": plan["cashback"],
+        "tasks": plan["tasks"],
+        "moneywiz": moneywiz,
+        "transfers": transfers,
+        "budgets": budgets,
+        "fiveDay": five_day(user, &policy, today),
+    }))
+}
+
+/// `GET /api/strategy?user=`: the strategy sections and the saved investment plan.
+pub fn strategy(user: &UserHome, today: NaiveDate) -> Result<Value, Fail> {
+    let policy = profile_value(user, "investment_strategy");
+    let plan = plan_json(user, today)?;
+    let wanted = [
+        "net_total",
+        "reserve",
+        "invest",
+        "invest_plan",
+        "tax",
+        "review",
+    ];
+    let sections: Vec<Value> = plan["sections"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|s| wanted.contains(&s["id"].as_str().unwrap_or("")))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    let saved_path = user.out().join("investment-strategy.md");
+    let saved = std::fs::read_to_string(&saved_path).ok().map(|md| {
+        let day = std::fs::metadata(&saved_path)
+            .and_then(|m| m.modified())
+            .map(|t| {
+                chrono::DateTime::<chrono::Local>::from(t)
+                    .date_naive()
+                    .to_string()
+            })
+            .unwrap_or_default();
+        json!({"markdown": md, "savedOn": day})
+    });
+    Ok(json!({
+        "user": plan["user"],
+        "today": today.to_string(),
+        "sections": sections,
+        "saved": saved,
+        "actions": actions_block(&policy, today),
+        "holds": holds(&policy),
+        "calendar": calendar(&policy),
+        "fiveDay": five_day(user, &policy, today),
+        "headline": plan["headline"],
+    }))
+}

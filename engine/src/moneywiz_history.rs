@@ -1,0 +1,1683 @@
+//! `moneywiz history`: how much was earned and spent, per year or per month
+//! since a start day, from the MoneyWiz rows, in one home currency.
+//!
+//! Counted: every MoneyWiz row that moves money in or out of the owner's own
+//! books. Never counted (their numbers are listed apart, so nothing vanishes):
+//! transfers between the owner's accounts (linked transfers, the plain row
+//! pairs `moneywiz::split_transfers` finds, and plain pairs found here across
+//! currencies and banks a few days apart), cashcast's corrections and opening
+//! rows, investment buys and sells, and rows in an account the owner does not
+//! track. A refund (income row in an expense category) lowers that category's
+//! spending; an expense row in an income category lowers that income line.
+//!
+//! Every row is converted at a rate of its own day (`fx_rates`): Bank of
+//! Canada daily rates, then the sourced monthly file. A currency with no rate
+//! is listed in its own units under "Not converted".
+//!
+//! The report holds totals, counts, account counts and category names, so it
+//! passes the `agent:aggregates` gate. Only `--large` lists single rows (date,
+//! account, category, amount; never the payee), and the CLI then uses the
+//! stricter owner-only `agent:strategy` gate, as `charges` does.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use chrono::{Datelike, NaiveDate};
+
+use crate::config::MoneyWiz;
+use crate::fx_rates::{Basis, Rates};
+use crate::inbox::Inbox;
+use crate::moneywiz::{self, Leg, MwTxn, Store};
+use crate::moneywiz_coverage::Coverage;
+use crate::strategy::py::money;
+
+/// Connector ids whose accounts hold money an employer pays in (a pension
+/// plan, a stock plan): their deposits are "Employer investments", not salary.
+const EMPLOYER_PLAN_CONNECTORS: &[&str] = &["sunlife", "etrade"];
+
+/// Two plain rows within this many days, in two accounts, are one move.
+const PAIR_DAYS: i64 = 3;
+/// Across two currencies the two amounts agree within this share (rates of
+/// two different days, and a bank's own spread).
+const PAIR_TOLERANCE: f64 = 0.03;
+
+/// The start day when no `--since` is given: the profile's `[moneywiz] since`,
+/// else the earliest MoneyWiz row.
+pub fn default_since(store: &Store, profile: Option<&str>) -> Option<NaiveDate> {
+    profile
+        .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+        .or_else(|| store.txns.iter().map(|t| t.date).min())
+}
+
+/// How rows are grouped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    Year,
+    Month,
+}
+
+/// What the owner asked for.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// First day counted.
+    pub since: NaiveDate,
+    /// Last day counted (today).
+    pub today: NaiveDate,
+    pub by: By,
+    /// List the rows counted as earned or spent at or above this many cents
+    /// of the home currency (`--large`). None: no list.
+    pub large_cents: Option<i64>,
+}
+
+/// What the engine knows about the rows, outside the rows themselves.
+#[derive(Clone, Debug, Default)]
+pub struct Context {
+    /// The currency the totals are in.
+    pub home: String,
+    /// Plain rows (MoneyWiz keys) that are the two sides of one move between
+    /// the owner's accounts, as `moneywiz::split_transfers` pairs them. A side
+    /// MoneyWiz lacks is None.
+    pub pairs: Vec<[Option<i64>; 2]>,
+    /// Accounts the owner does not track (`[moneywiz.not_tracked]`).
+    pub not_tracked: HashSet<i64>,
+    /// Accounts that hold money an employer pays in: stock plan and pension.
+    pub employer_accounts: HashSet<i64>,
+    /// Rows a bank file or a statement backs, from `coverage`. None: coverage
+    /// was not computed, so no period can be called bank-backed.
+    pub bank_backed: Option<HashSet<i64>>,
+    /// Row GIDs the owner decided in the Fix categories view
+    /// (`[moneywiz.accepted_rows]`): the check no longer asks about them.
+    pub accepted_rows: HashSet<String>,
+    /// Accounts the owner chose to leave out of earned and spent
+    /// (`[moneywiz.accepted_accounts]`).
+    pub accepted_accounts: HashSet<i64>,
+    pub rates: Rates,
+}
+
+/// Builds the context from the same inputs `moneywiz coverage` and the sync
+/// use. `base` is `[currencies] base`; without it the home currency is the
+/// one most rows are in. `coverage` is the finished `moneywiz coverage`.
+/// Rates are loaded by the caller (they need the days the report covers).
+pub fn context(
+    store: &Store,
+    inbox: &Inbox,
+    cfg: Option<&MoneyWiz>,
+    base: Option<&str>,
+    coverage: &Coverage,
+) -> Result<Context, String> {
+    let plan = moneywiz::plan(store, inbox, cfg)?;
+    let pairs = moneywiz::split_transfers(store, &inbox.txns, &plan)
+        .into_iter()
+        .map(|(a, b)| {
+            let pk = |l: Leg| match l {
+                Leg::Plain(pk, _) => Some(pk),
+                Leg::Missing(_) => None,
+            };
+            [pk(a), pk(b)]
+        })
+        .collect();
+    let mut employer_accounts: HashSet<i64> = plan
+        .accounts
+        .iter()
+        .filter(|ap| ap.stock_plan)
+        .map(|ap| ap.mw)
+        .collect();
+    for ac in &coverage.accounts {
+        if ac
+            .connector
+            .as_deref()
+            .is_some_and(|c| EMPLOYER_PLAN_CONNECTORS.contains(&c))
+            && let Some(a) = store.accounts.iter().find(|a| a.name == ac.name)
+        {
+            employer_accounts.insert(a.pk);
+        }
+    }
+    let not_tracked = store
+        .accounts
+        .iter()
+        .filter(|a| cfg.is_some_and(|c| c.not_tracked.contains_key(&a.name)))
+        .map(|a| a.pk)
+        .collect();
+    // A row is bank-backed when its account is in coverage, coverage ran
+    // from a start day on, and the row is not listed as open there. Cash
+    // wallets are not in coverage: their rows are hand entries.
+    let bank_backed = coverage.since.map(|since| {
+        let names: HashSet<&str> = coverage.accounts.iter().map(|a| a.name.as_str()).collect();
+        let open: HashSet<i64> = coverage
+            .accounts
+            .iter()
+            .flat_map(|a| a.dates_since.iter().map(|(pk, _)| *pk))
+            .collect();
+        store
+            .txns
+            .iter()
+            .filter(|t| t.date >= since && !open.contains(&t.pk))
+            .filter(|t| {
+                store
+                    .account(t.account)
+                    .is_some_and(|a| names.contains(a.name.as_str()))
+            })
+            .map(|t| t.pk)
+            .collect()
+    });
+    let accepted_rows = cfg
+        .map(|c| c.accepted_rows.keys().cloned().collect())
+        .unwrap_or_default();
+    let accepted_accounts = store
+        .accounts
+        .iter()
+        .filter(|a| cfg.is_some_and(|c| c.accepted_accounts.contains_key(&a.name)))
+        .map(|a| a.pk)
+        .collect();
+    Ok(Context {
+        home: base
+            .map(|b| b.trim().to_uppercase())
+            .filter(|b| !b.is_empty())
+            .unwrap_or_else(|| most_rows_currency(store)),
+        pairs,
+        not_tracked,
+        employer_accounts,
+        bank_backed,
+        accepted_rows,
+        accepted_accounts,
+        rates: Rates::default(),
+    })
+}
+
+/// The currencies of the accounts with rows from `since` on, for loading rates.
+pub fn currencies(store: &Store, since: NaiveDate) -> BTreeSet<String> {
+    store
+        .txns
+        .iter()
+        .filter(|t| t.date >= since)
+        .filter_map(|t| store.account(t.account))
+        .map(|a| a.currency.trim().to_uppercase())
+        .filter(|c| !c.is_empty())
+        .collect()
+}
+
+fn most_rows_currency(store: &Store) -> String {
+    let mut n: BTreeMap<String, usize> = BTreeMap::new();
+    for t in &store.txns {
+        if let Some(a) = store.account(t.account) {
+            *n.entry(a.currency.to_uppercase()).or_default() += 1;
+        }
+    }
+    n.into_iter()
+        .max_by_key(|(c, k)| (*k, std::cmp::Reverse(c.clone())))
+        .map_or_else(|| "CAD".into(), |(c, _)| c)
+}
+
+/// Why a row is not counted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Left {
+    NotTracked,
+    Correction,
+    Investment,
+    Transfer,
+    OwnMove,
+    Empty,
+    Loan,
+}
+
+/// Where earned money goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Line {
+    Salary,
+    EmployerInvestments,
+    Interest,
+    Other,
+}
+
+enum Class {
+    Left(Left),
+    /// Money in under an income line; the flag marks an expense row in an
+    /// income category, which lowers the line.
+    Earned(Line, bool),
+    /// Money out under a top-level category; the flag marks a refund, which
+    /// lowers the category.
+    Spent(String, bool),
+}
+
+fn line_of(t: &MwTxn, ctx: &Context) -> Line {
+    let path: Vec<String> = t.category.iter().map(|c| c.to_lowercase()).collect();
+    let any = |words: &[&str]| path.iter().any(|p| words.iter().any(|w| p.contains(w)));
+    let employer = path.first().is_some_and(|p| p == "employer");
+    if path.iter().any(|p| p == "employer investments") {
+        Line::EmployerInvestments
+    } else if any(&["interest", "dividend"]) {
+        Line::Interest
+    } else if (employer && ctx.employer_accounts.contains(&t.account))
+        || any(&["vest", "rsu", "stock", "pension"])
+    {
+        // Until the rows move to the "Employer investments" category, the
+        // account says it: a stock plan or pension account holds no salary.
+        Line::EmployerInvestments
+    } else if employer && path.get(1).is_some_and(|p| p.contains("salary")) {
+        Line::Salary
+    } else {
+        Line::Other
+    }
+}
+
+fn classify(ctx: &Context, pair_pks: &HashSet<i64>, t: &MwTxn) -> Class {
+    if ctx.not_tracked.contains(&t.account) {
+        return Class::Left(Left::NotTracked);
+    }
+    if t.is_correction() {
+        return Class::Left(Left::Correction);
+    }
+    if t.entity.starts_with("Investment") {
+        return Class::Left(Left::Investment);
+    }
+    if t.entity.contains("Transfer") || t.other_account.is_some() {
+        return Class::Left(Left::Transfer);
+    }
+    if pair_pks.contains(&t.pk) {
+        return Class::Left(Left::OwnMove);
+    }
+    if t.cents == 0 {
+        return Class::Left(Left::Empty);
+    }
+    // Money lent is not spent and money repaid is not earned.
+    if is_loan(&t.category) {
+        return Class::Left(Left::Loan);
+    }
+    let top = || {
+        t.category
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "(no category)".into())
+    };
+    match (t.cents > 0, t.category_kind) {
+        // An income row in an expense category: a refund.
+        (true, Some(1)) => Class::Spent(top(), true),
+        (true, _) => Class::Earned(line_of(t, ctx), false),
+        // An expense row in an income category lowers that income line.
+        (false, Some(2)) => Class::Earned(line_of(t, ctx), true),
+        (false, _) => Class::Spent(top(), false),
+    }
+}
+
+/// A period: (year, month); the month is 0 when grouping by year.
+type Period = (i32, u32);
+
+fn period_of(d: NaiveDate, by: By) -> Period {
+    match by {
+        By::Year => (d.year(), 0),
+        By::Month => (d.year(), d.month()),
+    }
+}
+
+fn label((y, m): Period) -> String {
+    if m == 0 {
+        format!("{y}")
+    } else {
+        format!("{y}-{m:02}")
+    }
+}
+
+/// Every period from `since` to `today`, so an empty one still shows.
+fn periods(o: &Options) -> Vec<Period> {
+    let mut out = Vec::new();
+    let (mut y, mut m) = (o.since.year(), o.since.month());
+    loop {
+        let p = (y, if o.by == By::Month { m } else { 0 });
+        if out.last() != Some(&p) {
+            out.push(p);
+        }
+        if (y, m) >= (o.today.year(), o.today.month()) {
+            break;
+        }
+        if m == 12 {
+            y += 1;
+            m = 1;
+        } else {
+            m += 1;
+        }
+    }
+    out
+}
+
+/// Whole units with commas, no currency sign: each table names its currency.
+fn amount(cents: i64) -> String {
+    money(cents as f64 / 100.0).replacen('$', "", 1)
+}
+
+/// One row in the window, with what the report decided about it.
+struct Item<'a> {
+    t: &'a MwTxn,
+    cur: String,
+    class: Class,
+    /// Home cents and the rate used; None: no rate for the currency.
+    home: Option<(i64, crate::fx_rates::Rate)>,
+}
+
+#[derive(Default, Clone)]
+struct Sums {
+    lines: BTreeMap<Line, i64>,
+    spent: BTreeMap<String, i64>,
+    rows: usize,
+    netted: usize,
+    /// Counted rows with no bank backing.
+    hand: usize,
+}
+
+impl Sums {
+    fn earned(&self) -> i64 {
+        self.lines.values().sum()
+    }
+    fn spent_total(&self) -> i64 {
+        self.spent.values().sum()
+    }
+}
+
+#[derive(Default, Clone)]
+struct Differences {
+    pairs: usize,
+    corrections: usize,
+    refunds: usize,
+    expense_in_income: usize,
+    uncategorised: usize,
+    not_tracked: usize,
+}
+
+#[derive(Default, Clone)]
+struct Moves {
+    sync: usize,
+    extra: usize,
+    across: usize,
+}
+
+fn trust(s: &Sums, known: bool) -> String {
+    if !known {
+        "unknown (coverage not computed)".into()
+    } else if s.hand == 0 {
+        "bank-backed".into()
+    } else {
+        format!("has hand entries ({})", s.hand)
+    }
+}
+
+/// Plain rows that are the two sides of one move between two accounts, which
+/// `split_transfers` could not see: another currency, or no bank row to match.
+/// Opposite signs in two accounts at most `PAIR_DAYS` apart, the same amount
+/// (or, across currencies, the same value in the home currency within
+/// `PAIR_TOLERANCE`), and the text reads like a transfer or neither row has a
+/// category. Salary is never a move. The closest pairs match first; each row
+/// pairs once. `relaxed` drops the text rule: the check lists those
+/// candidates for the owner. Returns (out row, in row, across currencies).
+fn own_moves(items: &[Item], relaxed: bool) -> Vec<(usize, usize, bool)> {
+    let mut idx: Vec<usize> = (0..items.len())
+        .filter(|&i| {
+            let t = items[i].t;
+            matches!(items[i].class, Class::Earned(..) | Class::Spent(..))
+                && matches!(
+                    t.entity.as_str(),
+                    "DepositTransaction" | "WithdrawTransaction"
+                )
+                && !t
+                    .category
+                    .first()
+                    .is_some_and(|c| c.eq_ignore_ascii_case("employer"))
+        })
+        .collect();
+    idx.sort_by_key(|&i| (items[i].t.date, items[i].t.pk));
+    let mut found: Vec<(i64, i64, usize, usize, bool)> = Vec::new();
+    for (a, &i) in idx.iter().enumerate() {
+        for &j in &idx[a + 1..] {
+            let (x, y) = (&items[i], &items[j]);
+            let gap = (y.t.date - x.t.date).num_days();
+            if gap > PAIR_DAYS {
+                break;
+            }
+            if x.t.account == y.t.account || (x.t.cents > 0) == (y.t.cents > 0) {
+                continue;
+            }
+            let (out, inn) = if x.t.cents < 0 { (x, y) } else { (y, x) };
+            let across = x.cur != y.cur;
+            let diff = if across {
+                match (&out.home, &inn.home) {
+                    (Some((a, _)), Some((b, _))) if *a != 0 => {
+                        let d = (a.abs() - b.abs()).abs() as f64 / a.abs() as f64;
+                        if d > PAIR_TOLERANCE {
+                            continue;
+                        }
+                        (d * 1e6) as i64
+                    }
+                    _ => continue,
+                }
+            } else if out.t.cents == -inn.t.cents {
+                0
+            } else {
+                continue;
+            };
+            let both_blank = out.t.category.is_empty() && inn.t.category.is_empty();
+            if !relaxed
+                && !(moneywiz::reads_like_transfer(out.t)
+                    || moneywiz::reads_like_transfer(inn.t)
+                    || (across && both_blank))
+            {
+                continue;
+            }
+            let (oi, ni) = if x.t.cents < 0 { (i, j) } else { (j, i) };
+            found.push((gap, diff, oi, ni, across));
+        }
+    }
+    found.sort();
+    let mut used: HashSet<usize> = HashSet::new();
+    let mut out = Vec::new();
+    for (_, _, o, n, across) in found {
+        if !used.contains(&o) && !used.contains(&n) {
+            used.insert(o);
+            used.insert(n);
+            out.push((o, n, across));
+        }
+    }
+    out
+}
+
+/// Every row in the window, classified and converted.
+fn build_items<'a>(store: &'a Store, ctx: &Context, o: &Options) -> Vec<Item<'a>> {
+    let pair_pks: HashSet<i64> = ctx.pairs.iter().flatten().flatten().copied().collect();
+    let mut items: Vec<Item> = Vec::new();
+    for t in &store.txns {
+        if t.date < o.since || t.date > o.today {
+            continue;
+        }
+        let Some(acct) = store.account(t.account) else {
+            continue;
+        };
+        let cur = acct.currency.trim().to_uppercase();
+        let class = classify(ctx, &pair_pks, t);
+        let home_amount = if cur.is_empty() {
+            None
+        } else {
+            ctx.rates.convert(t.cents, &cur, t.date)
+        };
+        items.push(Item {
+            t,
+            cur,
+            class,
+            home: home_amount,
+        });
+    }
+    items
+}
+
+/// The report.
+pub fn render(store: &Store, ctx: &Context, o: &Options) -> String {
+    let home = ctx.home.as_str();
+    let all = periods(o);
+    let known = ctx.bank_backed.is_some();
+
+    // Pass 1: every row in the window, classified and converted.
+    let mut items = build_items(store, ctx, o);
+
+    // Pass 2: plain pairs the sync matching cannot see.
+    let extra = own_moves(&items, false);
+    let mut moves: BTreeMap<Period, Moves> = BTreeMap::new();
+    let by_pk: BTreeMap<i64, usize> = items
+        .iter()
+        .enumerate()
+        .map(|(i, it)| (it.t.pk, i))
+        .collect();
+    for pair in &ctx.pairs {
+        let first = pair
+            .iter()
+            .flatten()
+            .filter_map(|pk| by_pk.get(pk))
+            .map(|&i| items[i].t.date)
+            .min();
+        if let Some(d) = first {
+            moves.entry(period_of(d, o.by)).or_default().sync += 1;
+        }
+    }
+    for (a, b, across) in &extra {
+        let d = items[*a].t.date.min(items[*b].t.date);
+        let m = moves.entry(period_of(d, o.by)).or_default();
+        m.extra += 1;
+        m.across += usize::from(*across);
+    }
+    for (a, b, _) in &extra {
+        items[*a].class = Class::Left(Left::OwnMove);
+        items[*b].class = Class::Left(Left::OwnMove);
+    }
+
+    // Pass 3: sums.
+    let mut sums: BTreeMap<Period, Sums> = BTreeMap::new();
+    let mut unconverted: BTreeMap<String, BTreeMap<Period, (i64, i64, usize)>> = BTreeMap::new();
+    let mut left: BTreeMap<Period, BTreeMap<Left, usize>> = BTreeMap::new();
+    // period -> (lent, repaid, rows) in the home currency
+    let mut loans: BTreeMap<Period, (i64, i64, usize)> = BTreeMap::new();
+    let mut diff: BTreeMap<i32, Differences> = BTreeMap::new();
+    // currency -> basis -> (rows, oldest rate day, newest rate day)
+    let mut basis: BTreeMap<String, BTreeMap<Basis, (usize, NaiveDate, NaiveDate)>> =
+        BTreeMap::new();
+    let mut big: Vec<(&Item, i64)> = Vec::new();
+    let mut big_unlisted = 0usize;
+    let mut off_net_worth = BTreeSet::new();
+    for it in &items {
+        let t = it.t;
+        let p = period_of(t.date, o.by);
+        let d = diff.entry(t.date.year()).or_default();
+        match &it.class {
+            Class::Left(Left::OwnMove) => d.pairs += 1,
+            Class::Left(Left::NotTracked) => d.not_tracked += 1,
+            Class::Left(Left::Correction) if !t.category.is_empty() => d.corrections += 1,
+            Class::Spent(_, true) => d.refunds += 1,
+            Class::Earned(_, true) => d.expense_in_income += 1,
+            _ => {}
+        }
+        if t.category.is_empty()
+            && matches!(it.class, Class::Earned(..) | Class::Spent(..))
+            && t.is_cash()
+        {
+            d.uncategorised += 1;
+        }
+        let backed = ctx.bank_backed.as_ref().is_some_and(|b| b.contains(&t.pk));
+        let netted = matches!(it.class, Class::Spent(_, true) | Class::Earned(_, true));
+        if let Class::Left(why) = &it.class {
+            *left.entry(p).or_default().entry(*why).or_default() += 1;
+            if *why == Left::Loan
+                && let Some((cents, _)) = it.home
+            {
+                let l = loans.entry(p).or_insert((0, 0, 0));
+                if cents < 0 {
+                    l.0 += -cents;
+                } else {
+                    l.1 += cents;
+                }
+                l.2 += 1;
+            }
+            continue;
+        }
+        let s = sums.entry(p).or_default();
+        s.rows += 1;
+        s.netted += usize::from(netted);
+        s.hand += usize::from(!backed);
+        if store.account(t.account).is_some_and(|a| !a.net_worth) {
+            off_net_worth.insert(t.account);
+        }
+        let Some((cents, rate)) = it.home else {
+            // No rate: the row stays in its own currency, never dropped.
+            let u = unconverted
+                .entry(if it.cur.is_empty() {
+                    "(unknown currency)".into()
+                } else {
+                    it.cur.clone()
+                })
+                .or_default()
+                .entry(p)
+                .or_insert((0, 0, 0));
+            let (mut e, mut sp) = (u.0, u.1);
+            match &it.class {
+                Class::Earned(..) => e += t.cents,
+                _ => sp += -t.cents,
+            }
+            *u = (e, sp, u.2 + 1);
+            if o.large_cents.is_some() {
+                big_unlisted += 1;
+            }
+            continue;
+        };
+        let b = basis
+            .entry(it.cur.clone())
+            .or_default()
+            .entry(rate.basis)
+            .or_insert((0, rate.as_of, rate.as_of));
+        *b = (b.0 + 1, b.1.min(rate.as_of), b.2.max(rate.as_of));
+        match &it.class {
+            Class::Earned(line, _) => *s.lines.entry(*line).or_default() += cents,
+            Class::Spent(top, _) => *s.spent.entry(top.clone()).or_default() += -cents,
+            Class::Left(_) => {}
+        }
+        if let Some(min) = o.large_cents
+            && cents.abs() >= min
+        {
+            big.push((it, cents));
+        }
+    }
+
+    let unit = match o.by {
+        By::Year => "year",
+        By::Month => "month",
+    };
+    let mut out = format!(
+        "# MoneyWiz history: earned and spent per {unit}\n\n\
+         Rows dated {} to {}, in {home}, each converted at the rate of its own day. The first and last periods are partial.\n\n",
+        o.since, o.today
+    );
+    let no_sums = Sums::default();
+    let at = |p: &Period| sums.get(p).unwrap_or(&no_sums);
+
+    // --- Earned and spent.
+    out.push_str(&format!(
+        "## Earned and spent ({home})\n\n\
+         | Period | Trust | Salary | Employer investments | Interest and dividends | Other income | Earned | Spent | Net | Rows netted |\n\
+         |---|---|---:|---:|---:|---:|---:|---:|---:|---:|\n"
+    ));
+    let mut total = Sums::default();
+    let row = |name: &str, s: &Sums| {
+        let line = |l: Line| amount(s.lines.get(&l).copied().unwrap_or(0));
+        format!(
+            "| {name} | {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
+            trust(s, known),
+            line(Line::Salary),
+            line(Line::EmployerInvestments),
+            line(Line::Interest),
+            line(Line::Other),
+            amount(s.earned()),
+            amount(s.spent_total()),
+            amount(s.earned() - s.spent_total()),
+            s.netted
+        )
+    };
+    for p in &all {
+        let s = at(p);
+        out.push_str(&row(&label(*p), s));
+        for (l, c) in &s.lines {
+            *total.lines.entry(*l).or_default() += c;
+        }
+        for (k, c) in &s.spent {
+            *total.spent.entry(k.clone()).or_default() += c;
+        }
+        total.netted += s.netted;
+        total.hand += s.hand;
+        total.rows += s.rows;
+    }
+    out.push_str(&row("**Total**", &total));
+    let backed_periods = all.iter().filter(|p| known && at(p).hand == 0).count();
+    out.push_str(&format!(
+        "\n{backed_periods} of {} periods are bank-backed. \"Bank-backed\" means every row counted in the period has a bank row \
+         (`moneywiz coverage`); \"has hand entries (N)\" counts rows with none. Rows before the profile's `since` day count as hand entries.\n\
+         Employer investments are stock plan vests and employer pension contributions, kept apart from salary.\n\n",
+        all.len()
+    ));
+
+    // --- Spent by category.
+    let cats: BTreeSet<&String> = sums.values().flat_map(|s| s.spent.keys()).collect();
+    out.push_str(&format!(
+        "## Spent by top-level category ({home})\n\n| Period |"
+    ));
+    for c in &cats {
+        out.push_str(&format!(" {c} |"));
+    }
+    out.push_str(" Total |\n|---|");
+    for _ in &cats {
+        out.push_str("---:|");
+    }
+    out.push_str("---:|\n");
+    for p in &all {
+        let s = at(p);
+        out.push_str(&format!("| {} |", label(*p)));
+        for c in &cats {
+            out.push_str(&format!(
+                " {} |",
+                amount(s.spent.get(*c).copied().unwrap_or(0))
+            ));
+        }
+        out.push_str(&format!(" {} |\n", amount(s.spent_total())));
+    }
+    out.push_str("| **Total** |");
+    for c in &cats {
+        out.push_str(&format!(
+            " {} |",
+            amount(total.spent.get(*c).copied().unwrap_or(0))
+        ));
+    }
+    out.push_str(&format!(" {} |\n\n", amount(total.spent_total())));
+    out.push_str(
+        "A refund (an income row in an expense category) lowers that category; an expense row in an income \
+         category lowers its income line. \"Rows netted\" counts both.\n\n",
+    );
+
+    // --- Lent and repaid.
+    out.push_str(&format!(
+        "## Lent and repaid ({home})\n\nMoney lent is not spent and money repaid is not earned, so rows in a debt or loan category are kept apart from the tables above.\n\n\
+         | Period | Lent | Repaid | Net | Rows |\n|---|---:|---:|---:|---:|\n"
+    ));
+    let mut lt = (0, 0, 0);
+    for p in &all {
+        let (l, r, n) = loans.get(p).copied().unwrap_or((0, 0, 0));
+        lt = (lt.0 + l, lt.1 + r, lt.2 + n);
+        out.push_str(&format!(
+            "| {} | {} | {} | {} | {n} |\n",
+            label(*p),
+            amount(l),
+            amount(r),
+            amount(r - l)
+        ));
+    }
+    out.push_str(&format!(
+        "| **Total** | {} | {} | {} | {} |\n\n",
+        amount(lt.0),
+        amount(lt.1),
+        amount(lt.1 - lt.0),
+        lt.2
+    ));
+
+    // --- Currencies.
+    out.push_str(&format!(
+        "## Currencies and rates\n\nTotals are in {home}. Each row uses the rate of its own day, never one rate for all history.\n\n"
+    ));
+    if basis.is_empty() {
+        out.push_str("No converted rows.\n\n");
+    } else {
+        out.push_str(
+            "| Currency | Rows | Rate source and basis | Rate days |\n|---|---:|---|---|\n",
+        );
+        for (cur, by_basis) in &basis {
+            for (b, (n, from, to)) in by_basis {
+                out.push_str(&format!(
+                    "| {cur} | {n} | {} | {from} to {to} |\n",
+                    ctx.rates.describe(cur, *b)
+                ));
+            }
+        }
+        out.push('\n');
+    }
+    if !ctx.rates.offline.is_empty() {
+        out.push_str(&format!(
+            "The Bank of Canada did not answer for {}: those currencies used the monthly file only.\n\n",
+            ctx.rates
+                .offline
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+
+    // --- Not converted.
+    out.push_str("## Not converted\n\n");
+    if unconverted.is_empty() {
+        out.push_str("Every counted row had a rate.\n\n");
+    } else {
+        out.push_str(
+            "These currencies have no rate for the row's day (no Bank of Canada series and no month in \
+             `knowledge/data/fx_monthly.toml`). Their rows are not in the totals above; each currency is listed in its own units.\n\n",
+        );
+        for (cur, by_p) in &unconverted {
+            out.push_str(&format!(
+                "### {cur}\n\n| Period | Earned | Spent | Net | Rows |\n|---|---:|---:|---:|---:|\n"
+            ));
+            let (mut e, mut s_, mut n) = (0, 0, 0);
+            for p in &all {
+                let Some(&(pe, ps, pn)) = by_p.get(p) else {
+                    continue;
+                };
+                e += pe;
+                s_ += ps;
+                n += pn;
+                out.push_str(&format!(
+                    "| {} | {} | {} | {} | {pn} |\n",
+                    label(*p),
+                    amount(pe),
+                    amount(ps),
+                    amount(pe - ps)
+                ));
+            }
+            out.push_str(&format!(
+                "| **Total** | {} | {} | {} | {n} |\n\n",
+                amount(e),
+                amount(s_),
+                amount(e - s_)
+            ));
+        }
+    }
+
+    // --- Moves between own accounts.
+    out.push_str(
+        "## Moves between your own accounts (never counted)\n\n\
+         | Period | Linked transfers (rows) | Plain row pairs, sync matching | Plain row pairs, extra matching | of which across currencies |\n\
+         |---|---:|---:|---:|---:|\n",
+    );
+    let mut mt = Moves::default();
+    let mut linked_total = 0;
+    for p in &all {
+        let m = moves.get(p).cloned().unwrap_or_default();
+        let linked = left
+            .get(p)
+            .and_then(|l| l.get(&Left::Transfer))
+            .copied()
+            .unwrap_or(0);
+        linked_total += linked;
+        mt.sync += m.sync;
+        mt.extra += m.extra;
+        mt.across += m.across;
+        out.push_str(&format!(
+            "| {} | {linked} | {} | {} | {} |\n",
+            label(*p),
+            m.sync,
+            m.extra,
+            m.across
+        ));
+    }
+    out.push_str(&format!(
+        "| **Total** | {linked_total} | {} | {} | {} |\n\n\
+         Extra matching pairs an income row and an expense row in two accounts, at most {PAIR_DAYS} days apart, with the same \
+         amount or (across currencies) the same value within {}%, when the text reads like a transfer or neither row has a category.\n\n",
+        mt.sync,
+        mt.extra,
+        mt.across,
+        (PAIR_TOLERANCE * 100.0) as i64
+    ));
+
+    // --- Left out.
+    let kinds = [
+        (Left::Transfer, "Linked transfers"),
+        (Left::OwnMove, "Own-account moves booked as plain rows"),
+        (Left::Correction, "Corrections and opening rows"),
+        (Left::Investment, "Investment buys and sells"),
+        (Left::NotTracked, "In accounts not tracked"),
+        (Left::Empty, "Zero amount"),
+        (Left::Loan, "Loans lent and repaid (own table)"),
+    ];
+    out.push_str("## Rows never counted\n\n| Period |");
+    for (_, name) in kinds {
+        out.push_str(&format!(" {name} |"));
+    }
+    out.push_str("\n|---|");
+    for _ in kinds {
+        out.push_str("---:|");
+    }
+    out.push('\n');
+    let mut left_total: BTreeMap<Left, usize> = BTreeMap::new();
+    for p in &all {
+        out.push_str(&format!("| {} |", label(*p)));
+        for (k, _) in kinds {
+            let n = left.get(p).and_then(|m| m.get(&k)).copied().unwrap_or(0);
+            *left_total.entry(k).or_default() += n;
+            out.push_str(&format!(" {n} |"));
+        }
+        out.push('\n');
+    }
+    out.push_str("| **Total** |");
+    for (k, _) in kinds {
+        out.push_str(&format!(" {} |", left_total.get(&k).copied().unwrap_or(0)));
+    }
+    out.push_str("\n\n");
+    if !off_net_worth.is_empty() {
+        out.push_str(&format!(
+            "{} accounts that MoneyWiz leaves out of net worth still have counted rows. Only accounts in `[moneywiz.not_tracked]` are skipped.\n\n",
+            off_net_worth.len()
+        ));
+    }
+
+    // --- Large rows.
+    if let Some(min) = o.large_cents {
+        out.push_str(&format!(
+            "## Rows of {} {home} or more counted as earned or spent (private)\n\n",
+            amount(min)
+        ));
+        big.sort_by_key(|(it, _)| (it.t.date, it.t.pk));
+        const CAP: usize = 300;
+        if big.is_empty() {
+            out.push_str("None.\n\n");
+        } else {
+            out.push_str(&format!(
+                "| Date | Account | Category | Amount | In {home} | Counted as |\n|---|---|---|---:|---:|---|\n"
+            ));
+            for (it, cents) in big.iter().take(CAP) {
+                let acct = store
+                    .account(it.t.account)
+                    .map_or("(unknown account)".to_string(), |a| a.name.clone());
+                let cat = if it.t.category.is_empty() {
+                    "(no category)".to_string()
+                } else {
+                    it.t.category.join(" > ")
+                };
+                out.push_str(&format!(
+                    "| {} | {acct} | {cat} | {} {} | {} | {} |\n",
+                    it.t.date,
+                    amount(it.t.cents),
+                    it.cur,
+                    amount(*cents),
+                    if matches!(it.class, Class::Earned(..)) {
+                        "earned"
+                    } else {
+                        "spent"
+                    }
+                ));
+            }
+            if big.len() > CAP {
+                out.push_str(&format!("\n{} more rows not shown.\n", big.len() - CAP));
+            }
+            out.push('\n');
+        }
+        if big_unlisted > 0 {
+            out.push_str(&format!(
+                "{big_unlisted} rows with no rate are not listed (see Not converted).\n\n"
+            ));
+        }
+        out.push_str(
+            "Look for your own money moves that no transfer links: a deposit into an investment account, a payment to a gift account.\n\n",
+        );
+    } else {
+        out.push_str(
+            "Add `--large 5000` to list the single rows of 5,000 or more that count (owner-only: it needs the `agent:strategy` consent when an agent runs it).\n\n",
+        );
+    }
+
+    // --- Why MoneyWiz's Reports tab can differ.
+    out.push_str(
+        "## Why MoneyWiz's Reports tab can differ\n\n\
+         Rows per year that this report treats differently from a plain MoneyWiz income and expense report:\n\n\
+         | Year | One move booked as two plain rows | Corrections with a category | Income rows in an expense category (refunds) | Expense rows in an income category | No category | In accounts not tracked |\n\
+         |---|---:|---:|---:|---:|---:|---:|\n",
+    );
+    let mut sum = Differences::default();
+    for (y, d) in &diff {
+        out.push_str(&format!(
+            "| {y} | {} | {} | {} | {} | {} | {} |\n",
+            d.pairs, d.corrections, d.refunds, d.expense_in_income, d.uncategorised, d.not_tracked
+        ));
+        sum.pairs += d.pairs;
+        sum.corrections += d.corrections;
+        sum.refunds += d.refunds;
+        sum.expense_in_income += d.expense_in_income;
+        sum.uncategorised += d.uncategorised;
+        sum.not_tracked += d.not_tracked;
+    }
+    out.push_str(&format!(
+        "| **Total** | {} | {} | {} | {} | {} | {} |\n\n\
+         MoneyWiz's report also follows its own settings: the accounts ticked, the base currency and its stored rates, \
+         and whether transfers are kept out. Compare each year's total with this table before trusting either.\n",
+        sum.pairs,
+        sum.corrections,
+        sum.refunds,
+        sum.expense_in_income,
+        sum.uncategorised,
+        sum.not_tracked
+    ));
+    out
+}
+
+// --- The statistics check ------------------------------------------------
+
+/// A month whose spending in one top-level category is at least this many
+/// times that category's median month is an outlier. Chosen from the data:
+/// the real history flagged 83 rows at 4, 66 at 6, 54 at 8 and 41 at 12, with
+/// no knee; 8 keeps a normal busy month (a holiday, an annual bill) under it
+/// and leaves the months built on one big event.
+pub const OUTLIER_MONTH_TIMES: f64 = 8.0;
+/// ...and it is at least this big (home currency cents).
+const OUTLIER_MONTH_MIN_CENTS: i64 = 50_000;
+/// A single row is an outlier when it is more than half of its category-year,
+/// at least this big, in a category-year of at least three rows.
+const OUTLIER_ROW_MIN_CENTS: i64 = 100_000;
+/// Most rows the owner list returns.
+const FIX_ROWS_CAP: usize = 2000;
+/// A refund is looked for in purchases up to this many days earlier.
+const REFUND_WINDOW_DAYS: i64 = 120;
+/// A payee word that this many purchases share says nothing about one row.
+const COMMON_WORD_PURCHASES: usize = 4;
+
+/// Category names that mark money lent or repaid, by role: the debt given
+/// and the debt returned.
+const LOAN_WORDS: &[&str] = &["debt", "dept", "loan", "lent", "lend", "borrow", "repay"];
+
+/// Endings a loan word may carry as a whole word ("loans", "borrowed").
+const LOAN_ENDINGS: &[&str] = &[
+    "", "s", "ed", "ing", "er", "ers", "or", "ors", "ment", "ments",
+];
+
+/// A category is a loan when one of its words is a loan word, whole: "Debt
+/// given" and "Loans" are, "Valentine", "Calendar" and "Lentils" are not.
+fn is_loan(path: &[String]) -> bool {
+    path.iter().any(|p| {
+        p.to_lowercase()
+            .split(|c: char| !c.is_alphabetic())
+            .any(|word| {
+                word == "repaid"
+                    || LOAN_WORDS.iter().any(|w| {
+                        word.strip_prefix(w).is_some_and(|rest| {
+                            LOAN_ENDINGS.contains(&rest) && (*w != "lent" || rest.is_empty())
+                        })
+                    })
+            })
+    })
+}
+
+/// One kind of anomaly the check finds.
+#[derive(Clone, Debug)]
+pub struct CheckGroup {
+    pub word: &'static str,
+    pub title: &'static str,
+    /// A fixed plain-English reason: no amounts, no names.
+    pub note: &'static str,
+    pub count: usize,
+    pub years: BTreeMap<i32, usize>,
+    pub needs_decision: bool,
+}
+
+/// One row the owner has to decide on. Private: served only by the local
+/// web app to the owner's browser (the owner token), never printed by a CLI
+/// command an agent runs.
+#[derive(Clone, Debug)]
+pub struct FixRow {
+    pub pk: i64,
+    pub gid: String,
+    pub entity: String,
+    pub day: NaiveDate,
+    pub account: String,
+    pub text: String,
+    pub memo: String,
+    pub cents: i64,
+    pub currency: String,
+    pub category: String,
+    pub category_kind: Option<i64>,
+    pub suggested: Option<String>,
+    pub why: Option<String>,
+    pub group: &'static str,
+}
+
+#[derive(Clone, Debug)]
+pub struct CheckResult {
+    pub since: NaiveDate,
+    pub today: NaiveDate,
+    pub home: String,
+    pub groups: Vec<CheckGroup>,
+    /// Distinct rows in the groups that need a decision.
+    pub decisions: usize,
+    /// The rows of those groups (not the off-net-worth group, which is by
+    /// account), one entry per row, newest first, at most `FIX_ROWS_CAP`.
+    pub rows: Vec<FixRow>,
+    pub rows_total: usize,
+    /// Accounts left out of net worth that hold counted rows, by account
+    /// kind: (kind, accounts, rows, needs a decision). Kinds, never names.
+    pub off_kinds: Vec<(String, usize, usize, bool)>,
+    /// The same accounts left out of net worth, by name: (name, kind, rows,
+    /// needs a decision). Names are private: only the rows JSON carries them.
+    pub off_accounts: Vec<(String, String, usize, bool)>,
+}
+
+/// Payee-like words: 4+ characters with a letter, minus words every receipt has.
+fn payee_words(text: &str) -> BTreeSet<String> {
+    const STOP: &[&str] = &[
+        "refund",
+        "return",
+        "credit",
+        "payment",
+        "purchase",
+        "transfer",
+        "deposit",
+        "etransfer",
+        "visa",
+        "card",
+        "interac",
+        "canada",
+        "online",
+        "point",
+        "sale",
+        "reversal",
+        "adjustment",
+        "from",
+    ];
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| {
+            w.chars().count() >= 4 && w.chars().any(char::is_alphabetic) && !STOP.contains(w)
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+fn median(v: &mut [i64]) -> i64 {
+    v.sort_unstable();
+    v[v.len() / 2]
+}
+
+#[derive(Default)]
+struct Tally {
+    count: usize,
+    years: BTreeMap<i32, usize>,
+}
+
+impl Tally {
+    fn add(&mut self, d: NaiveDate) {
+        self.count += 1;
+        *self.years.entry(d.year()).or_default() += 1;
+    }
+}
+
+fn group_of(
+    word: &'static str,
+    title: &'static str,
+    note: &'static str,
+    tally: Tally,
+    decision_group: bool,
+) -> CheckGroup {
+    CheckGroup {
+        word,
+        title,
+        note,
+        needs_decision: decision_group && tally.count > 0,
+        count: tally.count,
+        years: tally.years,
+    }
+}
+
+/// A row the owner decided (its GID is in `[moneywiz.accepted_rows]`).
+fn decided_row(ctx: &Context, gid: &str) -> bool {
+    !gid.is_empty() && ctx.accepted_rows.contains(gid)
+}
+
+/// The statistics check: every kind of anomaly in the report's rows, as a
+/// group with a count and a per-year split. It never holds an amount.
+pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
+    let mut items = build_items(store, ctx, o);
+    let extra = own_moves(&items, false);
+    let mut by_hand = Tally::default();
+    for (a, b, _) in &extra {
+        for i in [*a, *b] {
+            by_hand.add(items[i].t.date);
+        }
+    }
+    for (a, b, _) in &extra {
+        items[*a].class = Class::Left(Left::OwnMove);
+        items[*b].class = Class::Left(Left::OwnMove);
+    }
+    let candidates = own_moves(&items, true);
+
+    // Earlier purchases by category: a refund-shaped row has one.
+    let mut first_purchase: BTreeMap<&[String], NaiveDate> = BTreeMap::new();
+    for t in &store.txns {
+        if t.cents < 0
+            && !t.category.is_empty()
+            && t.category_kind != Some(2)
+            && matches!(t.entity.as_str(), "WithdrawTransaction")
+        {
+            let e = first_purchase.entry(&t.category).or_insert(t.date);
+            *e = (*e).min(t.date);
+        }
+    }
+    let purchases: Vec<(&MwTxn, BTreeSet<String>)> = store
+        .txns
+        .iter()
+        .filter(|t| {
+            t.cents < 0
+                && !t.category.is_empty()
+                && t.category_kind != Some(2)
+                && t.entity == "WithdrawTransaction"
+        })
+        .map(|t| (t, payee_words(&t.text)))
+        .collect();
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    for (_, w) in &purchases {
+        for word in w {
+            *seen.entry(word.as_str()).or_default() += 1;
+        }
+    }
+    let common: BTreeSet<String> = seen
+        .into_iter()
+        .filter(|(_, n)| *n >= COMMON_WORD_PURCHASES)
+        .map(|(w, _)| w.to_string())
+        .collect();
+    // The one category an uncategorised row's exact text has elsewhere.
+    let mut by_text: BTreeMap<String, BTreeMap<Vec<String>, usize>> = BTreeMap::new();
+    for t in &store.txns {
+        if !t.category.is_empty() && !t.text.trim().is_empty() {
+            *by_text
+                .entry(t.text.trim().to_lowercase())
+                .or_default()
+                .entry(t.category.clone())
+                .or_default() += 1;
+        }
+    }
+
+    // Flagged rows, in priority order (a row is listed once).
+    let mut flagged: Vec<(&'static str, usize, Option<String>, Option<String>)> = Vec::new();
+    let mut wrong = Tally::default();
+    let mut refunds = Tally::default();
+    let mut uncat = Tally::default();
+    let mut cand = Tally::default();
+    for (i, it) in items.iter().enumerate() {
+        let t = it.t;
+        if !matches!(
+            t.entity.as_str(),
+            "DepositTransaction" | "WithdrawTransaction"
+        ) {
+            continue;
+        }
+        if decided_row(ctx, &t.gid) {
+            continue;
+        }
+        let kind_wrong = match &it.class {
+            Class::Earned(_, true) => true,
+            Class::Spent(_, true) => !first_purchase
+                .get(t.category.as_slice())
+                .is_some_and(|d| *d <= t.date),
+            _ => false,
+        };
+        if kind_wrong {
+            wrong.add(t.date);
+            flagged.push(("wrong-kind", i, None, None));
+            continue;
+        }
+        let counted = matches!(it.class, Class::Earned(..) | Class::Spent(..));
+        let refund_named = t.cents > 0
+            && t.category_kind == Some(2)
+            && t.category.iter().any(|p| {
+                let p = p.to_lowercase();
+                p.contains("return") || p.contains("refund")
+            });
+        if counted && refund_named {
+            refunds.add(t.date);
+            let words: BTreeSet<String> = payee_words(&t.text)
+                .into_iter()
+                .filter(|w| !common.contains(w))
+                .collect();
+            let cats: BTreeSet<&Vec<String>> = purchases
+                .iter()
+                .filter(|(p, w)| {
+                    let age = (t.date - p.date).num_days();
+                    (0..=REFUND_WINDOW_DAYS).contains(&age)
+                        && -p.cents >= t.cents
+                        && w.iter().any(|x| words.contains(x))
+                })
+                .map(|(p, _)| &p.category)
+                .collect();
+            let (sug, why) = match cats.iter().collect::<Vec<_>>()[..] {
+                [one] => (
+                    Some(one.join("/")),
+                    Some("an earlier purchase with the same payee words".to_string()),
+                ),
+                _ => (None, None),
+            };
+            flagged.push(("refund-in-income", i, sug, why));
+            continue;
+        }
+        if counted && t.category.is_empty() {
+            uncat.add(t.date);
+            let (sug, why) = by_text
+                .get(&t.text.trim().to_lowercase())
+                .filter(|m| m.len() == 1 && !t.text.trim().is_empty())
+                .and_then(|m| m.iter().next())
+                .map_or((None, None), |(path, n)| {
+                    (
+                        Some(path.join("/")),
+                        Some(format!(
+                            "the same payee text is in this category in {n} rows"
+                        )),
+                    )
+                });
+            flagged.push(("uncategorized", i, sug, why));
+        }
+    }
+    for (a, b, _) in &candidates {
+        // One side decided settles the pair.
+        if decided_row(ctx, &items[*a].t.gid) || decided_row(ctx, &items[*b].t.gid) {
+            continue;
+        }
+        for i in [*a, *b] {
+            cand.add(items[i].t.date);
+            flagged.push(("own-move-candidate", i, None, None));
+        }
+    }
+
+    // Outliers: per top-level category.
+    let mut month_total: BTreeMap<(String, i32, u32), i64> = BTreeMap::new();
+    let mut year_total: BTreeMap<(String, i32), (i64, usize)> = BTreeMap::new();
+    for it in &items {
+        if let (Class::Spent(top, _), Some((cents, _))) = (&it.class, &it.home) {
+            let d = it.t.date;
+            *month_total
+                .entry((top.clone(), d.year(), d.month()))
+                .or_default() += -cents;
+            let y = year_total.entry((top.clone(), d.year())).or_default();
+            y.0 += -cents;
+            y.1 += 1;
+        }
+    }
+    let mut medians: BTreeMap<&str, i64> = BTreeMap::new();
+    {
+        let mut per_cat: BTreeMap<&str, Vec<i64>> = BTreeMap::new();
+        for ((top, _, _), total) in &month_total {
+            if *total > 0 {
+                per_cat.entry(top.as_str()).or_default().push(*total);
+            }
+        }
+        for (top, mut v) in per_cat {
+            if v.len() >= 6 {
+                medians.insert(top, median(&mut v));
+            }
+        }
+    }
+    let (mut out_row, mut out_month) = (Tally::default(), Tally::default());
+    for (i, it) in items.iter().enumerate() {
+        let (Class::Spent(top, false), Some((cents, _))) = (&it.class, &it.home) else {
+            continue;
+        };
+        if decided_row(ctx, &it.t.gid) {
+            continue;
+        }
+        let d = it.t.date;
+        let row_cents = -cents;
+        if let Some((total, n)) = year_total.get(&(top.clone(), d.year()))
+            && *n >= 3
+            && row_cents >= OUTLIER_ROW_MIN_CENTS
+            && row_cents * 2 > *total
+        {
+            out_row.add(d);
+            flagged.push(("outlier-row", i, None, None));
+        }
+        if let (Some(med), Some(month)) = (
+            medians.get(top.as_str()),
+            month_total.get(&(top.clone(), d.year(), d.month())),
+        ) && *month >= OUTLIER_MONTH_MIN_CENTS
+            && (*month as f64) >= OUTLIER_MONTH_TIMES * (*med as f64)
+            && row_cents * 5 >= *month
+        {
+            out_month.add(d);
+            flagged.push(("outlier-month", i, None, None));
+        }
+    }
+
+    // Loans, hand entries, accounts left out of net worth.
+    let (mut loans, mut hand, mut off) = (Tally::default(), Tally::default(), Tally::default());
+    let mut kinds: BTreeMap<String, (HashSet<i64>, usize, bool)> = BTreeMap::new();
+    let mut off_rows: HashSet<i64> = HashSet::new();
+    let mut off_decision = false;
+    let mut accounts: BTreeMap<i64, (usize, bool)> = BTreeMap::new();
+    let mut owner_decided: HashSet<i64> = HashSet::new();
+    let mut decided = Tally::default();
+    for it in &items {
+        if matches!(it.class, Class::Left(Left::Loan)) {
+            loans.add(it.t.date);
+        }
+        if !matches!(it.class, Class::Earned(..) | Class::Spent(..)) {
+            continue;
+        }
+        if ctx
+            .bank_backed
+            .as_ref()
+            .is_some_and(|b| !b.contains(&it.t.pk))
+        {
+            hand.add(it.t.date);
+        }
+        if decided_row(ctx, &it.t.gid) && owner_decided.insert(it.t.pk) {
+            decided.add(it.t.date);
+        }
+        if let Some(a) = store.account(it.t.account)
+            && !a.net_worth
+        {
+            if ctx.accepted_accounts.contains(&a.pk) {
+                if owner_decided.insert(it.t.pk) {
+                    decided.add(it.t.date);
+                }
+                continue;
+            }
+            off.add(it.t.date);
+            accounts.entry(a.pk).or_default().0 += 1;
+            let k = kinds.entry(a.kind.clone()).or_default();
+            k.0.insert(a.pk);
+            k.1 += 1;
+            // Money in a bank or card account counts, yet MoneyWiz hides the
+            // account: that needs a decision. A cash wallet, a loan, an
+            // investment or an asset account is expected to sit outside net
+            // worth (hand-held cash is often kept out on purpose).
+            if a.kind.starts_with("Bank") || a.is_card() {
+                off_rows.insert(it.t.pk);
+                off_decision = true;
+                k.2 = true;
+                accounts.entry(a.pk).or_default().1 = true;
+            }
+        }
+    }
+    let off_tally = if off_decision {
+        off
+    } else {
+        Tally {
+            count: 0,
+            years: BTreeMap::new(),
+        }
+    };
+
+    // One entry per row, the first group wins, newest first.
+    let mut seen_pk: HashSet<i64> = HashSet::new();
+    let mut rows: Vec<FixRow> = Vec::new();
+    for (group, i, suggested, why) in &flagged {
+        let t = items[*i].t;
+        if !seen_pk.insert(t.pk) {
+            continue;
+        }
+        rows.push(FixRow {
+            pk: t.pk,
+            gid: t.gid.clone(),
+            entity: t.entity.clone(),
+            day: t.date,
+            account: store
+                .account(t.account)
+                .map_or(String::new(), |a| a.name.clone()),
+            text: t.text.clone(),
+            memo: t.memo.clone(),
+            cents: t.cents,
+            currency: items[*i].cur.clone(),
+            category: t.category.join("/"),
+            category_kind: t.category_kind,
+            suggested: suggested.clone(),
+            why: why.clone(),
+            group,
+        });
+    }
+    let rows_total = rows.len();
+    rows.sort_by_key(|r| (std::cmp::Reverse(r.day), r.pk));
+    rows.truncate(FIX_ROWS_CAP);
+    let mut decision_pks = seen_pk;
+    decision_pks.extend(off_rows);
+
+    let mut groups = vec![
+        group_of(
+            "wrong-kind",
+            "Expense rows in an income category, income rows in an expense category",
+            "An income row in an expense category with an earlier purchase there is a refund and is fine; the rest are the wrong kind.",
+            wrong,
+            true,
+        ),
+        group_of(
+            "uncategorized",
+            "Rows with no category that count as earned or spent",
+            "Each one counts in the totals under no category.",
+            uncat,
+            true,
+        ),
+        group_of(
+            "refund-in-income",
+            "Refunds still in an income category",
+            "A refund belongs in the category of what it undoes, which lowers that spending.",
+            refunds,
+            true,
+        ),
+        group_of(
+            "own-move-by-hand",
+            "Own moves booked as plain rows, found by matching",
+            "Two plain rows with the text of a transfer, one currency or the same value: the report leaves both out.",
+            by_hand,
+            false,
+        ),
+        group_of(
+            "own-move-candidate",
+            "Rows that look like one move between your accounts",
+            "Equal and opposite amounts in two accounts a few days apart, but no text of a transfer: still counted.",
+            cand,
+            true,
+        ),
+        group_of(
+            "outlier-month",
+            "Rows in a month far above the category's median month",
+            "The month is at least 8 times the median month of that category.",
+            out_month,
+            true,
+        ),
+        group_of(
+            "outlier-row",
+            "One row more than half of its category-year",
+            "A single large row decides the year of its category.",
+            out_row,
+            true,
+        ),
+        group_of(
+            "loan",
+            "Money lent and repaid",
+            "Kept apart from earned and spent in its own table.",
+            loans,
+            false,
+        ),
+        group_of(
+            "off-net-worth",
+            "Counted rows in a bank or card account MoneyWiz leaves out of net worth",
+            "Decide per account: track it, or leave it in `[moneywiz.not_tracked]`.",
+            off_tally,
+            true,
+        ),
+        group_of(
+            "hand-entries",
+            "Counted rows with no bank row",
+            "A trust note: these rows are hand entries, no bank file or statement backs them.",
+            hand,
+            false,
+        ),
+    ];
+    if decided.count > 0 {
+        groups.push(group_of(
+            "owner-decided",
+            "Rows and accounts you decided in the Fix categories view",
+            "Settled by you: the check no longer asks about them. Their rows count in the totals as before.",
+            decided,
+            false,
+        ));
+    }
+    let off_accounts = accounts
+        .into_iter()
+        .filter_map(|(pk, (rows, decision))| {
+            store
+                .account(pk)
+                .map(|a| (a.name.clone(), a.kind.clone(), rows, decision))
+        })
+        .collect();
+    CheckResult {
+        since: o.since,
+        today: o.today,
+        home: ctx.home.clone(),
+        groups,
+        decisions: decision_pks.len(),
+        rows,
+        rows_total,
+        off_kinds: kinds
+            .into_iter()
+            .map(|(k, (a, n, d))| (k, a.len(), n, d))
+            .collect(),
+        off_accounts,
+    }
+}
+
+fn years_text(g: &CheckGroup) -> String {
+    if g.years.is_empty() {
+        "-".into()
+    } else {
+        g.years
+            .iter()
+            .map(|(y, n)| format!("{y}: {n}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// The counts-only text of the check.
+pub fn render_check(r: &CheckResult, _o: &Options) -> String {
+    let mut out = format!(
+        "# MoneyWiz statistics check\n\nRows dated {} to {}, as `moneywiz history` counts them, in {}. Counts only: no amount, payee or account name.\n\n\
+         | Group | What | Rows | By year | Status |\n|---|---|---:|---|---|\n",
+        r.since, r.today, r.home
+    );
+    for g in &r.groups {
+        out.push_str(&format!(
+            "| {} | {} | {} | {} | {} |\n",
+            g.word,
+            g.title,
+            g.count,
+            years_text(g),
+            if g.needs_decision {
+                "needs a decision"
+            } else {
+                "explained"
+            }
+        ));
+    }
+    out.push_str("\n");
+    for g in &r.groups {
+        out.push_str(&format!("- {}: {}\n", g.word, g.note));
+    }
+    if !r.off_kinds.is_empty() {
+        out.push_str("\nAccounts left out of net worth that hold counted rows, by kind (a bank or card account needs a decision; the rest is expected):\n\n| Account kind | Accounts | Rows | Status |\n|---|---:|---:|---|\n");
+        for (k, a, n, d) in &r.off_kinds {
+            out.push_str(&format!(
+                "| {k} | {a} | {n} | {} |\n",
+                if *d { "needs a decision" } else { "explained" }
+            ));
+        }
+    }
+    out.push_str(&format!("\n{} items need a decision\n", r.decisions));
+    out
+}
+
+/// The check as JSON. Rows (private: bank text, accounts) only when asked;
+/// the web app asks with the owner token.
+pub fn check_json(r: &CheckResult, with_rows: bool) -> serde_json::Value {
+    let groups: Vec<serde_json::Value> = r
+        .groups
+        .iter()
+        .map(|g| {
+            serde_json::json!({
+                "word": g.word,
+                "title": g.title,
+                "count": g.count,
+                "years": g.years.iter().map(|(y, n)| (y.to_string(), *n)).collect::<BTreeMap<_, _>>(),
+                "status": if g.needs_decision { "needs-decision" } else { "explained" },
+                "note": g.note,
+            })
+        })
+        .collect();
+    let mut v = serde_json::json!({
+        "since": r.since.to_string(),
+        "today": r.today.to_string(),
+        "home": r.home,
+        "decisions": r.decisions,
+        "rows_total": r.rows_total,
+        "off_net_worth_kinds": r.off_kinds.iter().map(|(k, a, n, d)| serde_json::json!({"kind": k, "accounts": a, "rows": n, "needs_decision": d})).collect::<Vec<_>>(),
+        "groups": groups,
+    });
+    if with_rows {
+        v["off_net_worth_accounts"] = r
+            .off_accounts
+            .iter()
+            .map(|(name, kind, rows, d)| {
+                serde_json::json!({"account": name, "kind": kind, "rows": rows, "needs_decision": d})
+            })
+            .collect();
+        v["rows"] = r
+            .rows
+            .iter()
+            .map(|x| {
+                serde_json::json!({
+                    "pk": x.pk,
+                    "gid": x.gid,
+                    "entity": x.entity,
+                    "day": x.day.to_string(),
+                    "account": x.account,
+                    "text": x.text,
+                    "memo": x.memo,
+                    "cents": x.cents,
+                    "currency": x.currency,
+                    "category": x.category,
+                    "category_kind": x.category_kind,
+                    "suggested": x.suggested,
+                    "why": x.why,
+                    "group": x.group,
+                })
+            })
+            .collect();
+    }
+    v
+}
