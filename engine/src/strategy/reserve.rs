@@ -112,7 +112,9 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         money(threshold)
     ));
     if configured.is_some() {
-        sec.line("- That is your cash floor from `cashcast.toml`: the forecast keeps the same amount.");
+        sec.line(
+            "- That is your cash floor from `cashcast.toml`: the forecast keeps the same amount.",
+        );
     }
     if let Some(position) = super::cash::position(sit)? {
         // One cash definition: savings flagged `never` count here too. Only the investing
@@ -122,6 +124,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         let read = position
             .as_of
             .map_or(String::new(), |d| format!(" (oldest balance read {d})"));
+        let unmatched = savings::unmatched_never(sit)?;
         let extra = cash - apart - threshold;
         let kept = if apart > 0.0 {
             format!(
@@ -131,7 +134,13 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         } else {
             String::new()
         };
-        if extra > 0.0 {
+        if !unmatched.is_empty() {
+            sec.line(format!(
+                "- Cash now: {}{kept}{read}. {}",
+                money(cash),
+                savings::unmatched_note(&unmatched)
+            ));
+        } else if extra > 0.0 {
             sec.line(format!(
                 "- Cash now: {}{kept}{read} → **{} can be invested**.",
                 money(cash),

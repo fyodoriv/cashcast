@@ -37,6 +37,11 @@ pub struct Held {
     pub planned: bool,
     /// The profile or the catalog states the wait. An unknown wait is never a quick source.
     pub wait_known: bool,
+    /// The profile sets the rate, or the catalog states one above zero (zero is its
+    /// placeholder for a rate it could not read). An unknown rate never ranks a move.
+    pub rate_known: bool,
+    /// A config value treated the safe way, for the owner to fix.
+    pub warning: Option<String>,
 }
 
 impl Held {
@@ -124,10 +129,38 @@ pub fn held(sit: &Situation) -> Result<Vec<Held>, Unported> {
     let catalog = sit.knowledge("savings")?;
     let mut out = Vec::new();
     for e in list(obj(&sit.profile, "banking"), "accounts") {
-        if gets(e, "kind", "chequing") != "savings" {
-            continue;
-        }
         let id = gets(e, "id", "");
+        let field_error = |what: String| Unported(format!("[[banking.accounts]] {id}: {what}"));
+        match gets(e, "kind", "chequing").as_str() {
+            "savings" => {}
+            "chequing" | "checking" => {
+                if let Some(k) = ["use", "status"].iter().find(|k| e.get(k).is_some()) {
+                    return Err(field_error(format!(
+                        "{k} is for a savings account: add kind = \"savings\" or remove {k}"
+                    )));
+                }
+                continue;
+            }
+            other => {
+                return Err(field_error(format!(
+                    "kind = \"{other}\": use chequing or savings"
+                )));
+            }
+        }
+        let status = gets(e, "status", "open");
+        if status != "open" && status != "planned" {
+            return Err(field_error(format!(
+                "status = \"{status}\": use open or planned"
+            )));
+        }
+        let mut use_ = gets(e, "use", "reserve");
+        let mut warning = None;
+        if !["reserve", "sweep", "never"].contains(&use_.as_str()) {
+            warning = Some(format!(
+                "{id}: use = \"{use_}\" is not reserve, sweep or never: treated as never."
+            ));
+            use_ = "never".into();
+        }
         let product = gets(e, "product", &id);
         let cat = list(&catalog, "accounts")
             .iter()
@@ -136,7 +169,7 @@ pub fn held(sit: &Situation) -> Result<Vec<Held>, Unported> {
         let (rate, rate_note) = rate_of(e, cat, sit.today);
         let field = |k: &str| num(e.get(k)).or_else(|| cat.and_then(|c| num(c.get(k))));
         let moneywiz = gets(e, "moneywiz", "");
-        let planned = gets(e, "status", "open") == "planned";
+        let planned = status == "planned";
         let balance = if moneywiz.is_empty() || planned {
             None
         } else {
@@ -171,8 +204,10 @@ pub fn held(sit: &Situation) -> Result<Vec<Held>, Unported> {
             label: format!("{bank} {name}").trim().to_string(),
             id,
             rate,
+            rate_known: num(e.get("rate")).is_some() || rate > 0.0,
             rate_note,
-            use_: gets(e, "use", "reserve"),
+            use_,
+            warning,
             balance,
             wait_known: field("transfer_days").is_some(),
             transfer_days: field("transfer_days").unwrap_or(0.0) as i64,
@@ -198,11 +233,42 @@ pub fn never_total(sit: &Situation) -> Result<f64, Unported> {
     Ok(super::py::round(total, 2))
 }
 
+/// Open `never` accounts whose money cannot be found in the cash lines. Their cash may
+/// be counted under another name, so the investable amount is unknown while one exists.
+/// An account in `[moneywiz.not_tracked]` adds no cash, so it is not in doubt.
+pub fn unmatched_never(sit: &Situation) -> Result<Vec<String>, Unported> {
+    let Some(position) = super::cash::position(sit)? else {
+        return Ok(Vec::new());
+    };
+    Ok(held(sit)?
+        .iter()
+        .filter(|h| h.use_ == "never" && !h.planned)
+        .filter(|h| {
+            h.moneywiz.is_empty()
+                || !(sit.is_not_tracked(&h.moneywiz)
+                    || position.lines.iter().any(|l| l.name == h.moneywiz))
+        })
+        .map(|h| h.label.clone())
+        .collect())
+}
+
+/// Why nothing can be said about investing, when a `never` account is not matched.
+pub fn unmatched_note(labels: &[String]) -> String {
+    format!(
+        "{} is kept apart (`use = \"never\"`) and no balance matches it, so what can be invested is unknown. Set its `moneywiz` to the account's name.",
+        labels.join(", ")
+    )
+}
+
 /// Cash in CAD that may be invested: the cash position minus `never` savings.
+/// None when the cash is unknown, or a `never` account is not matched.
 pub fn investable_cash(sit: &Situation) -> Result<Option<f64>, Unported> {
     let Some(position) = super::cash::position(sit)? else {
         return Ok(None);
     };
+    if !unmatched_never(sit)?.is_empty() {
+        return Ok(None);
+    }
     Ok(Some(super::py::round(
         position.total - never_total(sit)?,
         2,
@@ -261,8 +327,16 @@ pub fn report(sit: &Situation, floor: f64) -> Result<Report, Unported> {
             "| {} | {} | {} | {} | {} | {} |",
             h.label,
             h.balance.map_or("no balance".into(), money),
-            pct(h.rate),
-            pct(h.net_rate()),
+            if h.rate_known {
+                pct(h.rate)
+            } else {
+                "unknown".into()
+            },
+            if h.rate_known {
+                pct(h.net_rate())
+            } else {
+                "unknown".into()
+            },
             access,
             role
         ));
@@ -273,6 +347,15 @@ pub fn report(sit: &Situation, floor: f64) -> Result<Report, Unported> {
         "- Interest a year on savings at today's rates: **{}**.",
         money(now)
     ));
+    for w in all.iter().filter_map(|h| h.warning.as_ref()) {
+        rep.lines.push(format!("- Check your profile: {w}"));
+    }
+    for h in ranked.iter().filter(|h| !h.rate_known) {
+        rep.lines.push(format!(
+            "- {}: its rate is unknown, so no move is suggested for it: set `rate` in your profile.",
+            h.label
+        ));
+    }
     for h in &all {
         if h.rate_note != "your profile" {
             rep.lines
@@ -281,7 +364,7 @@ pub fn report(sit: &Situation, floor: f64) -> Result<Report, Unported> {
     }
     let best = ranked
         .iter()
-        .find(|h| h.use_ == "sweep" && h.balance.is_some() && h.quick());
+        .find(|h| h.use_ == "sweep" && h.balance.is_some() && h.quick() && h.rate_known);
     let Some(best) = best else {
         rep.lines.push(
             "- No open savings account is flagged `use = \"sweep\"` with a known wait of a day or less and no fee: nothing to rank for new money."
@@ -292,7 +375,7 @@ pub fn report(sit: &Situation, floor: f64) -> Result<Report, Unported> {
     };
     let mut moved = 0.0;
     let mut gain = 0.0;
-    for h in ranked.iter().filter(|h| h.id != best.id) {
+    for h in ranked.iter().filter(|h| h.id != best.id && h.rate_known) {
         let bal = h.balance.unwrap_or(0.0);
         let more = best.net_rate() - h.net_rate();
         if bal > 0.0 && more > 0.0 {
@@ -396,7 +479,18 @@ fn capacity(
                     .partial_cmp(&y.net_rate())
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
-        let (how, rate_gain) = match source {
+        // Money moves only into an account flagged `sweep`; a `reserve` one holds what it has.
+        let target = all
+            .iter()
+            .filter(usable)
+            .filter(|h| h.link == id && h.use_ == "sweep" && h.rate_known)
+            .max_by(|x, y| {
+                x.net_rate()
+                    .partial_cmp(&y.net_rate())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| y.id.cmp(&x.id))
+            });
+        let (how, rate_gain) = match target.or(source) {
             Some(h) => {
                 let days = match h.transfer_days {
                     0 => "same day".to_string(),
@@ -409,7 +503,11 @@ fn capacity(
                         pct(h.rate),
                         h.limits
                     ),
-                    (h.net_rate() - own).max(0.0),
+                    if target.is_some() {
+                        (h.net_rate() - own).max(0.0)
+                    } else {
+                        0.0
+                    },
                 )
             }
             None => (

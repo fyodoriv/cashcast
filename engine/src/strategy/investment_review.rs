@@ -477,6 +477,10 @@ fn build(
     } else {
         blockers.push("Verify current cash and the reserve target.".into())
     }
+    let unmatched = super::savings::unmatched_never(sit).map_err(|e| e.0)?;
+    if !unmatched.is_empty() {
+        blockers.push(super::savings::unmatched_note(&unmatched));
+    }
     if !policy.get("family_funded").is_some_and(Json::truthy) {
         blockers
             .push("Protect family savings separately because leave and childcare are planned expenses. If the budget remains uncertain, keep that money accessible.".into())

@@ -903,3 +903,21 @@ fn no_move_ever_touches_a_never_account_however_it_is_typed() {
     }
     assert!(checked > 0, "no config parsed: the test checked nothing");
 }
+
+#[test]
+fn a_large_surplus_is_split_and_the_plan_ends() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let p = transfers::parse(PROFILE).unwrap();
+        let b = balances(&[("hub-chequing", 15000), ("alpha-chequing", 96500)]);
+        let out = transfers::plan(&p, &b).unwrap();
+        let sent = into(&out, "alpha-chequing", "hub-chequing");
+        let largest = out.moves.iter().map(|m| m.dollars).max();
+        tx.send((sent, largest)).unwrap();
+    });
+    let (sent, largest) = rx
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("the planner must finish");
+    assert!((85_000..=96_500).contains(&sent), "sent {sent}");
+    assert!(largest <= Some(3000), "one move over the daily limit: {largest:?}");
+}

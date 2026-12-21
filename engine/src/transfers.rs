@@ -68,6 +68,8 @@ pub struct Profile {
     pub min_sweep_gain: u32,
     pub accounts: Vec<Account>,
     pub cards: Vec<Card>,
+    /// Config values the plan did not understand and treated the safe way.
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -130,25 +132,47 @@ pub fn parse(text: &str) -> Result<Profile, String> {
     };
     let word = |id: &str| id.split('-').next().unwrap_or(id).to_string();
     let mut accounts: Vec<Account> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
     for a in list("banking", "accounts") {
         let Some(id) = a.get("id").and_then(|x| x.as_str()) else {
             continue;
         };
-        let savings = match a.get("kind").and_then(|x| x.as_str()) {
-            None | Some("chequing") => false,
-            Some("savings") => true,
-            // Main accepted any kind: a profile without savings keeps parsing as before.
-            Some(_) => false,
+        // A value the plan cannot read never turns a savings account into chequing.
+        let word_of = |k: &str| {
+            a.get(k)
+                .map(|x| x.as_str().map_or_else(|| x.to_string(), str::to_string))
         };
-        let use_ = match a.get("use").and_then(|x| x.as_str()) {
-            _ if !savings => Use::Reserve,
-            None => Use::Reserve,
-            Some("reserve") => Use::Reserve,
+        let savings = match word_of("kind").as_deref() {
+            None | Some("chequing" | "checking") => false,
+            Some("savings") => true,
+            Some(other) => {
+                return Err(format!(
+                    "[[banking.accounts]] {id}: kind = \"{other}\": use chequing or savings"
+                ));
+            }
+        };
+        if !savings && let Some(k) = ["use", "status"].iter().find(|k| a.get(**k).is_some()) {
+            return Err(format!(
+                "[[banking.accounts]] {id}: {k} is for a savings account: add kind = \"savings\" or remove {k}"
+            ));
+        }
+        let use_ = match word_of("use").as_deref() {
+            None | Some("reserve") => Use::Reserve,
             Some("sweep") => Use::Sweep,
             Some("never") => Use::Never,
             Some(other) => {
+                warnings.push(format!(
+                    "{id}: use = \"{other}\" is not reserve, sweep or never: treated as never."
+                ));
+                Use::Never
+            }
+        };
+        let planned = match word_of("status").as_deref() {
+            None | Some("open") => false,
+            Some("planned") => true,
+            Some(other) => {
                 return Err(format!(
-                    "[[banking.accounts]] {id}: use = \"{other}\": use reserve, sweep or never"
+                    "[[banking.accounts]] {id}: status = \"{other}\": use open or planned"
                 ));
             }
         };
@@ -174,7 +198,7 @@ pub fn parse(text: &str) -> Result<Profile, String> {
                 .get("transfer_days")
                 .and_then(|x| x.as_integer())
                 .map_or(0, |d| d.max(0) as u32),
-            planned: a.get("status").and_then(|x| x.as_str()) == Some("planned"),
+            planned,
             product: a
                 .get("product")
                 .and_then(|x| x.as_str())
@@ -231,6 +255,11 @@ pub fn parse(text: &str) -> Result<Profile, String> {
                 None => continue, // no bank account to fund it from: not this plan's job
             },
         };
+        if accounts.iter().any(|a| a.savings && a.id == paid_from) {
+            return Err(format!(
+                "[[wallet.cards]] {id}: paid_from = \"{paid_from}\" is a savings account: pay a card from a chequing account"
+            ));
+        }
         cards.push(Card {
             id: id.to_string(),
             target: cents(c.get("target")),
@@ -281,6 +310,7 @@ pub fn parse(text: &str) -> Result<Profile, String> {
             .map_or(DEFAULT_MIN_SWEEP_GAIN, |x| x.max(0) as u32),
         accounts,
         cards,
+        warnings,
     })
 }
 
@@ -422,34 +452,88 @@ pub fn payment(c: &Card, balances: &BTreeMap<String, i64>) -> i64 {
     }
 }
 
-/// A savings account that can fund `chequing` right now, for free: same bank,
-/// not flagged `never`, no wait and no withdrawal fee.
-fn quick_source<'a>(p: &'a Profile, chequing: &str) -> Option<&'a Account> {
-    p.accounts.iter().find(|s| {
-        s.savings
+/// The savings account that funds `chequing` right now, for free: same bank,
+/// open, not `never`, no wait, no withdrawal fee and money in it. Of those that
+/// cover the whole need, the lowest rate; else the one that holds the most.
+/// Ties go to the first id. Returns the account and its whole dollars.
+fn quick_source<'a>(
+    p: &'a Profile,
+    chequing: &str,
+    balances: &BTreeMap<String, i64>,
+    need: u32,
+) -> Option<(&'a Account, u32)> {
+    let funded = p.accounts.iter().filter_map(|s| {
+        let usable = s.savings
             && !s.planned
             && s.link.as_deref() == Some(chequing)
             && s.use_ != Use::Never
             && s.wait_known
             && s.transfer_days == 0
-            && s.withdraw_fee == 0
+            && s.withdraw_fee == 0;
+        let have = (balances.get(&s.id)? / 100).max(0) as u32;
+        (usable && have > 0).then_some((s, have))
+    });
+    funded.min_by(|(a, x), (b, y)| {
+        (*y >= need)
+            .cmp(&(*x >= need))
+            .then_with(|| {
+                if *x >= need {
+                    a.rate.total_cmp(&b.rate)
+                } else {
+                    y.cmp(x)
+                }
+            })
+            .then_with(|| a.id.cmp(&b.id))
     })
 }
 
-/// A sweep of idle cash from `chequing` into its linked savings account:
-/// only when the savings account is flagged `sweep`, pays a higher rate, and
-/// the yearly gain reaches `min_sweep_gain`. `idle` is whole dollars.
+/// Draws what it can of `need` from the chequing account's own savings.
+/// Returns the dollars still needed.
+fn draw(
+    p: &Profile,
+    chequing: &str,
+    balances: &BTreeMap<String, i64>,
+    need: u32,
+    moves: &mut Vec<Move>,
+) -> u32 {
+    let Some((s, have)) = quick_source(p, chequing, balances, need) else {
+        return need;
+    };
+    let dollars = if have >= need { need } else { easy_down(have) };
+    moves.push(Move {
+        day: 1,
+        from: s.id.clone(),
+        to: chequing.to_string(),
+        dollars,
+        same_bank: true,
+        gain_cents: 0,
+    });
+    if need > dollars {
+        easy_up(need - dollars)
+    } else {
+        0
+    }
+}
+
+/// A sweep of idle cash from `chequing` into its linked savings account with
+/// the best rate (no fee, a day at most, so the best net rate; ties go to the
+/// first id): only when that account is flagged `sweep`, pays more, and the
+/// yearly gain reaches `min_sweep_gain`. `idle` is whole dollars.
 fn sweep(p: &Profile, chequing: &str, idle: u32) -> Option<Move> {
     let from = p.accounts.iter().find(|a| a.id == chequing)?;
-    let to = p.accounts.iter().find(|s| {
-        s.savings
-            && !s.planned
-            && s.link.as_deref() == Some(chequing)
-            && s.use_ == Use::Sweep
-            && s.wait_known
-            && s.transfer_days <= 1
-            && s.withdraw_fee == 0
-    })?;
+    let to = p
+        .accounts
+        .iter()
+        .filter(|s| {
+            s.savings
+                && !s.planned
+                && s.link.as_deref() == Some(chequing)
+                && s.use_ == Use::Sweep
+                && s.wait_known
+                && s.transfer_days <= 1
+                && s.withdraw_fee == 0
+        })
+        .min_by(|a, b| b.rate.total_cmp(&a.rate).then_with(|| a.id.cmp(&b.id)))?;
     let more = to.rate - from.rate;
     let dollars = easy_down(idle);
     if more <= 0.0 || dollars < p.min_move {
@@ -499,7 +583,15 @@ impl Schedule {
                 gain_cents: 0,
             });
             *used += part;
-            left = if left > part { easy_up(left - part) } else { 0 };
+            // Round only a last part, and only when it gets smaller: rounding
+            // a big remainder up could give the same amount again, forever.
+            let rest = left.saturating_sub(part);
+            let rounded = easy_up(rest);
+            left = if rest > 0 && rest <= limit && rounded < left {
+                rounded
+            } else {
+                rest
+            };
             if *used >= limit {
                 *day += 1;
                 *used = 0;
@@ -551,21 +643,7 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
         if bal - cards < a.keep {
             let mut need = easy_up(dollars_up(gap));
             // Its own savings first: same bank, instant, free.
-            if let Some(s) = quick_source(p, &a.id)
-                && let Some(have) = balances.get(&s.id).map(|c| (c / 100).max(0) as u32)
-                && have > 0
-            {
-                let draw = if have >= need { need } else { easy_down(have) };
-                out.moves.push(Move {
-                    day: 1,
-                    from: s.id.clone(),
-                    to: a.id.clone(),
-                    dollars: draw,
-                    same_bank: true,
-                    gain_cents: 0,
-                });
-                need = if need > draw { easy_up(need - draw) } else { 0 };
-            }
+            need = draw(p, &a.id, balances, need, &mut out.moves);
             if need > 0 {
                 short.push((a.id.clone(), need));
             }
@@ -591,14 +669,61 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
             None => sched.send(&mut out.moves, &p.hub, &to, need),
         }
     }
-    for (from, left) in extra {
-        if let Some(m) = sweep(p, &from, left) {
-            out.moves.push(m);
-            continue;
+    // The hub gets its shortfall before any bank sweeps: first from its own
+    // savings, then from the other banks' surplus.
+    let mut hub_need = 0;
+    if let Some(bal) = balances.get(&p.hub)
+        && let Some(hub) = p.accounts.iter().find(|a| a.id == p.hub)
+    {
+        let cards: i64 = out
+            .payments
+            .iter()
+            .filter(|x| x.from == p.hub)
+            .map(|x| x.cents)
+            .sum();
+        let sent: i64 = out
+            .moves
+            .iter()
+            .filter(|m| m.from == p.hub)
+            .map(|m| i64::from(m.dollars) * 100)
+            .sum();
+        if bal - cards - sent < hub.keep {
+            let need = easy_up(dollars_up(aim(p, hub) + cards + sent - bal));
+            hub_need = draw(p, &p.hub, balances, need, &mut out.moves);
         }
+    }
+    // A surplus with nowhere to earn goes back to the hub whole.
+    let (sweepable, back_only): (Vec<_>, Vec<_>) = extra
+        .into_iter()
+        .partition(|(from, left)| sweep(p, from, *left).is_some());
+    for (from, left) in back_only {
         let back = easy_down(left);
         if back >= p.min_move {
             sched.send(&mut out.moves, &from, &p.hub, back);
+            hub_need = hub_need.saturating_sub(back);
+        }
+    }
+    for (from, left) in sweepable {
+        let to_hub = if left >= hub_need {
+            hub_need
+        } else {
+            easy_down(left)
+        };
+        match sweep(p, &from, left - to_hub) {
+            Some(m) => {
+                if to_hub > 0 {
+                    sched.send(&mut out.moves, &from, &p.hub, to_hub);
+                }
+                out.moves.push(m);
+                hub_need = hub_need.saturating_sub(to_hub);
+            }
+            None => {
+                let back = easy_down(left);
+                if back >= p.min_move {
+                    sched.send(&mut out.moves, &from, &p.hub, back);
+                    hub_need = hub_need.saturating_sub(back);
+                }
+            }
         }
     }
     // The hub's own idle cash: what it holds above its aim, its card payments
@@ -650,6 +775,13 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         dollars(p.daily_limit),
         p.buffer
     );
+    if !p.warnings.is_empty() {
+        s += "## Check your profile\n\n";
+        for w in &p.warnings {
+            s += &format!("- {w}\n");
+        }
+        s += "\n";
+    }
     if plan.moves.is_empty() {
         s += "No transfers needed: every bank is at its keep amount plus its margin (within the minimum move).\n\n";
     }
