@@ -51,6 +51,7 @@ async function attended(args: string[]) {
     await runOwnerBatch(ids.map(id => SITES[id]), {
       inbox, balances, today, fixtures, waitMs, stepMs, monthly: args.includes("--monthly"),
       shapeDir: arg(args, "--shape-dir"),
+      attachWaitMs: arg(args, "--attach-seconds") ? Number(arg(args, "--attach-seconds")) * 1000 : undefined,
     }, result => process.stdout.write(JSON.stringify(result) + "\n"));
     return;
   }
