@@ -13,6 +13,8 @@ export const cibc: Site = {
   id: "cibc",
   start: "https://www.cibconline.cibc.com/",
   signedIn: (p) => p.getByRole("heading", { name: /^my accounts$/i }).or(grouped(p)),
+  // Seen 2026-12-21 (masked outline; our reading of its word lengths).
+  errorPage: (p) => p.getByRole("heading", { name: /sorry, there.s been an error/i }),
   signIn: {
     username: (p) => p.getByLabel(/card number/i),
     password: (p) => p.getByLabel(/^password$/i),

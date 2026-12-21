@@ -91,6 +91,9 @@ export interface Site {
    * host, path prefix) of a signed-in page seen on a real run. Counts only while no
    * password or code field shows, and only after it holds for `ADDRESS_HOLD_MS`. */
   signedInAddress?: { host: string; path: string };
+  /** The bank's own "there was an error" page. It gets one reload of the start
+   * page; a second one stops the run at "bank error page". */
+  errorPage?: (p: Page) => Locator;
   /** Absent: the site signs in with a passkey only (the person approves). */
   signIn?: SignIn;
   /** Known pop-ups (promotions, surveys) the adapter closes by itself. */
@@ -562,13 +565,20 @@ async function signIn(s: Session) {
     });
   }
   // Anything left (a code, a passkey, the whole sign-in) is the person's.
-  if (await waitSignedIn(page, site, Math.min(opts.stepMs, 4000))) return;
+  let reloaded = false;
+  const onErrorPage = async () => {
+    if (reloaded) throw new Stop("error", "bank error page");
+    reloaded = true;
+    say(site.id, "bank error page; loading the start page once more", false);
+    await page.goto(site.start, { timeout: opts.stepMs });
+  };
+  if (await waitSignedIn(page, site, Math.min(opts.stepMs, 4000), onErrorPage)) return;
   if (!opts.headed) throw new Stop("session", "sign in", "waiting");
   if (opts.onWait) {
     say(site.id, "finish signing in", false);
     opts.onWait();
   } else say(site.id, `finish signing in to ${site.id} in its window (passkey or code). Waiting up to ${Math.round(opts.waitMs / 60000)} minutes.`, !opts.fixtures);
-  if (!(await waitSignedIn(page, site, opts.waitMs))) throw new Stop("session", "sign in", "waiting");
+  if (!(await waitSignedIn(page, site, opts.waitMs, onErrorPage))) throw new Stop("session", "sign in", "waiting");
 }
 
 export const ADDRESS_HOLD_MS = 2000;
@@ -587,12 +597,18 @@ export function onSignedInAddress(page: Page, site: Site): boolean {
 
 /** Signed in: the landmark shows, or the address rule holds for ADDRESS_HOLD_MS with
  * no password or code field visible. Polls until `timeoutMs`. */
-export async function waitSignedIn(page: Page, site: Site, timeoutMs: number): Promise<boolean> {
+export async function waitSignedIn(
+  page: Page,
+  site: Site,
+  timeoutMs: number,
+  onErrorPage?: () => Promise<void>,
+): Promise<boolean> {
   const end = Date.now() + timeoutMs;
   let since = 0;
   const fields = page.locator('input[type=password], input[autocomplete="one-time-code"], input[name*="otp" i]');
   for (;;) {
     if (await site.signedIn(page).first().isVisible().catch(() => false)) return true;
+    if (onErrorPage && (await site.errorPage?.(page).first().isVisible().catch(() => false))) await onErrorPage();
     if (onSignedInAddress(page, site) && !(await fields.first().isVisible().catch(() => false))) {
       since ||= Date.now();
       if (Date.now() - since >= ADDRESS_HOLD_MS) return true;
@@ -728,7 +744,8 @@ export async function runContext(
       });
       result.files.push({ name: f.name, kind: f.kind });
     }
-    await writeFile(opts.balances, JSON.stringify(s.balances), { mode: 0o600 });
+    // No balances read and a step skipped: write nothing, so no empty record replaces a real one.
+    if (s.balances.length || !s.gaps.length) await writeFile(opts.balances, JSON.stringify(s.balances), { mode: 0o600 });
     result.balances = s.balances.length;
     if (s.gaps.length) {
       // Files and balances are kept, but the run is not "ok": a step was skipped.

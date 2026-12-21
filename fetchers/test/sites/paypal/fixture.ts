@@ -16,3 +16,13 @@ export function paypal(): Files {
     [`${h}/report.csv`]: CSV,
   };
 }
+
+/** Seen 2026-12-21: the Activity page has no Download button; the report form
+ * is on its own page. */
+export function paypalReportsPage(): Files {
+  const h = "www.paypal.com";
+  const files = paypal();
+  files[`${h}/reports/dlog.html`] = String(files[`${h}/activity.html`]).replace('<div id="f" hidden>', '<div id="f">');
+  files[`${h}/activity.html`] = html(`<h1>Activity</h1><input aria-label="Search">`);
+  return files;
+}

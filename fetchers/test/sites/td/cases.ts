@@ -95,7 +95,10 @@ test("td: a card page that never loads is skipped; the other files are kept", as
   files["easyweb.td.com/stall.html"] = "<!doctype html><html><body><p>.</p></body></html>";
   const started = Date.now();
   const r = await run(SITES.td, files, { stepMs: 1500 });
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  // The skip stays visible: the other files are kept, but the run never says "ok".
+  assert.equal(r.result.status, "stopped", JSON.stringify(r.result));
+  assert.equal(r.result.reason, "drift");
+  assert.equal(r.result.step, "download activity 2");
   assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
   assert.ok(Date.now() - started < 30_000, "a stall must not hold the run");
 });

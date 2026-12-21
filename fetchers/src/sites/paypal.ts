@@ -22,7 +22,14 @@ export const paypal: Site = {
     const p = s.page;
     await s.step("request report", async () => {
       await s.click(p.getByRole("link", { name: /^activity$/i }));
-      await s.click(p.getByRole("button", { name: /^download$/i }));
+      // Seen 2026-12-21: the Activity page has no Download button. The report
+      // form then has its own page.
+      const button = p.getByRole("button", { name: /^download$/i });
+      if (await button.first().waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 8000) }).then(() => true, () => false)) {
+        await s.click(button);
+      } else {
+        await p.goto("https://www.paypal.com/reports/dlog");
+      }
       await p.getByLabel(/^from$/i).fill(daysBefore(s.opts.today, 90));
       await p.getByLabel(/^to$/i).fill(s.opts.today);
       await p.getByLabel(/^format$/i).selectOption({ label: "CSV" });

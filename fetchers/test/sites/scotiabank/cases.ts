@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SITES } from "../../../src/sites/index.ts";
 import { balances, ls, run, TODAY as D } from "../../helpers.ts";
-import { scotiabank } from "./fixture.ts";
+import { scotiabank, scotiabankCards } from "./fixture.ts";
 
 test("scotiabank: real clicks open each account and download its QFX", async () => {
   const r = await run(SITES.scotiabank, scotiabank());
@@ -25,4 +25,11 @@ test("scotiabank: monthly adds statements and the Smart Investor blob PDF", asyn
     `scotiabank-statement-1-2026-11-15-${D}.pdf`,
     `scotiabank-statement-2-2026-11-15-${D}.pdf`,
   ]);
+});
+
+test("scotiabank: account links without tables are opened; a gap stays visible", async () => {
+  const r = await run(SITES.scotiabank, scotiabankCards(), { stepMs: 1500 });
+  assert.equal(r.result.status, "stopped", JSON.stringify(r.result));
+  assert.equal(r.result.step, "read balances");
+  assert.deepEqual(await ls(r.inbox), [`scotiabank-account-1-${D}.qfx`, `scotiabank-account-3-${D}.qfx`]);
 });

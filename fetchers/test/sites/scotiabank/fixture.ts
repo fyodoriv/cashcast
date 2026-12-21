@@ -45,3 +45,20 @@ export function scotiabank(): Files {
     "secure.scotiabank.com/my-accounts/api/statements/D1": PDF,
   };
 }
+
+/** The accounts page seen 2026-12-21: no tables, no "Open account" links. Each
+ * account is a link that shows its last four digits in brackets. The second one
+ * has no download. */
+export function scotiabankCards(): Files {
+  const h = "www.scotiaonline.scotiabank.com";
+  const files = scotiabank();
+  const row = (n: number, name: string, four: string) =>
+    `<li><div><a data-trusted href="/account-${n}.html?accountKey=S${n}"><div><p>${name}</p><span>( ${four} )</span></div><p>$10.00</p></a></div></li>`;
+  files[`${h}/index.html`] = html(
+    `<h1>Accounts</h1><h2>Banking (3)</h2>
+    <ul>${row(1, "CANARY-ACCOUNT", "3456")}${row(3, "No download here", "7777")}${row(2, "Momentum Savings", "1122")}</ul>`,
+    TRUSTED,
+  );
+  files[`${h}/account-3.html`] = html(`<h1>Account details</h1><a href="/">Accounts</a>`);
+  return files;
+}

@@ -29,31 +29,32 @@ export const scotiabank: Site = {
       await readAccounts(s, p.getByRole("table", { name: /banking/i }), "bank", /^account$/i, /^balance$/i);
       await readAccounts(s, p.getByRole("table", { name: /credit cards/i }), "card", /^account$/i, /^balance$/i);
     });
+    // Two layouts seen: "Open account ..." links, and (2026-12-21) account links
+    // that show the last four digits in brackets.
+    const accounts = () => p.getByRole("link", { name: /open account/i })
+      .or(p.getByRole("link").filter({ hasText: /\(\s*\d{4}\s*\)/ }));
     const count = await s.step("list accounts", async () => {
-      const links = p.getByRole("link", { name: /open account/i });
-      await s.see(links);
-      return links.count();
+      await s.see(accounts());
+      return accounts().count();
     });
+    const list = p.url();
     for (let i = 0; i < count; i++) {
-      const key = await s.step(`open account ${i + 1}`, async () => {
+      // An account with no download is named as a gap; the next one still runs.
+      await s.soft(`account ${i + 1}`, async () => {
         // A real click: these links ignore element.click() from page scripts.
-        await s.click(p.getByRole("link", { name: /open account/i }).nth(i));
+        await s.click(accounts().nth(i));
         await s.see(p.getByRole("heading", { name: /^account details$/i }));
-        return new URL(p.url()).searchParams.get("accountKey") ?? "";
-      });
-      await s.step(`download account ${i + 1}`, async () => {
+        const key = new URL(p.url()).searchParams.get("accountKey") ?? "";
         await s.click(p.getByRole("button", { name: /^download transactions$/i }));
         const dialog = p.getByRole("dialog", { name: /download/i });
         await s.see(dialog);
         await dialog.getByLabel(/quicken|qfx/i).check();
         await s.download(`account-${i + 1}`, "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
-      });
-      if (s.opts.monthly && key) {
-        await s.step(`statement for account ${i + 1}`, async () => {
-          const list = await s.json<Statement[]>(
+        if (s.opts.monthly && key) {
+          const statements = await s.json<Statement[]>(
             `https://secure.scotiabank.com/my-accounts/api/statements?accountKey=${encodeURIComponent(key)}`,
           );
-          const newest = [...list].sort((a, b) => b.documentDate.localeCompare(a.documentDate))[0];
+          const newest = [...statements].sort((a, b) => b.documentDate.localeCompare(a.documentDate))[0];
           if (newest) {
             await s.fetch(
               `statement-${i + 1}-${newest.documentDate}`,
@@ -61,11 +62,11 @@ export const scotiabank: Site = {
               `https://secure.scotiabank.com/my-accounts/api/statements/${encodeURIComponent(newest.key)}`,
             );
           }
-        });
-      }
+        }
+      });
       await s.step(`back to accounts ${i + 1}`, async () => {
-        await s.click(p.getByRole("link", { name: /^accounts$/i }));
-        await s.see(p.getByRole("heading", { name: /^accounts$/i }));
+        await p.goto(list);
+        await s.see(accounts());
       });
     }
     if (!s.opts.monthly) return;

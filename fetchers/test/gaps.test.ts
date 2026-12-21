@@ -8,7 +8,7 @@ import { chromium } from "playwright-core";
 import { maskedShape } from "../src/shape.ts";
 import { cibc } from "../src/sites/cibc.ts";
 import { scotiabank } from "../src/sites/scotiabank.ts";
-import { balances, ls, run } from "./helpers.ts";
+import { balances, html, ls, run } from "./helpers.ts";
 import * as fx from "./site-fixtures.ts";
 
 test("cibc: an account whose download does nothing is skipped and named; the other file is kept", async () => {
@@ -31,7 +31,7 @@ test("scotiabank: balances that cannot be read do not stop the downloads, and ar
   const r = await run(scotiabank, files, { stepMs: 2500 });
   assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "read balances"], JSON.stringify(r.result));
   assert.equal(r.result.files.length, 2, JSON.stringify(r.result));
-  assert.deepEqual(await balances(r.balances), []);
+  await assert.rejects(balances(r.balances), "no empty balance record");
 });
 
 test("the masked shape descends into child frames, numbered and never named by address", async () => {
@@ -51,4 +51,23 @@ test("the masked shape descends into child frames, numbered and never named by a
   } finally {
     await browser.close();
   }
+});
+
+const BANK_ERROR = "<h1>We’re sorry, there’s been an error</h1><button>OK</button>";
+const cibcHome = "www.cibconline.cibc.com/index.html";
+const signInWait = { headed: true, headless: true, waitMs: 6000, stepMs: 2500 } as const;
+
+test("cibc: the bank's error page is loaded once more, then the run goes on", async () => {
+  const files = fx.cibc();
+  files[cibcHome] = String(files[cibcHome]).replace("<body>",
+    `<body><script>if (!sessionStorage.seen) { sessionStorage.seen = "1"; document.write(${JSON.stringify(BANK_ERROR)} + "<template>"); }</script>`);
+  const r = await run(cibc, files, signInWait);
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+});
+
+test("cibc: an error page that stays stops with its own step, not as a missed sign-in", async () => {
+  const files = fx.cibc();
+  files[cibcHome] = html(BANK_ERROR);
+  const r = await run(cibc, files, signInWait);
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "error", "bank error page"], JSON.stringify(r.result));
 });
