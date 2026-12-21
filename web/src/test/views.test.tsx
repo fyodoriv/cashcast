@@ -1148,7 +1148,7 @@ describe("one cash number", () => {
       render(<Shell plan={withCash} users={users} user="alex" setUser={() => {}} initialView={view} />);
       const text = screen.getByRole("main").textContent ?? "";
       expect(text, view).toMatch(/\$34,568/);
-      expect(text, view).toMatch(/oldest balance read \w{3}, Oct 12/);
+      expect(text, view).toMatch(/oldest balance read Oct 12, 2026/);
       cleanup();
     }
   });
