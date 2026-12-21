@@ -2,7 +2,7 @@
 // from its Download icon, and (monthly) e-statements through the page's own
 // statement list. connectors/playbooks/td.md describes the same steps by hand.
 
-import { DECLINE, lastFour, parseCents, promo, Stop, type Session, type Site } from "../site.ts";
+import { DECLINE, lastFour, parseCents, promo, say, Stop, type Session, type Site } from "../site.ts";
 import { readAccounts } from "./common.ts";
 
 interface Doc {
@@ -94,7 +94,11 @@ export const td: Site = {
     // (30 days or more; overlapping rows are dropped on import). Seen 2026-12-21.
     const links = p.locator(`${summary} ${accountRow} a`);
     const accountCount = await links.count();
+    const home = p.url();
     for (let i = 0; i < accountCount; i++) {
+      // A page that stalls (the card's legacy page, seen 2026-12-21) skips that account only:
+      // the files already staged and the other accounts still count. Popups and blocks still stop the run.
+      try {
       await s.step(`download activity ${i + 1}`, async () => {
         await s.click(p.locator(`${summary} ${accountRow} a`).nth(i));
         const none = p.getByText(/no transactions found/i).locator("visible=true").first();
@@ -130,6 +134,16 @@ export const td: Site = {
         await s.click(p.getByRole("link", { name: /^my accounts$/i }).first());
         await s.see(p.locator(`${summary} ${accountRow}`).first());
       });
+      } catch (e) {
+        if (!(e instanceof Stop) || e.reason !== "drift") throw e;
+        say("td", `skipped download activity ${i + 1} (${e.reason}); the other accounts continue`, false);
+        // Back to the overview once; if that fails too, stop trying more accounts.
+        const back = p.locator(`${summary} ${accountRow}`).first();
+        if (!(await back.isVisible().catch(() => false))) {
+          await p.goto(home, { timeout: s.opts.stepMs }).catch(() => {});
+          if (!(await back.waitFor({ state: "visible", timeout: s.opts.stepMs }).then(() => true, () => false))) break;
+        }
+      }
     }
     if (!s.opts.monthly) return;
     const keys = await s.step("list statement accounts", async () => {
