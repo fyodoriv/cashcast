@@ -287,7 +287,7 @@ export function Relocation({ user, api = realApi }: { user: string; api?: Reloca
                       }}
                     >
                       <option value="cities">Canadian cities</option>
-                      <option value="countries">Canada, United Kingdom and Australia</option>
+                      <option value="countries">Countries (CA, UK, AU)</option>
                     </select>
                   </label>
                   <label className="action-field">

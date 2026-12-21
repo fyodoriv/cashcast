@@ -1700,6 +1700,11 @@ ul.tasks li,
   cursor: wait;
 }
 
+table[aria-labelledby="relocation-results"] th.num {
+  white-space: normal;
+  vertical-align: bottom;
+}
+
 .relocation-place-note {
   display: block;
 }
