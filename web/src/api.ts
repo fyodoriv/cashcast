@@ -7,6 +7,9 @@ import type {
   Groceries,
   MoneyWizCategories,
   Plan,
+  RelocationAction,
+  RelocationData,
+  RelocationScenario,
   UserSummary,
 } from "./types";
 
@@ -57,6 +60,23 @@ export const fetchCategories = (user: string) => get<MoneyWizCategories>(`/api/m
 
 export const fetchGroceries = (user: string, items: string[] = []) =>
   get<Groceries>(`/api/groceries?${q(user)}${items.length ? `&items=${encodeURIComponent(items.join(","))}` : ""}`);
+
+export const fetchRelocation = (user: string) => get<RelocationData>(`/api/relocation?${q(user)}`);
+
+export async function runRelocation(
+  user: string,
+  action: RelocationAction,
+  scenario: RelocationScenario,
+): Promise<RelocationData> {
+  const res = await fetch(`/api/relocation?${q(user)}`, {
+    method: "POST",
+    headers: { "X-Cashcast-Token": token(), "Content-Type": "application/json" },
+    body: JSON.stringify({ action, scenario }),
+  });
+  const body = await res.json().catch(() => ({ error: res.statusText }));
+  if (!res.ok) throw new Error(body.error ?? res.statusText);
+  return body as RelocationData;
+}
 
 export const fetchActions = () => get<Action[]>("/api/actions");
 /** Runs one CLI action as the owner. A 400 carries the reason (a missing field, a needed confirm). */

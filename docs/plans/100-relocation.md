@@ -7,6 +7,6 @@
 **Anchor** — [Issue 100](https://github.com/fyodoriv/cashcast/issues/100) and [Vision](../VISION.md) on net total and boundaries.
 
 1. [x] Isolate the branch and define the measurements.
-2. [ ] Compare Toronto, Montréal, Ottawa, Vancouver, Victoria and Calgary.
-3. [ ] Extend to countries and sync comparable source data.
+2. [x] Compare Toronto, Montréal, Ottawa, Vancouver, Victoria and Calgary.
+3. [x] Extend to countries and sync comparable source data.
 4. [ ] Verify edits, source dates, constraints, privacy and full gate.

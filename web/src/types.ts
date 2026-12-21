@@ -351,3 +351,52 @@ export interface Groceries {
   freshDays: number;
   rules: string[];
 }
+
+/** Amounts are in CAD. Salary and tax overrides are annual. Living costs are monthly. */
+export interface RelocationScenario {
+  name: string;
+  gross: number | null;
+  rent: number | null;
+  spending: number | null;
+  baseline: string;
+  restriction: "ON" | "CA" | "any";
+  provider: "official" | "numbeo" | "livingcost";
+  mode: "cities" | "countries";
+  updated?: string;
+  gbTax?: number | null;
+  gbPayroll?: number | null;
+  auTax?: number | null;
+  auPayroll?: number | null;
+}
+
+interface RelocationPlace {
+  id: string;
+  place: string;
+  region: string;
+}
+
+/** All comparison amounts are monthly CAD. */
+export interface RelocationRow extends RelocationPlace {
+  allowed: boolean;
+  tax: number | null;
+  payroll: number | null;
+  net: number | null;
+  rent: number | null;
+  spending: number | null;
+  total: number | null;
+  savings: number | null;
+  delta: number | null;
+  sources: string[];
+  notes: string[];
+}
+
+export type RelocationAction = "compare" | "save" | "sync";
+
+export interface RelocationData {
+  scenario: RelocationScenario;
+  saved: RelocationScenario[];
+  cities: RelocationPlace[];
+  rows: RelocationRow[];
+  notes: string[];
+  asOf: string;
+}

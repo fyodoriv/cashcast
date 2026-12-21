@@ -1,11 +1,10 @@
-//! The local web app's server, as `web.py`: a read-only JSON API plus the
+//! The local web app's server, as `web.py`: a local JSON API plus the
 //! built TypeScript UI (`web/dist`).
 //!
 //! `bin/cashcast web` serves on 127.0.0.1 only. Every API call needs the token
 //! made at start-up (a new one each run), and the Host header must be the
-//! loopback address, which blocks DNS-rebinding pages from reading it. The only
-//! write endpoint runs a CLI action (`POST /api/actions/<name>`, with a confirm
-//! for the risky ones); everything else is read-only. The person who opens the
+//! loopback address, which blocks DNS-rebinding pages from reading it. Writes require a token for CLI actions
+//! or local relocation scenarios and price sync. The person who opens the
 //! page is the owner at their own screen, so the agent-consent gate does not
 //! apply here.
 //!
@@ -718,6 +717,9 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
         || paths::resolve(query(q, "user").as_deref()).map_err(|e| error_json(400, &e.message));
     let unported = |e: Unported| error_json(500, &format!("not ported yet: {}", e.0));
     match path {
+        "/api/relocation" => {
+            crate::relocation::handle(&who()?, today, None).map_err(|e| error_json(400, &e))
+        }
         "/api/users" => Ok(users_payload()),
         "/api/plan" => {
             let u = who()?;
@@ -1056,6 +1058,19 @@ pub fn handle(
     let no_frag = raw.split('#').next().unwrap_or("");
     let (path, q) = no_frag.split_once('?').unwrap_or((no_frag, ""));
     let given = header(headers, "X-Cashcast-Token").unwrap_or_default();
+    if method == "POST" && path == "/api/relocation" {
+        if !same(&given, token) {
+            return text(401, "missing or wrong token");
+        }
+        let user = match paths::resolve(query(q, "user").as_deref()) {
+            Ok(u) => u,
+            Err(e) => return error_json(400, &e.message),
+        };
+        return match crate::relocation::handle(&user, today, Some(body)) {
+            Ok(v) => json_reply(200, &v),
+            Err(e) => error_json(400, &e),
+        };
+    }
     if method == "POST" && path.starts_with("/api/actions/") {
         if !same(&given, token) {
             return text(401, "missing or wrong token");
