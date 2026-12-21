@@ -789,22 +789,13 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
         }
         "/api/fix-categories" => {
             let u = who()?;
-            let day = today.to_string();
-            let args = [
-                "moneywiz",
-                "history",
-                "--check",
-                "--rows-json",
-                "--today",
-                &day,
-            ];
             // The engine read takes seconds: keep it while MoneyWiz, the inbox
             // and the config stay as they were. An error is shown, never kept.
+            // It runs in this process, so the PDF text kept by `pdf::text_of`
+            // serves the next read after a change (the CLI starts cold).
             let read = crate::web_fix::cached_read(&u, today, || {
-                let text = pyjson::dumps(&engine_json(&u, &args, Some(token)), None, false);
-                let failed = serde_json::from_str::<serde_json::Value>(&text)
-                    .is_ok_and(|v| v.get("error").is_some() && v.get("rows").is_none());
-                if failed { Err(text) } else { Ok(text) }
+                crate::moneywiz_history::rows_json(&u.home, today)
+                    .map_err(|e| serde_json::json!({ "error": e }).to_string())
             });
             let raw = read.unwrap_or_else(|text| text);
             Ok(crate::web_fix::rows_payload(&u, &raw)
@@ -1329,6 +1320,7 @@ pub fn serve(port: u16) -> Result<(), AppError> {
             crate::core::events::log(&u, "web_started", &[]);
         }
     }
+    warm_fix_categories();
     clear_on_signal();
     let token = std::sync::Arc::new(token);
     for stream in listener.incoming() {
@@ -1340,6 +1332,20 @@ pub fn serve(port: u16) -> Result<(), AppError> {
     }
     crate::tasks::start::clear_state();
     Ok(())
+}
+
+/// Starts the Fix categories read in a background thread, so the first open
+/// finds it kept (and the PDF texts it read stay in memory for later changes).
+/// Failures are ignored: the view shows them when it asks itself.
+fn warm_fix_categories() {
+    std::thread::spawn(|| {
+        let Ok(u) = paths::resolve(None) else { return };
+        let today = chrono::Local::now().date_naive();
+        let _ = crate::web_fix::cached_read(&u, today, || {
+            crate::moneywiz_history::rows_json(&u.home, today)
+                .map_err(|e| serde_json::json!({ "error": e }).to_string())
+        });
+    });
 }
 
 /// Ctrl+C and `bin/cashcast stop` (SIGTERM) remove the state file before exit.

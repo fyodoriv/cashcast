@@ -643,6 +643,19 @@ fn the_category_count_is_the_number_the_fix_categories_header_shows() {
 }
 
 #[test]
+fn the_fix_categories_route_reads_in_process_and_agrees_with_the_status() {
+    let env = Env::new();
+    let u = mw_person(&env);
+    let r = call("/api/fix-categories?user=alex");
+    let v = json(&r);
+    assert!(v.get("error").is_none(), "{v}");
+    let in_status = cashcast_engine::web_reports::status::category_decisions(&u, today()).unwrap();
+    assert_eq!(v["decisions"].as_u64().unwrap() as usize, in_status);
+    let again = json(&call("/api/fix-categories?user=alex"));
+    assert_eq!(again["decisions"], v["decisions"]);
+}
+
+#[test]
 fn statistics_check_items_count_items_not_rows() {
     let env = Env::new();
     let u = env.person(&[("Chequing", 40000.0)]);

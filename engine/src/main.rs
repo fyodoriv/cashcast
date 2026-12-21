@@ -666,41 +666,11 @@ fn run() -> Result<(), String> {
                                 .ok_or("--large is an amount such as 5000")
                         })
                         .transpose()?;
-                    let store = moneywiz::open(&db)?;
-                    let since = match since_flag {
-                        Some(d) => d,
-                        None => hist::default_since(
-                            &store,
-                            cfg.moneywiz.as_ref().and_then(|m| m.since.as_deref()),
-                        )
-                        .ok_or("MoneyWiz holds no rows to start from; pass --since")?,
-                    };
-                    let exports = inbox::load_exports(&inbox_dir, &cfg)?;
                     let dir = flag("--connectors").map(PathBuf::from).unwrap_or_else(|| {
                         PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../connectors"))
                     });
-                    let connectors = moneywiz_coverage::load_connectors(&dir);
-                    let mut c = moneywiz_coverage::coverage(
-                        &store,
-                        &exports,
-                        cfg.moneywiz.as_ref(),
-                        &connectors,
-                        today,
-                    )?;
-                    moneywiz_coverage::add_trades(&mut c, &store, &inbox_dir, &cfg, today);
-                    let mut ctx = hist::context(
-                        &store,
-                        &exports,
-                        cfg.moneywiz.as_ref(),
-                        cfg.currencies.base.as_deref(),
-                        &c,
-                    )?;
-                    ctx.rates = cashcast_engine::fx_rates::load(
-                        &ctx.home,
-                        &hist::currencies(&store, since),
-                        since,
-                        today,
-                    );
+                    let hist::Inputs { store, ctx, since } =
+                        hist::load_inputs(&home, &cfg, since_flag, &dir, today)?;
                     let options = hist::Options {
                         since,
                         today,
