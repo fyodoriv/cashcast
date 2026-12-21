@@ -1,0 +1,764 @@
+//! `moneywiz history` on a synthetic MoneyWiz store. No real data.
+
+use std::collections::HashSet;
+
+use cashcast_engine::fx_rates::Rates;
+use cashcast_engine::moneywiz::{Account, MwTxn, Store};
+use cashcast_engine::moneywiz_history::{
+    By, CheckGroup, CheckResult, Context, Options, check, check_json, default_since, render,
+    render_check,
+};
+use chrono::NaiveDate;
+
+fn day(s: &str) -> NaiveDate {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+}
+
+/// kind: 1 expense category, 2 income category, 0 none.
+fn txn(pk: i64, account: i64, date: &str, cents: i64, cat: &[&str], kind: i64) -> MwTxn {
+    MwTxn {
+        pk,
+        account,
+        entity: if cents < 0 {
+            "WithdrawTransaction".into()
+        } else {
+            "DepositTransaction".into()
+        },
+        date: day(date),
+        cents,
+        text: format!("CANARYPAYEE{pk}"),
+        memo: String::new(),
+        category: cat.iter().map(|s| s.to_string()).collect(),
+        category_kind: (kind != 0).then_some(kind),
+        fixed_amount: false,
+        split: false,
+        other_account: None,
+        holding: None,
+        gid: format!("g{pk}"),
+        pending: false,
+    }
+}
+
+fn account(pk: i64, name: &str, cur: &str) -> Account {
+    Account {
+        pk,
+        name: name.into(),
+        kind: "BankChequeAccount".into(),
+        currency: cur.into(),
+        opening_cents: 0,
+        gid: format!("ga{pk}"),
+        archived: false,
+        net_worth: true,
+    }
+}
+
+fn store(txns: Vec<MwTxn>) -> Store {
+    Store {
+        file_name: "MoneyWiz.sqlite".into(),
+        layout: String::new(),
+        accounts: vec![
+            account(1, "CANARYCHEQUING", "CAD"),
+            account(2, "CANARYSAVINGS", "CAD"),
+            account(3, "CANARYUSD", "USD"),
+            account(4, "CANARYGIFTS", "CAD"),
+        ],
+        txns,
+        categories: Vec::new(),
+        category_types: Default::default(),
+        path_kinds: Default::default(),
+        category_links: Default::default(),
+        trades: Default::default(),
+        holdings: Default::default(),
+    }
+}
+
+/// Rates of a synthetic world: USD has a daily rate (three days, three values),
+/// GEL only a rate for June 2026, and XYZ has none.
+fn rates() -> Rates {
+    let mut r = Rates::default();
+    r.daily.insert(
+        "USD".into(),
+        vec![
+            (day("2026-01-01"), 1.30),
+            (day("2026-05-01"), 1.35),
+            (day("2026-06-10"), 1.50),
+        ],
+    );
+    r.monthly
+        .insert("GEL".into(), [((2026, 6), 0.5)].into_iter().collect());
+    r
+}
+
+fn ctx() -> Context {
+    Context {
+        home: "CAD".into(),
+        bank_backed: Some(HashSet::new()),
+        rates: rates(),
+        ..Default::default()
+    }
+}
+
+fn opts(since: &str, by: By) -> Options {
+    Options {
+        since: day(since),
+        today: day("2027-01-20"),
+        by,
+        large_cents: None,
+    }
+}
+
+fn row<'a>(out: &'a str, name: &str) -> &'a str {
+    out.lines()
+        .find(|l| l.starts_with(&format!("| {name} |")))
+        .unwrap_or_else(|| panic!("no row for {name}:\n{out}"))
+}
+
+/// The cells of a table row, trimmed.
+fn cells(line: &str) -> Vec<String> {
+    line.trim_matches('|')
+        .split('|')
+        .map(|c| c.trim().to_string())
+        .collect()
+}
+
+/// The first table of the report: Period, Trust, Salary, Stock plan, Interest, Other, Earned, Spent, Net, Netted.
+fn earned_row(out: &str, period: &str) -> Vec<String> {
+    let first_table = out.split("## Spent by top-level category").next().unwrap();
+    cells(row(first_table, period))
+}
+
+#[test]
+fn a_real_transfer_and_a_plain_pair_are_not_earned_or_spent() {
+    let mut transfer_out = txn(1, 1, "2026-03-05", -50_000, &[], 0);
+    transfer_out.entity = "TransferWithdrawTransaction".into();
+    transfer_out.other_account = Some(2);
+    let mut transfer_in = txn(2, 2, "2026-03-05", 50_000, &[], 0);
+    transfer_in.entity = "TransferDepositTransaction".into();
+    transfer_in.other_account = Some(1);
+    // Two plain rows that are one move; the engine's matching found them.
+    let out_plain = txn(3, 1, "2026-03-06", -70_000, &["Bank", "Other"], 1);
+    let in_plain = txn(4, 2, "2026-03-06", 70_000, &["Bank", "Other"], 2);
+    let salary = txn(5, 1, "2026-03-07", 300_000, &["Employer", "Salary"], 2);
+    let s = store(vec![transfer_out, transfer_in, out_plain, in_plain, salary]);
+    let mut c = ctx();
+    c.pairs = vec![[Some(3), Some(4)]];
+    let out = render(&s, &c, &opts("2026-01-01", By::Year));
+    let r = earned_row(&out, "2026");
+    // Salary 3,000.00 is the only money; nothing spent.
+    assert_eq!(r[2], "3,000.00", "{out}");
+    assert_eq!(r[6], "3,000.00", "{out}");
+    assert_eq!(r[7], "0.00", "{out}");
+    let left = row(
+        &out.split("## Rows never counted")
+            .nth(1)
+            .unwrap()
+            .to_string(),
+        "2026",
+    )
+    .to_string();
+    // Transfers: 2 rows, plain pair: 2 rows.
+    assert!(left.starts_with("| 2026 | 2 | 2 |"), "{left}");
+    // The move table counts the plain pair once: 2 linked rows, 1 sync pair.
+    let moves = out
+        .split("## Moves between your own accounts")
+        .nth(1)
+        .unwrap();
+    assert!(
+        row(moves, "2026").starts_with("| 2026 | 2 | 1 | 0 | 0 |"),
+        "{moves}"
+    );
+}
+
+#[test]
+fn corrections_opening_rows_and_investment_trades_are_not_counted() {
+    let mut fix = txn(1, 1, "2026-02-01", 90_000, &["Employer", "Salary"], 2);
+    fix.memo = "cashcast fix #77".into();
+    let mut balance = txn(2, 1, "2026-02-02", -10_000, &["Food"], 1);
+    balance.memo = "cashcast balance fix".into();
+    let mut start = txn(3, 1, "2026-02-03", 5_000, &[], 0);
+    start.memo = "cashcast start cash fix".into();
+    let mut buy = txn(4, 1, "2026-02-04", -800_000, &[], 0);
+    buy.entity = "InvestmentBuyTransaction".into();
+    let mut sell = txn(5, 1, "2026-02-05", 800_000, &[], 0);
+    sell.entity = "InvestmentSellTransaction".into();
+    let food = txn(6, 1, "2026-02-06", -2_500, &["Food", "Groceries"], 1);
+    let s = store(vec![fix, balance, start, buy, sell, food]);
+    let out = render(&s, &ctx(), &opts("2026-01-01", By::Year));
+    let r = earned_row(&out, "2026");
+    assert_eq!(r[6], "0.00", "{out}");
+    assert_eq!(r[7], "25.00", "{out}");
+    let left = out.split("## Rows never counted").nth(1).unwrap();
+    // Transfers 0, pairs 0, corrections 3 (the third and its two kin), investment 2.
+    assert!(
+        row(left, "2026").starts_with("| 2026 | 0 | 0 | 3 | 2 |"),
+        "{left}"
+    );
+    // The correction with a category shows in the "why it differs" table.
+    let why = out
+        .split("## Why MoneyWiz's Reports tab can differ")
+        .nth(1)
+        .unwrap();
+    assert!(row(why, "2026").starts_with("| 2026 | 0 | 2 |"), "{why}");
+}
+
+#[test]
+fn a_refund_lowers_its_category_and_an_expense_in_an_income_category_lowers_its_line() {
+    let trip = txn(1, 1, "2026-04-02", -100_000, &["Travel", "Flights"], 1);
+    let refund = txn(2, 1, "2026-04-20", 30_000, &["Travel", "Flights"], 1);
+    let pay = txn(3, 1, "2026-04-25", 500_000, &["Employer", "Salary"], 2);
+    let back = txn(4, 1, "2026-04-26", -20_000, &["Employer", "Salary"], 2);
+    let s = store(vec![trip, refund, pay, back]);
+    let out = render(&s, &ctx(), &opts("2026-01-01", By::Year));
+    let r = earned_row(&out, "2026");
+    // Spent 1,000 - 300 = 700; salary 5,000 - 200 = 4,800; two rows netted.
+    assert_eq!(r[2], "4,800.00", "{out}");
+    assert_eq!(r[6], "4,800.00", "{out}");
+    assert_eq!(r[7], "700.00", "{out}");
+    assert_eq!(r[8], "4,100.00", "{out}");
+    assert_eq!(r[9], "2", "{out}");
+    let why = out
+        .split("## Why MoneyWiz's Reports tab can differ")
+        .nth(1)
+        .unwrap();
+    // One refund row, one expense row in an income category.
+    assert!(
+        row(why, "2026").starts_with("| 2026 | 0 | 0 | 1 | 1 |"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_row_in_an_account_not_tracked_is_left_out() {
+    let gift = txn(1, 4, "2026-05-01", -900_000, &["People", "Gifts"], 1);
+    let food = txn(2, 1, "2026-05-02", -1_000, &["Food"], 1);
+    let s = store(vec![gift, food]);
+    let mut c = ctx();
+    c.not_tracked = [4].into_iter().collect();
+    let out = render(&s, &c, &opts("2026-01-01", By::Year));
+    let r = earned_row(&out, "2026");
+    assert_eq!(r[7], "10.00", "{out}");
+    let left = out.split("## Rows never counted").nth(1).unwrap();
+    assert!(row(left, "2026").contains("| 1 |"), "{left}");
+    let why = out
+        .split("## Why MoneyWiz's Reports tab can differ")
+        .nth(1)
+        .unwrap();
+    assert!(row(why, "2026").ends_with("| 1 |"), "{why}");
+    assert!(
+        !out.contains("People"),
+        "a not-tracked row reached a category:\n{out}"
+    );
+}
+
+#[test]
+fn rows_group_by_year_and_by_month_across_a_year_boundary() {
+    let a = txn(1, 1, "2026-12-28", -1_000, &["Food"], 1);
+    let b = txn(2, 1, "2027-01-03", -2_000, &["Food"], 1);
+    let c1 = txn(3, 1, "2027-01-15", -4_000, &["Food"], 1);
+    let s = store(vec![a, b, c1]);
+    let year = render(&s, &ctx(), &opts("2026-12-01", By::Year));
+    assert_eq!(earned_row(&year, "2026")[7], "10.00", "{year}");
+    assert_eq!(earned_row(&year, "2027")[7], "60.00", "{year}");
+    let month = render(&s, &ctx(), &opts("2026-12-01", By::Month));
+    assert_eq!(earned_row(&month, "2026-12")[7], "10.00", "{month}");
+    assert_eq!(earned_row(&month, "2027-01")[7], "60.00", "{month}");
+    // Both periods are listed, and the total row adds them.
+    assert_eq!(earned_row(&month, "**Total**")[7], "70.00", "{month}");
+}
+
+#[test]
+fn since_leaves_out_earlier_rows_and_empty_periods_still_show() {
+    let early = txn(1, 1, "2026-01-10", -1_000, &["Food"], 1);
+    let late = txn(2, 1, "2026-04-10", -3_000, &["Food"], 1);
+    let s = store(vec![early, late]);
+    let out = render(&s, &ctx(), &opts("2026-02-15", By::Month));
+    assert!(!out.contains("| 2026-01 |"), "{out}");
+    assert_eq!(earned_row(&out, "2026-02")[7], "0.00", "{out}");
+    assert_eq!(earned_row(&out, "2026-04")[7], "30.00", "{out}");
+    assert_eq!(earned_row(&out, "**Total**")[7], "30.00", "{out}");
+}
+
+#[test]
+fn a_period_is_bank_backed_only_when_every_counted_row_has_a_bank_row() {
+    let a = txn(1, 1, "2026-03-02", -1_000, &["Food"], 1);
+    let b = txn(2, 1, "2026-03-09", -2_000, &["Food"], 1);
+    let hand = txn(3, 1, "2026-04-09", -3_000, &["Food"], 1);
+    let s = store(vec![a, b, hand]);
+    let mut c = ctx();
+    c.bank_backed = Some([1, 2].into_iter().collect());
+    let mut o = opts("2026-03-01", By::Month);
+    o.today = day("2026-04-30");
+    let out = render(&s, &c, &o);
+    assert_eq!(earned_row(&out, "2026-03")[1], "bank-backed", "{out}");
+    assert_eq!(
+        earned_row(&out, "2026-04")[1],
+        "has hand entries (1)",
+        "{out}"
+    );
+    assert!(out.contains("1 of 2 periods are bank-backed"), "{out}");
+    // Without coverage nothing is called bank-backed.
+    c.bank_backed = None;
+    let out = render(&s, &c, &o);
+    assert!(
+        earned_row(&out, "2026-03")[1].starts_with("unknown"),
+        "{out}"
+    );
+}
+
+#[test]
+fn each_row_converts_at_the_rate_of_its_own_day() {
+    // 100.00 USD twice: the May row meets the May rate, the June row the June rate.
+    let a = txn(1, 3, "2026-05-02", -10_000, &["Food"], 1);
+    let b = txn(2, 3, "2026-06-11", -10_000, &["Food"], 1);
+    let s = store(vec![a, b]);
+    let out = render(&s, &ctx(), &opts("2026-05-01", By::Month));
+    assert_eq!(earned_row(&out, "2026-05")[7], "135.00", "{out}");
+    assert_eq!(earned_row(&out, "2026-06")[7], "150.00", "{out}");
+    // The report names the source and the rate days per currency.
+    let rates = out.split("## Currencies and rates").nth(1).unwrap();
+    assert!(
+        rates.contains("Bank of Canada daily average FXUSDCAD"),
+        "{rates}"
+    );
+    assert!(rates.contains("2026-05-01 to 2026-06-10"), "{rates}");
+}
+
+#[test]
+fn a_currency_with_only_a_monthly_rate_names_that_file() {
+    let g = txn(1, 5, "2026-06-20", -20_000, &["Food"], 1);
+    let mut s = store(vec![g]);
+    s.accounts.push(account(5, "CANARYGEL", "GEL"));
+    let out = render(&s, &ctx(), &opts("2026-06-01", By::Year));
+    // 200.00 GEL at 0.50 CAD.
+    assert_eq!(earned_row(&out, "2026")[7], "100.00", "{out}");
+    assert!(out.contains("knowledge/data/fx_monthly.toml"), "{out}");
+}
+
+#[test]
+fn a_currency_with_no_rate_is_listed_apart_and_not_dropped() {
+    let cad = txn(1, 1, "2026-06-01", -1_000, &["Food"], 1);
+    let odd = txn(2, 5, "2026-06-02", -5_000, &["Food"], 1);
+    let mut s = store(vec![cad, odd]);
+    s.accounts.push(account(5, "CANARYODD", "XYZ"));
+    let out = render(&s, &ctx(), &opts("2026-01-01", By::Year));
+    assert_eq!(earned_row(&out, "2026")[7], "10.00", "{out}");
+    let other = out.split("### XYZ").nth(1).unwrap();
+    assert!(row(other, "2026").contains("| 50.00 |"), "{other}");
+    assert!(!out.contains("Every counted row had a rate"), "{out}");
+}
+
+#[test]
+fn a_move_across_currencies_a_few_days_apart_is_not_earned_or_spent() {
+    // 1,350.00 CAD out, 1,000.00 USD in two days later (rate 1.35): one move.
+    let out_cad = txn(1, 1, "2026-05-03", -135_000, &[], 0);
+    let in_usd = txn(2, 3, "2026-05-05", 100_000, &[], 0);
+    // Same amounts but both rows carry unrelated categories: not a move.
+    let spend = txn(3, 1, "2026-05-10", -50_000, &["Travel"], 1);
+    let gift = txn(4, 2, "2026-05-11", 50_000, &["People", "Gifts"], 2);
+    // Salary is never a move.
+    let pay = txn(5, 2, "2026-05-12", 70_000, &["Employer", "Salary"], 2);
+    let take = txn(6, 1, "2026-05-12", -70_000, &[], 0);
+    let s = store(vec![out_cad, in_usd, spend, gift, pay, take]);
+    let out = render(&s, &ctx(), &opts("2026-05-01", By::Year));
+    let r = earned_row(&out, "2026");
+    // Earned: gift 500 + salary 700 = 1,200. Spent: travel 500 + take 700 = 1,200.
+    assert_eq!(r[6], "1,200.00", "{out}");
+    assert_eq!(r[7], "1,200.00", "{out}");
+    let moves = out
+        .split("## Moves between your own accounts")
+        .nth(1)
+        .unwrap();
+    assert!(
+        row(moves, "2026").starts_with("| 2026 | 0 | 0 | 1 | 1 |"),
+        "{moves}"
+    );
+}
+
+/// Two blank rows of one currency need transfer-like text to pair (review
+/// 2026-12-20, finding 12): equal amounts three days apart alone are not a move.
+#[test]
+fn two_blank_rows_of_one_currency_without_transfer_text_are_not_a_move() {
+    let out_row = txn(1, 1, "2026-06-03", -20_000, &[], 0);
+    let in_row = txn(2, 2, "2026-06-06", 20_000, &[], 0);
+    let s = store(vec![out_row, in_row]);
+    let out = render(&s, &ctx(), &opts("2026-06-01", By::Year));
+    let r = earned_row(&out, "2026");
+    assert_eq!(r[6], "200.00", "{out}");
+    assert_eq!(r[7], "200.00", "{out}");
+}
+
+/// The default start is the profile's `since`, else the earliest MoneyWiz
+/// row; no personal date sits in the code or the help (review 2026-12-20,
+/// finding 11).
+#[test]
+fn the_default_start_is_the_profile_day_or_the_earliest_row() {
+    let s = store(vec![
+        txn(1, 1, "2026-02-03", -1_000, &[], 0),
+        txn(2, 1, "2025-11-20", -1_000, &[], 0),
+    ]);
+    assert_eq!(default_since(&s, None), Some(day("2025-11-20")));
+    assert_eq!(
+        default_since(&s, Some("2026-01-01")),
+        Some(day("2026-01-01"))
+    );
+    assert_eq!(default_since(&s, Some("nonsense")), Some(day("2025-11-20")));
+    assert_eq!(default_since(&store(vec![]), None), None);
+}
+
+#[test]
+fn no_personal_start_date_sits_in_the_code_or_the_help() {
+    for (name, src) in [
+        ("main.rs", include_str!("../src/main.rs")),
+        ("commands.rs", include_str!("../src/core/commands.rs")),
+    ] {
+        assert!(
+            !src.contains("2023-09-30") && !src.contains("2023, 9, 30"),
+            "{name} holds a personal date"
+        );
+    }
+}
+
+#[test]
+fn employer_investments_are_not_salary() {
+    // A salary row in an employer account and a pension category: both are
+    // employer investments, as is the new category.
+    let vest = txn(1, 2, "2026-03-01", 400_000, &["Employer", "Salary"], 2);
+    let pension = txn(2, 1, "2026-03-02", 20_000, &["Employer", "Pension"], 2);
+    let named = txn(
+        3,
+        1,
+        "2026-03-03",
+        30_000,
+        &["Employer investments", "Vest"],
+        2,
+    );
+    let pay = txn(4, 1, "2026-03-04", 500_000, &["Employer", "Salary"], 2);
+    let div = txn(5, 2, "2026-03-05", 1_000, &["Investment", "Dividends"], 2);
+    let s = store(vec![vest, pension, named, pay, div]);
+    let mut c = ctx();
+    c.employer_accounts = [2].into_iter().collect();
+    let out = render(&s, &c, &opts("2026-01-01", By::Year));
+    let r = earned_row(&out, "2026");
+    assert_eq!(r[2], "5,000.00", "salary: {out}");
+    assert_eq!(r[3], "4,500.00", "employer investments: {out}");
+    assert_eq!(r[4], "10.00", "interest and dividends: {out}");
+}
+
+#[test]
+fn the_payee_never_prints_and_accounts_show_only_in_the_large_list() {
+    let big = txn(1, 1, "2026-07-01", 1_200_000, &["Employer", "Bonus"], 2);
+    let small = txn(2, 1, "2026-07-02", -2_000, &["Food"], 1);
+    let spent_big = txn(3, 2, "2026-07-03", -600_000, &["Housing", "Rent"], 1);
+    let s = store(vec![big, small, spent_big]);
+    let plain = render(&s, &ctx(), &opts("2026-01-01", By::Year));
+    assert!(!plain.contains("CANARY"), "{plain}");
+    let mut o = opts("2026-01-01", By::Year);
+    o.large_cents = Some(500_000);
+    let out = render(&s, &ctx(), &o);
+    assert!(!out.contains("CANARYPAYEE"), "payee printed:\n{out}");
+    let (before, list) = out.split_once("## Rows of ").expect("a large list");
+    assert!(
+        !before.contains("CANARY"),
+        "account name above the list:\n{before}"
+    );
+    let list = list.split("## Why MoneyWiz").next().unwrap();
+    assert!(
+        list.contains("CANARYCHEQUING") && list.contains("12,000.00"),
+        "{list}"
+    );
+    assert!(
+        list.contains("CANARYSAVINGS") && list.contains("Housing > Rent"),
+        "{list}"
+    );
+    assert!(
+        !list.contains("CANARYUSD") && !list.contains("20.00"),
+        "{list}"
+    );
+    // The same rows with no --large print no list at all.
+    assert!(!plain.contains("## Rows of "), "{plain}");
+}
+
+// --- `moneywiz history --check` ---------------------------------------------
+
+fn with_text(mut t: MwTxn, text: &str) -> MwTxn {
+    t.text = text.into();
+    t
+}
+
+fn group<'a>(r: &'a CheckResult, word: &str) -> &'a CheckGroup {
+    r.groups
+        .iter()
+        .find(|g| g.word == word)
+        .unwrap_or_else(|| panic!("no group {word}"))
+}
+
+#[test]
+fn check_lists_wrong_kind_uncategorized_and_refund_groups() {
+    let rows = vec![
+        // Expense in an income category, income in an expense category with
+        // no earlier purchase there: both are the wrong kind.
+        txn(1, 1, "2025-03-05", -5_000, &["Employer", "Salary"], 2),
+        txn(2, 1, "2026-03-06", 3_000, &["Fun"], 1),
+        // A refund of an earlier purchase in the same category: fine.
+        txn(3, 1, "2026-02-01", -4_000, &["Shop"], 1),
+        txn(4, 1, "2026-03-07", 4_000, &["Shop"], 1),
+        txn(5, 1, "2026-03-08", -1_000, &[], 0),
+        // A refund filed under an income category, with a purchase to match.
+        with_text(
+            txn(6, 1, "2026-03-09", 2_500, &["Return"], 2),
+            "REFUND GADGETSHOP CANARYB",
+        ),
+        with_text(
+            txn(7, 1, "2026-03-01", -2_500, &["Gadgets"], 1),
+            "GADGETSHOP CANARYA",
+        ),
+    ];
+    let r = check(&store(rows), &ctx(), &opts("2025-01-01", By::Year));
+    let wrong = group(&r, "wrong-kind");
+    assert_eq!(wrong.count, 2);
+    assert_eq!(wrong.years.get(&2025), Some(&1));
+    assert_eq!(wrong.years.get(&2026), Some(&1));
+    assert!(wrong.needs_decision);
+    assert_eq!(group(&r, "uncategorized").count, 1);
+    assert_eq!(group(&r, "refund-in-income").count, 1);
+    assert_eq!(r.decisions, 4);
+    let refund = r.rows.iter().find(|x| x.pk == 6).expect("the refund row");
+    assert_eq!(refund.group, "refund-in-income");
+    assert_eq!(refund.suggested.as_deref(), Some("Gadgets"));
+    assert!(r.rows.iter().all(|x| x.pk != 4), "a true refund is fine");
+    let out = render_check(&r, &opts("2025-01-01", By::Year));
+    assert!(out.contains("4 items need a decision"), "{out}");
+    assert!(!out.contains("CANARY"), "counts only: {out}");
+    let json = check_json(&r, false).to_string();
+    assert!(
+        !json.contains("CANARY") && !json.contains("\"rows\":["),
+        "{json}"
+    );
+    assert!(check_json(&r, true).to_string().contains("CANARYB"));
+}
+
+#[test]
+fn loans_are_kept_apart_from_earned_and_spent() {
+    let rows = vec![
+        txn(1, 1, "2026-03-05", -10_000, &["Debt given"], 1),
+        txn(2, 1, "2026-03-06", 6_000, &["Debt returned"], 2),
+        txn(3, 1, "2026-03-07", -2_000, &["Fun"], 1),
+    ];
+    let s = store(rows);
+    let out = render(&s, &ctx(), &opts("2026-01-01", By::Year));
+    let r = earned_row(&out, "2026");
+    assert_eq!(r[6], "0.00", "money repaid is not earned: {out}");
+    assert_eq!(r[7], "20.00", "money lent is not spent: {out}");
+    let lent = out
+        .split("## Lent and repaid")
+        .nth(1)
+        .expect("a Lent and repaid section");
+    assert!(
+        row(lent, "2026").starts_with("| 2026 | 100.00 | 60.00 | -40.00 | 2 |"),
+        "{lent}"
+    );
+    let c = check(&s, &ctx(), &opts("2026-01-01", By::Year));
+    let g = group(&c, "loan");
+    assert_eq!(g.count, 2);
+    assert!(!g.needs_decision, "kept apart: explained");
+}
+
+#[test]
+fn a_category_with_a_loan_word_inside_another_word_is_spent_not_a_loan() {
+    let rows = vec![
+        txn(1, 1, "2026-03-05", -2_000, &["Gifts", "Valentine's Day"], 1),
+        txn(
+            2,
+            1,
+            "2026-03-06",
+            -3_000,
+            &["Entertainment", "Event calendar"],
+            1,
+        ),
+        txn(3, 1, "2026-03-07", -4_000, &["Food", "Silent auction"], 1),
+        txn(4, 1, "2026-03-08", -5_000, &["Food", "Lentils"], 1),
+        // Real loan words, also as plurals and past tense, stay loans.
+        txn(5, 1, "2026-03-09", -6_000, &["Loans"], 1),
+        txn(6, 1, "2026-03-10", 7_000, &["Money borrowed"], 2),
+    ];
+    let out = render(&store(rows), &ctx(), &opts("2026-01-01", By::Year));
+    let r = earned_row(&out, "2026");
+    assert_eq!(
+        r[7], "140.00",
+        "the four ordinary categories are spent: {out}"
+    );
+    assert_eq!(r[6], "0.00", "a borrowed sum is not earned: {out}");
+}
+
+#[test]
+fn check_flags_an_outlier_month_and_an_outlier_row() {
+    let mut rows = Vec::new();
+    for m in 1..=8 {
+        rows.push(txn(m, 1, &format!("2025-{m:02}-10"), -10_000, &["Fun"], 1));
+    }
+    rows.push(txn(20, 1, "2025-09-10", -120_000, &["Fun"], 1));
+    let r = check(&store(rows), &ctx(), &opts("2025-01-01", By::Year));
+    assert_eq!(group(&r, "outlier-month").count, 1);
+    assert_eq!(group(&r, "outlier-row").count, 1);
+    assert!(
+        r.rows
+            .iter()
+            .any(|x| x.pk == 20 && x.group == "outlier-row")
+    );
+}
+
+#[test]
+fn check_lists_own_move_candidates_and_explains_the_by_hand_pairs() {
+    let rows = vec![
+        // Equal and opposite, two accounts, a day apart, unrelated text.
+        txn(1, 1, "2026-04-01", -30_000, &["Fun"], 1),
+        txn(2, 2, "2026-04-02", 30_000, &["Misc"], 2),
+        // The same, with the text of a transfer: the report already pairs them.
+        with_text(
+            txn(3, 1, "2026-05-01", -7_000, &[], 0),
+            "E-TRANSFER CANARYX",
+        ),
+        with_text(txn(4, 2, "2026-05-02", 7_000, &[], 0), "E-TRANSFER CANARYY"),
+    ];
+    let r = check(&store(rows), &ctx(), &opts("2026-01-01", By::Year));
+    let cand = group(&r, "own-move-candidate");
+    assert_eq!(cand.count, 2);
+    assert!(cand.needs_decision);
+    let hand = group(&r, "own-move-by-hand");
+    assert_eq!(hand.count, 2);
+    assert!(!hand.needs_decision);
+}
+
+#[test]
+fn check_lists_counted_rows_in_an_account_left_out_of_net_worth() {
+    let mut s = store(vec![
+        txn(1, 4, "2026-04-01", -3_000, &["Fun"], 1),
+        txn(2, 1, "2026-04-01", -3_000, &["Fun"], 1),
+    ]);
+    s.accounts[3].net_worth = false;
+    let r = check(&s, &ctx(), &opts("2026-01-01", By::Year));
+    let g = group(&r, "off-net-worth");
+    assert_eq!(g.count, 1);
+    assert!(g.needs_decision);
+    let out = render_check(&r, &opts("2026-01-01", By::Year));
+    assert!(!out.contains("CANARYGIFTS"), "{out}");
+}
+
+#[test]
+fn a_cash_wallet_outside_net_worth_is_expected() {
+    let mut s = store(vec![txn(1, 4, "2026-04-01", -3_000, &["Fun"], 1)]);
+    s.accounts[3].net_worth = false;
+    s.accounts[3].kind = "CashAccount".into();
+    let r = check(&s, &ctx(), &opts("2026-01-01", By::Year));
+    let g = group(&r, "off-net-worth");
+    assert!(!g.needs_decision, "hand-held cash is kept out on purpose");
+    assert_eq!(r.decisions, 0);
+}
+
+fn decided(rows: &[&str], accounts: &[i64]) -> Context {
+    Context {
+        accepted_rows: rows.iter().map(|g| g.to_string()).collect(),
+        accepted_accounts: accounts.iter().copied().collect(),
+        ..ctx()
+    }
+}
+
+#[test]
+fn rows_the_owner_decided_leave_the_groups_and_the_count_and_show_as_explained() {
+    let rows = vec![
+        txn(2, 1, "2026-03-06", 3_000, &["Fun"], 1),
+        txn(5, 1, "2026-03-08", -1_000, &[], 0),
+        with_text(
+            txn(6, 1, "2026-03-09", 2_500, &["Return"], 2),
+            "REFUND GADGETSHOP CANARYB",
+        ),
+        with_text(
+            txn(7, 1, "2026-03-01", -2_500, &["Gadgets"], 1),
+            "GADGETSHOP CANARYA",
+        ),
+    ];
+    let o = opts("2026-01-01", By::Year);
+    let before = check(&store(rows.clone()), &ctx(), &o);
+    assert_eq!(before.decisions, 3);
+    let after = check(&store(rows), &decided(&["g5", "g6"], &[]), &o);
+    assert_eq!(group(&after, "uncategorized").count, 0);
+    assert_eq!(group(&after, "refund-in-income").count, 0);
+    assert_eq!(after.decisions, 1);
+    assert!(after.rows.iter().all(|x| x.pk != 5 && x.pk != 6));
+    let done = group(&after, "owner-decided");
+    assert_eq!(done.count, 2);
+    assert!(!done.needs_decision, "explained, not open");
+    assert!(!render_check(&after, &o).contains("CANARY"), "counts only");
+}
+
+#[test]
+fn deciding_one_side_of_a_move_candidate_or_an_outlier_row_settles_it() {
+    let moves = vec![
+        txn(1, 1, "2026-04-01", -30_000, &["Fun"], 1),
+        txn(2, 2, "2026-04-02", 30_000, &["Misc"], 2),
+    ];
+    let o = opts("2026-01-01", By::Year);
+    assert_eq!(
+        group(
+            &check(&store(moves.clone()), &ctx(), &o),
+            "own-move-candidate"
+        )
+        .count,
+        2
+    );
+    let r = check(&store(moves), &decided(&["g2"], &[]), &o);
+    assert_eq!(group(&r, "own-move-candidate").count, 0);
+    assert_eq!(r.decisions, 0);
+
+    let mut rows = Vec::new();
+    for m in 1..=8 {
+        rows.push(txn(m, 1, &format!("2025-{m:02}-10"), -10_000, &["Fun"], 1));
+    }
+    rows.push(txn(20, 1, "2025-09-10", -120_000, &["Fun"], 1));
+    let r = check(
+        &store(rows),
+        &decided(&["g20"], &[]),
+        &opts("2025-01-01", By::Year),
+    );
+    assert_eq!(group(&r, "outlier-month").count, 0);
+    assert_eq!(group(&r, "outlier-row").count, 0);
+}
+
+#[test]
+fn an_account_the_owner_left_out_is_no_longer_a_decision() {
+    let mut s = store(vec![
+        txn(1, 4, "2026-04-01", -3_000, &["Fun"], 1),
+        txn(2, 4, "2026-04-02", -2_000, &["Fun"], 1),
+        txn(3, 1, "2026-04-01", -3_000, &["Fun"], 1),
+    ]);
+    s.accounts[3].net_worth = false;
+    let o = opts("2026-01-01", By::Year);
+    assert_eq!(check(&s, &ctx(), &o).decisions, 2);
+    let r = check(&s, &decided(&[], &[4]), &o);
+    assert_eq!(group(&r, "off-net-worth").count, 0);
+    assert_eq!(r.decisions, 0);
+    assert!(r.off_kinds.is_empty());
+    assert_eq!(group(&r, "owner-decided").count, 2);
+}
+
+#[test]
+fn account_names_reach_only_the_rows_json() {
+    let mut s = store(vec![txn(1, 4, "2026-04-01", -3_000, &["Fun"], 1)]);
+    s.accounts[3].net_worth = false;
+    let o = opts("2026-01-01", By::Year);
+    let r = check(&s, &ctx(), &o);
+    let plain = check_json(&r, false).to_string();
+    assert!(
+        !plain.contains("CANARYGIFTS") && !plain.contains("off_net_worth_accounts"),
+        "{plain}"
+    );
+    let full = check_json(&r, true);
+    let list = full["off_net_worth_accounts"]
+        .as_array()
+        .expect("the account list");
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["account"], "CANARYGIFTS");
+    assert_eq!(list[0]["rows"], 1);
+    assert_eq!(list[0]["needs_decision"], true);
+    assert!(!render_check(&r, &o).contains("CANARY"));
+}

@@ -60,6 +60,8 @@ MoneyWiz (record cash by hand; one command adds and fixes the rest):
   moneywiz edit [--dry-run] [--fixes] [--account NAME --archived yes|no --net-worth yes|no] [--accounts-file FILE] | moneywiz probe [--ui]
   moneywiz income [--category NAME]          money in per month under one category (default Employer)
   moneywiz budgets [--category A,B] [--cut N]  spend per category, monthly rollover budgets N% lower
+  moneywiz budgets --fix [--dry-run]  tick the categories a budget misses, delete the budgets named in [moneywiz.budgets] delete
+  moneywiz history [--since DAY] [--by year|month] [--large N] [--check]  earned and spent per period in one currency (--large lists rows, owner-only; --check lists anomalies, counts only)
 Documents (private notes, for example moved from Notion):
   notion import EXPORT.zip [--delete-source]   read a Notion "Markdown & CSV" export, offline
 Paperwork (private, sealed on this Mac, Terminal only):
@@ -71,7 +73,7 @@ Reminders, services, knowledge:
   changes [list | show ID | done ID | undo ID]   bank and card settings to change (browser, with your yes)
   optimize [--input FILE]                     where new money goes to reach your target weights
   connectors list | connectors show SERVICE | action SERVICE ACTION
-  api balances SERVICE | api download SERVICE | api etrade-auth | api record SERVICE --set NAME=AMOUNT
+  api balances SERVICE | api download SERVICE | api etrade-auth | api record SERVICE --set NAME=AMOUNT | api record SERVICE --unset NAME
   fetch plan [--all] | fetch collect [--minutes N]
   sync all | sync status | sync install | sync uninstall   Reminders, Calendar and Notion tasks in step (hourly once installed)
   sync sheets SHEET_ID [RANGE]
@@ -86,10 +88,13 @@ enum Cmd {
     /// `weekly [--dry-run] [--balance ID=AMOUNT ...]`: the Sunday session in one run.
     /// `--dry-run`, balances, `--sync` (write Reminders and Calendar), `--after-fetch`.
     Weekly(bool, Vec<String>, bool, bool),
+    /// `weekly --status [--json]`: the status of the latest weekly sync.
+    WeeklyStatus(bool),
     /// `api record SERVICE --set NAME=AMOUNT,... [--currency CAD]`
     ApiRecord {
         service: Option<String>,
         set: Option<String>,
+        unset: Option<String>,
         currency: String,
     },
     /// `api balances|download|etrade-auth SERVICE [TARGET] [GID]`: the network calls.
@@ -228,10 +233,15 @@ pub struct Mw {
     from: Option<String>,
     to: Option<String>,
     check: bool,
+    fix: bool,
+    payroll: bool,
     list: bool,
     record_since: Option<String>,
     category: Option<String>,
     cut: Option<String>,
+    since: Option<String>,
+    by: Option<String>,
+    large: Option<String>,
     today: Option<String>,
 }
 
@@ -247,7 +257,7 @@ impl Cmd {
             Cmd::NetTotal => "net-total",
             Cmd::InvestPlan => "invest-plan",
             Cmd::Rrsp => "rrsp",
-            Cmd::Weekly(..) => "weekly",
+            Cmd::Weekly(..) | Cmd::WeeklyStatus(_) => "weekly",
             Cmd::Optimize(_) => "optimize",
             Cmd::Tasks { .. } => "tasks",
             Cmd::Changes { .. } => "changes",
@@ -408,6 +418,7 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
         "spending" => Cmd::Section("spending"),
         "net-total" => Cmd::NetTotal,
         "invest-plan" => Cmd::InvestPlan,
+        "weekly" if ns.flag("status") => Cmd::WeeklyStatus(ns.flag("json")),
         "weekly" => Cmd::Weekly(
             ns.flag("dry_run"),
             ns.list("balance"),
@@ -485,6 +496,7 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
         "api" if action == "record" => Cmd::ApiRecord {
             service: s("service"),
             set: s("set"),
+            unset: s("unset"),
             currency: s("currency").unwrap_or_else(|| "CAD".into()),
         },
         "api" => Cmd::Api {
@@ -529,10 +541,15 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             from: s("from"),
             to: s("to"),
             check: ns.flag("check"),
+            fix: ns.flag("fix"),
+            payroll: ns.flag("payroll"),
             list: ns.flag("list"),
             record_since: s("record_since"),
             category: s("category"),
             cut: s("cut"),
+            since: s("since"),
+            by: s("by"),
+            large: s("large"),
             today: None,
         })),
         "notion" => Cmd::Notion {
@@ -565,6 +582,7 @@ fn reads_today(cmd: &Cmd) -> bool {
         | Cmd::Tasks { .. }
         | Cmd::Start(_)
         | Cmd::Weekly(..)
+        | Cmd::WeeklyStatus(_)
         | Cmd::Grocery(_)
         | Cmd::FetchPlan(_)
         | Cmd::FetchRun(_) => true,
@@ -917,6 +935,17 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
             );
         }
         Cmd::Start(who) => return crate::tasks::start::run(who.as_deref(), day),
+        Cmd::WeeklyStatus(as_json) => {
+            let status = crate::web_reports::status::build(user, day);
+            let text = if *as_json {
+                format!("{status}\n")
+            } else {
+                crate::web_reports::status::cli_text(&status)
+            };
+            // Values name balances' dates and counts only; still strategy-level.
+            super::gate::emit(user, &text, "agent:aggregates", "weekly", day)?;
+            return Ok(0);
+        }
         Cmd::Weekly(dry_run, balances, sync, after_fetch) => {
             return weekly(user, day, *dry_run, balances, *sync, *after_fetch);
         }
@@ -952,8 +981,33 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
         Cmd::ApiRecord {
             service,
             set,
+            unset,
             currency,
         } => {
+            if let Some(names) = unset.as_deref().filter(|n| !n.is_empty()) {
+                let Some(service) = service.as_deref().filter(|s| !s.is_empty()) else {
+                    return Err(AppError::new(
+                        "runtimeerror",
+                        "usage: bin/cashcast api record SERVICE --unset NAME[,NAME]",
+                    ));
+                };
+                if set.is_some() {
+                    return Err(AppError::new(
+                        "runtimeerror",
+                        "use --set or --unset, not both",
+                    ));
+                }
+                for name in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                    // Only fixed words are printed: never the value.
+                    let word = if crate::tasks::balances::unset(user, service, name)? {
+                        "removed"
+                    } else {
+                        "not found"
+                    };
+                    println!("{word}: {name} ({service})");
+                }
+                return Ok(0);
+            }
             let (Some(service), Some(set)) = (
                 service.as_deref().filter(|s| !s.is_empty()),
                 set.as_deref().filter(|s| !s.is_empty()),
@@ -1168,6 +1222,11 @@ fn weekly(
     use crate::tasks::{changes, weekly as wk};
     let back = |e: crate::strategy::situation::Unported| AppError::new("crash", e.0);
     let balances = with_site_balances(user, balances, day);
+    // The first weekly run of the week stores each check's value: the Weekly
+    // view and `weekly --status` show it next to the value now.
+    if let Err(e) = crate::web_reports::take_weekly_baseline(user, day, dry_run) {
+        eprintln!("weekly: no baseline stored ({e})");
+    }
     let exe = std::env::current_exe().map_err(|e| AppError::new("oserror", e.to_string()))?;
     let mut base: Vec<String> = vec!["cli".into()];
     if user.name != paths::LEGACY {
@@ -1194,6 +1253,8 @@ fn weekly(
         if let Some(OwnerRun(t)) = &owner_run {
             cmd.env("CASHCAST_OWNER_RUN", t);
         }
+        // The weekly parent publishes once, after all checks, including blocked forecasts.
+        cmd.env("CASHCAST_WEEKLY_CHILD", "1");
         // Only fixed command names may reach progress output. Arguments can contain balances.
         let name = args[0];
         if after_fetch {
@@ -1488,8 +1549,41 @@ fn weekly(
         }
     }
     crate::strategy::plan::finish(user, &ctx, &log).map_err(back)?;
+    let mut review_link = String::new();
+    let mut investment_summary = None;
+    let blocked = wk::floor_clear(&status) != Some(true) || !failed.is_empty() || !stale.is_empty();
+    match crate::strategy::investment_review::refresh(user, &ctx, dry_run, blocked) {
+        Ok(Some(review)) => {
+            let markdown = review.file.replace(".html", ".md");
+            review_link = review.weekly_links();
+            page.insert(
+                1,
+                format!(
+                    "\n## Investment strategy\n\nSaved to out/{} and out/{markdown}.",
+                    review.file
+                ),
+            );
+            if !consent::agent_context() || consent::allowed(user, "agent:aggregates", today())? {
+                review_link.insert_str(0, &review.action_cards());
+                investment_summary = Some(review.summary());
+            }
+            if review.incomplete {
+                page.push(
+                    "No current investment ledger. Refresh broker exports before acting.".into(),
+                );
+            }
+        }
+        Ok(None) => {}
+        Err(_) => {
+            failed.push("investment strategy".into());
+            page.push("Investment strategy refresh failed. Ignore older reports and check the profile, exports and output folder.".into());
+        }
+    }
     let found = wk::overlaps(&open);
     let mut tail = vec![format!("\n## Overlaps ({})\n", found.len())];
+    if let Some(summary) = investment_summary {
+        tail.insert(0, summary);
+    }
     if found.is_empty() {
         tail.push("- none: no two tasks ask for the same work".into());
     }
@@ -1537,17 +1631,19 @@ fn weekly(
     std::fs::create_dir_all(user.out()).map_err(io)?;
     let fail = |e: String| AppError::new("oserror", e);
     crate::write_private(&user.out().join("weekly.md"), &text).map_err(fail)?;
-    let esc = text
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
-    let html = format!(
-        "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">\
-         <title>Weekly cashcast session</title><style>body{{font:16px/1.5 -apple-system,system-ui,sans-serif;\
-         max-width:60rem;margin:2rem auto;padding:0 1rem;color-scheme:light dark}}pre{{white-space:pre-wrap}}</style>\
-         <pre>{esc}</pre>"
-    );
-    crate::write_private(&user.out().join("weekly.html"), &html).map_err(fail)?;
+    if crate::web_reports::standalone_file_on() {
+        let esc = text
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let html = format!(
+            "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">\
+             <title>Weekly cashcast session</title><style>body{{font:16px/1.5 -apple-system,system-ui,sans-serif;\
+             max-width:60rem;margin:2rem auto;padding:0 1rem;color-scheme:light dark}}pre{{white-space:pre-wrap}}</style>\
+             {review_link}<pre>{esc}</pre>"
+        );
+        crate::write_private(&user.out().join("weekly.html"), &html).map_err(fail)?;
+    }
     events::log(
         user,
         "weekly",
@@ -1556,12 +1652,22 @@ fn weekly(
             ("failed_steps", Json::Int(failed.len() as i64)),
         ],
     );
+    let saved = if crate::web_reports::standalone_file_on() {
+        "weekly.html"
+    } else {
+        "weekly.md"
+    };
     println!(
-        "\nSaved: {}/weekly.html ({} overlap(s), {} step(s) stopped).",
+        "\nSaved: {}/{saved} ({} overlap(s), {} step(s) stopped).",
         paths::rel(&user.out()),
         found.len(),
         failed.len()
     );
+    let port = match settings::get("web.port") {
+        Ok(settings::Value::Int(p)) if p > 0 => p as u16,
+        _ => 8765,
+    };
+    println!("{}", crate::web_reports::open_line(port));
     Ok(0)
 }
 
@@ -1735,6 +1841,19 @@ fn strategy(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError>
                 ("do_nothing_wins", Json::Bool(wins)),
             ],
         );
+    }
+    if let Cmd::InvestPlan = cmd
+        && std::env::var_os("CASHCAST_WEEKLY_CHILD").is_none()
+        && let Some(review) = crate::strategy::investment_review::guided_refresh(user, &ctx)?
+    {
+        let scope =
+            if consent::agent_context() && !consent::allowed(user, "agent:aggregates", today())? {
+                "agent:aggregates"
+            } else {
+                "agent:strategy"
+            };
+        super::gate::emit(user, &review.text, scope, "investment-strategy", today())?;
+        println!("Saved: {}", paths::rel(&user.out().join(review.file)));
     }
     let saved = if let Cmd::Strategy(_) = cmd {
         let out = user.out();
@@ -2285,6 +2404,10 @@ fn connectors(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppErro
             };
             let moved = collect_downloads(user, *minutes)?;
             println!("{}", fetch::render_collect(&moved, *minutes));
+            let skipped = collect_skipped(user, *minutes)?;
+            if !skipped.is_empty() {
+                println!("{}", fetch::render_skipped(&skipped));
+            }
             Ok(0)
         }
     }
@@ -2502,6 +2625,19 @@ fn collect_downloads(user: &UserHome, minutes: i64) -> Result<Vec<(String, usize
     Ok(moved)
 }
 
+/// Recent PDFs `collect_downloads` left in the downloads folder, with a reason word.
+fn collect_skipped(user: &UserHome, minutes: i64) -> Result<Vec<(String, &'static str)>, AppError> {
+    let _ = user;
+    let src = settings::get("fetch.downloads")?.py_str();
+    let src = match src.strip_prefix("~/") {
+        Some(rest) => {
+            std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(rest)
+        }
+        None => std::path::PathBuf::from(src),
+    };
+    Ok(crate::tasks::fetch::skipped_pdfs(&src, minutes))
+}
+
 /// `connectors.queue_manual`: a money step joins `data/manual-tasks.json` once.
 fn queue_manual(user: &UserHome, service: &str, title: &str, id: &str) -> Result<(), AppError> {
     let io = |e: std::io::Error| AppError::new("oserror", e.to_string());
@@ -2571,8 +2707,17 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
                 archived: mw.archived.as_deref(),
                 net_worth: mw.net_worth.as_deref(),
                 accounts_file: file.as_deref(),
+                budgets: false,
+                payroll: mw.payroll,
             };
             return app::edit(user, &run, mw.dry_run, mw.fixes, flags, day);
+        }
+        "budgets" if mw.fix => {
+            let flags = app::AccountFlags {
+                budgets: true,
+                ..Default::default()
+            };
+            return app::edit(user, &run, mw.dry_run, false, flags, day);
         }
         "categories" => {
             return app::categories(
@@ -2649,6 +2794,26 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
             if let Some(c) = &mw.cut {
                 a.extend(["--cut", c.as_str()]);
             }
+            if mw.check {
+                a.push("--check");
+            }
+            a.extend(&extra);
+            a
+        }
+        "history" => {
+            let mut a = vec!["moneywiz", "history", "--connectors", dir.as_str()];
+            for (flag, v) in [
+                ("--since", &mw.since),
+                ("--by", &mw.by),
+                ("--large", &mw.large),
+            ] {
+                if let Some(v) = v {
+                    a.extend([flag, v.as_str()]);
+                }
+            }
+            if mw.check {
+                a.push("--check");
+            }
             a.extend(&extra);
             a
         }
@@ -2689,7 +2854,14 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
         _ => [&["moneywiz", "sync"][..], &extra].concat(),
     };
     let (code, out) = engine(user, &args)?;
-    super::gate::emit(user, &out, "agent:aggregates", "moneywiz", day)?;
+    // `history --large` lists single rows (date, account, category, amount):
+    // owner-only, like `charges`.
+    let scope = if mw.action == "history" && mw.large.is_some() {
+        "agent:strategy"
+    } else {
+        "agent:aggregates"
+    };
+    super::gate::emit(user, &out, scope, "moneywiz", day)?;
     if mw.action == "coverage" && code == 0 {
         let mut nums = coverage_counts(&out);
         nums.resize(4, 0);
@@ -3056,7 +3228,9 @@ fn grocery(user: &UserHome, g: &Grocery, day: NaiveDate) -> Result<i32, AppError
             let total = match num("--total", &g.total) {
                 Ok(Some(t)) if t > 0.0 => t,
                 Ok(_) => {
-                    return usage("usage: bin/cashcast grocery order STORE --total N [--note TEXT]");
+                    return usage(
+                        "usage: bin/cashcast grocery order STORE --total N [--note TEXT]",
+                    );
                 }
                 Err(e) => return usage(&e),
             };

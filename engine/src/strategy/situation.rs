@@ -489,6 +489,14 @@ fn name_words(name: &str) -> String {
         .join(" ")
 }
 
+/// True when the account `name` is in `[moneywiz.not_tracked]` or an
+/// `exclude_accounts` list: the shared "not the owner's money" rule. Names
+/// match by lowercase words, so spacing and case do not matter.
+pub fn is_left_out<'a>(left_out: impl IntoIterator<Item = &'a String>, name: &str) -> bool {
+    let words = name_words(name);
+    left_out.into_iter().any(|u| name_words(u) == words)
+}
+
 /// A broker account that holds cash, not investments: a savings or cash
 /// account outside any registered plan ("TFSA cash" stays in the TFSA).
 fn broker_cash(asset: &str) -> bool {
@@ -536,10 +544,7 @@ impl Situation {
             })
             .unwrap_or_default();
         // Accounts the owner keeps out on purpose (someone else's money).
-        let untracked: Vec<String> = match obj(obj(&self.config, "moneywiz"), "not_tracked") {
-            Json::Obj(items) => items.iter().map(|(k, _)| name_words(k)).collect(),
-            _ => Vec::new(),
-        };
+        let untracked = self.not_tracked_words();
         let rates = self.fx_rates()?;
         let rate_of = |code: &str| rates.iter().find(|(k, _)| k == code).map(|(_, r)| r);
         let mut any_price: Vec<(String, Json)> = Vec::new();
@@ -656,6 +661,22 @@ impl Situation {
             .collect())
     }
 
+    /// The shared rule for "not the owner's money": the accounts listed in
+    /// `[moneywiz.not_tracked]` of `cashcast.toml` (someone else's money), as
+    /// lowercase words. Every section that sums accounts leaves them out.
+    pub fn not_tracked_words(&self) -> Vec<String> {
+        match obj(obj(&self.config, "moneywiz"), "not_tracked") {
+            Json::Obj(items) => items.iter().map(|(k, _)| name_words(k)).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// True when this account name (a summary or export account) is not tracked.
+    pub fn is_not_tracked(&self, name: &str) -> bool {
+        let words = name_words(name);
+        self.not_tracked_words().iter().any(|u| *u == words)
+    }
+
     /// Cash in CAD: the summary's cash accounts plus API cash not already in them.
     pub fn cash_balance(&self) -> Result<Option<f64>, Unported> {
         let given = obj(&self.config, "balances");
@@ -670,6 +691,9 @@ impl Situation {
                 continue;
             }
             let name = gets(a, "name", "");
+            if self.is_not_tracked(&name) {
+                continue;
+            }
             if let Some(v) = given.get(&name) {
                 total += py::num(Some(v)).unwrap_or(0.0);
                 known = true;

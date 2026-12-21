@@ -12,6 +12,7 @@ pub mod foreign;
 pub mod interest;
 pub mod invest;
 pub mod invest_plan;
+pub mod investment_review;
 pub mod net_total;
 pub mod optimize;
 pub mod payments;

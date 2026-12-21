@@ -153,6 +153,10 @@ For weekly reports, apply `skills/bank-balances/SKILL.md` while signed in. The t
 |---|---|---|
 | 2026-12-14 | Cleared-dialog test stopped on the first download in CI | Keep the simulated passkey longer than the shared step timeout. A one-second override also cuts off valid downloads. |
 | 2026-12-14 | Sun Life returns a bilingual error at the host root | Use the member route in the Sun Life playbook and check for a sign-in form before handoff |
+| 2026-12-20 | `fetch collect` saved nothing and printed no message | It ignores zip files and files it parked as duplicates. Unzip a zip first. Look in the duplicates folder. |
+| 2026-12-20 | The investment total was doubled | Three recorded names held one account. List the names, then run `api record SERVICE --unset NAME`. |
+| 2026-12-20 | `moneywiz budgets --check` did nothing | The CLI layer dropped the flag. Test the flag end to end. |
+| 2026-12-20 | `fetch collect` left three 2025 E*TRADE stock plan PDFs in Downloads and said "No new export files" | a quarter with no cash activity has no CASH FLOW ACTIVITY BY DATE section and only dash totals, so the reader did not call it a statement and `collect` skipped it silently. A quiet period with opening and closing cash, a period line and the plan summary is now a statement with zero rows (test `etrade_quarter_with_no_cash_activity_is_a_statement_with_zero_cash`); `fetch collect` prints `Left in Downloads: NAME (unknown-format)` for recent PDFs it leaves. Files older than 60 minutes need `--minutes N`. Outline one file with `engine/target/release/cashcast-engine pdf-columns FILE` |
 | 2026-12-13 | MoneyWiz Quit failed with -128 after saving the final transfer | Check for the completed ledger transfer alert in the MoneyWiz playbook. Acknowledge only that alert, quit via the menu and verify with a fresh dry run. |
 | 2026-12-13 | A fallback tab showed a login form but the owner had no window | Check for a headed browser process before handing over sign-in. The shared browser can be headless. |
 | 2026-12-13 | Weekly retries reopened completed sites and hid failures until the end | Open pending attended sign-ins together per weekly step 0b. Check ready tabs independently. Inspect the masked shape, repair and retry that service. Use `weekly --after-fetch` to watch subsequent commands without restarting the sites. |
@@ -258,4 +262,45 @@ gotcha that cost time gets a dated row in `## Gotchas`, or becomes a test.
 New `docs/*.md` files get a row in [`docs/README.md`](docs/README.md);
 `scripts/check-docs.sh` enforces it.
 
-Scotia Quicken files can omit the institution. If the MoneyWiz preview matches but `fetch plan` is stale, check the default filename prefixes in the connector and run the `scotia_qfx` regression test.
+### Investment review
+
+Keep unresolved weekly evidence in the private strategy's `weekly_hold`
+list. Each entry has a title and dated text. Revisit each on refresh. Remove
+resolved entries only after reconciling the underlying balances and dates.
+
+Give each dated decision an action, a reason and a conditional Plan B.
+Reconcile available evidence before asking the owner for missing facts.
+
+Keep the contribution comparison tied to the same payroll and income
+assumptions as the detailed tax calculation. Leave warnings visible when
+grouping supporting tables in the private HTML report.
+
+Use `skills/money-strategy/references/investment-plan.md` for both a direct
+revision and weekly result 5. Check the report text before the CLI save
+message. Later optimizer output is separate from the saved plan.
+
+The weekly parent publishes the private report after checking forecast and import
+status. Its child commands skip publication. Use `bin/cashcast invest-plan` for a
+standalone refresh. Read only its consent-gated output. Keep goals and account labels
+in the private profile. Write complete paragraphs for goals, family plans, retirement and refunds. Separate advice tables with headings so each keeps its own header. Resolve wallet adjustments before grouping holdings.
+Reuse the same strategy HTML and Markdown in weekly result 5. Only aggregate
+snapshots get dates. Project the reserve from forecast opening cash plus net flows.
+Keep the dated action calendar in the private profile. Verify completed steps
+before retiring them. Revisit expired dates without replaying old instructions.
+A later dip delays the sustained date. Exclude unverified outside cash from
+the investment gate. Scope reshuffle groups to one account and check their totals. Keep the original roadmap date on weekly refreshes. Distinguish sale proceeds
+before costs from spendable cash and compare both payroll assumptions.
+Test both a blocked forecast and a subsequent review with `scripts/e2e.sh us-35`.
+
+### Investment review verification
+Apply the five-calendar-day rule in skills/money-strategy/references/investment-plan.md
+before every investment check. Never use a download date as a quote or position date.
+
+For guided weekly publication, follow skills/money-strategy/references/weekly-reports.md.
+Check both dates and links with the two-week US-35 fixture. A scheduled
+clean checkout must load the same report workflow as the interactive run.
+
+Use synthetic funds for the three weekly reinvestment checks. Run the
+`investment_review` filter on the engine library and `app_strategy_sections`.
+Verify that preview and rerun dates stay fixed. Keep judge feedback sanitized
+and separate from rule output. Never treat a scenario as a pending order.

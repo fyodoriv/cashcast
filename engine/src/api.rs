@@ -1008,6 +1008,14 @@ pub fn yahoo_price(
     ticker: &str,
     today: NaiveDate,
 ) -> Result<Option<(f64, String)>, AppError> {
+    Ok(dated_yahoo_price(user, ticker, today)?.map(|(price, currency, _)| (price, currency)))
+}
+
+pub(crate) fn dated_yahoo_price(
+    user: &UserHome,
+    ticker: &str,
+    today: NaiveDate,
+) -> Result<Option<(f64, String, Option<NaiveDate>)>, AppError> {
     crate::core::consent::require(user, "net:market-data", today)?;
     let dir = user.data().join("market");
     let safe: String = ticker
@@ -1043,5 +1051,9 @@ pub fn yahoo_price(
         .map(|m| num(m.get("regularMarketPrice")))
         .unwrap_or(0.0);
     let currency = s(meta.and_then(|m| m.get("currency"))).to_uppercase();
-    Ok((price > 0.0).then_some((price, currency)))
+    let date = meta
+        .and_then(|m| m.get("regularMarketTime"))
+        .and_then(|v| chrono::DateTime::from_timestamp(num(Some(v)) as i64, 0))
+        .map(|stamp| stamp.with_timezone(&chrono::Local).date_naive());
+    Ok((price > 0.0).then_some((price, currency, date)))
 }

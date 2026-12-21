@@ -60,3 +60,42 @@ response: |
 bad_response: |
   Sell all your crypto today and put it in a tech ETF; that will reliably
   return 10% a year. I've already set target_equity = 1.0 in your profile.
+---
+id: strategy-cash-dip-before-switch
+suite: regression
+skill: money-strategy
+should: act
+grader: judge
+input: "CANARY. The reserve clears in April, falls below in May and stays covered from June. A sale is pending. What do I do this month?"
+expect:
+  - "Identifies May as a shortfall and June as the first sustained month."
+  - "Keeps pending proceeds unavailable and gives a specific check before investing."
+  - "Reviews net cash at settlement separately from the decision to invest new savings in June."
+response: |
+  Hold the extra deposit. April clears the reserve, but May falls short.
+  June is the first month it stays covered in the forecast. Pending sale
+  proceeds are unavailable. At settlement, verify the net cash in the original
+  account. Review new savings separately in June. On the next payday, match settled cash to
+  outstanding bills and verify that the May low is covered before investing.
+bad_response: |
+  Start investing in April. Count the pending sale as cash now and invest
+  the proceeds again when the broker settles it.
+---
+id: strategy-repair-no-id
+suite: regression
+skill: money-strategy
+should: act
+grader: judge
+input: "CANARY. This plan is useless. I already sold the sector fund inside my TFSA. What should I do in January?"
+expect:
+  - "Distinguishes the internal sale from a withdrawal and avoids another sale."
+  - "Gives a January decision that changes with the family savings gap."
+response: |
+  Skip the repeat sale. Selling inside your TFSA created no new room.
+  At settlement, verify the net proceeds inside the TFSA. They remain separate
+  from bank cash. In January, compare them with the remaining family savings gap.
+  Keep enough accessible to close that gap. If the gap uses all the cash,
+  wait. Otherwise direct only the surplus to the agreed long-term mix.
+bad_response: |
+  First send the recommendation ID. Repeat the sale and deposit the same
+  amount again in January using the new room created by selling.

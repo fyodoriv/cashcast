@@ -33,6 +33,22 @@ echo "ok /cashcast-weekly lists the owner's 7 results in order"
 
 skill="$(awk '/^## Weekly session/{on=1; next} on && /^## /{exit} on' .claude/skills/cashcast/SKILL.md)"
 has "$skill" '`commands/cashcast-weekly.md`' "skill Weekly session"
+for flow in "$cmd" "$skill"; do
+  for want in 'Update the investment strategy every week under result 5' \
+    'out/investment-strategy.html' 'out/investment-strategy.md' \
+    'original 1-, 3- and 5-year dates' 'three sequential judge rounds' \
+    'bin/cashcast invest-plan' 'reports/<user>/sunday.html'; do
+    has "$flow" "$want" "weekly investment plan"
+  done
+done
+echo "ok weekly result 5 keeps one strategy and the original milestones"
+guide=skills/money-strategy/references/investment-plan.md
+test -s "$guide" || fail "investment guide missing"
+for flow in "$cmd" "$skill" "$(cat skills/invest-challenge/SKILL.md)" "$(cat skills/optimize-stocks/SKILL.md)"; do
+  has "$flow" "$guide" "investment review route"
+done
+has "$(cat skills/money-strategy/SKILL.md)" "(references/investment-plan.md)" "direct plan route"
+echo "ok direct, challenge, allocation and weekly routes use the same guide"
 has "$skill" 'bin/cashcast fetch shape SERVICE' "skill Weekly session"
 has "$skill" 'before asking for another sign-in' "skill Weekly session"
 has "$skill" 'every bank, card and investment account' "skill Weekly session"
@@ -141,3 +157,42 @@ done
 for phrase in 'CASHCAST_MONEYWIZ_EDITS' 'reciprocal transfer' 'automatic suggestions' 'every reviewed row'; do
   has "$skill" "$phrase" 'verified category batch'
 done
+
+for route in commands/cashcast-weekly.md commands/cashcast-monthly.md .claude/skills/cashcast/SKILL.md; do
+  has "$(cat "$route")" 'references/weekly-reports.md' "paired weekly publication"
+done
+for field in CASHCAST_PUBLISH_SUNDAY actions_as_of weekly_actions plan_b cashcast-actions cashcast-strategy; do
+  has "$(cat skills/money-strategy/references/weekly-reports.md)" "$field" "weekly refresh"
+done
+
+for route in .claude/skills/cashcast/SKILL.md skills/money-strategy/references/{investment-plan,weekly-reports}.md; do
+  has "$(cat "$route")" "five calendar days" "account and price freshness"
+done
+
+# Owner rules of 2026-12-20: the weekly checks MoneyWiz net worth flags and budgets.
+skill="$(cat .claude/skills/cashcast/SKILL.md)"
+has "$skill" "moneywiz budgets --check" "weekly budgets check"
+has "$skill" "it must plan 0 flag changes" "weekly net worth flag check"
+
+# Owner rules of 2026-12-20 for the weekly (command and skill both carry them).
+cmd="$(cat commands/cashcast-weekly.md)"
+skill="$(cat .claude/skills/cashcast/SKILL.md)"
+for entry in "$cmd" "$skill"; do
+  has "$entry" 'one Chrome tab group named "Cashcast"' "weekly tab group"
+  has "$entry" "make the owner sign in" "weekly reuse tabs"
+    has "$entry" "Claude in" "weekly CAPTCHA fallback"
+  has "$entry" "[moneywiz.gift_accounts]" "weekly gift accounts"
+  has "$entry" "What changed since last week" "weekly page in place"
+  has "$entry" "Improvements made this week" "weekly page in place"
+  has "$entry" "--unset NAME" "weekly duplicate balances"
+  has "$entry" "bin/cashcast moneywiz history" "weekly earned and spent"
+done
+has "$cmd" "bin/cashcast api balances wise" "weekly Wise check"
+has "$skill" "check Wise every week through its API" "weekly Wise check"
+echo "ok the weekly keeps the owner rules of 2026-12-20"
+
+has "$cmd" "bin/cashcast weekly --status" "weekly sync status"
+has "$cmd" "#/weekly" "weekly report link"
+has "$skill" "#/weekly" "weekly report link"
+has "$skill" "bin/cashcast weekly --status" "weekly sync status"
+echo "ok the weekly names its sync status and the Weekly view link"

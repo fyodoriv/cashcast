@@ -351,3 +351,202 @@ export interface Groceries {
   freshDays: number;
   rules: string[];
 }
+
+// GET /api/fix-categories (engine/src/web_fix.rs over `moneywiz history --check --rows-json`): private rows, for the owner's page only.
+export interface FixGroup {
+  word: string;
+  title: string;
+  count: number;
+  status: "needs-decision" | "explained";
+  note: string;
+}
+
+export interface FixRow {
+  pk: number;
+  gid: string;
+  entity: string;
+  day: string;
+  account: string;
+  text: string;
+  memo: string;
+  cents: number;
+  currency: string;
+  category: string;
+  category_kind: 1 | 2 | null;
+  suggested: string | null;
+  why: string | null;
+  group: string;
+}
+
+export interface FixRows {
+  error?: string;
+  decisions: number;
+  rows_total?: number;
+  groups: FixGroup[];
+  rows: FixRow[];
+  /** Accounts MoneyWiz leaves out of net worth that hold counted rows (only for the owner's page). */
+  off_net_worth_accounts?: FixAccount[];
+}
+
+export interface FixAccount {
+  account: string;
+  kind: string;
+  rows: number;
+  needs_decision: boolean;
+}
+
+/** POST /api/fix-categories/stage: one pick that changes a category. */
+export interface FixEdit {
+  gid: string;
+  account: string;
+  day: string;
+  cents: number;
+  text: string;
+  category: string;
+}
+export interface FixStageRequest {
+  edits: FixEdit[];
+  accepted: { gid: string; reason: string }[];
+  /** Accounts to count (or not) in net worth: applied through `moneywiz edit --accounts-file`. */
+  accounts?: { name: string; net_worth: boolean }[];
+  /** Accounts the owner chose to leave out: remembered only. */
+  accepted_accounts?: { account: string; reason: string }[];
+}
+export interface FixStageResult {
+  edits: number;
+  remembered: number;
+  accounts?: number;
+  accounts_file?: string;
+}
+
+// GET /api/weekly and GET /api/strategy (engine/src/web_reports.rs): this week's report, from the engine.
+export type CheckState = "pass" | "open" | "blocked" | "unknown";
+
+export interface SyncCheck {
+  id: string;
+  group: string;
+  label: string;
+  state: CheckState;
+  value: string;
+  target: string;
+  measuredOn: string | null;
+  why: string;
+  next: { text: string; who: string };
+  link: string | null;
+  baseline: string | null;
+  /** What the check counts, one entry each, when it counts items. */
+  items?: { name: string; count: number; next: { text: string; who: string } }[];
+}
+
+/** The status of the latest weekly sync; `weekly --status --json` prints the same object. */
+export interface SyncStatus {
+  overall: { finished: boolean; passed: number; total: number; line: string; style: "finished" | "warning" };
+  baselineOn: string | null;
+  checks: SyncCheck[];
+}
+
+export interface WeeklyAction {
+  when: string;
+  action: string;
+  why: string;
+  planB: string;
+}
+
+export interface ActionsBlock {
+  asOf: string;
+  stale: boolean;
+  rows: WeeklyAction[];
+}
+
+export interface FiveDayRow {
+  account: string;
+  holdings: string;
+  balance: string;
+  orders: string;
+  status: string;
+  cause: string;
+}
+
+export interface CalendarStep {
+  by: string;
+  title: string;
+  action: string;
+  why: string;
+  planB: string;
+  done: boolean;
+}
+
+/** One engine command's text, or why it could not run. */
+export interface TextBlock {
+  text?: string;
+  error?: string;
+}
+
+/** One MoneyWiz account against its bank (`/api/weekly`, `moneywiz.rows`). */
+export interface AccountRow {
+  account: string;
+  moneywiz: string | null;
+  bank: string | null;
+  difference: string | null;
+  off: boolean | null;
+  lastDay: string | null;
+  note: string;
+}
+
+/** One planned transfer or card payment (`/api/weekly`, `transfers.rows`). */
+export interface TransferRow {
+  kind: "move" | "payment";
+  from: string;
+  to: string;
+  amount: string;
+  by: string;
+  why: string;
+}
+
+export interface Weekly {
+  user: { name: string; display: string; province: string };
+  today: string;
+  week: string;
+  weeks: string[];
+  live: boolean;
+  numbersAsOf: string;
+  /** Null for a past week: live numbers are not kept for past weeks. */
+  status: SyncStatus | null;
+  /** A past week: the numbers stored when its run started, or null when none were stored. */
+  pastBaseline: { takenOn: string; rows: { id: string; label: string; value: string }[] } | null;
+  notes: {
+    today: string[];
+    restOfWeek: string[];
+    changed: string[];
+    improvements: string[];
+    checked: string[];
+    asks: { title: string; steps: string[] }[];
+  };
+  actions: ActionsBlock;
+  holds: { title: string; text: string }[];
+  calendar: CalendarStep[];
+  forecast: {
+    rows: ForecastRow[];
+    low: { month: string; end: number } | null;
+    floor: number | null;
+    accuracy: ForecastAccuracy | null;
+  };
+  netTotal: NetTotal | null;
+  cards: CashBack | null;
+  tasks: PlanTask[];
+  moneywiz: { error?: string; accounts?: number; toAdd?: number; coverage?: number | null; rows?: AccountRow[] };
+  transfers: { rows: TransferRow[]; text?: string; error?: string };
+  budgets: TextBlock;
+  fiveDay: { allVerified: boolean; rows: FiveDayRow[] };
+}
+
+export interface StrategyReport {
+  user: { name: string; display: string; province: string };
+  today: string;
+  sections: Section[];
+  saved: { markdown: string; savedOn: string } | null;
+  actions: ActionsBlock;
+  holds: { title: string; text: string }[];
+  calendar: CalendarStep[];
+  fiveDay: { allVerified: boolean; rows: FiveDayRow[] };
+}

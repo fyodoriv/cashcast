@@ -57,10 +57,43 @@ The owner expects exactly these 7 results, in this order:
    does not rise. Confirm before changing settings. Name the biggest misses on the page with what will make them smaller. Put nothing
    into Reminders or Calendar until the owner confirms the direction: `weekly` without `--sync` only
    reads the task sync. After the owner's yes, run `bin/cashcast sync all`.
+   **Update the investment strategy every week under result 5** when enabled.
+   Follow `skills/money-strategy/references/investment-plan.md` before the judge rounds.
+   Follow skills/money-strategy/references/weekly-reports.md for results 5 and 7.
+   For enabled reviews publish both pages with CASHCAST_PUBLISH_SUNDAY=1
+   after all corrections. The default user's existing sunday_file overrides
+   the generic path below. Verify both saves and the visible proposals.
+   Compare holdings and gains or losses with the last review. Reconcile
+   completed trades and verify the reserve after later dips. Refresh the
+   calendar and explain progress against the original 1-, 3- and 5-year dates.
+   Keep the same private `out/investment-strategy.html` and `out/investment-strategy.md`.
+   Link both by absolute local path. Never make dated copies or a new plan
+   for each round. Preserve holds until failed checks pass. Never trade.
+   When the investment review is enabled, run three sequential judge rounds in
+   this weekly session. Start with the gated reinvestment summary. Use an independent
+   reviewer for each round if available. Give reviewers only a sanitized proposal
+   and relative risk flags. Keep personal values, provider names and files private.
+   Revise the proposal after each critique before sending it to the next reviewer.
+   1. Check liquidity, family and housing reserves, and paid or pending orders.
+   2. Review the entire allocation. Compare doing nothing, redirecting contributions,
+      trimming holdings and replacing the portfolio. Include downside and overlap.
+   3. Check tax room, costs, the no-sale alternative and investing now versus fixed
+      instalments. Preserve original dates and prior holds. Never start an order.
+   Report each verdict, revision and final decision on the private weekly page.
+   Distinguish the engine's three rule checks from independent critiques. If a
+   reviewer or required data is unavailable, state the gap and keep the hold.
+   After the final forecast and judge rounds, apply any revised planning text
+   to the existing private strategy profile. Preserve owner settings and dates.
+   If inputs or advice changed, rerun `bin/cashcast invest-plan` and verify the
+   saved path, review date and milestones from consent-gated output. Keep blocked
+   actions on hold. If refresh fails, mark the report stale and explain why.
+   A retry replaces this week's review. It never starts a new allocation.
 6. **Verdict: can this weekly replace typing into MoneyWiz, except cash?** Answer yes or no with
    `moneywiz coverage` and `moneywiz diagnose` evidence, and list what still needs a hand entry.
 7. **One results page** that covers 1 to 6 in full: a self-contained HTML file in
-   `~/.local/state/cashcast/reports/` (private, never published), sent to the owner. Then ask which
+   `~/.local/state/cashcast/reports/<user>/sunday.html` (private, never published), sent to the owner. The same report
+   is the Weekly view of the local web app: print its link (`#/weekly`; `bin/cashcast weekly` prints the line) and
+   quote `bin/cashcast weekly --status` as the sync status. No standalone file is written unless `weekly.standalone_file` is on (off by default). Then ask which
    next actions to take. On every later update, rewrite the page from the top: current state only,
    each fact once. The seven results above are work order. Lead the page
    and chat with **Today** and **Rest of this week** in local dates. Reconcile
@@ -87,3 +120,23 @@ balance, a stale download, a forecast that disagrees with its workbook, a check 
 sync, code gaps by a failing test, the fix and a merged PR, then rerun the step and rewrite the
 page. File a `TASKS.md` task only for a gap that needs the owner, and say which step waits on
 them.
+
+Owner rules of 2026-12-20 for the weekly:
+
+- Reuse tabs that are already open and signed in. Never make the owner sign in again.
+  Keep all cashcast tabs in one Chrome tab group named "Cashcast". Every tab group an agent
+  makes has a clear name.
+- When scripted sign-in loops on a CAPTCHA, do not retry. Use the plain-Chrome batch path (the
+  script stays disconnected during sign-in). As the fallback, use a Claude in Chrome worker on the
+  owner's personal Chrome. In the report, count each page a cloud model reads, per service.
+- Check Wise every week through its API (`bin/cashcast api balances wise`). The owner is
+  sometimes paid there.
+- Accounts held for other people go in `[moneywiz.gift_accounts]`. Money moved in is a Gifts
+  expense. They stay out of net worth and the investment check.
+- The weekly page is last week's page, updated in place. It has a "What changed since last week"
+  section and an "Improvements made this week" section.
+- Record only vested, sellable value for a stock plan. Never a "potential" or
+  "unvested" value: `api record` refuses such a name.
+- After you record live balances, list the recorded names. Remove duplicates with
+  `bin/cashcast api record SERVICE --unset NAME` before the strategy runs.
+- For earned and spent since a day, use `bin/cashcast moneywiz history`.

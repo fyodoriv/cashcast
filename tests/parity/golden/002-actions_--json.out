@@ -38,6 +38,24 @@
     "default": null
    },
    {
+    "name": "status",
+    "flag": "--status",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "print the status of the latest weekly sync (one line, then one row per check) and run nothing else",
+    "default": null
+   },
+   {
+    "name": "json",
+    "flag": "--json",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "with --status: the same status as JSON",
+    "default": null
+   },
+   {
     "name": "dry_run",
     "flag": "--dry-run",
     "kind": "flag",
@@ -1151,6 +1169,15 @@
     "default": null
    },
    {
+    "name": "unset",
+    "flag": "--unset",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "record: remove these recorded names for the service (NAME,NAME); prints only removed or not found, never a value",
+    "default": null
+   },
+   {
     "name": "currency",
     "flag": "--currency",
     "kind": "text",
@@ -1304,7 +1331,7 @@
  {
   "name": "moneywiz",
   "command": "bin/cashcast moneywiz",
-  "help": "compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category; budgets proposes monthly rollover budgets below the last 12 months",
+  "help": "compare, sync and fix MoneyWiz against your exports; income totals money in per month under one category; budgets proposes monthly rollover budgets below the last 12 months; history totals earned and spent per year or month since a start day, in one currency",
   "args": [
    {
     "name": "action",
@@ -1322,7 +1349,8 @@
      "probe",
      "categories",
      "income",
-     "budgets"
+     "budgets",
+     "history"
     ],
     "required": true,
     "help": "",
@@ -1472,7 +1500,25 @@
     "kind": "flag",
     "choices": null,
     "required": false,
-    "help": "categorize: hide every 5th row you categorized and report how often learning agrees",
+    "help": "categorize: hide every 5th row you categorized and report how often learning agrees; budgets: check each MoneyWiz budget against the rows; history: list the anomalies in the report (counts only)",
+    "default": null
+   },
+   {
+    "name": "payroll",
+    "flag": "--payroll",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "edit: turn the \"(member)\" payroll rows of the accounts in [moneywiz.payroll_clearing] into transfers from their clearing account (--fixes does this too; --dry-run previews)",
+    "default": null
+   },
+   {
+    "name": "fix",
+    "flag": "--fix",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "budgets: tick the parent and subcategories a budget misses and delete the budgets named in [moneywiz.budgets] delete (a backup first; --dry-run previews)",
     "default": null
    },
    {
@@ -1518,6 +1564,36 @@
     "choices": null,
     "required": false,
     "help": "budgets: how much less to spend than the last 12 months, in percent (default 15)",
+    "default": null
+   },
+   {
+    "name": "since",
+    "flag": "--since",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "history: first day, YYYY-MM-DD (default: [moneywiz] since, else the earliest MoneyWiz row)",
+    "default": null
+   },
+   {
+    "name": "by",
+    "flag": "--by",
+    "kind": "choice",
+    "choices": [
+     "year",
+     "month"
+    ],
+    "required": false,
+    "help": "history: group earned and spent by year (default) or month",
+    "default": null
+   },
+   {
+    "name": "large",
+    "flag": "--large",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "history: also list the single rows of this amount or more that count, for example 5000 (owner-only)",
     "default": null
    }
   ],

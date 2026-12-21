@@ -49,3 +49,11 @@ make, such as more work hours or selling the home.
   move as an option: the middle of its range a year, its known cost once.
   Its cash move replaces the net total's rough "invest cash above the floor".
 - Money moves stay reminders; the net total never moves money.
+- One source per account, one rule for whose money it is (2026-12-20). An
+  account in `[moneywiz.not_tracked]` is someone else's money: the net total,
+  the cash figure, the investments table and the five-day data check leave it
+  out (`Situation::is_not_tracked`, `situation::is_left_out`). Precedence when
+  two sources hold one account: a recorded card balance, then a recorded
+  service balance (`api record`), then the summary (export) account. An
+  `other` summary account whose name holds the service of a recorded cash or
+  investment balance (a group pension) is skipped, so it counts once.

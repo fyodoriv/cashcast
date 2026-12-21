@@ -1,6 +1,6 @@
 ---
 name: invest-challenge
-description: Lets the owner question, challenge or override any move from `bin/cashcast invest-plan` (the honest investment recommender). Answers only from the evidence the plan cites, says plainly when the owner's view is reasonable, changes the recommendation when their argument holds, and records an override with its reason in profile.toml after a yes. Use when the user says "challenge <move id>", "why should I sell my employer stock", "I disagree with this move", "I want to keep X", "use a different stock mix", or "skip this recommendation". Don't use to pick stocks, predict returns, time the market, or place trades.
+description: Review a disputed investment plan, a missing decision, or a ranked move the owner wants to keep, skip or change. Use the owner’s words when no move ID is available. Record an override only after confirmation. Never place trades.
 ---
 
 # Challenge an investment move
@@ -13,6 +13,14 @@ same terms. The honesty rules are in `docs/decisions/0013-honest-investment-reco
 
 The owner decides. Your job is to make their decision well informed, not to
 win the argument.
+
+## When the owner challenges the plan itself
+
+Identify the disputed recommendation from their words. For a missing action,
+a disputed forecast, an already completed switch or feedback on readability,
+follow `skills/money-strategy/references/investment-plan.md`. Correct the source of the problem
+and verify the saved report. Do not request an ID or record an override for
+an editorial change. For an identifiable ranked move, use the steps below.
 
 ## Steps
 

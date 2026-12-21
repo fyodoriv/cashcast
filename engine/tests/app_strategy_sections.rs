@@ -81,6 +81,111 @@ fn person(env: &Env) -> UserHome {
 }
 
 #[test]
+fn investment_review_refreshes_on_blocked_weeks_and_keeps_the_prior_date() {
+    use cashcast_engine::strategy::investment_review::refresh;
+    let env = Env::new();
+    let u = person(&env);
+    let day: NaiveDate = "2026-11-17".parse().unwrap();
+    assert!(refresh(&u, &run(&u, day), false, true).unwrap().is_none());
+    append(
+        &u.profile(),
+        "\n[investment_strategy]\nenabled = true\nyear = 2026\nrrsp_target = 750\nstaging_start = \"2026-11-17\"\nstaging_total = 900\nstaging_paid = 0\nproviders = [\"wealthsimple\"]\n",
+    );
+    std::fs::create_dir_all(u.inbox()).unwrap();
+    std::fs::write(
+        u.inbox().join("activity.csv"),
+        include_str!("fixtures/ledger-wealthsimple-activity.csv"),
+    )
+    .unwrap();
+    let review = |n, preview| {
+        refresh(&u, &run(&u, day + chrono::Duration::days(n)), preview, true)
+            .unwrap()
+            .unwrap()
+    };
+    let first = review(0, false);
+    assert!(first.text.contains("Five-day data check"));
+    assert!(first.text.contains("Refresh before investing"));
+    assert!(first.summary().contains("Hold the extra"));
+    for title in [
+        "## 1. Liquidity",
+        "## 2. Portfolio risk",
+        "## 3. Tax and timing",
+    ] {
+        assert!(first.summary().contains(title));
+    }
+    for fragment in [
+        "After pricing checks",
+        "Verified discretionary cash —",
+        "Sale-funded RRSP ceiling",
+        "Change in posted RRSP contributions",
+        "$-0.00",
+    ] {
+        assert!(!first.text.contains(fragment));
+    }
+    assert!(first.summary().contains("|New savings|$0.00|"));
+    assert!(
+        first
+            .summary()
+            .contains("|Proceeds from selling investments|$0.00|")
+    );
+    let dates = "2026-11-17, 2026-12-17 and 2027-01-17";
+    assert!(first.summary().contains(dates));
+    assert!(review(0, false).summary().contains(dates));
+    assert!(!first.text.contains("CANARY"));
+    let preview = review(1, true);
+    assert!(preview.file.ends_with("-preview.html"));
+    for extension in ["html", "md"] {
+        let file = format!("investment-strategy.{extension}");
+        let provisional = format!("investment-strategy-preview.{extension}");
+        assert!(first.weekly_links().contains(&format!("href=\"{file}\"")));
+        assert!(
+            preview
+                .weekly_links()
+                .contains(&format!("href=\"{provisional}\""))
+        );
+        assert!(read(&u.out().join(file)).contains("2026-11-17 · All amounts"));
+        assert!(read(&u.out().join(provisional)).contains("2026-11-18 · All amounts"));
+    }
+    let second = review(7, false);
+    assert_eq!(first.weekly_links(), second.weekly_links());
+    for extension in ["html", "md"] {
+        let file = format!("investment-strategy.{extension}");
+        assert!(read(&u.out().join(file)).contains("2026-11-24 · All amounts"));
+    }
+    assert!(!u.out().join("investment-history").exists());
+    assert!(second.summary().contains("Compared with 2026-11-17"));
+    assert!(second.summary().contains(dates));
+    assert!(second.text.contains("Realized results"));
+    assert!(!read(&u.out().join(second.file)).contains("CANARY"));
+    let before_hold = read(&u.profile());
+    append(
+        &u.profile(),
+        "\nweekly_hold = [{title = \"Newer statement\", text = \"A payment cleared after the forecast.\"}]\n",
+    );
+    let held = refresh(&u, &run(&u, day), false, false).unwrap().unwrap();
+    assert!(
+        held.summary()
+            .contains("A payment cleared after the forecast.")
+    );
+    assert!(held.summary().contains("|New savings|$0.00|"));
+    assert!(!held.text.contains("|Current cash|"));
+    assert!(!held.text.contains("Cash stays at or above target"));
+    assert_eq!(held.weekly_links(), first.weekly_links());
+    for extension in ["html", "md"] {
+        let file = u.out().join(format!("investment-strategy.{extension}"));
+        assert!(read(&file).contains("A payment cleared after the forecast."));
+    }
+    std::fs::write(u.profile(), before_hold).unwrap();
+    let restored = review(7, false);
+    assert!(restored.text.contains("|Current cash|"));
+    assert!(
+        !restored
+            .text
+            .contains("A payment cleared after the forecast.")
+    );
+}
+
+#[test]
 fn every_section_runs_without_failing() {
     let env = Env::new();
     let ctx = run(&person(&env), today());
@@ -979,6 +1084,96 @@ fn net_total_counts_broker_savings_as_cash_and_skips_untracked_accounts() {
     assert!(invest.iter().all(|r| !r.account.contains("CANARYSAV1")));
 }
 
+/// `api record --unset`: a name saved under a wrong label can be removed;
+/// the other names stay and no value is read back (2026-12-20).
+#[test]
+fn api_record_unset_removes_one_name_and_keeps_the_rest() {
+    let env = Env::new();
+    let u = worth(&env);
+    record(&u, "wealthsimple", "CANARYWRONG=111,TFSA=222", "CAD");
+    assert!(balances::unset(&u, "wealthsimple", "CANARYWRONG").unwrap());
+    let text = read(&balances_path(&u));
+    assert!(!text.contains("CANARYWRONG"), "{text}");
+    assert!(text.contains("TFSA") && text.contains("kraken"), "{text}");
+    // A second time, or an unknown service or name: not found, nothing changes.
+    assert!(!balances::unset(&u, "wealthsimple", "CANARYWRONG").unwrap());
+    assert!(!balances::unset(&u, "casa", "TFSA").unwrap());
+    assert_eq!(read(&balances_path(&u)), text);
+}
+
+/// A summary (export) account listed in `[moneywiz.not_tracked]` is someone
+/// else's money: the net total and the cash figure leave it out, like the
+/// sync and `invest-plan` do (2026-12-20).
+#[test]
+fn net_total_skips_a_not_tracked_summary_account() {
+    let env = Env::new();
+    let u = worth(&env);
+    let before_cash = cash(&u, today());
+    add_account(&u, "Held for another CANARYHELD1", "cash", 700_000, "CAD");
+    append(
+        &u.config(),
+        "\n[moneywiz.not_tracked]\n\"Held for another CANARYHELD1\" = \"someone else's\"\n",
+    );
+    let ctx = run(&u, today());
+    let by = net(&ctx).get("by_kind").unwrap();
+    assert!(
+        approx(num(by.get("cash")), 20000.0 + py::round(1000.0 * usd(), 2)),
+        "{by:?}"
+    );
+    assert!(approx(cash(&u, today()), before_cash), "cash figure too");
+}
+
+/// The group pension came from two sources: a summary account (classed
+/// `other`, from its history file) and the recorded live balance. One source
+/// per account: the recorded balance wins (2026-12-20).
+#[test]
+fn net_total_counts_a_pension_once_when_it_is_also_recorded() {
+    let env = Env::new();
+    let u = worth(&env);
+    add_account(&u, "Sunlife Group CANARYPEN1", "other", 2_000_000, "CAD");
+    set_balances(
+        &u,
+        json!({
+            "wise": {"balances": {"USD": 1000.0}, "fetched_on": "2026-10-17"},
+            "kraken": {"balances": {"BTC": 0.1}, "prices": {"BTC": {"price": 100000, "currency": "CAD"}}, "fetched_on": "2026-10-17"},
+            "wealthsimple": {"balances": {"TFSA": 30000.0}, "fetched_on": "2026-10-17"},
+            "sunlife": {"balances": {"Group RRSP": 20000.0}, "fetched_on": "2026-10-17"},
+        }),
+    );
+    let ctx = run(&u, today());
+    let by = net(&ctx).get("by_kind").unwrap();
+    assert!(approx(num(by.get("investment")), 50000.0), "{by:?}");
+    assert!(
+        approx(num(by.get("cash")), 20000.0 + py::round(1000.0 * usd(), 2)),
+        "{by:?}"
+    );
+}
+
+/// An `other` cash account of a service is skipped only when a recorded row
+/// can hold it: an investment record (a TFSA) cannot hold a spending wallet
+/// of the same broker (review 2026-12-20, finding 8).
+#[test]
+fn net_total_counts_an_other_cash_account_beside_an_investment_record_of_its_service() {
+    let env = Env::new();
+    let u = worth(&env);
+    add_account(
+        &u,
+        "Wealthsimple Spending CANARYWS1",
+        "other",
+        1_200_000,
+        "CAD",
+    );
+    let ctx = run(&u, today());
+    let by = net(&ctx).get("by_kind").unwrap();
+    assert!(
+        approx(
+            num(by.get("cash")),
+            20000.0 + py::round(1000.0 * usd(), 2) + 12000.0
+        ),
+        "{by:?}"
+    );
+}
+
 #[test]
 fn net_total_items_never_carry_account_names() {
     let env = Env::new();
@@ -1389,6 +1584,23 @@ fn record_refuses_bad_input() {
         let e = balances::record(&u, service, spec, "CAD").unwrap_err();
         assert!(e.message.contains(message), "{spec}: {}", e.message);
     }
+}
+
+/// A stock plan's "potential benefit value" counts shares that have not
+/// vested: record only the vested, sellable value. Such a name is refused.
+#[test]
+fn record_refuses_potential_or_unvested_stock_plan_value() {
+    let env = Env::new();
+    let u = chequing(&env);
+    for name in ["Potential Benefit Value", "Unvested RSU value", "potential"] {
+        let e = balances::record(&u, "etrade", &format!("{name}=100"), "CAD").unwrap_err();
+        assert!(
+            e.message.contains("only vested, sellable value"),
+            "{name}: {}",
+            e.message
+        );
+    }
+    balances::record(&u, "etrade", "Vested shares=100", "CAD").unwrap();
 }
 
 #[test]

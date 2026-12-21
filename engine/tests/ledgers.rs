@@ -891,7 +891,63 @@ fn sunlife_interfund_transfer_makes_no_cash_rows() {
     .unwrap();
     let e = ledger::cash_export(&path).unwrap();
     let rows: Vec<(String, i64)> = e.txns.iter().map(|t| (t.text.clone(), t.cents)).collect();
-    assert_eq!(rows, vec![("Canary Alpha Fund".to_string(), 20_000)]);
+    assert_eq!(
+        rows,
+        vec![("Canary Alpha Fund (member)".to_string(), 20_000)]
+    );
+}
+
+/// A Sun Life contribution's cash row says who paid: the member's own payroll
+/// deduction or the employer. Other rows (a withdrawal, interest, a plan with
+/// no registered bucket) keep the fund name alone.
+#[test]
+fn sunlife_cash_rows_carry_who_paid_the_contribution() {
+    let dir = inbox_dir("sunlife-source-cash", &[]);
+    let path = dir.join("sunlife-transactions.csv");
+    std::fs::write(
+        &path,
+        "Date,Plan,Transaction type,Fund name,Units,Unit price,Amount\n\
+         2025-01-31,RRSP,Contribution (Member),Canary Alpha Fund,10,20.00,200.00\n\
+         2025-01-31,RRSP,Contribution (Employer),Canary Alpha Fund,5,20.00,100.00\n\
+         2025-02-14,RRSP,Employer matching contribution,Canary Beta Fund,1,20.00,20.00\n\
+         2025-02-28,RRSP,Withdrawal,Canary Alpha Fund,-2,25.00,-50.00\n\
+         2025-03-31,RRSP,Interest,Canary Alpha Fund,0.1,25.00,2.50\n\
+         2025-04-30,Non-registered,Contribution (Member),Canary Gamma Fund,1,20.00,20.00\n",
+    )
+    .unwrap();
+    let e = ledger::cash_export(&path).unwrap();
+    let rows: Vec<(String, i64)> = e.txns.iter().map(|t| (t.text.clone(), t.cents)).collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("Canary Alpha Fund (member)".to_string(), 20_000),
+            ("Canary Alpha Fund (employer)".to_string(), 10_000),
+            ("Canary Beta Fund (employer)".to_string(), 2_000),
+            ("Canary Alpha Fund".to_string(), -5_000),
+            ("Canary Alpha Fund".to_string(), 250),
+            ("Canary Gamma Fund".to_string(), 2_000),
+        ]
+    );
+}
+
+/// The same payroll row in an old download (labelled "Member") and a new one
+/// (labelled "Employer") is one row: the label must not change the key the
+/// merge uses to drop the copy.
+#[test]
+fn sunlife_cash_row_key_ignores_who_paid() {
+    let dir = inbox_dir("sunlife-source-key", &[]);
+    let head = "Date,Plan,Transaction type,Fund name,Units,Unit price,Amount\n";
+    let row = "2025-01-31,RRSP,Contribution (Employer),Canary Alpha Fund,5,20.00,100.00\n";
+    let old = dir.join("sunlife-old.csv");
+    let new = dir.join("sunlife-new.csv");
+    std::fs::write(&old, format!("{head}{}", row.replace("Employer", "Member"))).unwrap();
+    std::fs::write(&new, format!("{head}{row}")).unwrap();
+    let (a, b) = (
+        ledger::cash_export(&old).unwrap(),
+        ledger::cash_export(&new).unwrap(),
+    );
+    assert_ne!(a.txns[0].text, b.txns[0].text, "the text names who paid");
+    assert_eq!(a.txns[0].fingerprint, b.txns[0].fingerprint);
 }
 
 /// A coin deposit has no price in the ledger; a daily price file in
@@ -949,4 +1005,119 @@ fn a_kraken_sell_moves_its_proceeds_less_the_fee() {
         .find(|t| t.symbol == "BTC" && t.shares > 0.0 && t.cad.is_some())
         .expect("the BTC buy");
     close(buy.cad.unwrap(), 6_000.0 + 24.0);
+}
+
+#[test]
+fn sunlife_shared_date_legacy_labels_do_not_duplicate_payroll() {
+    let cfg = config::parse(RATES).unwrap();
+    let dir = inbox_dir("sunlife-shared-date", &[]);
+    let split = "Date,Plan,Transaction type,Fund name,Units,Unit price,Amount\n\
+        2026-06-10,RRSP,Contribution (Member),Alpha,2,10,20\n\
+        2026-06-10,RRSP,Contribution (Employer),Alpha,2,10,20\n\
+        2026-06-10,RRSP,Contribution (Employer),Beta,3,10,30\n";
+    let legacy = split.replace("Employer", "Member");
+    for (first, second) in [(&legacy[..], split), (split, &legacy[..])] {
+        std::fs::write(dir.join("sunlife-a.csv"), first).unwrap();
+        std::fs::write(dir.join("sunlife-b.csv"), second).unwrap();
+        let h = ledger::load_dir(&dir, &cfg).unwrap();
+        let totals: Vec<_> = h
+            .contributions
+            .iter()
+            .map(|c| (c.source.as_str(), c.cad, c.rows))
+            .collect();
+        assert_eq!(totals, [("employer", 50.0, 2), ("member", 20.0, 1)]);
+    }
+    // A different fund on the same day is not a copy of the split history.
+    std::fs::write(dir.join("sunlife-a.csv"), legacy.replace("Beta", "Gamma")).unwrap();
+    let h = ledger::load_dir(&dir, &cfg).unwrap();
+    let member = h
+        .contributions
+        .iter()
+        .find(|c| c.source == "member")
+        .unwrap();
+    close(member.cad, 70.0);
+}
+
+const RS_HEADER: &str = "Record Type,Symbol,Grant Number,Sellable Qty.,Date,Event Type,Qty. or Amount,Vest Period,Vest Date,Vested Qty.,Released Qty,Released Amount,Taxable Gain\n";
+
+/// Two downloads of the stock plan Benefit History: the old one still shows
+/// sellable shares, today's shows none. The report follows the newest copy
+/// (the latest date inside the file, then the later file time), not the
+/// larger number and not the file name order.
+#[test]
+fn the_newest_benefit_history_copy_sets_the_sellable_count() {
+    let dir = std::env::temp_dir().join(format!("cashcast-ledgers-{}-newest", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = format!(
+        "{RS_HEADER}Grant,ACME,G1,5,,,,,,,,,\nEvent,,G1,,01/10/2026,Shares released,5,,,,,,\n"
+    );
+    let new = format!(
+        "{RS_HEADER}Grant,ACME,G1,0,,,,,,,,,\nEvent,,G1,,01/10/2026,Shares released,5,,,,,,\nEvent,,G1,,02/10/2026,Shares released,1,,,,,,\n"
+    );
+    // The newer copy sorts first by name, so a name order would pick the old one.
+    std::fs::write(dir.join("a-new.csv"), new).unwrap();
+    std::fs::write(dir.join("b-old.csv"), old).unwrap();
+    let cfg = config::parse(RATES).unwrap();
+    let h = ledger::load_dir(&dir, &cfg).unwrap();
+    assert!(
+        h.checks
+            .iter()
+            .any(|c| c.starts_with("ACME: E*TRADE reports 0 sellable shares")),
+        "{:?}",
+        h.checks
+    );
+}
+
+/// The newest copy wins even when it lists no sellable shares at all: an old
+/// copy that still lists some must not stand in (review 2026-12-20, finding 9).
+#[test]
+fn a_newer_benefit_history_copy_with_no_sellable_map_still_wins() {
+    let dir = std::env::temp_dir().join(format!(
+        "cashcast-ledgers-{}-newest-empty",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = format!(
+        "{RS_HEADER}Grant,ACME,G1,5,,,,,,,,,\nEvent,,G1,,01/10/2026,Shares released,5,,,,,,\n"
+    );
+    let new = format!(
+        "{RS_HEADER}Event,ACME,G1,,01/10/2026,Shares released,5,,,,,,\nEvent,,G1,,02/10/2026,Shares released,1,,,,,,\n"
+    );
+    std::fs::write(dir.join("a-new.csv"), new).unwrap();
+    std::fs::write(dir.join("b-old.csv"), old).unwrap();
+    let cfg = config::parse(RATES).unwrap();
+    let h = ledger::load_dir(&dir, &cfg).unwrap();
+    assert!(
+        !h.checks.iter().any(|c| c.contains("reports 5 sellable")),
+        "{:?}",
+        h.checks
+    );
+}
+
+/// An export account the owner marked not tracked (money held for another
+/// person) stays out of every holdings table, gain and check.
+#[test]
+fn a_not_tracked_account_stays_out_of_the_holdings() {
+    let dir = std::env::temp_dir().join(format!(
+        "cashcast-ledgers-{}-nottracked",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let csv = "transaction_date,settlement_date,account_id,account_type,activity_type,activity_sub_type,direction,symbol,name,currency,quantity,unit_price,commission,net_cash_amount\n\
+2026-04-01,2026-04-01,OWN-AAA111,Non-registered,Trade,BUY,LONG,MINE,X,CAD,2,10,0,-20\n\
+2026-04-01,2026-04-01,OTHER-ZZ9Q7K,Non-registered,Trade,BUY,LONG,CANARYSYM,X,CAD,3,10,0,-30\n\
+2026-04-02,2026-04-02,OTHER-ZZ9Q7K,Non-registered,Trade,SELL,LONG,CANARYSYM,X,CAD,1,12,0,12\n";
+    std::fs::write(dir.join("activity.csv"), csv).unwrap();
+    let cfg = config::parse(
+        "[moneywiz]\n[moneywiz.not_tracked]\n\"Wealthsimple Non-registered …ZZ9Q7K\" = \"held for another person\"\n",
+    )
+    .unwrap();
+    let h = ledger::load_dir(&dir, &cfg).unwrap();
+    assert!(h.assets.iter().any(|a| a.symbol == "MINE"));
+    let all = serde_json::to_string(&h).unwrap() + &ledger::render(&h);
+    assert!(!all.contains("CANARYSYM"), "{all}");
+    assert!(h.realized_by_year.is_empty());
 }

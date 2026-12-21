@@ -17,6 +17,8 @@ pub struct ForecastData {
     pub next_month_spending: f64,
     /// The monthly rows, for the web app's chart and table.
     pub rows: Vec<model::Row>,
+    /// Monthly inflows to stress in the investment review. Expenses remain in both paths.
+    pub optional_inflows: Vec<(Decimal, Decimal)>,
     /// 80 % range per row as (below, above) offsets to month-end cash, from the backtest.
     pub ranges: Vec<(f64, f64)>,
     /// Backtest misses (WAPE, 0..1): month-end cash, net per month, net per 3 months.
@@ -102,7 +104,35 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     };
     cap_reserve_sweep(ctx, rows.first().map_or(0.0, |r| f(r.to_invest)));
     sec.line("- Full table and editable workbook: `bin/cashcast forecast`.");
+    let uncertain = py::list(
+        py::obj(&ctx.sit.profile, "investment_strategy"),
+        "uncertain_income",
+    );
+    let optional_inflows = rows
+        .iter()
+        .map(|row| {
+            use chrono::Datelike;
+            let mut positive = Decimal::ZERO;
+            let mut selected = Decimal::ZERO;
+            for item in &inputs.extra_income {
+                if item.amount <= Decimal::ZERO
+                    || !item.months.contains(&i64::from(row.month.month()))
+                    || item.from.is_some_and(|d| row.month < d)
+                    || item.until.is_some_and(|d| row.month > d)
+                    || item.known.is_some_and(|d| inputs.start < d)
+                {
+                    continue;
+                }
+                positive += item.amount;
+                if uncertain.iter().any(|name| name.py_str() == item.name) {
+                    selected += item.amount;
+                }
+            }
+            (positive, selected)
+        })
+        .collect();
     sec.data = Data::Forecast(ForecastData {
+        optional_inflows,
         first_month: rows.first().map(|r| r.month),
         low: f(low.month_end),
         to_invest,

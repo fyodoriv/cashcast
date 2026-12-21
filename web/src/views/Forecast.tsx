@@ -27,6 +27,12 @@ export function Forecast({ plan }: { plan: Plan }) {
             ? "The shaded band is the 80 % range: in past months, the real month-end cash landed inside a band this wide 8 times out of 10."
             : "A likely range shows here once there are a few months of history to check the forecast against."}
         </p>
+        {plan.headline.lowestMonthEnd != null && plan.headline.lowestMonth && (
+          <p className="lead">
+            Lowest month end: <b>{money(plan.headline.lowestMonthEnd)}</b> in {monthLabel(plan.headline.lowestMonth)}.{" "}
+            <a href="#/weekly">See this week's report</a>
+          </p>
+        )}
         {acc && (
           <p className="lead accuracy">
             Accuracy on past months: <b>{pct(acc.netQuarterly, 0)}</b> for cash flow over 3 months,{" "}
