@@ -109,10 +109,11 @@ export async function runOwnerBatch(sites: Site[], opts: OwnerOptions, emit: (re
       return;
     }
     // One connection for the whole run. A refusal or an unanswered prompt is retried.
+    // `noDefaults`: Playwright's own settings would move the owner's downloads.
     browser = await attachWithRetry(async () => {
       const endpoint = await ownerEndpoint(dir);
       if (!endpoint) throw new Error("no endpoint");
-      return chromium.connectOverCDP(endpoint, { timeout: 15_000 });
+      return chromium.connectOverCDP(endpoint, { timeout: 15_000, noDefaults: true });
     }, { totalMs: opts.attachWaitMs ?? 180_000, gapMs: 5_000, onFirstFailure: () => say("owner-chrome", "Click Allow in Chrome.", !opts.fixtures) });
     if (!browser) {
       say("owner-chrome", "Chrome did not allow the connection in time. Click Allow in Chrome, then run again.", !opts.fixtures);

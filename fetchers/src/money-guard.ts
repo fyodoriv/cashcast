@@ -8,6 +8,7 @@
 // Lifecycle: the CDP session and the init script belong to the tab and end with it.
 
 import type { Page } from "playwright-core";
+import { onTabSessions } from "./cdp-tab.ts";
 
 /** Likely transfer, payment, bill and move-money pages: a whole path segment
  * (so `TransferInFromNorthStarServlet`, TD's card download path, passes) or a
@@ -46,9 +47,7 @@ const SAME_TAB = `(() => {
 
 export async function guardRedirects(page: Page, money: RegExp, onBlock: () => void) {
   await page.addInitScript(SAME_TAB);
-  const attached = new Set<unknown>();
-  const attach = async (target: Parameters<ReturnType<Page["context"]>["newCDPSession"]>[0]) => {
-    const cdp = await page.context().newCDPSession(target);
+  await onTabSessions(page, async (cdp) => {
     cdp.on("Fetch.requestPaused", (e) => {
       const { requestId } = e;
       const location = e.responseHeaders?.find((h) => h.name.toLowerCase() === "location")?.value;
@@ -61,19 +60,13 @@ export async function guardRedirects(page: Page, money: RegExp, onBlock: () => v
       }
       if (next && money.test(next)) {
         onBlock();
-        // "Aborted" leaves the current page on screen.
+        // "Aborted" leaves the current page on screen. (A 204 answer here does
+        // not: Chrome still follows the redirect.)
         void cdp.send("Fetch.failRequest", { requestId, errorReason: "Aborted" }).catch(() => {});
       } else void cdp.send("Fetch.continueRequest", { requestId }).catch(() => {});
     });
     await cdp.send("Network.enable");
     await cdp.send("Network.setBypassServiceWorker", { bypass: true });
     await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Response" }] });
-  };
-  await attach(page);
-  // A frame from another site can run in its own process, with its own session.
-  page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame() || attached.has(frame)) return;
-    attached.add(frame);
-    void attach(frame).catch(() => attached.delete(frame)); // same process: the tab's session covers it
   });
 }

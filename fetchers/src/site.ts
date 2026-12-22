@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { chromium, type BrowserContext, type Route, type Locator, type Page } from "playwright-core";
 import { guardRedirects } from "./money-guard.ts";
+import { captureDownloads, type FileSource } from "./tab-downloads.ts";
 import { maskedShape } from "./shape.ts";
 import { unzip } from "./unzip.ts";
 
@@ -298,6 +299,14 @@ export class Session {
   /** Steps skipped on a page change. The run still reports them: never a full "ok". */
   gaps: string[] = [];
 
+  /** Where the tab's files arrive. In the owner's Chrome it is replaced by
+   * `captureDownloads`, which changes no browser-wide download setting. */
+  fileSource: FileSource = (listener) => {
+    const on = (dl: import("playwright-core").Download) => listener(downloadBytes(dl, this.stage));
+    this.page.on("download", on);
+    return () => void this.page.off("download", on);
+  };
+
   constructor(site: Site, opts: SessionOptions, ctx: BrowserContext, page: Page, stage: string) {
     this.site = site;
     this.opts = opts;
@@ -372,30 +381,25 @@ export class Session {
 
   /** Clicks `trigger` and saves the download it starts as `name`. */
   async download(name: string, kind: FileKind, trigger: () => Promise<void>) {
-    const [dl] = await Promise.all([
-      this.page.waitForEvent("download", { timeout: this.opts.stepMs }),
-      trigger(),
-    ]);
-    await this.save(name, kind, await downloadBytes(dl, this.stage));
+    await this.downloads([name], kind, trigger);
   }
 
   /** Collects every download `trigger` starts until `names.length` arrived.
    * A failed or cancelled download stops the step; the listener is removed. */
   async downloads(names: string[], kind: FileKind, trigger: () => Promise<void>) {
     const got: Buffer[] = [];
-    let listener: ((dl: import("playwright-core").Download) => void) | undefined;
+    let stop: (() => void) | undefined;
     let timer: NodeJS.Timeout | undefined;
     const done = new Promise<void>((resolve, reject) => {
       timer = setTimeout(() => reject(Object.assign(new Error("downloads"), { name: "TimeoutError" })), this.opts.stepMs);
-      listener = (dl) => {
-        downloadBytes(dl, this.stage)
+      stop = this.fileSource((file) => {
+        file
           .then((bytes) => {
             got.push(bytes);
             if (got.length === names.length) resolve();
           })
           .catch(() => reject(new Stop("blocked", this.current)));
-      };
-      this.page.on("download", listener);
+      });
     });
     done.catch(() => {});
     try {
@@ -403,7 +407,7 @@ export class Session {
       await done;
     } finally {
       clearTimeout(timer);
-      if (listener) this.page.off("download", listener);
+      stop?.();
     }
     for (const [i, bytes] of got.entries()) await this.save(names[i], kind, bytes);
   }
@@ -825,6 +829,7 @@ export async function runContext(
     page.setDefaultTimeout(opts.stepMs);
     const s = new Session(site, opts, ctx, page, stage);
     session = s;
+    if (scope === "tab") s.fileSource = await captureDownloads(page);
     s.reuse = !!existing;
     s.first = (scope === "tab" && site.home) || site.start;
     // During manual sign-in the person handles login dialogs. A prompt they
