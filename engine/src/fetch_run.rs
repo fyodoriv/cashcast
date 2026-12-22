@@ -354,6 +354,28 @@ pub fn cross_check(site: &SiteBalance, ledger: &BTreeMap<String, i64>) -> Result
     }
 }
 
+/// Services whose script reads the last digits and the balance from the account's own
+/// page, and whose downloads hold no closing balance (Wealthsimple's activity CSV).
+const OWN_PAGE: &[&str] = &["wealthsimple"];
+
+/// `cross_check`, plus one case: a listed service whose site gave exactly one account of
+/// this kind, and no file covers it. The page balance stands, flagged `true` (read on
+/// the site, no file to compare). A file that disagrees still refuses it.
+pub fn check_balance(
+    service: &str,
+    site: &SiteBalance,
+    ledger: &BTreeMap<String, i64>,
+    same_kind: usize,
+) -> Result<(i64, bool), Refusal> {
+    match cross_check(site, ledger) {
+        Ok(cents) => Ok((cents, false)),
+        Err(Refusal::NoFile) if OWN_PAGE.contains(&service) && same_kind == 1 => {
+            Ok((site.amount, true))
+        }
+        Err(r) => Err(r),
+    }
+}
+
 /// Which services `fetch.scripts` turns on: `none`, `all`, or names joined
 /// by commas. Each bank is opt-in; an unknown name is an error.
 pub fn enabled(setting: &str) -> Result<Vec<String>, AppError> {
@@ -432,6 +454,8 @@ pub struct Outcome {
     pub files: Vec<(String, String)>,
     pub verified: usize,
     pub unmapped: usize,
+    /// Balances kept because the site gave them and no file could be compared.
+    pub site_only: usize,
     /// The profile id of each refused balance (None when not linked);
     /// never its account digits, which stay off agent output.
     pub refused: Vec<(Option<String>, Refusal)>,
@@ -836,13 +860,22 @@ fn settle(
     let mut crypto = Vec::new();
     for b in &site {
         match b.kind.as_str() {
-            "bank" | "card" => match cross_check(b, &ledger) {
-                Ok(cents) => {
+            "bank" | "card" => match check_balance(
+                &line.service,
+                b,
+                &ledger,
+                site.iter().filter(|o| o.kind == b.kind).count(),
+            ) {
+                Ok((cents, page_only)) => {
+                    if page_only {
+                        out.site_only += 1;
+                    } else {
+                        out.verified += 1;
+                    }
                     let profile = cfg.accounts.get(&b.key).cloned();
                     if profile.is_none() {
                         out.unmapped += 1;
                     }
-                    out.verified += 1;
                     keep.push((b.key.clone(), b.kind.clone(), cents, profile));
                 }
                 Err(r) => out.refused.push((cfg.accounts.get(&b.key).cloned(), r)),
@@ -938,6 +971,12 @@ fn push_balance_notes(s: &mut String, o: &Outcome) {
             "  - {name}: not used ({why}). The transfer plan needs it typed: `--balance ID=AMOUNT`.\n"
         ));
     }
+    if o.site_only > 0 {
+        s.push_str(&format!(
+            "  - {}: read on the site, no file to compare.\n",
+            plural(o.site_only, "bank or card balance")
+        ));
+    }
     if o.unmapped > 0 {
         s.push_str(&format!(
             "  - {} not linked to a profile account: add `[fetch.{}.accounts]` \"LAST4\" = \"profile-id\" in cashcast.toml.\n",
@@ -956,7 +995,8 @@ pub fn render(outcomes: &[Outcome]) -> String {
         );
         return s;
     }
-    let history_only = |o: &Outcome| o.verified == 0 && o.refused.is_empty() && o.totals == 0;
+    let history_only =
+        |o: &Outcome| o.verified == 0 && o.refused.is_empty() && o.totals == 0 && o.site_only == 0;
     for o in outcomes {
         if o.status == "ok" {
             let mut kinds: Vec<&str> = o.files.iter().map(|(_, k)| k.as_str()).collect();
@@ -1016,7 +1056,7 @@ pub fn render(outcomes: &[Outcome]) -> String {
     if done != outcomes.len()
         || outcomes
             .iter()
-            .any(|o| !o.refused.is_empty() || history_only(o) || o.unmapped > 0)
+            .any(|o| !o.refused.is_empty() || history_only(o) || o.unmapped > 0 || o.site_only > 0)
     {
         s.push_str(&format!(
             "\n{done} of {} done. Check missing and refused balances before planning transfers.\n",
@@ -1111,7 +1151,9 @@ struct Kept {
 }
 
 fn kept_path(user: &UserHome, service: &str) -> PathBuf {
-    user.data().join("fetch").join(format!("{service}-last.txt"))
+    user.data()
+        .join("fetch")
+        .join(format!("{service}-last.txt"))
 }
 
 fn read_kept(user: &UserHome, service: &str) -> Kept {

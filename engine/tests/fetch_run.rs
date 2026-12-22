@@ -7,7 +7,7 @@ mod app;
 
 use app::{Env, cli, grant_by_hand, read, set, unset};
 use cashcast_engine::fetch_run::{
-    self, Refusal, SiteBalance, cross_check, enabled, parse_line, read_balances,
+    self, Refusal, SiteBalance, check_balance, cross_check, enabled, parse_line, read_balances,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -988,4 +988,59 @@ fn a_report_file_that_cannot_be_written_does_not_stop_the_other_banks() {
     let (_, out, err) = run(&[]);
     assert!(out.contains("cibc") && out.contains("td"), "{out}{err}");
     assert!(err.contains("could not save the download report"), "{out}{err}");
+}
+
+#[test]
+fn a_named_service_keeps_one_page_balance_that_no_file_covers() {
+    let ledger: BTreeMap<String, i64> = [("8901".to_string(), 200000)].into();
+    let b = |key: &str, amount: i64| SiteBalance {
+        key: key.into(),
+        kind: "bank".into(),
+        amount,
+    };
+    // No file covers these digits, and the site gave one account of this kind: kept, and
+    // flagged as read on the site only.
+    assert_eq!(
+        check_balance("wealthsimple", &b("1111", 5), &ledger, 1),
+        Ok((5, true))
+    );
+    // Two accounts of the kind, or a service not on the list: refused as before.
+    assert_eq!(
+        check_balance("wealthsimple", &b("1111", 5), &ledger, 2),
+        Err(Refusal::NoFile)
+    );
+    assert_eq!(
+        check_balance("cibc", &b("1111", 5), &ledger, 1),
+        Err(Refusal::NoFile)
+    );
+    // A file that disagrees still refuses it; one that agrees is the normal check.
+    assert_eq!(
+        check_balance("wealthsimple", &b("8901", 1), &ledger, 1),
+        Err(Refusal::Mismatch)
+    );
+    assert_eq!(
+        check_balance("wealthsimple", &b("8901", 200000), &ledger, 1),
+        Ok((200000, false))
+    );
+    assert_eq!(
+        check_balance("wealthsimple", &b("1111", 2_000_000_000), &ledger, 1),
+        Err(Refusal::Range)
+    );
+}
+
+#[test]
+fn the_report_says_a_balance_was_read_on_the_site_with_no_file_to_compare() {
+    let o = fetch_run::Outcome {
+        service: "wealthsimple".into(),
+        status: "ok".into(),
+        site_only: 2,
+        ..fetch_run::Outcome::default()
+    };
+    let out = fetch_run::render(&[o]);
+    assert!(
+        out.contains("2 bank or card balances: read on the site, no file to compare."),
+        "{out}"
+    );
+    assert!(!out.contains("match the download"), "{out}");
+    assert!(!out.contains("No live balance from this script"), "{out}");
 }
