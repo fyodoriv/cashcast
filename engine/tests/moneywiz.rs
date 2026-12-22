@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use cashcast_engine::{config, inbox, moneywiz};
+use cashcast_engine::{config, inbox, moneywiz, summarize};
 use chrono::{Datelike, NaiveDate};
 use rusqlite::Connection;
 
@@ -5976,5 +5976,140 @@ fn a_pair_next_to_a_referenced_pair_still_needs_its_own_evidence() {
     let pairs = moneywiz::split_transfers(&store, &exports.txns, &plan);
     assert_eq!(pairs.len(), 1, "{pairs:?}");
     assert!(matches!(pairs[0].0, moneywiz::Leg::Plain(710, _)));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+// --- Every left-over row of the statistics check lands in one bucket --------
+
+/// The statistics check's rows per pair, and the report lines for them.
+fn leftover_lines(
+    db: &Path,
+    home: &Path,
+    cfg: &config::Config,
+) -> (summarize::Summary, Vec<String>) {
+    let store = moneywiz::open(db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+    let s = summarize::summarize(&exports, cfg, today).unwrap();
+    let lines = moneywiz::leftover_report(
+        &store,
+        &exports.txns,
+        &plan,
+        &s.left_over,
+        &[],
+        &|n| n == "Visa Copy",
+    );
+    (s, lines)
+}
+
+const LEFT_CSV_HEAD: &str = "Date,Account,Description,Amount,Transfer,Currency\n";
+
+fn left_world(name: &str, rows: &str, extra: &str) -> (PathBuf, PathBuf, config::Config) {
+    let (home, db, _) = setup(name);
+    std::fs::write(
+        home.join("inbox").join("moves.csv"),
+        format!("{LEFT_CSV_HEAD}{rows}"),
+    )
+    .unwrap();
+    let cfg = config::parse(&format!(
+        "{}\n[window]\nfirst_month = \"2026-01\"\nlast_month = \"2026-12\"\n{extra}",
+        CONFIG.replace("DB", &db.display().to_string())
+    ))
+    .unwrap();
+    (home, db, cfg)
+}
+
+/// "N rows" in the statistics line for this pair, or 0.
+fn stats_rows(s: &summarize::Summary, pair: &str) -> usize {
+    let c = s
+        .checks
+        .iter()
+        .find(|c| c.name.starts_with("own-account transfer pairs"))
+        .unwrap();
+    let Some(at) = c.detail.find(&format!("{pair}: gap")) else {
+        return 0;
+    };
+    let rest = &c.detail[at..];
+    let after = rest.split(", ").nth(1).unwrap_or("");
+    after.split(' ').next().unwrap().parse().unwrap_or(0)
+}
+
+/// The count in a report line for one bucket name.
+fn bucket(line: &str, name: &str) -> usize {
+    let at = line.find(&format!("{name} ")).unwrap_or_else(|| panic!("{name}: {line}"));
+    line[at + name.len() + 1..]
+        .split(|c: char| !c.is_ascii_digit())
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+const BUCKETS: [&str; 16] = [
+    "not in MoneyWiz yet",
+    "linked, partner untracked or excluded",
+    "linked to another account than the mark",
+    "linked, other half has another amount",
+    "linked, other half has another date",
+    "linked, other half present but not settled",
+    "linked, other half not in the bank rows",
+    "not bank-backed",
+    "no transfer evidence",
+    "more than one partner",
+    "amount differs",
+    "date too far apart",
+    "other half in an excluded account",
+    "already written once",
+    "account on hold",
+    "no gate stops it",
+];
+
+#[test]
+fn every_left_over_row_lands_in_one_bucket_and_the_count_matches_the_check() {
+    // One pair whose amounts differ (two left-over rows), one plain MoneyWiz
+    // row, one linked MoneyWiz transfer whose bank half has another amount.
+    let (home, db, cfg) = left_world(
+        "left-buckets",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa,CAD\n\
+         2026-11-03,Visa,ZQ CANARYR2,250.00,,CAD\n\
+         2026-11-10,Chequing,ZQ CANARYR3,-50.00,Visa,CAD\n",
+        "",
+    );
+    plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
+    Connection::open(&db)
+        .unwrap()
+        .execute(
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (730,46,'g730',1,1,2,-50.0,?1,'ZQ CANARYMR3')",
+            rusqlite::params![ts("2026-11-10")],
+        )
+        .unwrap();
+    let (s, lines) = leftover_lines(&db, &home, &cfg);
+    let rows = stats_rows(&s, "Chequing / Visa");
+    assert_eq!(rows, 3, "the check counts three left-over rows");
+    assert_eq!(lines.len(), 1, "one line per pair: {lines:?}");
+    let line = &lines[0];
+    assert!(line.contains("Chequing / Visa") && line.contains("2026-11"), "{line}");
+    assert!(line.contains(&format!("{rows} rows")), "{line}");
+    let total: usize = BUCKETS.iter().map(|b| bucket(line, b)).sum();
+    assert_eq!(total, rows, "every row in exactly one bucket: {line}");
+    assert_eq!(bucket(line, "not in MoneyWiz yet"), 1, "the Visa row: {line}");
+    for secret in ["CANARY", "310", "250", "50.00"] {
+        assert!(!line.contains(secret), "no row text or amount: {line}");
+    }
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_pair_with_nothing_left_over_prints_no_line() {
+    let (home, db, cfg) = left_world(
+        "left-none",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa,CAD\n\
+         2026-11-03,Visa,ZQ CANARYR2,310.00,Chequing,CAD\n",
+        "",
+    );
+    let (s, lines) = leftover_lines(&db, &home, &cfg);
+    assert_eq!(stats_rows(&s, "Chequing / Visa"), 0);
+    assert!(lines.is_empty(), "{lines:?}");
     let _ = std::fs::remove_dir_all(home);
 }

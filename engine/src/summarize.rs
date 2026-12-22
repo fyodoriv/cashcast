@@ -45,6 +45,11 @@ pub struct Summary {
     /// Spending rows in the window, for `cards` cap counting. Never written to JSON.
     #[serde(skip)]
     pub charges: Vec<SpendRow>,
+    /// Per own-account pair that does not net to zero: the inbox rows left
+    /// over after the certain matches (the rows the check counts). Row
+    /// indexes only. Never written to JSON.
+    #[serde(skip)]
+    pub left_over: Vec<((String, String), Vec<usize>)>,
 }
 
 /// One spending row in the base currency: positive is spent, negative a refund.
@@ -1088,6 +1093,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         .collect();
 
     Ok(Summary {
+        left_over: Vec::new(),
         generated_on: today.to_string(),
         base_currency: base,
         suggested_extra_income: detect::suggest_income(&months, &sources),

@@ -2995,6 +2995,19 @@ pub fn pair_gates(
         .collect()
 }
 
+/// Read-only: one line per own-account pair the statistics check leaves
+/// open, putting every left-over row into exactly one bucket.
+pub fn leftover_report(
+    _store: &Store,
+    _bank: &[Txn],
+    _full: &Plan,
+    _left: &[((String, String), Vec<usize>)],
+    _held: &[String],
+    _excluded: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    Vec::new()
+}
+
 /// "Own moves still plain": how many moves between the owner's accounts are
 /// plain rows, per year and account pair, and what the rules did not pair.
 /// Counts, years and account names only: never an amount or a row's text.
