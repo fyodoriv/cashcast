@@ -296,17 +296,17 @@ fn a_script_that_hangs_is_stopped_at_the_limit_with_its_children() {
 fn a_script_that_breaks_its_contract_counts_as_stopped() {
     let env = Env::new();
     let (_u, dir) = setup(&env, "td");
-    for bad in [
-        r#"{"service":"SVC","status":"ok","step":"done","files":[],"balances":0,"page":"CANARY-PAGE"}"#,
-        r#"{"service":"SVC","status":"stopped","step":"done","reason":"CANARY-PAGE","files":[],"balances":0}"#,
-        r#"{"service":"SVC","status":"stopped","step":"Pay CANARY-PAYEE","reason":"drift","files":[],"balances":0}"#,
-        "not json CANARY-PAGE",
+    for (bad, why) in [
+        (r#"{"service":"SVC","status":"ok","step":"done","files":[],"balances":0,"page":"CANARY-PAGE"}"#, "the status line has unexpected keys"),
+        (r#"{"service":"SVC","status":"stopped","step":"done","reason":"CANARY-PAGE","files":[],"balances":0}"#, "unknown reason"),
+        (r#"{"service":"SVC","status":"stopped","step":"Pay CANARY-PAYEE","reason":"drift","files":[],"balances":0}"#, "the step name is not a plain step name"),
+        ("not json CANARY-PAGE", "the status line is not a JSON object"),
     ] {
-        std::fs::write(dir.join("line.json"), bad).unwrap();
+        std::fs::write(dir.join("line.json"), bad.replace("SVC", "td")).unwrap();
         let (code, out, err) = run(&["td"]);
         assert_eq!(code, 4, "{out}");
         assert!(
-            out.contains("- td: stopped — the script stopped at step \"start\""),
+            out.contains(&format!("- td: stopped — the script's result was refused: {why}")),
             "{out}"
         );
         no_canary(&out);

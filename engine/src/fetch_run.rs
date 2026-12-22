@@ -82,6 +82,8 @@ pub struct Line {
     pub reason: Option<String>,
     pub files: Vec<(String, String)>,
     pub balances: i64,
+    /// Why the script's own line was refused (fixed words from `parse_line`).
+    pub refused_line: Option<String>,
 }
 
 fn file_name_ok(service: &str, name: &str) -> bool {
@@ -260,6 +262,7 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
         reason,
         files,
         balances,
+        refused_line: None,
     })
 }
 
@@ -453,6 +456,7 @@ pub struct Outcome {
     /// never its account digits, which stay off agent output.
     pub refused: Vec<(Option<String>, Refusal)>,
     pub totals: usize,
+    pub refused_line: Option<String>,
 }
 
 fn site_balances_path(user: &UserHome) -> PathBuf {
@@ -723,6 +727,8 @@ fn launch(
         }
     });
     let mut lines = BTreeMap::new();
+    // Why a bank's line was refused: the report must say so, not only "stopped".
+    let mut refused: BTreeMap<String, String> = BTreeMap::new();
     let mut timeout = false;
     let mut collect = || {
         for raw in rx.try_iter() {
@@ -733,6 +739,15 @@ fn launch(
                     Some(Json::Str(s)) if services.contains(s) => Some(s.clone()),
                     _ => None,
                 });
+                // With one bank, an unnamed line can only be that bank's.
+                let owner = named
+                    .clone()
+                    .or_else(|| (services.len() == 1).then(|| services[0].clone()));
+                if let Some(s) = owner {
+                    if let Err(why) = parse_line(&raw, &s) {
+                        refused.insert(s, why);
+                    }
+                }
                 match named {
                     Some(s) => {
                         lines.insert(s, None);
@@ -753,6 +768,7 @@ fn launch(
             }
             let key = line.service.clone();
             if lines.insert(key.clone(), Some(line)).is_some() {
+                refused.insert(key.clone(), "expected one status line, got more".into());
                 lines.insert(key, None);
             }
         }
@@ -807,6 +823,7 @@ fn launch(
                 reason: Some(if timeout { "timeout" } else { "error" }.into()),
                 files: Vec::new(),
                 balances: 0,
+                refused_line: refused.remove(id),
             })
         })
         .collect())
@@ -828,6 +845,7 @@ fn settle(
         gaps: line.gaps.clone(),
         reason: line.reason.clone(),
         files: line.files.clone(),
+        refused_line: line.refused_line.clone(),
         ..Outcome::default()
     };
     let path = user
@@ -902,6 +920,11 @@ fn plural(n: usize, one: &str) -> String {
 
 /// What to do about a service that did not finish, in plain words.
 pub fn advice(o: &Outcome) -> String {
+    if let Some(why) = &o.refused_line {
+        return format!(
+            "the script's result was refused: {why}. Files it saved are still in the inbox. Fix the script or the engine, then run again"
+        );
+    }
     if o.gaps.is_empty() {
         return advice_for_step(o);
     }
