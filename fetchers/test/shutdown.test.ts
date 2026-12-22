@@ -2,7 +2,7 @@
 // folder, and a run that saved nothing never says "ok".
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -64,6 +64,35 @@ test("the next run removes folders a killed run left, never a live run's", async
   }
   await sweepStages(temp);
   assert.deepEqual((await readdir(temp)).sort(), [names[1], names[2]].sort());
+});
+
+test("a run stages in the given folder, private, and removes only its own subfolder", async (t) => {
+  const temp = await mkdtemp(join(tmpdir(), "cashcast-shutdown-"));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const downloads = join(temp, "downloads");
+  const dead = "cashcast-fetch-999999999-td-AAAAAA";
+  const alive = `cashcast-fetch-${process.pid}-td-BBBBBB`;
+  await mkdir(join(downloads, dead), { recursive: true });
+  await mkdir(join(downloads, alive));
+  await mkdir(join(downloads, "keep"));
+  const seen: { own: string[]; modes: number[] } = { own: [], modes: [] };
+  const site: Site = {
+    id: "empty",
+    start: "https://bank.test/",
+    signedIn: (p) => p.getByRole("heading"),
+    popups: [],
+    async run(s) {
+      await s.save("rows", "qfx", Buffer.from("OFXHEADER:100\n<OFX></OFX>"));
+      seen.own = (await readdir(downloads)).filter((n) => n.startsWith(`cashcast-fetch-${process.pid}-empty-`));
+      const dir = join(downloads, seen.own[0]);
+      for (const p of [downloads, dir, join(dir, (await readdir(dir))[0])]) seen.modes.push((await stat(p)).mode & 0o777);
+    },
+  };
+  const r = await run(site, { "bank.test/index.html": html("<h1>Home</h1>") }, { stageDir: downloads });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.equal(seen.own.length, 1);
+  assert.deepEqual(seen.modes, [0o700, 0o700, 0o600]);
+  assert.deepEqual((await readdir(downloads)).sort(), [alive, "keep"].sort());
 });
 
 test("a run that saved no file says why, never ok, and keeps its balances", async () => {

@@ -46,6 +46,7 @@ while [ $# -gt 0 ]; do
     --balances) bal=$2; shift;;
     --today) day=$2; shift;;
     --profile) prof=$2; shift;;
+    --stage) echo "$2" > "$FAKE_DIR/stage.txt"; shift;;
   esac
   shift
 done
@@ -395,6 +396,14 @@ fn fetch_shape_prints_the_newest_masked_outline() {
         out.contains("# td-2026-12-06.txt") && out.contains("step: download"),
         "{out}"
     );
+    // One file per step: every outline of the newest day is printed.
+    std::fs::write(dir.join("td-2026-12-06-sign-in.txt"), "step: sign in\n").unwrap();
+    std::fs::write(dir.join("td-2026-12-06-download-activity-2.txt"), "step: card\n").unwrap();
+    let (_, out, _) = cli(&["--user", "alex", "fetch", "shape", "td"]);
+    for want in ["step: card", "step: sign in", "step: download\n"] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+    assert!(!out.contains("step: old"), "{out}");
     let (_, out, _) = cli(&["--user", "alex", "fetch", "shape", "cibc"]);
     assert!(out.contains("No page outline saved for cibc"), "{out}");
 }
@@ -914,4 +923,69 @@ fn each_stop_keeps_its_cause_from_the_script_to_the_report() {
     // A skipped account still keeps the balances the run read.
     let line = r#"{"service":"cibc","status":"stopped","step":"account 1","reason":"money-word","files":[],"balances":2}"#;
     assert_eq!(parse_line(line, "cibc").unwrap().balances, 2);
+}
+
+#[test]
+fn a_run_stages_in_the_users_downloads_folder_and_the_command_reports_it() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td");
+    grant_by_hand(&u, &["actions:site-fetch", "agent:aggregates"]);
+    std::fs::write(dir.join("file.qfx"), qfx(&[("STMTRS", "1234567", "1.00")])).unwrap();
+    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    run(&["td"]);
+    let staged = std::fs::read_to_string(dir.join("stage.txt")).unwrap();
+    assert_eq!(Path::new(staged.trim()), u.home.join("downloads"));
+
+    // A folder a killed run left behind, and one the run did not make.
+    let left = u.home.join("downloads/cashcast-fetch-999999999-cibc-AAAAAA");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("CANARY-ACCOUNT.qfx"), "CANARY-PAYEE").unwrap();
+    std::fs::create_dir_all(u.home.join("downloads/other")).unwrap();
+
+    let (code, out, err) = cli(&["--user", "alex", "fetch", "downloads"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("td: saved to inbox: 1 file,"), "{out}");
+    assert!(out.contains("cibc: left over: 1 file,"), "{out}");
+    no_canary(&out);
+    assert!(!out.contains(".qfx") && !out.contains("other"), "{out}");
+    assert!(left.join("CANARY-ACCOUNT.qfx").exists(), "read-only");
+}
+
+#[test]
+fn a_file_chrome_saved_itself_is_shown_until_a_later_run_of_that_bank_works() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td");
+    grant_by_hand(&u, &["actions:site-fetch", "agent:aggregates"]);
+    std::fs::write(
+        dir.join("line.json"),
+        r#"{"service":"SVC","status":"stopped","step":"download","reason":"in-downloads","files":[],"balances":0}"#,
+    )
+    .unwrap();
+    run(&["td"]);
+    let report = || cli(&["--user", "alex", "fetch", "downloads"]).1;
+    assert!(report().contains("td: saved by Chrome itself"), "{}", report());
+
+    std::fs::write(
+        dir.join("line.json"),
+        r#"{"service":"SVC","status":"stopped","step":"sign in","reason":"session","files":[],"balances":0}"#,
+    )
+    .unwrap();
+    run(&["td"]);
+    assert!(report().contains("td: saved by Chrome itself"), "{}", report());
+
+    std::fs::write(dir.join("file.qfx"), qfx(&[("STMTRS", "1234567", "1.00")])).unwrap();
+    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    run(&["td"]);
+    assert!(!report().contains("saved by Chrome itself"), "{}", report());
+}
+
+#[test]
+fn a_report_file_that_cannot_be_written_does_not_stop_the_other_banks() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "cibc,td");
+    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    std::fs::create_dir_all(u.data().join("fetch/cibc-last.txt")).unwrap();
+    let (_, out, err) = run(&[]);
+    assert!(out.contains("cibc") && out.contains("td"), "{out}{err}");
+    assert!(err.contains("could not save the download report"), "{out}{err}");
 }

@@ -598,6 +598,9 @@ fn launch(
             .join("fetch-shapes")
             .to_string_lossy()
             .to_string(),
+        // Bank files wait here until the run ends; finished ones go to the inbox.
+        "--stage".into(),
+        user.home.join("downloads").to_string_lossy().to_string(),
     ]);
     // The owner's own Chrome has its own profile: pass none.
     if !owner {
@@ -1067,6 +1070,10 @@ pub fn run(user: &UserHome, opts: &Opts, day: NaiveDate) -> Result<(String, i32)
     for group in todo.chunks(size) {
         for line in launch(user, group, opts, day, &configs[&group[0]])? {
             let service = &line.service;
+            // The report is extra: a write error must not stop the other banks.
+            if keep(user, &line).is_err() {
+                eprintln!("cashcast-fetch: {service}: could not save the download report");
+            }
             let o = settle(user, &line, day, &configs[service])?;
             events::log(
                 user,
@@ -1093,7 +1100,134 @@ pub fn run(user: &UserHome, opts: &Opts, day: NaiveDate) -> Result<(String, i32)
     Ok((render(&outcomes), code))
 }
 
-/// `fetch shape SERVICE`: the newest masked page outline a stopped run saved.
+/// What `fetch downloads` keeps about a bank's last runs: counts, sizes and
+/// times only, never a file name.
+#[derive(Default)]
+struct Kept {
+    /// (files, bytes, time) of the last run that moved files to the inbox.
+    saved: Option<(usize, u64, String)>,
+    /// When Chrome saved one of our files by itself, until a run works again.
+    by_chrome: Option<String>,
+}
+
+fn kept_path(user: &UserHome, service: &str) -> PathBuf {
+    user.data().join("fetch").join(format!("{service}-last.txt"))
+}
+
+fn read_kept(user: &UserHome, service: &str) -> Kept {
+    let mut kept = Kept::default();
+    for line in std::fs::read_to_string(kept_path(user, service))
+        .unwrap_or_default()
+        .lines()
+    {
+        match line.split('\t').collect::<Vec<_>>()[..] {
+            ["saved", files, bytes, at] => {
+                if let (Ok(f), Ok(b)) = (files.parse(), bytes.parse()) {
+                    kept.saved = Some((f, b, at.into()));
+                }
+            }
+            ["chrome", at] => kept.by_chrome = Some(at.into()),
+            _ => {}
+        }
+    }
+    kept
+}
+
+fn stamp(at: std::time::SystemTime) -> String {
+    chrono::DateTime::<chrono::Local>::from(at)
+        .format("%F %H:%M")
+        .to_string()
+}
+
+fn keep(user: &UserHome, line: &Line) -> Result<(), AppError> {
+    let mut kept = read_kept(user, &line.service);
+    let sizes: Vec<u64> = line
+        .files
+        .iter()
+        .filter_map(|(name, _)| std::fs::metadata(user.inbox().join(name)).ok())
+        .map(|m| m.len())
+        .collect();
+    if !sizes.is_empty() {
+        let now = stamp(std::time::SystemTime::now());
+        kept.saved = Some((sizes.len(), sizes.iter().sum(), now));
+    }
+    if line.reason.as_deref() == Some("in-downloads") {
+        kept.by_chrome = Some(stamp(std::time::SystemTime::now()));
+    } else if line.status == "ok" || !sizes.is_empty() {
+        kept.by_chrome = None;
+    }
+    let mut text = String::new();
+    if let Some((files, bytes, at)) = &kept.saved {
+        text.push_str(&format!("saved\t{files}\t{bytes}\t{at}\n"));
+    }
+    if let Some(at) = &kept.by_chrome {
+        text.push_str(&format!("chrome\t{at}\n"));
+    }
+    std::fs::write(kept_path(user, &line.service), text).map_err(AppError::io)
+}
+
+/// Files a run left in its folder under `downloads/`: (count, bytes, newest).
+fn left_over(user: &UserHome, service: &str) -> (usize, u64, Option<std::time::SystemTime>) {
+    let mut total = (0, 0, None);
+    let runs = std::fs::read_dir(user.home.join("downloads"));
+    for run in runs.into_iter().flatten().filter_map(Result::ok) {
+        // `cashcast-fetch-<pid>-<service>-<random>`: only folders a run made.
+        let name = run.file_name();
+        let mut parts = name.to_str().unwrap_or_default().split('-');
+        if (parts.next(), parts.next()) != (Some("cashcast"), Some("fetch"))
+            || parts.next().and_then(|p| p.parse::<u32>().ok()).is_none()
+            || parts.next() != Some(service)
+        {
+            continue;
+        }
+        for file in std::fs::read_dir(run.path())
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+        {
+            let Ok(meta) = file.metadata() else { continue };
+            total.0 += 1;
+            total.1 += meta.len();
+            total.2 = total.2.max(meta.modified().ok());
+        }
+    }
+    total
+}
+
+/// `fetch downloads`: what each bank's runs saved, left behind or lost to
+/// Chrome. Reads only; prints no file name and no file content.
+pub fn downloads(user: &UserHome) -> String {
+    let mut out = String::new();
+    for service in SERVICES {
+        let kept = read_kept(user, service);
+        if let Some((files, bytes, at)) = kept.saved {
+            out.push_str(&format!(
+                "{service}: saved to inbox: {}, {bytes} bytes, {at}\n",
+                plural(files, "file")
+            ));
+        }
+        let (files, bytes, at) = left_over(user, service);
+        if files > 0 {
+            out.push_str(&format!(
+                "{service}: left over: {}, {bytes} bytes, {} (a run that is still going, or one that was killed; the next run removes a killed run's folder)\n",
+                plural(files, "file"),
+                at.map(stamp).unwrap_or_default()
+            ));
+        }
+        if let Some(at) = kept.by_chrome {
+            out.push_str(&format!(
+                "{service}: saved by Chrome itself, {at}: a file is in your browser's Downloads folder; count and size are not known\n"
+            ));
+        }
+    }
+    if out.is_empty() {
+        out.push_str("No scripted download has saved or left a file yet.\n");
+    }
+    out
+}
+
+/// `fetch shape SERVICE`: the masked page outlines of the newest day a run stopped
+/// on a page, one per step.
 pub fn shape(user: &UserHome, service: &str) -> Result<String, AppError> {
     if !SERVICES.contains(&service) {
         return Err(err(format!(
@@ -1115,17 +1249,25 @@ pub fn shape(user: &UserHome, service: &str) -> Result<String, AppError> {
         })
         .unwrap_or_default();
     found.sort();
-    let Some(newest) = found.last() else {
+    // `<service>-YYYY-MM-DD`, with or without a step after it.
+    let day_of = |p: &PathBuf| -> String {
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        name.chars().take(service.len() + 11).collect()
+    };
+    let Some(newest) = found.last().map(day_of) else {
         return Ok(format!(
             "No page outline saved for {service}: its last run did not stop on a page.\n"
         ));
     };
-    let text = std::fs::read_to_string(newest).map_err(AppError::io)?;
-    Ok(format!(
-        "# {} (masked: letters are a, digits 9; only common control words are kept)\n\n{text}\n",
-        newest
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default()
-    ))
+    let mut out = String::new();
+    for path in found.iter().filter(|p| day_of(p) == newest) {
+        let text = std::fs::read_to_string(path).map_err(AppError::io)?;
+        out.push_str(&format!(
+            "# {} (masked: letters are a, digits 9; only common control words are kept)\n\n{text}\n",
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default()
+        ));
+    }
+    Ok(out)
 }

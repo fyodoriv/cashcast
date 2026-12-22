@@ -15,7 +15,7 @@ import { rmSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
-import { chromium, type BrowserContext, type Route, type Locator, type Page } from "playwright-core";
+import { chromium, type BrowserContext, type Request, type Route, type Locator, type Page } from "playwright-core";
 import { guardRedirects, namesMoney } from "./money-guard.ts";
 import { captureDownloads, type FileSource } from "./tab-downloads.ts";
 import { maskedShape } from "./shape.ts";
@@ -72,6 +72,8 @@ export interface Options {
   /** Serve every host from this folder instead of the internet (tests). */
   fixtures?: string;
   shapeDir?: string;
+  /** The user's `downloads/` folder: each run stages in its own subfolder. */
+  stageDir?: string;
   /** The tabs this run opened, for the caller to close on a signal. */
   tabs?: Set<Page>;
   /** Opens the run's tab, so the caller counts it from the first moment. */
@@ -409,10 +411,72 @@ export class Session {
     this.checkAddress();
   }
 
+  /** One money address let through the guard once (`onePass`): the page it must
+   * be asked from, the address, and, once used, the exact address let through. */
+  private pass?: { from: RegExp; to: RegExp };
+  passed?: string;
+
+  /** Runs `fn` with one pass armed: the run's own top page, showing an address
+   * `from` matches, may load one address `to` matches, once. Every other money
+   * address stays blocked. An unused pass ends with `fn`, also on an error. The
+   * address let through stays accepted until the tab leaves it. */
+  async onePass<T>(from: RegExp, to: RegExp, fn: () => Promise<T>): Promise<T> {
+    this.pass = { from, to };
+    try {
+      return await fn();
+    } finally {
+      this.disarm();
+    }
+  }
+
+  /** Drops a pass that is still unused. */
+  disarm() {
+    this.pass = undefined;
+  }
+
+  /** True when `request` is the armed pass: it is then spent. */
+  admit(request: Request): boolean {
+    const pass = this.pass;
+    if (!pass || request.frame() !== this.page.mainFrame()) return false;
+    if (!pass.from.test(this.page.url()) || !pass.to.test(request.url())) return false;
+    this.pass = undefined;
+    this.passed = request.url();
+    return true;
+  }
+
+  /** Saves a masked outline of the page and its frames (no values) for the
+   * next fix, one file per step. Clicks nothing. */
+  async outline(step: string) {
+    const dir = this.opts.shapeDir;
+    if (!dir) return;
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    // A page can finish drawing after it loads: wait, within a few seconds,
+    // until two reads agree.
+    await this.page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {});
+    let shape = "";
+    const end = Date.now() + 6000;
+    for (;;) {
+      const next = await maskedShape(this.page).catch(() => "");
+      const same = next === shape;
+      shape = next || shape;
+      if (same || Date.now() >= end) break;
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    if (!shape) return;
+    let at = "?";
+    try {
+      const u = new URL(this.page.url());
+      at = `${u.host}${u.pathname.split("/").map((p) => (PATH_WORDS.has(p.toLowerCase()) ? p : "*")).join("/")}`;
+    } catch {
+      // Not an address: say nothing about it.
+    }
+    await writeFile(join(dir, `${this.site.id}-${this.opts.today}-${step.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.txt`), `step: ${step}\naddress: ${at}\n${shape}`, { mode: 0o600 });
+  }
+
   /** Stops the bank once its tab is at a money address, however it got there. */
   checkAddress() {
     const money = this.site.moneyPages;
-    if (money && (this.moneyReached || money.test(this.page.url()))) {
+    if (money && (this.moneyReached || (money.test(this.page.url()) && this.page.url() !== this.passed))) {
       this.moneyReached = true;
       throw new Stop("money-page", "money page");
     }
@@ -721,6 +785,7 @@ async function downloadBytes(dl: import("playwright-core").Download, stage: stri
   } catch {
     const copy = join(stage, `dl-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     await dl.saveAs(copy);
+    await chmod(copy, 0o600);
     return readFile(copy);
   }
 }
@@ -786,13 +851,19 @@ export async function sweepStages(temp = tmpdir()) {
 
 let swept: Promise<void> | undefined;
 
-async function openStage() {
+async function openStage(service: string, folder?: string) {
   if (!swept) {
     watchExit();
     swept = sweepStages();
   }
   await swept;
-  const dir = await mkdtemp(join(tmpdir(), `${STAGE}${process.pid}-`));
+  if (folder) {
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    await chmod(folder, 0o700);
+    await sweepStages(folder);
+  }
+  // The name says whose run this is: the process (for the sweep) and the bank.
+  const dir = await mkdtemp(join(folder ?? tmpdir(), `${STAGE}${process.pid}-${service}-`));
   stages.add(dir);
   return dir;
 }
@@ -848,7 +919,7 @@ export async function runContext(
   const popups: Page[] = [];
   let stage: string | undefined;
   try {
-    stage = await openStage();
+    stage = await openStage(site.id, opts.stageDir);
     ctx = await open();
     const page = existing ?? (scope === "tab" ? (tab = await (opts.openTab?.() ?? ctx.newPage())) : (ctx.pages()[0] ?? (await ctx.newPage())));
     const own = scope === "tab" ? page : ctx;
@@ -862,6 +933,7 @@ export async function runContext(
     const money = site.moneyPages;
     const guard = (route: Route) => {
       if (!route.request().isNavigationRequest()) return route.fallback();
+      if (session?.admit(route.request())) return route.fallback();
       say(site.id, "blocked a page that moves money", false);
       if (session) session.moneyBlocked++;
       // An empty 204 answer leaves the current page on screen.
@@ -894,7 +966,13 @@ export async function runContext(
     if (money) {
       // `#` and history moves make no request: the address itself is checked.
       page.on("framenavigated", (frame) => {
-        if (session && money.test(frame.url())) session.moneyReached = true;
+        if (!session) return;
+        if (frame === page.mainFrame()) {
+          if (frame.url() === session.passed) return;
+          // Left: the address let through once is not accepted again.
+          session.passed = undefined;
+        }
+        if (money.test(frame.url())) session.moneyReached = true;
       });
     }
     page.setDefaultTimeout(opts.stepMs);
@@ -926,16 +1004,7 @@ export async function runContext(
         });
         result.files.push({ name: f.name, kind: f.kind });
       }
-      if (opts.shapeDir) {
-        await mkdir(opts.shapeDir, { recursive: true, mode: 0o700 });
-        const shape = await maskedShape(page).catch(() => "");
-        if (shape) {
-          const at = (() => { try { const u = new URL(page.url()); const path = u.pathname.split("/").map((p) => (PATH_WORDS.has(p.toLowerCase()) ? p : "*")).join("/"); return `${u.host}${path}`; } catch { return "?"; } })();
-          await writeFile(join(opts.shapeDir, `${site.id}-${opts.today}.txt`), `step: ${stop.step}\naddress: ${at}\n${shape}`, {
-            mode: 0o600,
-          });
-        }
-      }
+      await s.outline(stop.step).catch(() => {});
       return flag(result, s);
     }
     // Success: move every staged file into the inbox, then the balances.

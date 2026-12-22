@@ -61,6 +61,17 @@ live proof settles both.
    paths; TD also the transfer form seen 2026-12-21). The list is our own
    guess at likely paths, not addresses seen on the banks. It is a second line
    behind clicking the right link; TD clicks only the account-name link.
+   - One exception, the owner's yes: the TD card page's own Download button
+     opens the transfer form's address. `Session.onePass` admits that address
+     once: armed just before the script clicks that one button, only from the
+     card page, only for the top page of its own tab. It is dropped as soon as
+     it is used, a file arrives or the known dialog shows, always before a click
+     in a dialog, and after an error. Every other money address stays blocked.
+     What the page holds is **not known yet**. The script accepts only a file
+     that starts, or the period and format dialog it already knows. On anything
+     else, or any sign of a payment form, it clicks nothing, names the gap,
+     saves a masked outline
+     (one file per step, after the page settles, frames included), goes back to My Accounts and keeps the other files.
    - `route` stops the first address. A redirect hop is dropped over CDP
      before it is sent (`fetchers/src/money-guard.ts`): a test counts 0
      requests at the server for top, frame, pop-up and service-worker paths.
@@ -84,6 +95,13 @@ live proof settles both.
    reads its own files inside its own tab (`fetchers/src/tab-downloads.ts`), so
    none of them should land in your download folder. If Chrome saves one by
    itself anyway, the bank stops with "may be in your Downloads folder".
+   Both browser modes stage files in `downloads/` in your private data folder,
+   next to `inbox/` (folders 0700, files 0600, one subfolder per bank run).
+   Finished files move to the inbox. A run removes its own subfolder; the next
+   run removes only subfolders of runs that are gone. Playwright and Chrome can
+   keep their own short-lived copy until the browser closes.
+   `bin/cashcast fetch downloads` reports per bank what was saved, left over, or
+   saved by Chrome itself: counts, sizes and times, never a name or content.
 
 ## Consequences
 

@@ -50,14 +50,14 @@ async function attended(args: string[]) {
   if (args.includes("--owner-chrome")) {
     await runOwnerBatch(ids.map(id => SITES[id]), {
       inbox, balances, today, fixtures, waitMs, stepMs, monthly: args.includes("--monthly"),
-      shapeDir: arg(args, "--shape-dir"),
+      shapeDir: arg(args, "--shape-dir"), stageDir: arg(args, "--stage"),
       attachWaitMs: arg(args, "--attach-seconds") ? Number(arg(args, "--attach-seconds")) * 1000 : undefined,
     }, result => process.stdout.write(JSON.stringify(result) + "\n"));
     return;
   }
   await runBatch(ids.map(id => SITES[id]), {
     inbox, balances, today, fixtures, waitMs, stepMs, profile, monthly: args.includes("--monthly"),
-    shapeDir: arg(args, "--shape-dir"), chrome: process.env.CASHCAST_FETCH_CHROME || undefined,
+    shapeDir: arg(args, "--shape-dir"), stageDir: arg(args, "--stage"), chrome: process.env.CASHCAST_FETCH_CHROME || undefined,
   }, result => process.stdout.write(JSON.stringify(result) + "\n"));
 }
 
@@ -91,6 +91,7 @@ async function main() {
     monthly: args.includes("--monthly"),
     fixtures: arg(args, "--fixtures"),
     shapeDir: arg(args, "--shape-dir"),
+    stageDir: arg(args, "--stage"),
     waitMs: Number(arg(args, "--wait-seconds") ?? (args.includes("--headed") ? 1080 : 300)) * 1000,
     stepMs: Number(arg(args, "--step-seconds") ?? 30) * 1000,
     usernameRef: refOnly(process.env.CASHCAST_FETCH_USERNAME_REF),
@@ -102,7 +103,7 @@ async function main() {
     const lines: Result[] = [];
     await runBatch([site], {
       inbox: opts.inbox, balances: dirname(opts.balances), today: opts.today, monthly: opts.monthly,
-      waitMs: opts.waitMs, stepMs: opts.stepMs, shapeDir: opts.shapeDir, chrome: opts.chrome, profile: opts.profile,
+      waitMs: opts.waitMs, stepMs: opts.stepMs, shapeDir: opts.shapeDir, stageDir: opts.stageDir, chrome: opts.chrome, profile: opts.profile,
     }, r => lines.push(r));
     process.stdout.write(`${JSON.stringify(lines[0])}\n`);
     return;

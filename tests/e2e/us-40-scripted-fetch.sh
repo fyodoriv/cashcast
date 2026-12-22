@@ -29,7 +29,7 @@ person() {
 
 us40_happy_downloads_and_keeps_balances_that_match() {
   need_fetchers
-  person actions:site-fetch
+  person actions:site-fetch agent:aggregates
   site cibc
   # The downloads' closing balances equal the ones on the page.
   sed -i.bak 's/<BALAMT>12.34/<BALAMT>1000.00/' "$T/pages/www.cibconline.cibc.com/export-a1.qfx"
@@ -41,6 +41,9 @@ us40_happy_downloads_and_keeps_balances_that_match() {
     || fail "alpha-chequing is not among the checked balances"
   [ ! -e "$(home alex)/data/fetch/cibc-balances.json" ] || fail "the raw balances file was kept"
   event_any alex '.event == "fetch_run" and .service == "cibc" and .result == "ok" and .verified == 2'
+  ok fetch downloads
+  has "cibc: saved to inbox:"
+  [ -z "$(ls -A "$(home alex)/downloads")" ] || fail "a run left a folder in downloads/"
   no_canary_on_disk alex
 }
 

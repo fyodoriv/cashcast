@@ -8,7 +8,7 @@ import { allowDownloads, type Options, prepareContext, type Result, runContext, 
 import { chmod } from "node:fs/promises";
 
 type BatchOptions = Pick<Options, "inbox" | "balances" | "today" | "monthly" | "fixtures" |
-  "shapeDir" | "waitMs" | "stepMs" | "chrome"> & { profile?: string };
+  "shapeDir" | "stageDir" | "waitMs" | "stepMs" | "chrome"> & { profile?: string };
 
 /** One window, one tab per provider, in the kept profile (it holds the
  * person's password manager). Chrome starts as a plain process; while anyone

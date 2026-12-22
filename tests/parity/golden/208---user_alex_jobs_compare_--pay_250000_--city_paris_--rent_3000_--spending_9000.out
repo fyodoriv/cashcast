@@ -3208,6 +3208,8 @@ Forecast!J17 =SUM(J2:J16)
 Forecast!K17 =SUM(K2:K16)
 Forecast!L17 =SUM(L2:L16)
 Forecast!P17 =SUM(P2:P16)
+== users/alex/out/last-fetch-downloads.md
+No scripted download has saved or left a file yet.
 == users/alex/out/last-fetch.md
 No page outline saved for td: its last run did not stop on a page.
 == users/alex/out/last-forecast.md
@@ -4381,6 +4383,8 @@ Next review: **Mon, Nov 2**.
 {"command": "cards", "event": "report_shown", "scope": "agent:strategy"}
 {"command": "cards", "event": "command", "result": "ok"}
 {"command": "fetch", "event": "report_withheld", "scope": "agent:aggregates"}
+{"command": "fetch", "event": "command", "result": "ok"}
+{"command": "fetch-downloads", "event": "report_withheld", "scope": "agent:aggregates"}
 {"command": "fetch", "event": "command", "result": "ok"}
 {"command": "jobs", "event": "report_shown", "scope": "agent:strategy"}
 {"command": "jobs", "event": "command", "result": "ok"}

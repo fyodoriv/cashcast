@@ -2,9 +2,10 @@
 // from its Download icon, and (monthly) e-statements through the page's own
 // statement list. connectors/playbooks/td.md describes the same steps by hand.
 
-import { DECLINE, lastFour, parseCents, promo, say, Stop, type Session, type Site } from "../site.ts";
-import { MONEY_PAGES } from "../money-guard.ts";
+import { DECLINE, lastFour, looksLike, parseCents, promo, say, Stop, type Session, type Site } from "../site.ts";
+import { MONEY_PAGES, MONEY_WORDS } from "../money-guard.ts";
 import { readAccounts } from "./common.ts";
+import type { Locator, Page } from "playwright-core";
 
 interface Doc {
   documentId: string;
@@ -15,6 +16,39 @@ const summary = 'tduf-balance-summary[role="table"]';
 const accountRow = 'tduf-balance-summary-account-row-content [role="row"]';
 const offer = /offer|special|pre-approved|did you know|limited time/i;
 const radar = 'ezw-radar-container [role="dialog"]';
+
+// The card page's only Download loads this address in the same tab. The owner
+// said yes to opening it from that button; what TD shows there is not known.
+const CARD_PAGE = /^https:\/\/easyweb\.td\.com\/waw\/webui\/acct\//;
+const CARD_DOWNLOAD = /^https:\/\/easyweb\.td\.com\/waw\/ezw\/servlet\/(?:ca\.td\.)?OCATransferInServlet(?:\?[^#]*)?$/;
+const AMOUNT = /amount/i;
+const PARTY = /^\s*(?:from|to)(?:\s+account)?\b/i;
+
+/** Any visible sign of a transfer or payment form: an amount field, a from or to
+ * that is not a date, or a money word on a submit or dialog button. Undefined: the page
+ * moved while it was read. */
+async function movesMoney(p: Page): Promise<boolean | undefined> {
+  try {
+    for (const frame of p.frames()) {
+      const amounts = frame.getByLabel(AMOUNT).or(frame.locator('input[name*="amount" i]'));
+      if (await amounts.locator("visible=true").count()) return true;
+      // "From date" and "To date" are a download choice; a from or to account is not.
+      const party = await frame.getByLabel(PARTY).locator("visible=true").evaluateAll((all) => all.some((el) => {
+        const e = el as HTMLInputElement;
+        const hints = `${e.labels?.[0]?.textContent ?? ""} ${e.getAttribute("aria-label") ?? ""} ${e.name ?? ""} ${e.id} ${e.placeholder ?? ""}`;
+        return /account/i.test(hints) || !(e.type === "date" || /date|mm\W?dd|dd\W?mm|yyyy/i.test(hints));
+      }));
+      if (party) return true;
+      const buttons = frame.locator('input[type=submit], button[type=submit], form button:not([type=button]), [role="dialog"] button').locator("visible=true");
+      const names = await buttons.evaluateAll((all) =>
+        all.map((b) => `${(b as HTMLElement).innerText || (b as HTMLInputElement).value || ""} ${b.getAttribute("aria-label") ?? ""}`));
+      if (names.some((n) => MONEY_WORDS.test(n))) return true;
+    }
+    return false;
+  } catch {
+    return undefined;
+  }
+}
 
 // My Accounts groups rows under a total. Only individual rows have account IDs.
 async function readSummary(s: Session, title: RegExp, kind: "bank" | "card") {
@@ -55,7 +89,7 @@ export const td: Site = {
     close: (p) => p.locator(radar).getByText(/^close$/i),
   }],
   dialogs: [/download/i],
-  // The card page asks for this transfer form by itself (seen 2026-12-21).
+  // A transfer address. Only the one-time pass of our own card Download opens it.
   moneyPages: new RegExp(`OCATransferInServlet|${MONEY_PAGES.source}`, "i"),
   async run(s) {
     const p = s.page;
@@ -117,6 +151,83 @@ export const td: Site = {
       if (!clicked) await p.goto(home, { timeout: s.opts.stepMs });
       await s.see(rows);
     };
+    /** Picks the period and Quicken in TD's download dialog, saves, closes it. */
+    const fromDialog = async (i: number, dialog: Locator, asked: () => void, saved: () => void) => {
+      // A card downloads one statement period at a time: the rows since the last statement.
+      const period = dialog.getByRole("combobox", { name: /select period/i });
+      if (await period.count()) {
+        await s.click(period);
+        await s.click(p.getByRole("option", { name: /since last statement/i }));
+      }
+      const format = dialog.getByRole("combobox", { name: /download format/i });
+      // TD remembers the last format: the list option and the shown value would both match.
+      if (!/\bquicken\b/i.test(await format.innerText())) {
+        await s.click(format);
+        await s.click(p.getByRole("option", { name: /\bquicken$/i }));
+      }
+      asked();
+      await s.download(`activity-${i + 1}`, "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
+      // The panel stays open after a download and covers My Accounts.
+      saved();
+      await s.click(dialog.getByRole("button", { name: /^close$/i }));
+      await overview();
+    };
+    // The card page's dialogs include one that pays the balance: only the one
+    // with the period or format choice is ours.
+    const choice = () => p.getByRole("dialog")
+      .filter({ has: p.getByRole("combobox", { name: /select period|download format/i }) }).first();
+    /** The card's rows since the last statement, through the page's own Download.
+     * Anything but a file or the known dialog: click nothing, name the gap. */
+    const cardRows = async (i: number) => {
+      // Back by address: nothing is clicked on a page we do not know.
+      const leave = async () => {
+        await p.goto(home, { timeout: s.opts.stepMs });
+        await s.see(rows);
+      };
+      const gap = async (why: string) => {
+        s.gaps.push(`download activity ${i + 1}`);
+        say("td", `card rows since the last statement: not fetched (${why})`, false);
+        await s.outline(`download activity ${i + 1}`).catch(() => {});
+        await leave();
+      };
+      const button = p.locator("ezw-cc-print-download").getByRole("button", { name: /download/i });
+      const shown = await button.first().waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 10_000) }).then(() => true, () => false);
+      if (!shown || (await button.count()) !== 1) return gap("the card page has no single Download button we know");
+      let bytes: Buffer | undefined;
+      let known = false;
+      const off = s.fileSource.on((file) => void file.then((b) => {
+        bytes ??= b;
+        s.disarm();
+      }, () => {}));
+      try {
+        // Armed only now, for the click: a load the card page starts by itself
+        // stays blocked. Dropped before anything in a dialog is clicked.
+        await s.onePass(CARD_PAGE, CARD_DOWNLOAD, async () => {
+          await s.click(button);
+          const end = Date.now() + s.opts.stepMs;
+          while (!bytes && Date.now() < end) {
+            await p.waitForTimeout(500);
+            const money = await movesMoney(p);
+            if (money) break;
+            if (money === false && (await choice().isVisible().catch(() => false))) {
+              s.disarm();
+              // A form can finish drawing after its dialog: look once more.
+              await p.waitForTimeout(500);
+              known = (await movesMoney(p)) === false;
+              break;
+            }
+          }
+        });
+      } finally {
+        off();
+      }
+      if (bytes && looksLike("qfx", bytes)) {
+        await s.save(`activity-${i + 1}`, "qfx", bytes);
+        return leave();
+      }
+      if (!known) return gap("TD's Download led to a page the script does not know");
+      await fromDialog(i, choice(), () => {}, () => {});
+    };
     for (let i = 0; i < accountCount; i++) {
       // A page that stalls (the card's legacy page, seen 2026-12-21) skips that account only:
       // the files already staged and the other accounts still count. Popups and blocks still stop the run.
@@ -139,12 +250,8 @@ export const td: Site = {
         if (new URL(p.url()).pathname.startsWith("/waw/ezw/")) {
           await p.waitForURL(/\/waw\/webui\/acct\//, { timeout: s.opts.stepMs });
         }
-        // The card page's only Download loads the guarded transfer address (seen
-        // 2026-12-21). Never click it: the newest card rows are a named gap.
-        if (new URL(p.url()).pathname.startsWith("/waw/webui/acct/")) {
-          s.gaps.push(`download activity ${i + 1}`);
-          say("td", "card rows since the last statement: not fetched (TD opens a blocked address)", false);
-          await overview();
+        if (CARD_PAGE.test(p.url())) {
+          await cardRows(i);
           return;
         }
         const none = p.getByText(/no transactions found/i).locator("visible=true").first();
@@ -159,29 +266,9 @@ export const td: Site = {
           return;
         }
         await s.click(download);
-        // The card page has other dialogs, among them one that pays the balance:
-        // only the one with the period or format choice is ours.
-        const dialog = p.getByRole("dialog")
-          .filter({ has: p.getByRole("combobox", { name: /select period|download format/i }) }).first();
+        const dialog = choice();
         await s.see(dialog);
-        // A card downloads one statement period at a time: the rows since the last statement.
-        const period = dialog.getByRole("combobox", { name: /select period/i });
-        if (await period.count()) {
-          await s.click(period);
-          await s.click(p.getByRole("option", { name: /since last statement/i }));
-        }
-        const format = dialog.getByRole("combobox", { name: /download format/i });
-        // TD remembers the last format: the list option and the shown value would both match.
-        if (!/\bquicken\b/i.test(await format.innerText())) {
-          await s.click(format);
-          await s.click(p.getByRole("option", { name: /\bquicken$/i }));
-        }
-        asked = true;
-        await s.download(`activity-${i + 1}`, "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
-        // The panel stays open after a download and covers My Accounts.
-        saved = true;
-        await s.click(dialog.getByRole("button", { name: /^close$/i }));
-        await overview();
+        await fromDialog(i, dialog, () => (asked = true), () => (saved = true));
         };
         // TD sometimes starts no file: open the account again and ask once more.
         await get().catch(async (e) => {

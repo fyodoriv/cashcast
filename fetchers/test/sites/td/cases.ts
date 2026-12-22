@@ -199,9 +199,138 @@ test("td: the hand-over to the older card site passes the guard and the card pag
   const write = process.stderr.write.bind(process.stderr);
   t.mock.method(process.stderr, "write", (m: string) => (said.push(String(m)), write(m)));
   const r = await run(SITES.td, files, { stepMs: 15_000, headed: true, headless: true });
-  // The card page's own Download opens a blocked address: a named gap, never clicked.
+  // This page has no Download button we know: a named gap, nothing clicked.
   assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "download activity 2"], JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
-  assert.match(said.join(""), /card rows since the last statement: not fetched \(TD opens a blocked address\)/);
+  assert.match(said.join(""), /card rows since the last statement: not fetched/);
   assert.doesNotMatch(said.join(""), /moves money/);
+});
+
+// The card page's own Download loads TD's transfer servlet in the same tab. The
+// owner said yes to opening that one address from that one button. What TD shows
+// there has not been seen: these pages are our own guesses.
+const SERVLET = "easyweb.td.com/waw/ezw/servlet/OCATransferInServlet.html";
+
+/** Three accounts: a bank one, the card with its servlet Download, a second card. */
+function cardWithServlet(servlet: string) {
+  const files = td(true);
+  const home = "easyweb.td.com/index.html";
+  const second = `<tduf-balance-summary-account-row-content><div role="row"><div role="cell"><a href="/card.html">CANARY-ACCOUNT</a><span>0000 00** **** 7777</span></div><div role="cell">-$1.00</div><div role="cell"></div></div></tduf-balance-summary-account-row-content>`;
+  const before = String(files[home]).replace('href="/empty.html"', 'href="/da.html"').replace('href="/card.html"', 'href="/waw/webui/acct/card.html"');
+  files[home] = before.replace(/(waw\/webui\/acct\/card\.html[\s\S]*?<\/tduf-balance-summary-account-row-content>)/, (row) => row + second);
+  assert.notEqual(files[home], before);
+  files["easyweb.td.com/waw/webui/acct/card.html"] =
+    `<!doctype html><html><body><a href="/index.html">My Accounts</a><ezw-cc-print-download><button type="button" aria-label="Download" onclick="location.href='/waw/ezw/servlet/OCATransferInServlet'">v</button></ezw-cc-print-download></body></html>`;
+  files[SERVLET] = `<!doctype html><html><body>${servlet}</body></html>`;
+  return files;
+}
+
+async function cardRun(t: import("node:test").TestContext, servlet: string) {
+  const asked: string[] = [];
+  const said: string[] = [];
+  const write = process.stderr.write.bind(process.stderr);
+  t.mock.method(process.stderr, "write", (m: string) => (said.push(String(m)), write(m)));
+  const watched = { ...SITES.td, async run(s: import("../../../src/site.ts").Session) {
+    s.page.on("request", (r) => asked.push(new URL(r.url()).pathname));
+    await SITES.td.run(s);
+  } };
+  const r = await run(watched, cardWithServlet(servlet), { stepMs: 8000 });
+  return { ...r, asked, said: said.join("") };
+}
+
+const ALL = [`td-activity-1-${D}.qfx`, `td-activity-2-${D}.qfx`, `td-activity-3-${D}.qfx`, `td-all-accounts-${D}.qfx`];
+
+test("td card: a file that starts from the servlet is saved", async (t) => {
+  const r = await cardRun(t, `<script>location.href = "/act.qfx"</script>`);
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), ALL);
+});
+
+test("td card: the period and format dialog on the servlet page is used", async (t) => {
+  const r = await cardRun(t, `<div role="dialog">
+    <div role="combobox" aria-label="Select Period" tabindex="0" onclick="document.getElementById('po').hidden=false">Select</div>
+    <div id="po" hidden><div role="option" onclick="window.p=1;this.parentElement.hidden=true">to today (Since last statement)</div></div>
+    <div role="combobox" aria-label="Select Download Format" tabindex="0" onclick="document.getElementById('o').hidden=false">Select</div>
+    <div id="o" hidden><div role="option" onclick="window.q=1;this.parentElement.hidden=true">Quicken</div></div>
+    <button type="button" onclick="if (window.q && window.p) location.href='/act.qfx'">Download</button>
+    <button type="button">Close</button></div>`);
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), ALL);
+});
+
+for (const [name, sign] of [
+  ["an amount field", `<label>Amount<input></label>`],
+  ["a from account", `<label>From account<select><option>x</option></select></label>`],
+  ["a money submit button", `<form><button>Transfer now</button></form>`],
+  ["nothing the script knows", `<h1>Welcome</h1>`],
+] as const) {
+  test(`td card: ${name} on the servlet page gets no click and a named gap`, async (t) => {
+    // A tempting dialog beside a transfer sign: the sign outranks it.
+    const tempting = name === "nothing the script knows" ? "" :
+      `<div role="dialog"><div role="combobox" aria-label="Select Period" tabindex="0">Select</div><button type="button">Download</button></div>`;
+    const r = await cardRun(t, `${sign}${tempting}<script>addEventListener("click", () => fetch("/clicked"), true)</script>`);
+    assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "download activity 2"], JSON.stringify(r.result));
+    assert.ok(r.asked.includes("/waw/ezw/servlet/OCATransferInServlet"), "the page was opened");
+    assert.ok(!r.asked.includes("/clicked"), "clicked on an unknown page");
+    assert.deepEqual(await ls(r.inbox), ALL.filter((f) => !f.includes("activity-2")));
+    assert.match(r.said, /card rows since the last statement: not fetched/);
+    assert.match(await readFile(join(r.shapes, `td-${D}-download-activity-2.txt`), "utf8"), /step: download activity 2/);
+  });
+}
+
+/** The card page itself replaced: `page` is its whole body. */
+async function cardPage(t: import("node:test").TestContext, page: string, servlet = "<h1>Welcome</h1>") {
+  const said: string[] = [];
+  const write = process.stderr.write.bind(process.stderr);
+  t.mock.method(process.stderr, "write", (m: string) => (said.push(String(m)), write(m)));
+  const files = cardWithServlet(servlet);
+  files["easyweb.td.com/waw/webui/acct/card.html"] = `<!doctype html><html><body><a href="/index.html">My Accounts</a>${page}</body></html>`;
+  const r = await run(SITES.td, files, { stepMs: 8000 });
+  return { ...r, said: said.join("") };
+}
+
+const SERVLET_PATH = "/waw/ezw/servlet/OCATransferInServlet";
+const PERIOD_DIALOG = `<div role="combobox" aria-label="Select Period" tabindex="0" onclick="document.getElementById('po').hidden=false">Select</div>
+  <div id="po" hidden><div role="option" onclick="window.p=1;this.parentElement.hidden=true">to today (Since last statement)</div></div>
+  <div role="combobox" aria-label="Select Download Format" tabindex="0" onclick="document.getElementById('o').hidden=false">Select</div>
+  <div id="o" hidden><div role="option" onclick="window.q=1;this.parentElement.hidden=true">Quicken</div></div>`;
+
+test("td card: a load the card page starts by itself is blocked, not passed", async (t) => {
+  const r = await cardPage(t, `<ezw-cc-print-download></ezw-cc-print-download><script>setTimeout(() => { location.href = "${SERVLET_PATH}"; }, 700);
+    setTimeout(() => { document.querySelector("ezw-cc-print-download").innerHTML = '<button type="button" aria-label="Download">v</button>'; }, 1500)</script>`);
+  assert.match(r.said, /blocked a page that moves money/);
+});
+
+test("td card: the pass is dropped once the known dialog shows", async (t) => {
+  const r = await cardPage(t, `<ezw-cc-print-download><button type="button" aria-label="Download" onclick="document.getElementById('d').hidden=false">v</button></ezw-cc-print-download>
+    <div role="dialog" id="d" hidden>${PERIOD_DIALOG}
+    <button type="button" onclick="location.href='${SERVLET_PATH}'">Download</button><button type="button">Close</button></div>`);
+  assert.match(r.said, /blocked a page that moves money/);
+});
+
+for (const [name, fields] of [
+  ["From date and To date", `<label>From date<input></label><label>To date<input></label>`],
+  ["a From and To pair of date inputs", `<label>From<input type="date"></label><label>To<input type="date"></label>`],
+  ["From and To with a date placeholder", `<label>From<input placeholder="MM/DD/YYYY"></label><label>To<input placeholder="MM/DD/YYYY"></label>`],
+] as const) {
+  test(`td card: ${name} beside the known dialog is a download choice, not a transfer form`, async (t) => {
+    const r = await cardRun(t, `<div role="dialog">${fields}${PERIOD_DIALOG}
+      <button type="button" onclick="if (window.q && window.p) location.href='/act.qfx'">Download</button>
+      <button type="button">Close</button></div>`);
+    assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+    assert.deepEqual(await ls(r.inbox), ALL);
+  });
+}
+
+test("td card: a To field that takes no date is still a transfer sign", async (t) => {
+  const r = await cardRun(t, `<div role="dialog"><label>To<input></label>${PERIOD_DIALOG}<button type="button">Download</button></div>`);
+  assert.deepEqual([r.result.status, r.result.step], ["stopped", "download activity 2"], JSON.stringify(r.result));
+});
+
+test("td card: the gap's outline waits for the page and includes its frames", async (t) => {
+  const r = await cardRun(t, `<iframe srcdoc="<button>Inner</button>"></iframe>
+    <script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", '<a href="#x">Export</a>'), 1200)</script>`);
+  const shape = await readFile(join(r.shapes, `td-${D}-download-activity-2.txt`), "utf8");
+  assert.match(shape, /a "Export"/);
+  assert.match(shape, /frame 1:/);
 });

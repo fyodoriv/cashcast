@@ -202,19 +202,19 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: the status line cannot carry more than one cause without account text: keep one
   - **Anchor**: decision 0022; AGENTS.md rule 8
 
-- [ ] TD card: the card page sends our tab to a balance transfer form
+- [ ] TD card: prove the page behind the card's Download button
   - **ID**: td-card-activity-servlet
   - **Tags**: fetchers, td, attended
-  - **Details**: Seen 2026-12-21 on the live pages. The card link hands over to TD's older site and
-    the card page opens. Its one Download button loads `OCATransferInServlet` in the same tab, so our
-    own click opened the guarded address (the page does not ask for it by itself). It may be one more
-    hand-over, but nobody has proven that: the block stays, and only the owner may lift it. The run no
-    longer clicks Download on the card page; the card rows since the last statement are a named gap.
+  - **Details**: The owner allowed the script to open the page behind the card page's one Download
+    button (`OCATransferInServlet`). It opens once per run, only from that click (decision 0022
+    item 5). Nobody has seen what comes after. The script accepts a file or the known period and
+    format dialog; anything else is a named gap with a masked outline. The live proof is open: after
+    the first attended run, read `fetch shape td` when the card is still a gap and build from it.
   - **Files**: `fetchers/src/site.ts`, `fetchers/src/sites/td.ts`, `fetchers/test/sites/td/cases.ts`
   - **Hypothesis**: the address is a read-only hand-over that holds the card's download
-  - **Measurement**: the owner's yes to open it once, then attended TD runs, `files` in the status line
+  - **Measurement**: attended TD runs, `files` in the status line and the card gap in the report
   - **Success**: 2 runs in a row save one file per account with activity, card included
-  - **Pivot**: the page can move money, or the owner says no: keep the card a hand export for good
+  - **Pivot**: the page can move money: keep the card a hand export for good
   - **Anchor**: AGENTS.md rule 6 (money actions are never done)
 
 - [ ] Close the open items of the review-1220b follow-up
