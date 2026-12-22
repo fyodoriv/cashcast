@@ -81,6 +81,8 @@ impl Env {
         set("CASHCAST_LIVE", "off");
         set("CASHCAST_POSTHOG_KEY", "");
         set("HOME", tmp.to_str().unwrap());
+        // Never the real careerbrew: with this HOME it breaks its own Python folder.
+        set("CASHCAST_CAREERBREW", tmp.join("no-careerbrew").to_str().unwrap());
         for k in ["CASHCAST_HOME", "CASHCAST_USER"]
             .into_iter()
             .chain(cashcast_engine::core::consent::AGENT_ENV)
