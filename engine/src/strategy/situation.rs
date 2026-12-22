@@ -479,6 +479,8 @@ pub struct SourceRow {
     pub fetched_on: Json,
     pub counted: bool,
     pub covered_by_summary: bool,
+    /// The currency a crypto price came in.
+    pub quote: Option<String>,
 }
 
 fn currency_suffix(asset: &str) -> Option<String> {
@@ -628,7 +630,7 @@ impl Situation {
                     }
                     .to_string();
                 }
-                let (mut rate, mut rate_date) = (None, Json::Null);
+                let (mut rate, mut rate_date, mut quote_of) = (None, Json::Null, None);
                 if (kind == "cash" || kind == "investment") && rate_of(&code).is_some() {
                     let r = rate_of(&code).expect("checked");
                     rate = Some(getf(r, "cad_per_unit", 0.0));
@@ -636,8 +638,9 @@ impl Situation {
                 } else if kind == "crypto"
                     && let Some((_, p)) = prices.iter().find(|(k, _)| *k == code)
                 {
-                    let quote = rate_of(&gets(p, "currency", "CAD").to_uppercase());
-                    if let Some(q) = quote {
+                    let currency = gets(p, "currency", "CAD").to_uppercase();
+                    if let Some(q) = rate_of(&currency) {
+                        quote_of = Some(currency);
                         rate = Some(getf(p, "price", 0.0) * getf(q, "cad_per_unit", 0.0));
                         rate_date = entry.get("fetched_on").cloned().unwrap_or(Json::Null);
                     }
@@ -659,6 +662,7 @@ impl Situation {
                     amount,
                     rate,
                     rate_date,
+                    quote: quote_of,
                     cad: rate.map(|r| py::round(amount * r, 2)),
                     fetched_on: entry.get("fetched_on").cloned().unwrap_or(Json::Null),
                     counted: kind == "cash" && !covered && rate.is_some(),

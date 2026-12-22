@@ -10,6 +10,8 @@
 //!
 //! Numbers are decimals, as in the Python model (decision 0010 parity).
 
+use crate::accounts::Balance;
+use rust_decimal::prelude::FromPrimitive;
 use crate::core::pyjson::{Json, float_repr};
 use chrono::{Datelike, Duration, NaiveDate};
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -167,6 +169,9 @@ pub struct Inputs {
     pub assumptions: Vec<String>,
     /// Cash in the opening that is never invested (`use = "never"` savings).
     pub kept_apart: Decimal,
+    /// The investing gate minus the floor: cash kept on top of the floor
+    /// before anything is invested.
+    pub invest_margin: Decimal,
     /// Why nothing can be said about investing. Every `to_invest` is then 0.
     pub invest_unknown: Option<String>,
 }
@@ -255,7 +260,7 @@ fn table<'a>(t: &'a toml::Table, key: &str) -> Option<&'a toml::Table> {
 /// `f"{value:,.2f}"` and friends: Python's decimal format, half-even.
 pub fn fmt(v: Decimal, dp: u32, plus: bool) -> String {
     let r = v.round_dp_with_strategy(dp, RoundingStrategy::MidpointNearestEven);
-    let neg = v.is_sign_negative() && !v.is_zero();
+    let neg = v.is_sign_negative() && !r.is_zero();
     let s = format!("{:.*}", dp as usize, r.abs());
     let (int, frac) = s.split_once('.').map_or((s.as_str(), ""), |(a, b)| (a, b));
     let mut grouped = String::new();
@@ -365,10 +370,17 @@ pub fn inputs_from(
         Some(Json::List(a)) => a.iter().collect(),
         _ => Vec::new(),
     };
+    let typed = table(cfg, "balances").map_or(Json::Obj(Vec::new()), crate::strategy::py::table);
+    let amount = |v: f64| Decimal::from_f64(v).map(|d| d.round_dp(2));
     let mut given: Vec<(String, Decimal)> = Vec::new();
     if let Some(b) = table(cfg, "balances") {
-        for (k, v) in b {
-            given.push((k.clone(), dec(v).ok_or_else(|| bad("balances"))?));
+        for k in b.keys() {
+            let v = typed
+                .get(k)
+                .and_then(|v| crate::accounts::typed_balance(k, v).ok())
+                .and_then(|v| amount(v.value))
+                .ok_or_else(|| bad("balances"))?;
+            given.push((k.clone(), v));
         }
     }
     let lookup =
@@ -386,7 +398,10 @@ pub fn inputs_from(
             continue;
         }
         let name = str_of(a.get("name")).unwrap_or_default();
-        if let Some(v) = lookup(&given, &name) {
+        let chosen = crate::accounts::balance(&typed, &name, Some(a), today)
+            .map_err(|_| bad("balances"))?;
+        if let Some(Balance::Typed(v)) = chosen {
+            let v = amount(v.value).ok_or_else(|| bad("balances"))?;
             put(&mut opening, &name, v);
         } else if let Some(c) = json_int(a.get("balance_cents")) {
             put(&mut opening, &name, cents_to_dollars(c));
@@ -401,6 +416,7 @@ pub fn inputs_from(
             problems.push(format!("balance needed: {name}"));
         }
     }
+    notes.extend(crate::accounts::notes(&typed, today));
     for (name, v) in &given {
         if lookup(&opening, name).is_none() {
             opening.push((name.clone(), *v));
@@ -673,6 +689,7 @@ pub fn inputs_from(
         base_currency: str_of(summary.get("base_currency")).unwrap_or_default(),
         assumptions: notes,
         kept_apart: ZERO,
+        invest_margin: ZERO,
         invest_unknown: None,
     }))
 }
@@ -883,7 +900,7 @@ pub fn run(inputs: &Inputs, hist: &History) -> Result<Vec<Row>, Failure> {
         let total = if inputs.invest_unknown.is_some() {
             invested
         } else {
-            invested.max(later_min[k] - floor - inputs.kept_apart)
+            invested.max(later_min[k] - floor - inputs.invest_margin - inputs.kept_apart)
         };
         r.to_invest = total - invested;
         r.month_start -= invested;
@@ -902,7 +919,7 @@ mod tests {
     fn formats_like_python_decimal() {
         let d = |s: &str| Decimal::from_str(s).unwrap();
         assert_eq!(fmt(d("1234567.125"), 2, false), "1,234,567.12");
-        assert_eq!(fmt(d("-0.3"), 0, true), "-0");
+        assert_eq!(fmt(d("-0.3"), 0, true), "+0");
         assert_eq!(fmt(d("2.5"), 0, true), "+2");
         assert_eq!(fmt(d("0"), 0, true), "+0");
         assert_eq!(round2(d("2.345")), d("2.35"));

@@ -187,14 +187,11 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
         _ => (Json::Null, Json::Bool(false)),
     };
     let (emergency, above) = match ctx.result("reserve").map(|x| &x.data) {
-        Some(Data::Reserve(r)) => (num(Some(r.emergency)), num(Some(r.threshold))),
+        Some(Data::Reserve(r)) => (num(Some(r.emergency)), num(Some(r.gate))),
         _ => (Json::Null, Json::Null),
     };
     let forecast_floor = match ctx.result("forecast").map(|x| &x.data) {
-        Some(Data::Forecast(fc)) => fc
-            .rows
-            .first()
-            .map_or(Json::Null, |r| num(Some(strategy::forecast::f(r.floor)))),
+        Some(Data::Forecast(fc)) => num(Some(fc.keep)),
         _ => Json::Null,
     };
     // The one definition of cash (`strategy/cash.rs`) and the day its oldest balance was read.
@@ -249,6 +246,13 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
     ]);
     // Only when it says something: the payload is unchanged otherwise.
     let mut headline = headline;
+    if let Json::Obj(fields) = &mut headline {
+        let today = match ctx.result("forecast").map(|x| &x.data) {
+            Some(Data::Forecast(fc)) => fc.today,
+            _ => None,
+        };
+        fields.push(("investToday".into(), num(today)));
+    }
     if let (Some(why), Json::Obj(fields)) = (invest_unknown, &mut headline) {
         fields.push(("investNote".into(), Json::Str(why)));
     }
@@ -332,7 +336,7 @@ fn net_total_json(nd: &Json) -> Json {
             ),
         ])
     };
-    obj(vec![
+    let mut out = vec![
         ("total", num(nd.get("total").and_then(as_f))),
         (
             "byKind",
@@ -383,7 +387,14 @@ fn net_total_json(nd: &Json) -> Json {
         ),
         ("stale", nd.get("stale").cloned().unwrap_or(Json::Null)),
         ("missing", nd.get("missing").cloned().unwrap_or(Json::Null)),
-    ])
+    ];
+    // Only when there is something to say.
+    for key in ["moved", "warning"] {
+        if let Some(v) = nd.get(key) {
+            out.push((key, v.clone()));
+        }
+    }
+    obj(out)
 }
 
 fn connectors_json() -> Result<Json, Unported> {

@@ -246,6 +246,14 @@ see `forecast/cashcast.example.toml`.
   each option's effect a year on the net total ranks it. Before ranking, each
   option is checked against your `[boundaries]` in `profile.toml`:
 
+  Under the 30-day change, cashcast names what moved (at most 5 lines): first
+  by part, then by source, biggest first. A source is "now counted" or "no
+  longer counted" (a counting change), "value changed", or has a reading date
+  that did not move. It warns when a source that held money is gone, because
+  the drop may not be real. The history saves one name, part, value and
+  reading date a source (no payees). Older points have no sources, and the
+  page says from when they are known. **Home** shows the same lines.
+
   | Key | Default | Refuses an option that… |
   |---|---|---|
   | `work_hours_week`, `max_work_hours_week` | unset, 45 | adds work beyond your limit (no burnout); extra work is refused while your hours are unset |
@@ -327,7 +335,9 @@ licensed financial advice.
 - **To invest:** each month, cash above the floor that no later month needs.
   The forecast first runs with no investing. A month then invests only up to
   the lowest later month-end above the floor, so "to invest" never pushes a
-  later month under it. The backtest scores net cash flow, so its miss stays the same.
+  later month under it. Here "floor" means the one investing gate: the floor (or a
+  higher `[boundaries] min_cash`) plus the `[boundaries] margin` (default 5 %). Every
+  view uses it (decision 0020). The backtest scores net cash flow, so its miss stays the same.
 - **Workbook:** every assumption is an editable cell; formulas stay live.
 - **Checks:** `forecast` recomputes everything without the spreadsheet and
   evaluates the workbook's formulas, then compares the two to the cent. `numbers` does the same in Apple Numbers.

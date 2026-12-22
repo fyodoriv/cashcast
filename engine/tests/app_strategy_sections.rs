@@ -11,7 +11,7 @@ use app::{
     write_json,
 };
 use cashcast_engine::core::paths::UserHome;
-use cashcast_engine::core::pyjson::{Json, loads};
+use cashcast_engine::core::pyjson::{self, Json, loads};
 use cashcast_engine::strategy::situation::Situation;
 use cashcast_engine::strategy::{Ctx, Data, Task, invest_plan, plan, py};
 use cashcast_engine::tasks::{balances, changes};
@@ -515,7 +515,7 @@ fn forecast_section_summarizes_the_model() {
     let t = md(&run(&person(&env), today()), "forecast");
     assert!(
         t.contains("Balance forecast")
-            && (t.contains("Can invest") || t.contains("needs answers first"))
+            && (t.contains("Can invest today") || t.contains("needs answers first"))
     );
 }
 
@@ -2833,7 +2833,7 @@ fn r4_an_unmatched_never_account_makes_can_invest_unknown_and_drops_the_option()
         "{offered:?}"
     );
     let t = md(&ctx, "forecast");
-    assert!(t.contains("Can invest: unknown"), "{t}");
+    assert!(t.contains("Can invest today: unknown"), "{t}");
 }
 
 #[test]
@@ -2995,4 +2995,282 @@ fn r5_the_report_names_the_sweep_account_the_plan_names() {
         let t = md(&run(&u, today()), "reserve");
         assert!(t.contains("take idle cash: **B A saver at"), "{z_rate}: {t}");
     }
+}
+
+#[test]
+fn the_web_view_gets_the_lines_that_name_what_moved() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("net-total-history.json"),
+        r#"[{"date": "2026-09-01", "total": 47000, "by_kind": {"cash": 47000},
+             "parts": [{"label": "CANARY-GONE", "kind": "cash", "cad": 7000, "as_of": "2026-09-01"}]}]"#,
+    )
+    .unwrap();
+    let net = payload(&u).get("netTotal").cloned().unwrap();
+    let text = pyjson::dumps(&net, None, false);
+    assert!(text.contains("CANARY-GONE: -$7,000, no longer counted"), "{text}");
+    assert!(text.contains("may not be real"), "{text}");
+}
+
+// ---------- one balance per account: the newest dated reading wins ----------
+
+/// One account: a dated bank file says 40,000; the owner typed `value`.
+fn typed_and_bank(env: &Env, value: &str) -> UserHome {
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let path = summary_path(&u);
+    let mut s: serde_json::Value = serde_json::from_str(&read(&path)).unwrap();
+    s["accounts"][0]["last_date"] = "2026-10-12".into();
+    s["accounts"][0]["balance_as_of"] = "2026-10-10".into();
+    write_json(&path, &s);
+    let config = read(&u.config());
+    let line = format!("[balances]\n\"Chequing\" = {value}\n");
+    assert!(config.contains("[balances]\n"), "{config}");
+    std::fs::write(u.config(), config.replacen("[balances]\n", &line, 1)).unwrap();
+    u
+}
+
+fn position(u: &UserHome) -> cashcast_engine::strategy::cash::CashPosition {
+    cashcast_engine::strategy::cash::position(&sit(u, today()))
+        .map_err(|e| e.0)
+        .unwrap()
+        .expect("a cash position")
+}
+
+#[test]
+fn a_newer_bank_balance_beats_an_older_typed_one() {
+    let env = Env::new();
+    let u = typed_and_bank(&env, "\"111@2026-09-01\"");
+    let ctx = run(&u, today());
+    assert!(approx(position(&u).total, 40_000.0), "{}", position(&u).total);
+    let by = net(&ctx).get("by_kind").unwrap();
+    assert!(approx(num(by.get("cash")), 40_000.0), "{by:?}");
+}
+
+#[test]
+fn a_newer_typed_balance_wins_and_shows_its_own_date() {
+    let env = Env::new();
+    let u = typed_and_bank(&env, "\"111@2026-10-15\"");
+    let p = position(&u);
+    assert!(approx(p.total, 111.0), "{}", p.total);
+    assert_eq!(p.as_of.as_deref(), Some("2026-10-15"));
+}
+
+#[test]
+fn a_typed_balance_with_no_date_still_applies_and_is_named() {
+    let env = Env::new();
+    let u = typed_and_bank(&env, "111");
+    let ctx = run(&u, today());
+    let p = position(&u);
+    assert!(approx(p.total, 111.0), "{}", p.total);
+    // The bank file's date describes another number.
+    assert_eq!(p.as_of.as_deref(), Some("date unknown"));
+    let reserve = md(&ctx, "reserve");
+    assert!(reserve.contains("oldest balance read date unknown"), "{reserve}");
+    assert!(
+        reserve.contains("Chequing: typed balance with no date"),
+        "{reserve}"
+    );
+}
+
+// ---------- one investing gate: the cash floor plus the margin ----------
+
+fn floor_of(ctx: &Ctx) -> f64 {
+    match &ctx.result("reserve").unwrap().data {
+        Data::Reserve(r) => r.threshold,
+        _ => panic!("no reserve: {}", md(ctx, "reserve")),
+    }
+}
+
+/// A person whose cash is `times` the floor, and that floor.
+fn cash_at(env: &Env, times: f64) -> (UserHome, f64) {
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let floor = floor_of(&run(&u, today()));
+    let path = summary_path(&u);
+    let mut s: serde_json::Value = serde_json::from_str(&read(&path)).unwrap();
+    s["accounts"][0]["balance_cents"] = ((floor * times * 100.0) as i64).into();
+    write_json(&path, &s);
+    (u, floor)
+}
+
+#[test]
+fn cash_inside_the_margin_is_not_invested_by_any_view() {
+    let env = Env::new();
+    let (u, _) = cash_at(&env, 1.02);
+    let ctx = run(&u, today());
+    let reserve = md(&ctx, "reserve");
+    assert!(!reserve.contains("can be invested"), "{reserve}");
+    assert!(task(&ctx, "reserve", "sweep-cash").is_none(), "{reserve}");
+}
+
+#[test]
+fn the_forecast_invests_only_above_the_floor_plus_the_margin() {
+    let env = Env::new();
+    let (u, floor) = cash_at(&env, 10.0);
+    let ctx = run(&u, today());
+    let Data::Forecast(f) = &ctx.result("forecast").unwrap().data else {
+        panic!("no forecast: {}", md(&ctx, "forecast"))
+    };
+    let n = |d: rust_decimal::Decimal| cashcast_engine::strategy::forecast::f(d);
+    let first = f
+        .rows
+        .iter()
+        .position(|r| n(r.to_invest) > 0.0)
+        .expect("something to invest");
+    let lowest = f.rows[first..]
+        .iter()
+        .map(|r| n(r.month_end))
+        .fold(f64::INFINITY, f64::min);
+    assert!(lowest >= floor * 1.05 - 0.5, "{lowest} under {floor} + 5 %");
+    let reserve = md(&ctx, "reserve");
+    assert!(
+        reserve.contains(&format!("Invest anything above **${}**", money(floor * 1.05))),
+        "{reserve}"
+    );
+}
+
+#[test]
+fn a_bank_value_is_as_new_as_its_last_row() {
+    // The bank value is anchored before the typed day, with rows added after it.
+    let env = Env::new();
+    let u = typed_and_bank(&env, "\"111@2026-10-11\"");
+    let p = position(&u);
+    assert!(approx(p.total, 40_000.0), "{}", p.total);
+    assert_eq!(p.as_of.as_deref(), Some("2026-10-12"));
+}
+
+#[test]
+fn a_typed_date_that_cannot_be_right_is_named_and_the_bank_wins() {
+    for (value, said) in [
+        ("\"111@2099-01-01\"", "Chequing: the typed date is in the future"),
+        ("\"111@2026-13-40\"", "Chequing: the typed date is not YYYY-MM-DD"),
+    ] {
+        let env = Env::new();
+        let u = typed_and_bank(&env, value);
+        let ctx = run(&u, today());
+        let p = position(&u);
+        assert!(approx(p.total, 40_000.0), "{value}: {}", p.total);
+        let reserve = md(&ctx, "reserve");
+        assert!(reserve.contains(said), "{value}: {reserve}");
+    }
+}
+
+#[test]
+fn a_lower_min_cash_never_takes_the_gate_below_the_floor() {
+    let env = Env::new();
+    let (u, floor) = cash_at(&env, 10.0);
+    append(&u.profile(), "\n[boundaries]\nmin_cash = 1\n");
+    let ctx = run(&u, today());
+    let reserve = md(&ctx, "reserve");
+    assert!(
+        reserve.contains(&format!("Invest anything above **${}**", money(floor * 1.05))),
+        "{reserve}"
+    );
+}
+
+#[test]
+fn today_and_the_forecast_total_are_two_labelled_facts() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 100.0)]);
+    let ctx = run(&u, today());
+    for text in [md(&ctx, "forecast"), md(&ctx, "invest_plan")] {
+        assert!(text.contains("**Can invest today: $0.00**"), "{text}");
+        assert!(text.contains("**Forecast to invest by "), "{text}");
+        assert!(text.contains("only if the forecast income arrives"), "{text}");
+        assert!(!text.contains("**Can invest $"), "{text}");
+    }
+    let payload = payload(&u);
+    let now = payload.get("headline").and_then(|h| h.get("investToday"));
+    assert_eq!(py::num(now), Some(0.0), "{now:?}");
+}
+
+#[test]
+fn empty_savings_never_print_a_negative_zero() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    append(&u.profile(), SAVINGS_PROFILE);
+    append(
+        &u.profile(),
+        "\n[[banking.accounts]]\nid = \"wealthsimple-chequing-premium\"\nmoneywiz = \"Chequing\"\nkeep = 1000\n",
+    );
+    let t = md(&run(&u, today()), "reserve");
+    assert!(t.contains("already sits"), "{t}");
+    assert!(!t.contains("-0.00"), "{t}");
+    assert!(t.contains("a bank's rate can change"), "{t}");
+}
+
+#[test]
+fn no_money_formatter_prints_a_negative_zero() {
+    use cashcast_engine::strategy::py::{commas, money};
+    assert_eq!(money(-0.0), "$0.00");
+    assert_eq!(money(-0.004), "$0.00");
+    assert_eq!(money(-0.006), "-$0.01");
+    assert_eq!(commas(-0.2, 0), "0");
+    let tiny = rust_decimal::Decimal::new(-1, 3);
+    assert_eq!(cashcast_engine::forecast::model::money(tiny), "0.00");
+    assert_eq!(cashcast_engine::invest_plan::dollars(-0.2), "$0");
+}
+
+#[test]
+fn a_tier_that_counts_all_assets_is_not_a_chequing_minimum() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    append(&u.profile(), SAVINGS_PROFILE);
+    append(
+        &u.profile(),
+        "\n[[banking.accounts]]\nid = \"wealthsimple-chequing-premium\"\nmoneywiz = \"Chequing\"\nkeep = 1000\n",
+    );
+    let ctx = run(&u, today());
+    let name = "Wealthsimple Chequing (Premium, 100,000+ assets)";
+    let reserve = md(&ctx, "reserve");
+    let now = format!("| {name} | $40,000.00 | $1,000.00 |");
+    assert!(reserve.contains(&now), "{reserve}");
+    let stays = format!("| {name} | $1,000.00 |");
+    assert!(reserve.contains(&stays), "{reserve}");
+    assert!(reserve.contains("total assets with Wealthsimple"), "{reserve}");
+    let banking = md(&ctx, "banking");
+    let start = format!("| {name} |");
+    let row = banking.lines().find(|l| l.starts_with(&start)).unwrap();
+    assert!(row.contains("| $1,000.00 |"), "{row}");
+    assert!(row.contains("counts all assets"), "{row}");
+}
+
+#[test]
+fn a_saved_crypto_value_records_how_it_was_priced() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    set_balances(
+        &u,
+        serde_json::json!({"kraken": {
+            "balances": {"BTC": 1.0},
+            "fetched_on": today().to_string(),
+            "prices": {"BTC": {"price": 100.0, "currency": "USD"}},
+        }}),
+    );
+    run(&u, today());
+    let history = std::fs::read_to_string(u.data().join("net-total-history.json")).unwrap();
+    assert!(history.contains("priced in USD"), "{history}");
+}
+
+#[test]
+fn the_drawn_cash_floor_includes_the_margin() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let headline = payload(&u).get("headline").cloned().unwrap();
+    let drawn = py::num(headline.get("forecastFloor")).unwrap();
+    let gate = py::num(headline.get("investAbove")).unwrap();
+    assert!(approx(drawn, gate), "{drawn} {gate}");
+}
+
+#[test]
+fn an_overdrawn_never_account_does_not_raise_what_can_be_invested() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0), ("Kept apart", -500.0)]);
+    append(&u.profile(), SAVINGS_PROFILE);
+    let investable = cashcast_engine::strategy::savings::investable_cash(&sit(&u, today()))
+        .map_err(|e| e.0)
+        .unwrap()
+        .unwrap();
+    assert!(investable <= cash(&u, today()) + 0.005, "{investable}");
 }

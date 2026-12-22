@@ -148,6 +148,7 @@ deposit groups and recurring payments apart. It stays in private/ and the app ne
       "last_date": "2026-10-02",
       "balance_cents": 7160000,
       "balance_source": "running balance",
+      "balance_as_of": "2026-10-02",
       "sum_balance_cents": 5160000
     }
   ],

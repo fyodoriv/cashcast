@@ -519,7 +519,8 @@ Tell the user:
 - No MoneyWiz? Skip every MoneyWiz line below. cashcast works from the bank and
   card downloads alone: the import, spending, forecast and strategy read them,
   and `weekly` skips its MoneyWiz step. RBC downloads leave out today's
-  balance: ask for it and save it under `[balances]` in `cashcast.toml`.
+  balance: ask for it and save it under `[balances]` in `cashcast.toml`, with the
+  day it was read (`"Name" = "1234.56@YYYY-MM-DD"`).
 - MoneyWiz is a mirror of the banks and brokers: every MoneyWiz row may be
   changed, moved or deleted to match them, and hand-typed rows are never
   trusted. Fix the real row; do not keep correction rows.
@@ -634,7 +635,7 @@ answer, edit the user's `cashcast.toml` (keep it valid TOML), then re-run
   Write every confirmed type to `[accounts]`, changed or not, so it stops
   being a guess.
 - **balances:** the current balance of each cash account listed. Write
-  `[balances]`.
+  `[balances]` as `"AMOUNT@YYYY-MM-DD"`.
 - **pay:** only when none was found. Ask for the schedule, a recent
   payday, and net pay per cheque. Write `[pay]`.
 - **extra_income:** list the suggestions from the import report. Names
@@ -655,7 +656,9 @@ answer, edit the user's `cashcast.toml` (keep it valid TOML), then re-run
 
 Run `bin/cashcast forecast`. Relay in short bullets:
 
-- Total income, expenses and money to invest over the horizon.
+- Total income and expenses over the horizon.
+- "Can invest today" and "Forecast to invest by MONTH", as two facts. The
+  second depends on the income arriving.
 - The lowest month-end cash, and its month.
 - The three biggest sensitivities.
 - The defaults that were used.

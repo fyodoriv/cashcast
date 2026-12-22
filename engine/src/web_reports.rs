@@ -467,6 +467,9 @@ pub fn weekly(
         "calendar": calendar(&policy),
         "forecast": {
             "rows": rows,
+            "investToday": plan["headline"]["investToday"],
+            "total": plan["headline"]["canInvest"],
+            "by": plan["forecast"].as_array().and_then(|a| a.last()).map(|r| r["month"].clone()),
             "low": low,
             "floor": plan["headline"]["forecastFloor"],
             "accuracy": plan["forecastAccuracy"],

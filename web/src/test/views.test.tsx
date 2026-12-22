@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Shell, VIEWS } from "../App";
 import { ticks } from "../Chart";
 import { EXAM, OFFICE_CHECKED, QUESTIONS, TOPICS, type Topic, changes } from "../citizenship/questions";
-import { friendlyDates } from "../format";
+import { friendlyDates, money } from "../format";
 import { Markdown } from "../markdown";
 import type { Plan, UserSummary } from "../types";
 import type { Action } from "../types";
@@ -34,7 +34,7 @@ afterEach(cleanup);
 
 // What each view must show from the synthetic person (see scripts/web-fixture.sh).
 const EXPECT: Record<string, RegExp> = {
-  plan: /You can invest/,
+  plan: /Can invest today[\s\S]*Forecast to invest by/,
   overview: /Net total[\s\S]*Best next step inside your boundaries[\s\S]*Net cash back a year/,
   net: /Net total[\s\S]*Options, best first/,
   forecast: /Month end/,
@@ -503,6 +503,20 @@ describe("round-13 design notes stay fixed", () => {
     const chip = screen.getByText(/in 30 days/);
     expect(chip.className).not.toMatch(/pos/);
     expect(chip.textContent).not.toMatch(/^\+/);
+  });
+
+  it("the net total names what moved and warns when a source is gone", () => {
+    const explained = {
+      ...plan,
+      netTotal: {
+        ...plan.netTotal,
+        moved: ["CANARY-GONE: -$7,000, no longer counted (a counting change)"],
+        warning: "CANARY-GONE held money and is not counted now. The drop may not be real.",
+      },
+    } as Plan;
+    render(<Shell plan={explained} users={users} user="alex" setUser={() => {}} initialView="overview" />);
+    expect(screen.getByRole("list", { name: "What moved in 30 days" }).textContent).toMatch(/no longer counted/);
+    expect(screen.getByText(/may not be real/)).toBeTruthy();
   });
 
   it("Bank sync amounts carry a dollar sign", async () => {
@@ -1201,5 +1215,29 @@ describe("one cash number", () => {
     const none = { ...plan, headline: { ...plan.headline, cash: null } } as Plan;
     render(<Shell plan={none} users={users} user="alex" setUser={() => {}} initialView="forecast" />);
     expect(screen.getByRole("main").textContent).not.toMatch(/Opening cash/);
+  });
+});
+
+describe("investing labels", () => {
+  it("shows what can be invested today and the forecast total as two facts", async () => {
+    const two = { ...plan, headline: { ...plan.headline, investToday: 0, investNote: null } };
+    await act(async () => {
+      render(<Shell plan={two} users={users} user="alex" setUser={() => {}} initialView="overview" />);
+    });
+    expect(screen.getByText("Can invest today")).toBeTruthy();
+    expect(document.body.textContent).toMatch(/Forecast to invest by \w{3} \d{4}/);
+  });
+
+  it("never shows a negative zero", () => {
+    expect(money(-0.2)).toBe("$0");
+    expect(money(-0.6)).toBe("-$1");
+  });
+
+  it("draws and names the floor plus margin", async () => {
+    const kept = { ...plan, headline: { ...plan.headline, forecastFloor: 8074.5 } };
+    await act(async () => {
+      render(<Shell plan={kept} users={users} user="alex" setUser={() => {}} initialView="forecast" />);
+    });
+    expect(document.body.textContent).toMatch(/floor plus margin \$8,07/);
   });
 });

@@ -58,7 +58,7 @@ pub struct Profile {
     /// Percent above `keep` each bank aims for, as a safety margin (0 to 20).
     pub buffer: u32,
     /// Skip a sweep that gains less than this many dollars a year.
-    pub min_sweep_gain: u32,
+    pub min_sweep_gain: f64,
     pub accounts: Vec<Account>,
     pub cards: Vec<Card>,
     /// Config values the plan did not understand and treated the safe way.
@@ -99,7 +99,7 @@ const DEFAULT_DAILY_LIMIT: u32 = 3000;
 const DEFAULT_MIN_MOVE: u32 = 100;
 const DEFAULT_BUFFER: u32 = 5;
 const MAX_BUFFER: u32 = 20;
-const DEFAULT_MIN_SWEEP_GAIN: u32 = 25;
+const DEFAULT_MIN_SWEEP_GAIN: f64 = 25.0;
 
 fn cents(v: Option<&toml::Value>) -> i64 {
     match v {
@@ -257,19 +257,41 @@ pub fn parse(text: &str) -> Result<Profile, String> {
             "[transfers] buffer = {buffer}: use a percent from 0 to {MAX_BUFFER}"
         ));
     }
+    let (min_sweep_gain, warning) = sweep_gain(
+        t.and_then(|t| t.get("min_sweep_gain"))
+            .map(crate::strategy::py::from_toml)
+            .as_ref(),
+    );
+    warnings.extend(warning);
     Ok(Profile {
         hub,
         buffer: buffer as u32,
         daily_limit: num("daily_limit", DEFAULT_DAILY_LIMIT),
         min_move: num("min_move", DEFAULT_MIN_MOVE),
-        min_sweep_gain: t
-            .and_then(|t| t.get("min_sweep_gain"))
-            .and_then(|x| x.as_integer())
-            .map_or(DEFAULT_MIN_SWEEP_GAIN, |x| x.max(0) as u32),
+        min_sweep_gain,
         accounts,
         cards,
         warnings,
     })
+}
+
+/// The one reader of `[transfers] min_sweep_gain`, for the plan and the
+/// report: dollars a year above zero, and a warning when the value is not a
+/// number (the default is used then).
+pub fn sweep_gain(value: Option<&crate::core::pyjson::Json>) -> (f64, Option<String>) {
+    use crate::core::pyjson::Json;
+    let (dollars, warning) = match value {
+        None => (DEFAULT_MIN_SWEEP_GAIN, None),
+        Some(Json::Int(i)) => (*i as f64, None),
+        Some(Json::Float(f)) => (*f, None),
+        Some(_) => (
+            DEFAULT_MIN_SWEEP_GAIN,
+            Some(format!(
+                "[transfers] min_sweep_gain must be a number without quotes: {DEFAULT_MIN_SWEEP_GAIN} is used."
+            )),
+        ),
+    };
+    (dollars.max(0.01), warning)
 }
 
 impl Profile {
@@ -500,7 +522,7 @@ fn sweep(p: &Profile, chequing: &str, idle: u32) -> Option<Move> {
         return None;
     }
     let gain_cents = (f64::from(dollars) * 100.0 * more).round() as i64;
-    if gain_cents < i64::from(p.min_sweep_gain) * 100 {
+    if gain_cents < (p.min_sweep_gain * 100.0).round() as i64 {
         return None;
     }
     Some(Move {

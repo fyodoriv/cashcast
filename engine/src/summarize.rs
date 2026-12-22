@@ -89,6 +89,9 @@ pub struct AccountSummary {
     /// Best known current balance. Not for excluded accounts.
     pub balance_cents: Option<i64>,
     pub balance_source: Option<String>,
+    /// The day the bank file gave `balance_cents` (later rows are added to it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub balance_as_of: Option<String>,
     /// Sum of all rows up to today. Right only if the account started at zero.
     pub sum_balance_cents: Option<i64>,
 }
@@ -666,7 +669,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
                     })
                     .map(|t| t.cents)
                     .sum();
-                (b.cents + after, b.source)
+                (b.cents + after, b.source, b.as_of)
             });
             AccountSummary {
                 name: name.clone(),
@@ -681,6 +684,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
                 last_date: last_dates.get(name.as_str()).map(|d| d.to_string()),
                 balance_cents: balance.map(|b| b.0),
                 balance_source: balance.map(|b| b.1.to_string()),
+                balance_as_of: balance.and_then(|b| b.2).map(|d| d.to_string()),
                 sum_balance_cents: if money {
                     Some(sums.get(name.as_str()).copied().unwrap_or(0))
                 } else {

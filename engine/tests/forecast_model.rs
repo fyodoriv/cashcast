@@ -42,6 +42,7 @@ fn inputs() -> Inputs {
         base_currency: "CAD".into(),
         assumptions: vec![],
         kept_apart: n(0),
+        invest_margin: n(0),
         invest_unknown: None,
     }
 }
@@ -699,4 +700,16 @@ fn method_check_requires_a_visible_gain_and_no_cumulative_regression() {
     );
     assert_eq!(better_method(&[unknown, better], "missing"), None);
     assert_eq!(better_method(&[current, better], "absent"), None);
+}
+
+#[test]
+fn the_forecast_opens_from_the_newest_dated_balance() {
+    let text = cashcast_engine::core::pyjson::dumps(&summary(), None, false);
+    let mut s: serde_json::Value = serde_json::from_str(&text).unwrap();
+    s["accounts"][0]["balance_as_of"] = "2026-09-30".into();
+    let s = cashcast_engine::core::pyjson::loads(&s.to_string()).unwrap();
+    let cfg: toml::Table =
+        toml::from_str("[balances]\nSavings = 100\nChequing = \"5@2026-09-01\"\n").unwrap();
+    let i = inputs_from(&cfg, &s, d(2026, 10, 2)).unwrap().unwrap();
+    assert_eq!(i.opening_cash(), n(1334));
 }

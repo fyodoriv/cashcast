@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 
 use crate::core::pyjson::Json;
+use chrono::NaiveDate;
 
 /// What may be done with a savings account (`use` in the profile).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,7 +41,7 @@ pub struct Entry {
 }
 
 const TEXT: &[&str] = &[
-    "id", "kind", "link", "product", "use", "status", "moneywiz", "name", "bank",
+    "id", "kind", "link", "product", "use", "status", "moneywiz", "name", "bank", "waive_counts",
 ];
 const NUMBER: &[&str] = &[
     "keep",
@@ -250,4 +251,117 @@ pub fn pick_quick<'a>(
                 .then_with(|| a.cmp(b))
         })
         .map(|(id, _, _)| id)
+}
+
+/// What a cash line shows for a typed balance that has no usable date.
+pub const UNKNOWN_DAY: &str = "date unknown";
+
+/// A `[balances]` value: a plain number (read on an unknown day) or
+/// "AMOUNT@YYYY-MM-DD".
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Typed {
+    pub value: f64,
+    pub date: Option<NaiveDate>,
+    /// A day is written and it is not YYYY-MM-DD.
+    pub bad_date: bool,
+}
+
+/// The one balance of an account.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Balance {
+    Typed(Typed),
+    /// From a bank file: cents in the account's own currency.
+    Bank(f64),
+}
+
+pub fn typed_balance(name: &str, value: &Json) -> Result<Typed, String> {
+    let number = |s: &str| s.trim().replace(',', "").parse::<f64>().ok();
+    let typed = match value {
+        Json::Int(i) => Some((*i as f64, None, false)),
+        Json::Float(f) => Some((*f, None, false)),
+        Json::Str(s) => match s.split_once('@') {
+            None => number(s).map(|v| (v, None, false)),
+            Some((amount, day)) => {
+                let day = NaiveDate::parse_from_str(day.trim(), "%Y-%m-%d").ok();
+                number(amount).map(|v| (v, day, day.is_none()))
+            }
+        },
+        _ => None,
+    };
+    typed
+        .map(|(value, date, bad_date)| Typed {
+            value,
+            date,
+            bad_date,
+        })
+        .ok_or_else(|| {
+            format!("[balances] \"{name}\": use a number or \"AMOUNT@YYYY-MM-DD\"")
+        })
+}
+
+/// The day a bank value is current to: the day the file gave the balance, or
+/// the last row added to it.
+pub fn bank_day(account: &Json) -> Option<NaiveDate> {
+    ["balance_as_of", "last_date"]
+        .iter()
+        .filter_map(|k| account.get(k))
+        .filter(|v| !matches!(v, Json::Null))
+        .filter_map(|v| NaiveDate::parse_from_str(&v.py_str(), "%Y-%m-%d").ok())
+        .max()
+}
+
+/// Which balance an account has: the only place that decides it. The newest
+/// dated reading wins. A typed value with no date applies, because nothing
+/// proves that the bank file is newer. A typed date that is in the future or
+/// cannot be read loses to the bank file.
+pub fn balance(
+    typed: &Json,
+    name: &str,
+    account: Option<&Json>,
+    today: NaiveDate,
+) -> Result<Option<Balance>, String> {
+    let typed = typed.get(name).map(|v| typed_balance(name, v)).transpose()?;
+    let bank = account.and_then(|a| match a.get("balance_cents")? {
+        Json::Int(i) => Some(*i as f64),
+        Json::Float(f) => Some(*f),
+        _ => None,
+    });
+    let day = account.and_then(bank_day);
+    Ok(match (typed, bank) {
+        (Some(t), bank) if t.bad_date || t.date.is_some_and(|d| d > today) => {
+            bank.map(Balance::Bank).or(Some(Balance::Typed(Typed {
+                date: None,
+                ..t
+            })))
+        }
+        (Some(t), Some(cents)) if t.date.zip(day).is_some_and(|(t, b)| b > t) => {
+            Some(Balance::Bank(cents))
+        }
+        (Some(t), _) => Some(Balance::Typed(t)),
+        (None, bank) => bank.map(Balance::Bank),
+    })
+}
+
+/// What a report says about each typed balance that has no usable date.
+pub fn notes(typed: &Json, today: NaiveDate) -> Vec<String> {
+    let Json::Obj(items) = typed else {
+        return Vec::new();
+    };
+    let fix = "Write it as \"AMOUNT@YYYY-MM-DD\"";
+    items
+        .iter()
+        .filter_map(|(name, v)| {
+            let t = typed_balance(name, v).ok()?;
+            let said = if t.bad_date {
+                format!("the typed date is not YYYY-MM-DD, so the bank file is used where there is one. {fix}.")
+            } else if t.date.is_some_and(|d| d > today) {
+                "the typed date is in the future, so the bank file is used where there is one.".into()
+            } else if t.date.is_none() {
+                format!("typed balance with no date. {fix}, so a newer bank file can replace it.")
+            } else {
+                return None;
+            };
+            Some(format!("{name}: {said}"))
+        })
+        .collect()
 }

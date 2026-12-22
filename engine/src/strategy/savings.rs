@@ -8,13 +8,13 @@
 //! with `product = "<id>"`, from `knowledge/data/savings.toml`.
 //! Nothing here moves money: every suggestion is a task for the owner.
 
+use crate::accounts::Balance;
 use super::Task;
 use super::py::{getf, gets, list, money, num, obj, pct};
 use super::situation::{Situation, Unported};
 use crate::core::pyjson::Json;
 
 /// A yearly gain under this many dollars is not worth a transfer.
-const DEFAULT_MIN_GAIN: f64 = 25.0;
 
 #[derive(Debug, Clone)]
 pub struct Held {
@@ -102,26 +102,22 @@ fn rate_of(entry: &Json, catalog: Option<&Json>, today: chrono::NaiveDate) -> (f
     }
 }
 
-/// The balance of a summary account, in CAD: a balance the owner gave
-/// (`[balances]`) beats the summary row.
+/// The balance of an account, in CAD (`accounts::balance` decides which one).
 fn balance_of(sit: &Situation, name: &str) -> Result<Option<f64>, Unported> {
-    if let Some(v) = obj(&sit.config, "balances").get(name) {
-        return Ok(num(Some(v)));
-    }
-    let Some(summary) = sit.summary.as_ref() else {
-        return Ok(None);
-    };
-    for a in list(summary, "accounts") {
-        if gets(a, "name", "") != name {
-            continue;
+    let account = sit.summary.as_ref().and_then(|summary| {
+        list(summary, "accounts")
+            .iter()
+            .find(|a| gets(a, "name", "") == name)
+    });
+    let typed = obj(&sit.config, "balances");
+    match crate::accounts::balance(typed, name, account, sit.today).map_err(Unported)? {
+        Some(Balance::Typed(v)) => Ok(Some(v.value)),
+        Some(Balance::Bank(c)) => {
+            let cur = account.map_or_else(|| "CAD".to_string(), |a| gets(a, "currency", "CAD"));
+            sit.to_cad(c / 100.0, &cur)
         }
-        let Some(c) = a.get("balance_cents").and_then(|v| num(Some(v))) else {
-            return Ok(None);
-        };
-        let cur = gets(a, "currency", "CAD");
-        return sit.to_cad(c / 100.0, &cur);
+        None => Ok(None),
     }
-    Ok(None)
 }
 
 /// Every savings account in the profile, with its rate and balance.
@@ -204,7 +200,8 @@ pub fn never_total(sit: &Situation) -> Result<f64, Unported> {
         .iter()
         .filter(|h| h.use_ == "never" && !h.moneywiz.is_empty())
         .filter_map(|h| position.lines.iter().find(|l| l.name == h.moneywiz))
-        .map(|l| l.cad)
+        // An overdraft on a kept-apart account never adds to what can be invested.
+        .map(|l| l.cad.max(0.0))
         .sum();
     Ok(super::py::round(total, 2))
 }
@@ -278,10 +275,8 @@ pub fn investable_cash(sit: &Situation) -> Result<Option<f64>, Unported> {
     )))
 }
 
-fn min_gain(sit: &Situation) -> f64 {
-    num(obj(&sit.profile, "transfers").get("min_sweep_gain"))
-        .unwrap_or(DEFAULT_MIN_GAIN)
-        .max(0.01)
+fn min_gain(sit: &Situation) -> (f64, Option<String>) {
+    crate::transfers::sweep_gain(obj(&sit.profile, "transfers").get("min_sweep_gain"))
 }
 
 /// The savings part of the reserve section: the accounts, where the reserve
@@ -373,12 +368,16 @@ pub fn report(sit: &Situation, floor: f64) -> Result<Report, Unported> {
         .collect();
     let best_id = crate::accounts::pick_sweep(takes.iter().map(|h| (h.id.as_str(), h.rate)));
     let best = takes.into_iter().find(|h| Some(h.id.as_str()) == best_id);
+    let (least, warning) = min_gain(sit);
+    if let Some(w) = warning {
+        rep.lines.push(format!("- {w}"));
+    }
     let Some(best) = best else {
         rep.lines.push(
             "- No open savings account is flagged `use = \"sweep\"` with a known wait of a day or less and no fee: nothing to rank for new money."
                 .into(),
         );
-        plan_new_account(sit, &all, &idle, &mut rep);
+        plan_new_account(sit, &all, &idle, least, &mut rep);
         return Ok(rep);
     };
     let mut moved = 0.0;
@@ -396,7 +395,7 @@ pub fn report(sit: &Situation, floor: f64) -> Result<Report, Unported> {
         best.label,
         pct(best.net_rate())
     ));
-    if gain >= min_gain(sit) {
+    if gain >= least {
         rep.best = best.label.clone();
         rep.gain = super::py::round(gain, 2);
         rep.lines.push(format!(
@@ -421,10 +420,10 @@ pub fn report(sit: &Situation, floor: f64) -> Result<Report, Unported> {
     } else {
         rep.lines.push(format!(
             "- No move gains {} a year or more: leave the savings where they are.",
-            money(min_gain(sit))
+            money(least)
         ));
     }
-    plan_new_account(sit, &all, &idle, &mut rep);
+    plan_new_account(sit, &all, &idle, least, &mut rep);
     Ok(rep)
 }
 
@@ -437,7 +436,9 @@ fn capacity(
     all: &[Held],
     floor: f64,
 ) -> Result<(Vec<String>, Vec<(f64, f64)>), Unported> {
-    use super::banking::{accounts, verdict};
+    use super::banking::{
+        accounts, assets_note, chequing_minimum, counts_all_assets, verdict,
+    };
     let usable = |h: &&Held| h.quick();
     let best = all
         .iter()
@@ -456,6 +457,7 @@ fn capacity(
     }
     let mut rows: Vec<Row> = Vec::new();
     let mut stay_rows: Vec<String> = Vec::new();
+    let mut stay_notes: Vec<String> = Vec::new();
     // (idle cash, the rate it earns today) per bank, for the planned-account comparison.
     let mut idle_rates: Vec<(f64, f64)> = Vec::new();
     for a in accounts(sit)? {
@@ -463,7 +465,8 @@ fn capacity(
         let label = format!("{} {}", gets(&a, "bank", ""), gets(&a, "name", &id))
             .trim()
             .to_string();
-        let minimum = getf(&a, "waive_min_balance", 0.0);
+        let minimum = chequing_minimum(&a);
+        let assets = counts_all_assets(&a);
         let keep = getf(
             &a,
             "keep",
@@ -546,11 +549,15 @@ fn capacity(
             id: id.clone(),
         });
         let fee = getf(&a, "monthly_fee", 0.0);
-        if fee != 0.0 || minimum != 0.0 {
+        if fee != 0.0 || minimum != 0.0 || assets {
             let v = verdict(
                 fee,
                 minimum,
-                getf(&a, "card_fee_rebate", 0.0),
+                if assets {
+                    0.0
+                } else {
+                    getf(&a, "card_fee_rebate", 0.0)
+                },
                 best.max(own),
                 own,
             );
@@ -560,8 +567,15 @@ fn capacity(
                 money(fee),
                 money(v.yearly_fee),
                 money(v.hold_cost),
-                v.choice
+                if assets {
+                    "counts all assets, see the note"
+                } else {
+                    v.choice
+                }
             ));
+            if assets {
+                stay_notes.push(assets_note(&a, &label));
+            }
         }
     }
     if rows.iter().all(|r| r.now.is_none()) {
@@ -594,7 +608,7 @@ fn capacity(
     let in_savings: f64 = all.iter().filter(usable).filter_map(|h| h.balance).sum();
     out.push(String::new());
     out.push(format!(
-        "- Total that can move: **{}**, earning about **{} more a year** at the rates above (a banks' rate can change; check it first).",
+        "- Total that can move: **{}**, earning about **{} more a year** at the rates above (a bank's rate can change; check it first).",
         money(total),
         money(earn)
     ));
@@ -616,6 +630,10 @@ fn capacity(
         out.push("| Chequing | Stays | Fee it waives | Fee a year (with rebate lost) | Interest lost holding it | Verdict |".into());
         out.push("|---|---|---|---|---|---|".into());
         out.extend(stay_rows);
+        if !stay_notes.is_empty() {
+            out.push(String::new());
+            out.extend(stay_notes);
+        }
     }
     Ok((out, idle_rates))
 }
@@ -624,7 +642,13 @@ fn capacity(
 /// cash earns today becomes one task: open it. Its rate, access and limits
 /// are shown beside the savings you hold. Idle cash at other banks reaches it
 /// by e-Transfer, so the gain is an upper bound.
-fn plan_new_account(sit: &Situation, all: &[Held], idle: &[(f64, f64)], rep: &mut Report) {
+fn plan_new_account(
+    sit: &Situation,
+    all: &[Held],
+    idle: &[(f64, f64)],
+    least: f64,
+    rep: &mut Report,
+) {
     let best_open = all
         .iter()
         .filter(|h| !h.planned && h.use_ != "never")
@@ -657,7 +681,7 @@ fn plan_new_account(sit: &Situation, all: &[Held], idle: &[(f64, f64)], rep: &mu
             pct(best_open),
             p.rate_note
         ));
-        if gain >= min_gain(sit) {
+        if gain >= least {
             rep.lines.push(format!(
                 "  - Opening it and moving the {} of idle chequing cash there would earn about **{} more a year** (an upper bound; other banks send by e-Transfer). The plan never counts its balance until it is open.",
                 money(moved),

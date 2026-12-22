@@ -28,7 +28,9 @@ person. A short hub is paid before any sweep. Fix any "Check your profile" line
 first: a missing or mistyped `use` counts as `never`. An unknown key, a repeated
 id or a wrong type stops the plan and names the entry: fix the profile, do not guess.
 A savings account needs `kind = "savings"`: without it, a savings-only key or the
-word "saving" in the id, name, bank or `moneywiz` also stops the plan. Check the bank's current rate before a sweep. A `status = "planned"` account is
+word "saving" in the id, name, bank or `moneywiz` also stops the plan. Always write
+`kind` on a savings account. An entry with no `kind` and no savings word is a
+chequing account, and the plan will move its money. Check the bank's current rate before a sweep. A `status = "planned"` account is
 one the person has not opened: never count its balance and never move money to
 it; the reserve section turns it into one "open a new savings account" task.
 

@@ -100,6 +100,8 @@ simplicity_threshold = 50      # ignore changes worth less than this per year
 # limits = "6 free withdrawals a month"   # shown beside its access time
 # status = "planned"           # not open yet: never counted as cash, never a source; the reserve section suggests opening it when it pays more
 # [transfers] min_sweep_gain = 25   # skip a sweep that gains less than this many dollars a year
+# Always write `kind` on a savings account. An entry with no `kind` (and no
+# savings word) is a chequing account, and the plan will move its money.
 
 [strategy.categories]          # map your own category names to reward categories
 # "Food & Dining > Groceries" = "groceries"
