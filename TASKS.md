@@ -174,23 +174,48 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     stop and write a decision note on which design wins
   - **Anchor**: decision 0018 (scripted downloads); PR 94
 
-- [ ] TD card activity stalls on the legacy card page in the kept window
+- [ ] Scotiabank: prove the last account and read balances on the new layout
+  - **ID**: scotiabank-live-gaps
+  - **Tags**: fetchers, scotiabank, attended
+  - **Details**: One attended run ended `ok` on 2026-12-21 (3 files, 4 balances, 338 s). Account 5
+    (an investment account) has no export and is skipped. Earlier runs met the browser's network
+    error page; the cause is not proven (never work around a refusal). CIBC's grouped layout reads
+    no balances. The downloads are now read over CDP in the tab (decision 0022 item 8), so every
+    bank needs a new live proof.
+  - **Files**: `fetchers/src/sites/scotiabank.ts`, `fetchers/src/sites/cibc.ts`, `fetchers/test/gaps.test.ts`
+  - **Hypothesis**: fewer page loads keep the bank reachable, and the list rows hold the balances
+  - **Measurement**: attended runs, the `status`, `step`, `files` and `balances` of the fetch status line
+  - **Success**: 2 runs in a row end `ok` with a file per account with activity and balances above 0
+  - **Pivot**: the bank refuses 2 runs: stop scripting Scotiabank and export by hand
+  - **Anchor**: decision 0022; AGENTS.md rule 6
+
+- [ ] Fetch report: name every account a run skipped, not only one cause
+  - **ID**: fetch-report-all-gaps
+  - **Tags**: fetchers, report
+  - **Details**: Review of PR 111 (2026-12-22), no must-fix. A money-word skip is not said when a
+    later step stops the bank; `money-word` also hides an earlier `drift` or TD card gap; and its
+    advice says "that account" even when the refused control stopped the whole bank.
+  - **Files**: `fetchers/src/site.ts`, `engine/src/fetch_run.rs`, `fetchers/test/money-guard.test.ts`
+  - **Hypothesis**: naming each gap means the owner exports every missing account by hand
+  - **Measurement**: a test with one drift gap, one money-word gap and a later stop
+  - **Success**: all three causes are in the report
+  - **Pivot**: the status line cannot carry more than one cause without account text: keep one
+  - **Anchor**: decision 0022; AGENTS.md rule 8
+
+- [ ] TD card: the card page sends our tab to a balance transfer form
   - **ID**: td-card-activity-servlet
   - **Tags**: fetchers, td, attended
-  - **Details**: Seen 2026-12-21 on the live window: the TD script saves the all-accounts file and the
-    chequing activity, but the card link stops on `/waw/ezw/servlet/OCATransferInServlet` with an
-    almost empty body for over a minute. Since 2026-12-21 a stall skips that account only (the other
-    files are kept); the card's own rows still need the page to load. Needs one live look: the URL
-    sequence over 60 s after the card link is clicked, and the masked outline (roles and names) of the
-    page that finally loads, with its Download panel. The card's Download panel (Select Period, then format) works when opened by hand.
-    The script already picks "since last statement" there (fixture `card.html`).
-  - **Files**: `fetchers/src/sites/td.ts`, `fetchers/test/sites/td/fixture.ts`
-  - **Acceptance**: a live TD run saves one file per account with activity and the card's rows after the last statement
-  - **Hypothesis**: the stall comes from the click path (script click versus a person's), not from the page
-  - **Measurement**: live `bin/cashcast fetch run td --headed`; newest TD row day in `fetch plan` is within 2 days of today
-  - **Success**: newest TD row day is today minus at most 2 days for all three accounts
-  - **Pivot**: if the stall persists after trying a plain `href` navigation, add the card's own export from the card page URL as a manual step in the playbook
-  - **Anchor**: decision 0018; PR 110
+  - **Details**: Seen 2026-12-21 on the live pages. The card link hands over to TD's older site and
+    the card page opens. Its one Download button loads `OCATransferInServlet` in the same tab, so our
+    own click opened the guarded address (the page does not ask for it by itself). It may be one more
+    hand-over, but nobody has proven that: the block stays, and only the owner may lift it. The run no
+    longer clicks Download on the card page; the card rows since the last statement are a named gap.
+  - **Files**: `fetchers/src/site.ts`, `fetchers/src/sites/td.ts`, `fetchers/test/sites/td/cases.ts`
+  - **Hypothesis**: the address is a read-only hand-over that holds the card's download
+  - **Measurement**: the owner's yes to open it once, then attended TD runs, `files` in the status line
+  - **Success**: 2 runs in a row save one file per account with activity, card included
+  - **Pivot**: the page can move money, or the owner says no: keep the card a hand export for good
+  - **Anchor**: AGENTS.md rule 6 (money actions are never done)
 
 - [ ] Close the open items of the review-1220b follow-up
   - **ID**: review-1220b-followups

@@ -38,13 +38,17 @@ pub const SERVICES: [&str; 8] = [
 ];
 
 /// The only reasons a script may give; any other word is refused.
-pub const REASONS: [&str; 7] = [
+pub const REASONS: [&str; 11] = [
     "drift",
     "unknown-popup",
     "session",
     "wrong-file",
     "blocked",
     "timeout",
+    "no-files",
+    "in-downloads",
+    "money-word",
+    "money-page",
     "error",
 ];
 
@@ -96,6 +100,57 @@ fn file_name_ok(service: &str, name: &str) -> bool {
         && body
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// The fixed sentences a script says for a stop the person must act on
+/// (`STOP_SENTENCES` in fetchers/src/site.ts).
+const STOPS: [&str; 3] = [
+    "a control that names money was not clicked",
+    "the tab reached a page that moves money, so this bank was stopped",
+    "a file from this bank may be in your Downloads folder",
+];
+
+/// What of a script's stderr line is shown to the person: only fixed messages
+/// ("finish signing in"), never a stack trace, which could quote a page.
+pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
+    if !batch {
+        return line
+            .starts_with("cashcast-fetch: ")
+            .then(|| line.to_string());
+    }
+    const FIXED: [&str; 7] = [
+        "cashcast-fetch: owner-chrome: Click Allow in Chrome.",
+        "cashcast-fetch: owner-chrome: Chrome is not accepting a connection. Turn on remote debugging in chrome://inspect/#remote-debugging, then run again.",
+        "cashcast-fetch: owner-chrome: Chrome did not allow the connection in time. Click Allow in Chrome, then run again.",
+        "cashcast-fetch: batch: Finish signing in directly in each new Chrome tab cashcast opened.",
+        "cashcast-fetch: batch: Finish signing in directly in each Cashcast browser window.",
+        "cashcast-fetch: batch: Finish signing in on each tab of the Cashcast browser window.",
+        "cashcast-fetch: batch: No password manager in this window yet: install 1Password in it once (Chrome Web Store), sign in to it, then rerun.",
+    ];
+    if FIXED.contains(&line) {
+        return Some(line.to_string());
+    }
+    let (id, msg) = line.strip_prefix("cashcast-fetch: ")?.split_once(": ")?;
+    if !ids.iter().any(|s| s == id) {
+        return None;
+    }
+    let phase = if msg.starts_with("finish signing in") {
+        "waiting for sign-in"
+    } else if msg.starts_with("starting open sign-in") {
+        "opening window"
+    } else if msg.starts_with("stopped at ") {
+        "stopped"
+    } else if STOPS.contains(&msg) {
+        msg
+    } else {
+        return None;
+    };
+    Some(format!("cashcast-fetch: {id}: {phase}"))
+}
+
+/// Reasons of a stopped run whose balances were still read to the end.
+fn keeps_balances(reason: Option<&str>) -> bool {
+    matches!(reason, Some("drift" | "no-files" | "money-word"))
 }
 
 /// Reads the one JSON line a script printed. Anything unexpected (another
@@ -165,8 +220,22 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
         Some(Json::Int(n)) if *n >= 0 && *n < 1000 => *n,
         _ => return Err("balances is not a count".into()),
     };
-    if status != "ok" && (!files.is_empty() || balances != 0) {
-        return Err("a run that did not finish reports files".into());
+    // "ok" always means a file was saved: an empty one is passed on as stopped.
+    let (status, step, reason) = if status == "ok" && files.is_empty() {
+        let why = Some("no-files".to_string());
+        (
+            "stopped".to_string(),
+            "nothing to download".to_string(),
+            why,
+        )
+    } else {
+        (status, step, reason)
+    };
+    // A stopped run still reports the files it saved. Balances count only when the
+    // run reached its end: it skipped a step ("drift") or had nothing to download.
+    let gap = status == "stopped" && keeps_balances(reason.as_deref());
+    if balances != 0 && status != "ok" && !gap {
+        return Err("a run that did not finish reports balances".into());
     }
     Ok(Line {
         service: got,
@@ -478,6 +547,15 @@ fn op_token(user: &UserHome) -> Option<String> {
     crate::core::http::secret(user, OP_TOKEN).ok()
 }
 
+/// `fetch.browser`: `own` (default) or `owner` (the person's running Chrome).
+pub fn owner_browser() -> Result<bool, AppError> {
+    match settings::get("fetch.browser")?.py_str().as_str() {
+        "own" => Ok(false),
+        "owner" => Ok(true),
+        _ => Err(err("fetch.browser must be own or owner".to_string())),
+    }
+}
+
 /// Runs one service's script and returns its checked status line.
 fn launch(
     user: &UserHome,
@@ -486,7 +564,9 @@ fn launch(
     day: NaiveDate,
     cfg: &ServiceConfig,
 ) -> Result<Vec<Line>, AppError> {
-    let batch = services.len() > 1;
+    // Owner's Chrome always runs as a batch: one new tab per bank, no profile.
+    let owner = owner_browser()?;
+    let batch = services.len() > 1 || owner;
     let service = services.join(",");
     let (program, mut args) = fetcher()?;
     let fetch_dir = user.data().join("fetch");
@@ -519,7 +599,8 @@ fn launch(
             .to_string_lossy()
             .to_string(),
     ]);
-    {
+    // The owner's own Chrome has its own profile: pass none.
+    if !owner {
         // One Chrome profile per user, outside the repo and iCloud. An attended
         // run (a batch or one site) is one window with a tab per service, in
         // the profile `shared`, which keeps the person's password manager.
@@ -530,11 +611,18 @@ fn launch(
                     .join(".local/state/cashcast/browser")
             })
             .join(&user.name)
-            .join(if opts.headed { "shared" } else { service.as_str() });
+            .join(if opts.headed {
+                "shared"
+            } else {
+                service.as_str()
+            });
         args.extend(["--profile".into(), profile.to_string_lossy().to_string()]);
     }
-    if opts.headed {
+    if opts.headed || owner {
         args.push("--headed".into());
+    }
+    if owner {
+        args.push("--owner-chrome".into());
     }
     if opts.monthly {
         args.push("--monthly".into());
@@ -599,34 +687,8 @@ fn launch(
     let relay = std::thread::spawn(move || {
         if let Some(s) = stderr {
             for line in BufReader::new(s).lines().map_while(Result::ok) {
-                if batch {
-                    if line
-                        == "cashcast-fetch: batch: Finish signing in directly in each Cashcast browser window."
-                        || line
-                            == "cashcast-fetch: batch: Finish signing in on each tab of the Cashcast browser window."
-                        || line
-                            == "cashcast-fetch: batch: No password manager in this window yet: install 1Password in it once (Chrome Web Store), sign in to it, then rerun."
-                    {
-                        eprintln!("{line}");
-                    }
-                    if let Some((id, msg)) = line
-                        .strip_prefix("cashcast-fetch: ")
-                        .and_then(|v| v.split_once(": "))
-                        && ids.iter().any(|s| s == id)
-                    {
-                        let phase = if msg.starts_with("finish signing in") {
-                            "waiting for sign-in"
-                        } else if msg.starts_with("starting open sign-in") {
-                            "opening window"
-                        } else if msg.starts_with("stopped at ") {
-                            "stopped"
-                        } else {
-                            continue;
-                        };
-                        eprintln!("cashcast-fetch: {id}: {phase}");
-                    }
-                } else if line.starts_with("cashcast-fetch: ") {
-                    eprintln!("{line}");
+                if let Some(shown) = relay_line(&line, batch, &ids) {
+                    eprintln!("{shown}");
                 }
             }
         }
@@ -641,12 +703,24 @@ fn launch(
         }
     });
     let mut lines = BTreeMap::new();
-    let mut invalid = false;
     let mut timeout = false;
     let mut collect = || {
         for raw in rx.try_iter() {
             let Some(line) = services.iter().find_map(|s| parse_line(&raw, s).ok()) else {
-                invalid = true;
+                // A bad line that names a bank drops that bank only; one that
+                // names none is reported and changes no result.
+                let named = pyjson::loads(&raw).and_then(|v| match v.get("service") {
+                    Some(Json::Str(s)) if services.contains(s) => Some(s.clone()),
+                    _ => None,
+                });
+                match named {
+                    Some(s) => {
+                        lines.insert(s, None);
+                    }
+                    None => {
+                        eprintln!("cashcast-fetch: ignored a status line that could not be read")
+                    }
+                }
                 continue;
             };
             if batch {
@@ -671,12 +745,24 @@ fn launch(
         }
         if start.elapsed() > service_limit() {
             // Stop the whole group (Node and its Chrome), not only Node: a
-            // child left alive would hold the pipes open. The reader threads
+            // child left alive would hold the pipes open. TERM first, so the
+            // script can close the tabs it opened, then KILL. The reader threads
             // are not joined, so a stray holder cannot hang this run.
-            let _ = Command::new("kill")
-                .args(["-KILL", &format!("-{}", child.id())])
-                .stderr(Stdio::null())
-                .status();
+            let group = format!("-{}", child.id());
+            let signal = |name: &str| {
+                let _ = Command::new("kill")
+                    // `--`: without it Linux's kill does not take a negative
+                    // group id.
+                    .args(["-s", name, "--", group.as_str()])
+                    .stderr(Stdio::null())
+                    .status();
+            };
+            signal("TERM");
+            let asked = Instant::now();
+            while asked.elapsed() < Duration::from_secs(5) && matches!(child.try_wait(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            signal("KILL");
             let _ = child.kill();
             let _ = child.wait();
             timeout = true;
@@ -692,10 +778,7 @@ fn launch(
     Ok(services
         .iter()
         .map(|id| {
-            let result = lines
-                .remove(id)
-                .flatten()
-                .filter(|_| !invalid && (batch || !timeout));
+            let result = lines.remove(id).flatten().filter(|_| batch || !timeout);
             result.unwrap_or_else(|| Line {
                 service: id.clone(),
                 status: "stopped".into(),
@@ -731,7 +814,8 @@ fn settle(
         .join(format!("{}-balances.json", line.service));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|_| "[]".into());
     let _ = std::fs::remove_file(&path);
-    if line.status != "ok" {
+    let gap = line.status == "stopped" && keeps_balances(line.reason.as_deref());
+    if line.status != "ok" && !(gap && line.balances > 0) {
         return Ok(out);
     }
     let site = match read_balances(&text) {
@@ -818,7 +902,45 @@ pub fn advice(o: &Outcome) -> String {
             o.step
         ),
         Some("timeout") => "the run took too long and was stopped".into(),
+        Some("in-downloads") => format!(
+            "a file from {svc} may be in your Downloads folder: Chrome saved it itself. Check there, delete it, then export this bank by hand"
+        ),
+        Some("money-word") => format!(
+            "a control that names money was not clicked at step \"{}\" (an account nickname can do this). Export that account from {svc} by hand, or rename it at the bank",
+            o.step
+        ),
+        Some("money-page") => format!(
+            "the tab reached a page that moves money, so {svc} was stopped and nothing was clicked there. Export this bank by hand"
+        ),
+        Some("no-files") => format!(
+            "nothing new to download: no file was saved. Check {svc} later, or run again with `--headed` to watch"
+        ),
         _ => format!("the script stopped at step \"{}\"", o.step),
+    }
+}
+
+/// Balances that were not used, and checked ones with no profile account.
+fn push_balance_notes(s: &mut String, o: &Outcome) {
+    for (profile, r) in &o.refused {
+        let why = match r {
+            Refusal::NoFile => "no download from this run holds its closing balance",
+            Refusal::Mismatch => "the page and the download disagree",
+            Refusal::Range => "the number is not believable",
+        };
+        let name = match profile {
+            Some(id) => format!("account {id}"),
+            None => "an account not linked to a profile".to_string(),
+        };
+        s.push_str(&format!(
+            "  - {name}: not used ({why}). The transfer plan needs it typed: `--balance ID=AMOUNT`.\n"
+        ));
+    }
+    if o.unmapped > 0 {
+        s.push_str(&format!(
+            "  - {} not linked to a profile account: add `[fetch.{}.accounts]` \"LAST4\" = \"profile-id\" in cashcast.toml.\n",
+            plural(o.unmapped, "checked balance"),
+            o.service
+        ));
     }
 }
 
@@ -864,29 +986,27 @@ pub fn render(outcomes: &[Outcome]) -> String {
             if history_only(o) {
                 s.push_str("  - No live balance from this script. Verify it separately.\n");
             }
-            for (profile, r) in &o.refused {
-                let why = match r {
-                    Refusal::NoFile => "no download from this run holds its closing balance",
-                    Refusal::Mismatch => "the page and the download disagree",
-                    Refusal::Range => "the number is not believable",
-                };
-                let name = match profile {
-                    Some(id) => format!("account {id}"),
-                    None => "an account not linked to a profile".to_string(),
-                };
-                s.push_str(&format!(
-                    "  - {name}: not used ({why}). The transfer plan needs it typed: `--balance ID=AMOUNT`.\n"
-                ));
-            }
-            if o.unmapped > 0 {
-                s.push_str(&format!(
-                    "  - {} not linked to a profile account: add `[fetch.{}.accounts]` \"LAST4\" = \"profile-id\" in cashcast.toml.\n",
-                    plural(o.unmapped, "checked balance"),
-                    o.service
-                ));
-            }
+            push_balance_notes(&mut s, o);
         } else {
-            s.push_str(&format!("- {}: {} — {}.\n", o.service, o.status, advice(o)));
+            s.push_str(&format!("- {}: {} — {}.", o.service, o.status, advice(o)));
+            if !o.files.is_empty() {
+                s.push_str(&format!(" {} in the inbox.", plural(o.files.len(), "file")));
+            }
+            if o.verified + o.refused.len() > 0 {
+                s.push_str(&format!(
+                    " {} of {} bank and card balances match the download.",
+                    o.verified,
+                    o.verified + o.refused.len()
+                ));
+            }
+            if o.totals > 0 {
+                s.push_str(&format!(
+                    " {} recorded.",
+                    plural(o.totals, "investment total")
+                ));
+            }
+            s.push('\n');
+            push_balance_notes(&mut s, o);
         }
     }
     let done = outcomes.iter().filter(|o| o.status == "ok").count();

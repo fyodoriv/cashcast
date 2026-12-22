@@ -30,6 +30,7 @@ One row per doc: the question it answers and who reads it.
 | [decisions/0019](decisions/0019-reports-in-the-web-app.md) | Why are the weekly report and the strategy views of the local web app, not HTML files? | both |
 | [decisions/0020](decisions/0020-one-cash-definition.md) | What counts as cash, which cash floor does every view read, and why are food budgets never proposed? | both |
 | [decisions/0021](decisions/0021-job-facts-live-in-careerbrew.md) | Which app owns job facts, and how does cashcast read them? | both |
+| [decisions/0022](decisions/0022-owner-chrome-attach.md) | Why may the download scripts drive the owner's own Chrome, one new tab per bank? | both |
 | [paperwork.md](paperwork.md) | How do I use the citizenship paperwork and application, step by step? | owner |
 | [paperwork-threat-model.md](paperwork-threat-model.md) | What does paperwork protect, from whom, and what not? | both |
 | [optimize.md](optimize.md) | How does the stock optimizer decide where new money goes? | both |

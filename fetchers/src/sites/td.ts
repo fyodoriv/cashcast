@@ -3,6 +3,7 @@
 // statement list. connectors/playbooks/td.md describes the same steps by hand.
 
 import { DECLINE, lastFour, parseCents, promo, say, Stop, type Session, type Site } from "../site.ts";
+import { MONEY_PAGES } from "../money-guard.ts";
 import { readAccounts } from "./common.ts";
 
 interface Doc {
@@ -35,6 +36,9 @@ async function readSummary(s: Session, title: RegExp, kind: "bank" | "card") {
 export const td: Site = {
   id: "td",
   start: "https://easyweb.td.com/",
+  home: "https://easyweb.td.com/ui/ew/fs",
+  // Seen 2026-12-21: My Accounts is easyweb.td.com/ui/ew/...; its sign-in is authentication.td.com.
+  signedInAddress: { host: "easyweb.td.com", path: "/ui/ew/" },
   signedIn: (p) => p.getByRole("heading", { name: /^accounts overview$/i })
     .or(p.locator(`${summary} ${accountRow}`)),
   signIn: {
@@ -51,9 +55,13 @@ export const td: Site = {
     close: (p) => p.locator(radar).getByText(/^close$/i),
   }],
   dialogs: [/download/i],
+  // The card page asks for this transfer form by itself (seen 2026-12-21).
+  moneyPages: new RegExp(`OCATransferInServlet|${MONEY_PAGES.source}`, "i"),
   async run(s) {
     const p = s.page;
     await s.step("read balances", async () => {
+      // The address alone can count as signed in before the rows are drawn.
+      await s.see(p.locator(`${summary} ${accountRow}`).or(p.getByRole("table", { name: /banking/i })));
       if (await p.locator(`${summary} ${accountRow}`).first().isVisible()) {
         await readSummary(s, /^banking\s*$/i, "bank");
         await readSummary(s, /^credit cards\s*$/i, "card");
@@ -92,15 +100,53 @@ export const td: Site = {
     // The all-accounts download holds only the most recent statement period, so
     // rows since the last statement come from each account's Account Activity page
     // (30 days or more; overlapping rows are dropped on import). Seen 2026-12-21.
-    const links = p.locator(`${summary} ${accountRow} a`);
+    // The account's name is the first link of a row's first cell. No other link is clicked.
+    const named = '[role="cell"]:first-child a';
+    const links = p.locator(`${summary} ${accountRow}`).filter({ has: p.locator(named) });
+    const link = (i: number) => links.nth(i).locator(named).first();
     const accountCount = await links.count();
     const home = p.url();
+    const rows = p.locator(`${summary} ${accountRow}`).first();
+    // Back to My Accounts: the link that shows (the page has hidden copies), else its address.
+    const overview = async () => {
+      const back = p.getByRole("link", { name: /^my accounts$/i }).locator("visible=true").first();
+      const clicked = await back.waitFor({ timeout: 5000 }).then(() => s.click(back, 5000)).then(() => true, (e) => {
+        if (e instanceof Stop && (e.reason === "blocked" || e.reason === "money-page")) throw e;
+        return false;
+      });
+      if (!clicked) await p.goto(home, { timeout: s.opts.stepMs });
+      await s.see(rows);
+    };
     for (let i = 0; i < accountCount; i++) {
       // A page that stalls (the card's legacy page, seen 2026-12-21) skips that account only:
       // the files already staged and the other accounts still count. Popups and blocks still stop the run.
       try {
       await s.step(`download activity ${i + 1}`, async () => {
-        await s.click(p.locator(`${summary} ${accountRow} a`).nth(i));
+        let asked = false;
+        let saved = false;
+        const get = async () => {
+        const blocked = s.moneyBlocked;
+        await s.click(link(i));
+        // The account page replaces the rows. A link that goes straight to a money
+        // page leaves them, and My Accounts has its own Download button: a gap at once.
+        const end = Date.now() + s.opts.stepMs;
+        while (await rows.isVisible()) {
+          if (s.moneyBlocked > blocked || Date.now() > end) throw new Stop("drift", s.current);
+          await p.waitForTimeout(100);
+        }
+        // A card goes through a hand-over to TD's older site (seen 2026-12-21):
+        // nothing on the way is the card page.
+        if (new URL(p.url()).pathname.startsWith("/waw/ezw/")) {
+          await p.waitForURL(/\/waw\/webui\/acct\//, { timeout: s.opts.stepMs });
+        }
+        // The card page's only Download loads the guarded transfer address (seen
+        // 2026-12-21). Never click it: the newest card rows are a named gap.
+        if (new URL(p.url()).pathname.startsWith("/waw/webui/acct/")) {
+          s.gaps.push(`download activity ${i + 1}`);
+          say("td", "card rows since the last statement: not fetched (TD opens a blocked address)", false);
+          await overview();
+          return;
+        }
         const none = p.getByText(/no transactions found/i).locator("visible=true").first();
         // A bank account shows a date-range filter; a card shows its statement period.
         const download = p.getByRole("button", { name: /^download$/i }).first();
@@ -109,12 +155,14 @@ export const td: Site = {
         await none.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
         if (await none.isVisible()) {
           // An account with no activity has no Download button: nothing to save.
-          await s.click(p.getByRole("link", { name: /^my accounts$/i }).first());
-          await s.see(p.locator(`${summary} ${accountRow}`).first());
+          await overview();
           return;
         }
         await s.click(download);
-        const dialog = p.getByRole("dialog").first();
+        // The card page has other dialogs, among them one that pays the balance:
+        // only the one with the period or format choice is ours.
+        const dialog = p.getByRole("dialog")
+          .filter({ has: p.getByRole("combobox", { name: /select period|download format/i }) }).first();
         await s.see(dialog);
         // A card downloads one statement period at a time: the rows since the last statement.
         const period = dialog.getByRole("combobox", { name: /select period/i });
@@ -128,15 +176,24 @@ export const td: Site = {
           await s.click(format);
           await s.click(p.getByRole("option", { name: /\bquicken$/i }));
         }
+        asked = true;
         await s.download(`activity-${i + 1}`, "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
         // The panel stays open after a download and covers My Accounts.
+        saved = true;
         await s.click(dialog.getByRole("button", { name: /^close$/i }));
-        await s.click(p.getByRole("link", { name: /^my accounts$/i }).first());
-        await s.see(p.locator(`${summary} ${accountRow}`).first());
+        await overview();
+        };
+        // TD sometimes starts no file: open the account again and ask once more.
+        await get().catch(async (e) => {
+          if (!(asked && e instanceof Error && e.name === "TimeoutError")) throw e;
+          await overview();
+          // A file saved before the stall is kept: asking again would save it twice.
+          if (!saved) await get();
+        });
       });
       } catch (e) {
-        if (!(e instanceof Stop) || e.reason !== "drift") throw e;
-        say("td", `skipped download activity ${i + 1} (${e.reason}); the other accounts continue`, false);
+        if (!s.skip(`download activity ${i + 1}`, e)) throw e;
+        say("td", `skipped download activity ${i + 1} (${(e as Stop).reason}); the other accounts continue`, false);
         // Back to the overview once; if that fails too, stop trying more accounts.
         const back = p.locator(`${summary} ${accountRow}`).first();
         if (!(await back.isVisible().catch(() => false))) {

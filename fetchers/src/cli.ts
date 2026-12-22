@@ -1,12 +1,13 @@
 // `node fetchers/src/cli.ts run SERVICE --inbox DIR --balances FILE --profile DIR --today YYYY-MM-DD
 //   [--headed] [--monthly] [--fixtures DIR] [--shape-dir DIR] [--wait-seconds N] [--step-seconds N]`
 //
-// For attended runs use batch ID,ID --headed with a balances directory and no profile.
+// For attended runs use batch ID,ID --headed [--owner-chrome] with a balances directory and no profile.
 // Started by `bin/cashcast fetch run`, never by an agent. Password references
 // come in the environment (CASHCAST_FETCH_USERNAME_REF, CASHCAST_FETCH_PASSWORD_REF),
 // as `op://` references only, never values. It prints one JSON line per provider.
 
 import { runBatch } from "./batch.ts";
+import { runOwnerBatch } from "./owner-chrome.ts";
 import { dirname } from "node:path";
 import { type Options, type Result, runSite } from "./site.ts";
 import { SITES } from "./sites/index.ts";
@@ -45,6 +46,14 @@ async function attended(args: string[]) {
     if (name.startsWith("OP_") || /^CASHCAST_FETCH_(OP_TOKEN|USERNAME_REF|PASSWORD_REF)$/.test(name)) {
       delete process.env[name];
     }
+  }
+  if (args.includes("--owner-chrome")) {
+    await runOwnerBatch(ids.map(id => SITES[id]), {
+      inbox, balances, today, fixtures, waitMs, stepMs, monthly: args.includes("--monthly"),
+      shapeDir: arg(args, "--shape-dir"),
+      attachWaitMs: arg(args, "--attach-seconds") ? Number(arg(args, "--attach-seconds")) * 1000 : undefined,
+    }, result => process.stdout.write(JSON.stringify(result) + "\n"));
+    return;
   }
   await runBatch(ids.map(id => SITES[id]), {
     inbox, balances, today, fixtures, waitMs, stepMs, profile, monthly: args.includes("--monthly"),

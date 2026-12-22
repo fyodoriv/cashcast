@@ -65,8 +65,10 @@ function passkeyLater(id: string, files: Files, ms: number): Files {
   return { ...files, [path]: page.replace("</body>", `${gate}</body>`) };
 }
 
+/** A stopped run keeps the files of the steps before the stop and lists exactly those
+ * (a file of the failed step is never saved); the balances file is never written. */
 async function nothingSaved(r: Awaited<ReturnType<typeof run>>) {
-  assert.deepEqual(await ls(r.inbox), [], JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), r.result.files.map((f) => f.name).sort(), JSON.stringify(r.result));
   await assert.rejects(access(r.balances), "a stopped run wrote balances");
 }
 

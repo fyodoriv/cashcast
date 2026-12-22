@@ -11,10 +11,13 @@
 // the balances list, which is written only when the whole run succeeds.
 
 import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
-import { chromium, type BrowserContext, type Locator, type Page } from "playwright-core";
+import { chromium, type BrowserContext, type Route, type Locator, type Page } from "playwright-core";
+import { guardRedirects, namesMoney } from "./money-guard.ts";
+import { captureDownloads, type FileSource } from "./tab-downloads.ts";
 import { maskedShape } from "./shape.ts";
 import { unzip } from "./unzip.ts";
 
@@ -26,7 +29,19 @@ export type Reason =
   | "wrong-file"
   | "blocked"
   | "timeout"
+  | "no-files"
+  | "in-downloads"
+  | "money-word"
+  | "money-page"
   | "error";
+
+/** Said once for a stop the person must act on. Fixed words: the engine's batch
+ * relay passes exactly these on (`relay_line`), with no name, account or address. */
+const STOP_SENTENCES: Partial<Record<Reason, string>> = {
+  "money-word": "a control that names money was not clicked",
+  "money-page": "the tab reached a page that moves money, so this bank was stopped",
+  "in-downloads": "a file from this bank may be in your Downloads folder",
+};
 
 export type Status = "ok" | "waiting" | "stopped";
 
@@ -57,6 +72,10 @@ export interface Options {
   /** Serve every host from this folder instead of the internet (tests). */
   fixtures?: string;
   shapeDir?: string;
+  /** The tabs this run opened, for the caller to close on a signal. */
+  tabs?: Set<Page>;
+  /** Opens the run's tab, so the caller counts it from the first moment. */
+  openTab?: () => Promise<Page>;
   /** How long to wait for the person (passkey, 2FA, sign-in). */
   waitMs: number;
   /** How long one step may wait for its landmark. */
@@ -85,8 +104,21 @@ export interface SignIn {
 export interface Site {
   id: string;
   start: string;
+  /** A signed-in address, opened first in the owner's Chrome only: the bank's
+   * session there can still be good, and a sign-in page shows when it is not. */
+  home?: string;
   /** Landmark that shows the person is signed in. */
   signedIn: (p: Page) => Locator;
+  /** A second way in, for a page without the landmark: the parsed address (exact
+   * host, path prefix) of a signed-in page seen on a real run. Counts only while no
+   * password or code field shows, and only after it holds for `ADDRESS_HOLD_MS`. */
+  signedInAddress?: { host: string; path: string };
+  /** The bank's own "there was an error" page. It gets one reload of the start
+   * page; a second one stops the run at "bank error page". */
+  errorPage?: (p: Page) => Locator;
+  /** Addresses (path or query) of pages that move money, seen on a real run. The
+   * run's own tab never opens one, whoever asks for it: the page or a click. */
+  moneyPages?: RegExp;
   /** Absent: the site signs in with a passkey only (the person approves). */
   signIn?: SignIn;
   /** Known pop-ups (promotions, surveys) the adapter closes by itself. */
@@ -238,7 +270,7 @@ async function fixture(dir: string, href: string, method: string) {
 /** Serve every request from the fixtures folder and refuse any other: a test
  * run never reaches the internet. A file named `*.qfx|csv|pdf|xlsx|zip` is
  * sent as an attachment (a download); `?inline=1` sends a PDF to show in a tab. */
-async function routeFixtures(ctx: BrowserContext, dir: string) {
+async function routeFixtures(ctx: BrowserContext | Page, dir: string) {
   await ctx.route("**/*", async (route) => {
     const req = route.request();
     if (/^(data|blob):/.test(req.url())) return route.continue();
@@ -260,6 +292,10 @@ const BLOB_HOOK = `(() => {
 })();`;
 
 export class Session {
+  /** The address this run opens first. */
+  first = "";
+  /** How often the money-page guard answered with nothing. */
+  moneyBlocked = 0;
   page: Page;
   ctx: BrowserContext;
   opts: SessionOptions;
@@ -271,6 +307,23 @@ export class Session {
   unknownPopup = false;
   /** The page is the person's own tab (real Chrome path): never navigate it first. */
   reuse = false;
+  /** Steps skipped on a page change. The run still reports them: never a full "ok". */
+  gaps: string[] = [];
+  /** The first step skipped because a control on it named money. */
+  refused?: string;
+
+  /** Where the tab's files arrive. In the owner's Chrome it is replaced by
+   * `captureDownloads`, which changes no browser-wide download setting. */
+  fileSource: FileSource = {
+    on: (listener) => {
+      const on = (dl: import("playwright-core").Download) => listener(downloadBytes(dl, this.stage));
+      this.page.on("download", on);
+      return () => void this.page.off("download", on);
+    },
+    leaked: () => false,
+  };
+  /** A move to a money address was seen: nothing else is clicked. */
+  moneyReached = false;
 
   constructor(site: Site, opts: SessionOptions, ctx: BrowserContext, page: Page, stage: string) {
     this.site = site;
@@ -287,16 +340,47 @@ export class Session {
     if (this.opts.headed) say(this.site.id, `starting ${name}`, false);
     try {
       const out = await fn();
+      this.checkAddress();
       if (this.unknownPopup) throw new Stop("unknown-popup", name);
       return out;
     } catch (e) {
       const stop = this.classify(e);
-      if (this.opts.headed) say(this.site.id, `stopped at ${name} (${stop.reason})`, false);
+      if (this.opts.headed) {
+        say(this.site.id, `stopped at ${name} (${stop.reason})`, false);
+        if (e instanceof Error && e.name === "TimeoutError") {
+          // Fixed words and our own locator text only: never the page's text.
+          const ms = /Timeout (\d+)ms/.exec(e.message)?.[1] ?? "?";
+          const waits = e.message.split("\n").filter((l) => /^\s*- waiting for (getBy|locator\()/.test(l)).slice(0, 2).map((l) => l.trim().slice(0, 160));
+          say(this.site.id, `timeout ${ms} ms at ${name}${waits.length ? `: ${waits.join(" | ")}` : ""}`, false);
+        } else if (stop.reason === "drift") say(this.site.id, `no timeout at ${name}: the page differs from the script`, false);
+      }
       throw stop;
     }
   }
 
+  /** Like `step`, but a page change (drift) skips this step, notes the gap and goes on.
+   * Popups, blocks and a closed browser still stop the run. */
+  async soft(name: string, fn: () => Promise<void>): Promise<void> {
+    try {
+      await this.step(name, fn);
+    } catch (e) {
+      if (!this.skip(name, e)) throw e;
+      if (this.opts.headed) say(this.site.id, `skipped ${name} (${(e as Stop).reason}); the rest continues`, false);
+    }
+  }
+
+  /** Notes `name` as a gap when `e` stops that step only, not the bank. */
+  skip(name: string, e: unknown): boolean {
+    if (!(e instanceof Stop) || (e.reason !== "drift" && e.reason !== "money-word")) return false;
+    this.gaps.push(name);
+    if (e.reason === "money-word") this.refused ??= name;
+    return true;
+  }
+
   classify(e: unknown): Stop {
+    // A failed load can throw before the browser shows its error page.
+    const failedLoad = e instanceof Error && /net::ERR_(?!ABORTED)/.test(e.message);
+    if (failedLoad || onNetworkError(this.page)) return new Stop("blocked", UNREACHABLE);
     if (e instanceof Stop) return e;
     if (this.unknownPopup) return new Stop("unknown-popup", this.current);
     const msg = e instanceof Error ? e.message : "";
@@ -316,39 +400,62 @@ export class Session {
   }
 
   /** A real mouse click (a trusted event) on a landmark. */
-  async click(locator: Locator) {
+  async click(locator: Locator, timeout = this.opts.stepMs) {
     const el = await this.see(locator);
-    await el.click({ timeout: this.opts.stepMs });
+    await this.allow(el);
+    await el.click({ timeout });
+    // A move inside one page reports a moment after the click.
+    if (this.site.moneyPages) await this.page.evaluate(() => 0).catch(() => {});
+    this.checkAddress();
+  }
+
+  /** Stops the bank once its tab is at a money address, however it got there. */
+  checkAddress() {
+    const money = this.site.moneyPages;
+    if (money && (this.moneyReached || money.test(this.page.url()))) {
+      this.moneyReached = true;
+      throw new Stop("money-page", "money page");
+    }
+  }
+
+  /** Refuses a control whose text, label or address names money. */
+  async allow(el: Locator) {
+    const money = this.site.moneyPages;
+    if (!money) return;
+    this.checkAddress();
+    const facts = await el.evaluate((node) => {
+      const e = node as HTMLElement;
+      return {
+        text: e.innerText || (e as HTMLInputElement).value || "",
+        label: `${e.getAttribute("aria-label") ?? ""} ${e.title}`,
+        href: e.closest("a[href]")?.getAttribute("href") ?? "",
+      };
+    }, undefined, { timeout: this.opts.stepMs });
+    if (!namesMoney(facts, money, this.page.url())) return;
+    throw new Stop("money-word", this.current);
   }
 
   /** Clicks `trigger` and saves the download it starts as `name`. */
   async download(name: string, kind: FileKind, trigger: () => Promise<void>) {
-    const [dl] = await Promise.all([
-      this.page.waitForEvent("download", { timeout: this.opts.stepMs }),
-      trigger(),
-    ]);
-    const path = await dl.path();
-    await this.save(name, kind, await readFile(path));
+    await this.downloads([name], kind, trigger);
   }
 
   /** Collects every download `trigger` starts until `names.length` arrived.
    * A failed or cancelled download stops the step; the listener is removed. */
   async downloads(names: string[], kind: FileKind, trigger: () => Promise<void>) {
     const got: Buffer[] = [];
-    let listener: ((dl: import("playwright-core").Download) => void) | undefined;
+    let stop: (() => void) | undefined;
     let timer: NodeJS.Timeout | undefined;
     const done = new Promise<void>((resolve, reject) => {
       timer = setTimeout(() => reject(Object.assign(new Error("downloads"), { name: "TimeoutError" })), this.opts.stepMs);
-      listener = (dl) => {
-        dl.path()
-          .then((path) => readFile(path))
+      stop = this.fileSource.on((file) => {
+        file
           .then((bytes) => {
             got.push(bytes);
             if (got.length === names.length) resolve();
           })
           .catch(() => reject(new Stop("blocked", this.current)));
-      };
-      this.page.on("download", listener);
+      });
     });
     done.catch(() => {});
     try {
@@ -356,7 +463,7 @@ export class Session {
       await done;
     } finally {
       clearTimeout(timer);
-      if (listener) this.page.off("download", listener);
+      stop?.();
     }
     for (const [i, bytes] of got.entries()) await this.save(names[i], kind, bytes);
   }
@@ -480,15 +587,20 @@ async function watchPopups(s: Session) {
   // Any other dialog that shows over the flow is a pop-up nobody listed:
   // stop instead of guessing which button to press.
   const known = site.dialogs ?? [];
+  const dialogs = page.getByRole("dialog").or(page.getByRole("alertdialog"));
   await page.addLocatorHandler(
-    page.getByRole("dialog").or(page.getByRole("alertdialog")),
-    async (d) => {
-      const name = (await d.getAttribute("aria-label")) ?? (await d.innerText().catch(() => ""));
-      if (known.some((k) => k.test(name))) return;
-      for (const p of site.popups) {
-        if (await p.find(page).first().isVisible().catch(() => false)) return;
+    // The first one only triggers: two open dialogs must not break the watcher.
+    dialogs.first(),
+    async () => {
+      for (const d of await dialogs.all()) {
+        if (!(await d.isVisible().catch(() => false))) continue;
+        const name = (await d.getAttribute("aria-label").catch(() => null)) ?? (await d.innerText().catch(() => ""));
+        if (known.some((k) => k.test(name))) continue;
+        for (const p of site.popups) {
+          if (await p.find(page).first().isVisible().catch(() => false)) return;
+        }
+        s.unknownPopup = true;
       }
-      s.unknownPopup = true;
     },
     { noWaitAfter: true },
   );
@@ -500,7 +612,7 @@ async function signIn(s: Session) {
   // again can end the bank's session.
   if (!s.reuse) {
     await s.step("open sign-in", async () => {
-      await page.goto(site.start, { timeout: opts.stepMs });
+      await page.goto(s.first, { timeout: opts.stepMs });
     });
   }
   const form = site.signIn;
@@ -510,6 +622,8 @@ async function signIn(s: Session) {
       // Passkey-only: the person approves in the window.
       return (await site.signedIn(page).first().isVisible()) ? "in" : "person";
     }
+    // A page the address rule knows is checked below, not waited on here.
+    if (onSignedInAddress(page, site)) return "person";
     try {
       await either.first().waitFor({ state: "visible", timeout: opts.stepMs });
     } catch (e) {
@@ -536,17 +650,78 @@ async function signIn(s: Session) {
     });
   }
   // Anything left (a code, a passkey, the whole sign-in) is the person's.
-  const fast = await site.signedIn(page).first().isVisible().catch(() => false);
-  if (fast) return;
+  let reloaded = false;
+  const onErrorPage = async () => {
+    if (reloaded) throw new Stop("error", "bank error page");
+    reloaded = true;
+    say(site.id, "bank error page; loading the start page once more", false);
+    await page.goto(s.first, { timeout: opts.stepMs });
+  };
+  if (await waitSignedIn(page, site, Math.min(opts.stepMs, 4000), onErrorPage)) return;
   if (!opts.headed) throw new Stop("session", "sign in", "waiting");
   if (opts.onWait) {
     say(site.id, "finish signing in", false);
     opts.onWait();
   } else say(site.id, `finish signing in to ${site.id} in its window (passkey or code). Waiting up to ${Math.round(opts.waitMs / 60000)} minutes.`, !opts.fixtures);
+  if (!(await waitSignedIn(page, site, opts.waitMs, onErrorPage))) throw new Stop("session", "sign in", "waiting");
+}
+
+export const ADDRESS_HOLD_MS = 2000;
+
+/** Address words an outline may keep; every other path part can name an account. */
+const PATH_WORDS = new Set(["", "my-accounts", "accounts", "account", "details", "download", "downloads", "transactions",
+  "statements", "activity", "summary", "online", "ui", "ew", "waw", "webui", "acct", "ezw", "servlet", "myaccount", "reports", "dlog", "login", "signin", "auth"]);
+
+const UNREACHABLE = "site not reachable";
+/** The browser's own network error page: no sign-in or retry can happen there. */
+const onNetworkError = (page?: Page) => page?.url().startsWith("chrome-error:") ?? false;
+
+/** The page's parsed address matches the site's signed-in rule (never the query or text). */
+export function onSignedInAddress(page: Page, site: Site): boolean {
+  const rule = site.signedInAddress;
+  if (!rule) return false;
   try {
-    await site.signedIn(page).first().waitFor({ state: "visible", timeout: opts.waitMs });
+    const u = new URL(page.url());
+    return u.protocol === "https:" && u.host === rule.host && u.pathname.startsWith(rule.path);
   } catch {
-    throw new Stop("session", "sign in", "waiting");
+    return false;
+  }
+}
+
+/** Signed in: the landmark shows, or the address rule holds for ADDRESS_HOLD_MS with
+ * no password or code field visible. Polls until `timeoutMs`. */
+export async function waitSignedIn(
+  page: Page,
+  site: Site,
+  timeoutMs: number,
+  onErrorPage?: () => Promise<void>,
+): Promise<boolean> {
+  const end = Date.now() + timeoutMs;
+  let since = 0;
+  const fields = page.locator('input[type=password], input[autocomplete="one-time-code"], input[name*="otp" i]');
+  for (;;) {
+    if (onNetworkError(page)) throw new Stop("blocked", UNREACHABLE);
+    if (await site.signedIn(page).first().isVisible().catch(() => false)) return true;
+    if (onErrorPage && (await site.errorPage?.(page).first().isVisible().catch(() => false))) await onErrorPage();
+    if (onSignedInAddress(page, site) && !(await fields.first().isVisible().catch(() => false))) {
+      since ||= Date.now();
+      if (Date.now() - since >= ADDRESS_HOLD_MS) return true;
+    } else since = 0;
+    if (Date.now() >= end) return false;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+/** The bytes of a download. A browser that Playwright only attached to (the
+ * owner's own Chrome) keeps the file on its side: `path()` fails there, so the
+ * file is streamed into this run's staging folder instead. */
+async function downloadBytes(dl: import("playwright-core").Download, stage: string): Promise<Buffer> {
+  try {
+    return await readFile(await dl.path());
+  } catch {
+    const copy = join(stage, `dl-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    await dl.saveAs(copy);
+    return readFile(copy);
   }
 }
 
@@ -567,6 +742,68 @@ export async function allowDownloads(profile: string) {
   if (prefs.profile.default_content_setting_values.automatic_downloads === 1) return;
   prefs.profile.default_content_setting_values.automatic_downloads = 1;
   await writeFile(file, JSON.stringify(prefs), { mode: 0o600 });
+}
+
+/** Staging folders of this process (module scope). They hold bank files, so
+ * each is removed when its run ends, on a signal and on exit. A killed process
+ * cannot clean up: the next run does (`sweepStages`). */
+const stages = new Set<string>();
+const STAGE = "cashcast-fetch-";
+
+function dropStages() {
+  for (const dir of stages) rmSync(dir, { recursive: true, force: true });
+}
+
+function watchExit() {
+  process.on("exit", dropStages);
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      dropStages();
+      // With no other handler, end as the signal would have.
+      if (!process.listenerCount(signal)) process.kill(process.pid, signal);
+    });
+  }
+}
+
+/** Removes folders whose run is gone. A name without a process id (older
+ * version) goes once it is an hour old. */
+export async function sweepStages(temp = tmpdir()) {
+  for (const name of await readdir(temp).catch(() => [])) {
+    if (!name.startsWith(STAGE)) continue;
+    const dir = join(temp, name);
+    const pid = /^(\d+)-/.exec(name.slice(STAGE.length))?.[1];
+    if (pid) {
+      try {
+        process.kill(Number(pid), 0);
+        continue;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ESRCH") continue;
+      }
+    } else if (Date.now() - ((await stat(dir).catch(() => undefined))?.mtimeMs ?? Date.now()) < 3_600_000) continue;
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+let swept: Promise<void> | undefined;
+
+async function openStage() {
+  if (!swept) {
+    watchExit();
+    swept = sweepStages();
+  }
+  await swept;
+  const dir = await mkdtemp(join(tmpdir(), `${STAGE}${process.pid}-`));
+  stages.add(dir);
+  return dir;
+}
+
+/** The last word on a result: a file Chrome saved itself outranks any other
+ * cause. Says the fixed sentence of the cause; no name, no account. */
+function flag(result: Result, s: Session): Result {
+  const out: Result = s.fileSource.leaked() ? { ...result, status: "stopped", reason: "in-downloads", balances: 0 } : result;
+  const sentence = out.reason && STOP_SENTENCES[out.reason];
+  if (sentence) say(s.site.id, sentence, false);
+  return out;
 }
 
 /** Runs one site; never throws. The engine reads the returned line. */
@@ -600,18 +837,72 @@ export async function runContext(
   open: () => Promise<BrowserContext>,
   /** Real Chrome path: the tab the person signed in on. Use it, open none, and leave the window open. */
   existing?: Page,
+  /** "tab": the context is the owner's own browser. Fixtures, the blob hook and
+   * the close apply to the one new tab this run opens, never to the context,
+   * so no other tab of that browser is touched (decision 0022). */
+  scope: "context" | "tab" = "context",
 ): Promise<Result> {
   const result: Result = { service: site.id, status: "ok", step: "start", files: [], balances: 0 };
   let ctx: BrowserContext | undefined;
+  let tab: Page | undefined;
+  const popups: Page[] = [];
   let stage: string | undefined;
   try {
-    stage = await mkdtemp(join(tmpdir(), "cashcast-fetch-"));
+    stage = await openStage();
     ctx = await open();
-    if (!existing) await prepareContext(ctx, opts.fixtures);
-    const page = existing ?? ctx.pages()[0] ?? (await ctx.newPage());
+    const page = existing ?? (scope === "tab" ? (tab = await (opts.openTab?.() ?? ctx.newPage())) : (ctx.pages()[0] ?? (await ctx.newPage())));
+    const own = scope === "tab" ? page : ctx;
+    if (!existing) {
+      if (opts.fixtures) await routeFixtures(own, opts.fixtures);
+      await own.addInitScript(BLOB_HOOK);
+    }
+    // A second line behind choosing the right button. It covers page loads (top,
+    // frame, popup), not background requests: banks load lists with those.
+    let session: Session | undefined;
+    const money = site.moneyPages;
+    const guard = (route: Route) => {
+      if (!route.request().isNavigationRequest()) return route.fallback();
+      say(site.id, "blocked a page that moves money", false);
+      if (session) session.moneyBlocked++;
+      // An empty 204 answer leaves the current page on screen.
+      return route.fulfill({ status: 204 });
+    };
+    if (money) {
+      await own.route(money, guard);
+      // Redirect hops never reach `route`. A tab we cannot guard is not used.
+      await guardRedirects(page, money, () => {
+        say(site.id, "blocked a page that moves money", false);
+        if (session) session.moneyBlocked++;
+      });
+    }
+    opts.tabs?.add(page);
+    // Popups our own page opened: guarded, and closed with the run. A popup's
+    // first load can precede the guard in the owner's Chrome, so it is closed.
+    const onPopup = (popup: Page) => {
+      popups.push(popup);
+      opts.tabs?.add(popup);
+      popup.on("popup", onPopup);
+      if (!money) return;
+      void popup.route(money, guard).catch(() => {});
+      const shut = () => {
+        if (money.test(popup.url())) void popup.close().catch(() => {});
+      };
+      popup.on("framenavigated", shut);
+      shut();
+    };
+    page.on("popup", onPopup);
+    if (money) {
+      // `#` and history moves make no request: the address itself is checked.
+      page.on("framenavigated", (frame) => {
+        if (session && money.test(frame.url())) session.moneyReached = true;
+      });
+    }
     page.setDefaultTimeout(opts.stepMs);
     const s = new Session(site, opts, ctx, page, stage);
+    session = s;
+    if (scope === "tab") s.fileSource = await captureDownloads(page);
     s.reuse = !!existing;
+    s.first = (scope === "tab" && site.home) || site.start;
     // During manual sign-in the person handles login dialogs. A prompt they
     // already cleared must not mark the following account page as blocked.
     const manual = opts.headed && !opts.passwordRef;
@@ -620,22 +911,32 @@ export async function runContext(
       await signIn(s);
       if (manual) await watchPopups(s);
       await site.run(s);
+      s.checkAddress();
       result.step = "done";
     } catch (e) {
       const stop = s.classify(e);
       result.status = stop.status;
       result.reason = stop.reason;
       result.step = stop.step;
+      // Files already saved by earlier steps stay in the inbox and are reported.
+      if (s.files.length) await mkdir(opts.inbox, { recursive: true });
+      for (const f of s.files) {
+        await rename(f.staged, join(opts.inbox, f.name)).catch(async () => {
+          await writeFile(join(opts.inbox, f.name), await readFile(f.staged), { mode: 0o600 });
+        });
+        result.files.push({ name: f.name, kind: f.kind });
+      }
       if (opts.shapeDir) {
         await mkdir(opts.shapeDir, { recursive: true, mode: 0o700 });
         const shape = await maskedShape(page).catch(() => "");
         if (shape) {
-          await writeFile(join(opts.shapeDir, `${site.id}-${opts.today}.txt`), `step: ${stop.step}\n${shape}`, {
+          const at = (() => { try { const u = new URL(page.url()); const path = u.pathname.split("/").map((p) => (PATH_WORDS.has(p.toLowerCase()) ? p : "*")).join("/"); return `${u.host}${path}`; } catch { return "?"; } })();
+          await writeFile(join(opts.shapeDir, `${site.id}-${opts.today}.txt`), `step: ${stop.step}\naddress: ${at}\n${shape}`, {
             mode: 0o600,
           });
         }
       }
-      return result;
+      return flag(result, s);
     }
     // Success: move every staged file into the inbox, then the balances.
     await mkdir(opts.inbox, { recursive: true });
@@ -645,15 +946,34 @@ export async function runContext(
       });
       result.files.push({ name: f.name, kind: f.kind });
     }
-    await writeFile(opts.balances, JSON.stringify(s.balances), { mode: 0o600 });
+    // No balances read and a step skipped: write nothing, so no empty record replaces a real one.
+    if (s.balances.length || !s.gaps.length) await writeFile(opts.balances, JSON.stringify(s.balances), { mode: 0o600 });
     result.balances = s.balances.length;
-    return result;
+    if (s.gaps.length) {
+      // Files and balances are kept, but the run is not "ok": a step was skipped.
+      result.status = "stopped";
+      result.reason = s.refused ? "money-word" : "drift";
+      result.step = s.refused ?? s.gaps[0];
+    } else if (!s.files.length) {
+      // "ok" always means a file was saved.
+      result.status = "stopped";
+      result.reason = "no-files";
+      result.step = "nothing to download";
+    }
+    return flag(result, s);
   } catch {
     result.status = "stopped";
     result.reason = "blocked";
     return result;
   } finally {
-    if (!existing) await ctx?.close().catch(() => {});
-    if (stage) await rm(stage, { recursive: true, force: true });
+    for (const popup of popups) await popup.close().catch(() => {});
+    if (existing) {
+      // The window stays open; only this run's own tab is closed in owner mode.
+    } else if (scope === "tab") await tab?.close().catch(() => {});
+    else await ctx?.close().catch(() => {});
+    if (stage) {
+      await rm(stage, { recursive: true, force: true });
+      stages.delete(stage);
+    }
   }
 }

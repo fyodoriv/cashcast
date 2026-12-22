@@ -1,0 +1,49 @@
+// A signed-in page without the landmark heading is detected by its parsed address
+// (host + path prefix), held for 2 s, with no password or code field. The address
+// in a query never counts; a short redirect never counts.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Site } from "../src/site.ts";
+import { html, run } from "./helpers.ts";
+
+const H = "www.paypal.com";
+const site = (start: string): Site => ({
+  id: "paypal",
+  start,
+  signedIn: (p) => p.getByRole("heading", { name: /^(home|summary)$/i }),
+  signedInAddress: { host: H, path: "/myaccount/" },
+  popups: [],
+  async run() {},
+});
+const wait = { headed: true, headless: true, waitMs: 5000, stepMs: 3000 } as const;
+
+test("a summary page with no Home or Summary heading is signed in by its address", async () => {
+  const r = await run(site(`https://${H}/signin`), {
+    [`${H}/signin.html`]: html(`<p>redirecting</p>`, `setTimeout(() => location.replace("/myaccount/summary"), 300)`),
+    [`${H}/myaccount/summary.html`]: html(`<p>Hi there</p>`),
+  }, wait);
+  assert.equal(r.result.reason, "no-files", JSON.stringify(r.result)); // reached the end; this fake saves nothing
+});
+
+test("a sign-in page that carries /myaccount/ in its query is not signed in", async () => {
+  const r = await run(site(`https://${H}/signin?returnUri=/myaccount/summary`), {
+    [`${H}/signin.html`]: html(`<label for=p>Password</label><input id=p type=password>`),
+  }, { ...wait, waitMs: 3500 });
+  assert.deepEqual([r.result.status, r.result.reason], ["waiting", "session"], JSON.stringify(r.result));
+});
+
+test("a code page under /myaccount/ is not signed in", async () => {
+  const r = await run(site(`https://${H}/myaccount/verify`), {
+    [`${H}/myaccount/verify.html`]: html(`<p>Enter the code</p><input autocomplete="one-time-code">`),
+  }, { ...wait, waitMs: 3500 });
+  assert.deepEqual([r.result.status, r.result.reason], ["waiting", "session"], JSON.stringify(r.result));
+});
+
+test("a short pass through /myaccount/ before a sign-in page is not signed in", async () => {
+  const r = await run(site(`https://${H}/myaccount/hop`), {
+    [`${H}/myaccount/hop.html`]: html(`<p>hop</p>`, `setTimeout(() => location.replace("/signin"), 600)`),
+    [`${H}/signin.html`]: html(`<label for=p>Password</label><input id=p type=password>`),
+  }, { ...wait, waitMs: 4500 });
+  assert.deepEqual([r.result.status, r.result.reason], ["waiting", "session"], JSON.stringify(r.result));
+});

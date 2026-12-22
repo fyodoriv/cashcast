@@ -224,7 +224,9 @@ fn investment_totals_are_recorded_and_crypto_keeps_its_unit() {
     )
     .unwrap();
     let (code, out, _) = run(&["wealthsimple"]);
-    assert_eq!(code, 0, "{out}");
+    // "ok" with no file is never passed on: the report says why, totals are kept.
+    assert_eq!(code, 4, "{out}");
+    assert!(out.contains("nothing new to download"), "{out}");
     assert!(out.contains("2 investment totals recorded"), "{out}");
     let saved: serde_json::Value = serde_json::from_str(&read(&app::balances_path(&u))).unwrap();
     assert_eq!(saved["wealthsimple"]["balances"]["TFSA"], 1001.0);
@@ -415,7 +417,8 @@ fn the_status_line_is_read_strictly() {
         ok.replace("\"balances\":2", "\"balances\":-1"),
         ok.replace("\"step\":\"done\"", "\"step\":\"Done!\""),
         ok.replace("\"status\":\"ok\"", "\"status\":\"ok\",\"reason\":\"drift\""),
-        r#"{"service":"td","status":"stopped","step":"x","reason":"drift","files":[{"name":"td-a-2026-12-06.qfx","kind":"qfx"}],"balances":0}"#.to_string(),
+        r#"{"service":"td","status":"waiting","step":"sign in","reason":"session","files":[],"balances":1}"#.to_string(),
+        r#"{"service":"td","status":"stopped","step":"x","reason":"blocked","files":[],"balances":1}"#.to_string(),
         format!("{ok}\n{ok}"),
     ] {
         assert!(parse_line(&bad, "td").is_err(), "accepted: {bad}");
@@ -657,11 +660,7 @@ if [ -f "$FAKE_DIR/hang" ]; then sleep 60; fi
         "{out}"
     );
     assert_eq!(fetch_run::verified_for(&u, today).len(), 1);
-    for bad in [
-        format!("{ok}\n{ok}"),
-        wait.to_string(),
-        format!("{ok}\nCANARY-PAGE"),
-    ] {
+    for bad in [format!("{ok}\n{ok}"), wait.to_string()] {
         std::fs::write(dir.join("line.json"), bad).unwrap();
         let (code, out, err) = run(&["--headed"]);
         assert_eq!(code, 4);
@@ -705,4 +704,214 @@ fn history_without_balances_is_not_a_live_check() {
     let report = fetch_run::render(&[o]);
     assert!(report.contains("No live balance"), "{report}");
     assert!(!report.contains("then `bin/cashcast transfers`"));
+}
+
+#[test]
+fn owner_browser_runs_one_bank_as_a_batch_in_the_owners_chrome() {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "td");
+    std::fs::write(
+        dir.join("fetcher.sh"),
+        "#!/bin/sh\necho \"$*\" >> \"$FAKE_DIR/calls\"\n",
+    )
+    .unwrap();
+    // The default keeps the cashcast window: one service, its own profile.
+    let _ = run(&["td"]);
+    let own = read(&dir.join("calls"));
+    assert!(
+        own.starts_with("run td") && own.contains("--profile"),
+        "{own}"
+    );
+    assert!(!own.contains("--owner-chrome"), "{own}");
+    std::fs::remove_file(dir.join("calls")).unwrap();
+    let (code, _, err) = cli(&["config", "set", "fetch.browser", "owner"]);
+    assert_eq!(code, 0, "{err}");
+    let _ = run(&["td"]);
+    let owner = read(&dir.join("calls"));
+    assert!(owner.starts_with("batch td"), "{owner}");
+    assert!(
+        owner.contains("--owner-chrome") && owner.contains("--headed"),
+        "{owner}"
+    );
+    assert!(!owner.contains("--profile"), "{owner}");
+    cli(&["config", "set", "fetch.browser", "sideways"]);
+    let (code, out, err) = run(&["td"]);
+    assert_ne!(code, 0);
+    assert!(format!("{out}{err}").contains("fetch.browser must be own or owner"));
+    unset("CASHCAST_FETCHER");
+}
+
+// A skipped account keeps what the run did save: the line must be accepted.
+#[test]
+fn every_line_a_stopped_script_can_print_is_read() {
+    let file = r#"[{"name":"td-all-accounts-2026-12-06.qfx","kind":"qfx"}]"#;
+    for reason in fetch_run::REASONS {
+        for step in [
+            "download activity 3",
+            "site not reachable",
+            "bank error page",
+        ] {
+            let line = format!(
+                r#"{{"service":"td","status":"stopped","step":"{step}","reason":"{reason}","files":{file},"balances":0}}"#
+            );
+            assert!(parse_line(&line, "td").is_ok(), "refused: {line}");
+        }
+    }
+}
+
+const GAP_LINE: &str = r#"{"service":"SVC","status":"stopped","step":"download activity 3","reason":"drift","files":[{"name":"SVC-all-accounts-DAY.qfx","kind":"qfx"}],"balances":1}"#;
+
+#[test]
+fn a_skipped_account_keeps_the_checked_balances_and_counts_the_files() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td");
+    app::append(&u.config(), "\n[fetch.td.accounts]\n\"8901\" = \"alpha\"\n");
+    std::fs::write(
+        dir.join("file.qfx"),
+        qfx(&[("STMTRS", "xxxx8901", "2000.00")]),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("balances.json"),
+        r#"[{"key":"8901","kind":"bank","amount":200000}]"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("line.json"), GAP_LINE).unwrap();
+    let (code, out, err) = run(&["td"]);
+    unset("CASHCAST_FETCHER");
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(out.contains("1 file in the inbox"), "{out}");
+    assert!(out.contains("1 of 1 bank and card balances match"), "{out}");
+    no_canary(&format!("{out}{err}"));
+    let today = chrono::NaiveDate::parse_from_str(DAY, "%Y-%m-%d").unwrap();
+    assert_eq!(fetch_run::verified_for(&u, today).len(), 1);
+}
+
+#[test]
+fn one_banks_bad_line_does_not_drop_the_others() {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "td,cibc");
+    let ok = OK_LINE
+        .replace("SVC", "td")
+        .replace("DAY", DAY)
+        .replace(":3}", ":0}");
+    let bad = r#"{"service":"cibc","status":"stopped","step":"CANARY-PAGE!","reason":"drift","files":[],"balances":0}"#;
+    std::fs::write(dir.join("line.json"), format!("{bad}\n{ok}\n")).unwrap();
+    let (code, out, err) = run(&["td,cibc", "--headed"]);
+    unset("CASHCAST_FETCHER");
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(out.contains("1 of 2 done"), "{out}");
+    no_canary(&format!("{out}{err}"));
+}
+
+#[test]
+fn a_batch_passes_on_every_fixed_line_the_person_must_act_on() {
+    let ids = vec!["td".to_string()];
+    for line in [
+        "cashcast-fetch: owner-chrome: Click Allow in Chrome.",
+        "cashcast-fetch: owner-chrome: Chrome is not accepting a connection. Turn on remote debugging in chrome://inspect/#remote-debugging, then run again.",
+        "cashcast-fetch: owner-chrome: Chrome did not allow the connection in time. Click Allow in Chrome, then run again.",
+        "cashcast-fetch: batch: Finish signing in directly in each new Chrome tab cashcast opened.",
+    ] {
+        assert_eq!(
+            fetch_run::relay_line(line, true, &ids).as_deref(),
+            Some(line)
+        );
+    }
+    assert_eq!(
+        fetch_run::relay_line("cashcast-fetch: td: CANARY-PAGE", true, &ids),
+        None
+    );
+    assert_eq!(
+        fetch_run::relay_line("Error: CANARY-PAGE", false, &ids),
+        None
+    );
+}
+
+#[test]
+fn a_line_that_names_no_bank_is_reported_and_keeps_the_results() {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "td,cibc");
+    let ok = OK_LINE
+        .replace("SVC", "td")
+        .replace("DAY", DAY)
+        .replace(":3}", ":0}");
+    std::fs::write(dir.join("line.json"), format!("CANARY-PAGE\n{ok}\n")).unwrap();
+    let (code, out, err) = run(&["td,cibc", "--headed"]);
+    unset("CASHCAST_FETCHER");
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(out.contains("1 of 2 done"), "{out}");
+    no_canary(&format!("{out}{err}"));
+}
+
+#[test]
+fn a_run_past_its_time_is_asked_to_stop_before_it_is_killed() {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "td");
+    std::fs::write(
+        dir.join("fetcher.sh"),
+        "#!/bin/sh\ntrap 'echo asked > \"$FAKE_DIR/term\"; exit 0' TERM\nsleep 60 &\nwait\n",
+    )
+    .unwrap();
+    set("CASHCAST_FETCH_LIMIT_SECONDS", "2");
+    let (code, out, _) = run(&["td"]);
+    unset("CASHCAST_FETCH_LIMIT_SECONDS");
+    unset("CASHCAST_FETCHER");
+    assert_eq!(code, 4, "{out}");
+    assert!(dir.join("term").exists(), "the script got no TERM");
+}
+
+/// The three stops the person must act on: each has its own reason, one fixed
+/// sentence that the batch relay passes on, and its own advice in the report.
+#[test]
+fn each_stop_keeps_its_cause_from_the_script_to_the_report() {
+    let ids = vec!["cibc".to_string()];
+    let script = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../fetchers/src/site.ts"
+    ))
+    .unwrap();
+    for (reason, sentence, advice) in [
+        (
+            "money-word",
+            "a control that names money was not clicked",
+            "names money",
+        ),
+        (
+            "money-page",
+            "the tab reached a page that moves money, so this bank was stopped",
+            "page that moves money",
+        ),
+        (
+            "in-downloads",
+            "a file from this bank may be in your Downloads folder",
+            "Downloads folder",
+        ),
+    ] {
+        assert!(script.contains(&format!("\"{sentence}\"")), "{reason}");
+        let said = format!("cashcast-fetch: cibc: {sentence}");
+        assert_eq!(
+            fetch_run::relay_line(&said, true, &ids).as_deref(),
+            Some(said.as_str())
+        );
+        let line = format!(
+            r#"{{"service":"cibc","status":"stopped","step":"download account 1","reason":"{reason}","files":[],"balances":0}}"#
+        );
+        let line = parse_line(&line, "cibc").unwrap();
+        let text = fetch_run::advice(&fetch_run::Outcome {
+            service: line.service,
+            status: line.status,
+            step: line.step,
+            reason: line.reason,
+            ..Default::default()
+        });
+        assert!(text.contains(advice), "{reason}: {text}");
+        assert!(
+            !text.contains("fetch shape") && !text.contains("1Password"),
+            "{text}"
+        );
+    }
+    // A skipped account still keeps the balances the run read.
+    let line = r#"{"service":"cibc","status":"stopped","step":"account 1","reason":"money-word","files":[],"balances":2}"#;
+    assert_eq!(parse_line(line, "cibc").unwrap().balances, 2);
 }
