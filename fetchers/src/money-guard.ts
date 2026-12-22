@@ -15,6 +15,27 @@ import { onTabSessions } from "./cdp-tab.ts";
  * servlet named for one. Our own list: none of these was seen on a bank. */
 export const MONEY_PAGES = /\/(?:(?:e-?)?transfers?|payments?|pay|pay-?bills?|bill-?pay(?:ments?)?|bills?(?:-payments?)?|move-?money|money-?transfers?|send-?money|sendmoney|money|interac|wires?)(?:\.[a-z]+)?(?=[\/?#]|$)|\/(?!TransferInFromNorthStarServlet)[^\/?#]*(?:transfer|payment|billpay)[^\/?#]*servlet/i;
 
+/** Words a control that moves money carries, in its text, label or address. */
+export const MONEY_WORDS = /\b(?:e-?transfers?|transfers?|pay|pays|paying|payments?|bills?|send|sending|move[\s-]?money|interac)\b/i;
+
+/** TD's hand-over to its older card site: "Transfer" in the name, no money moved. */
+const KNOWN_DOWNLOAD_PATH = /\/TransferInFromNorthStarServlet$/;
+
+/** True when a control must not be clicked. `money` is the bank's address list. */
+export function namesMoney(control: { text: string; label: string; href: string }, money: RegExp, base: string): boolean {
+  if (MONEY_WORDS.test(control.text) || MONEY_WORDS.test(control.label)) return true;
+  if (!control.href) return false;
+  let url: URL;
+  try {
+    url = new URL(control.href, base);
+  } catch {
+    return true;
+  }
+  if (KNOWN_DOWNLOAD_PATH.test(url.pathname)) return false;
+  const path = url.pathname + url.hash;
+  return money.test(url.origin + path) || MONEY_WORDS.test(path);
+}
+
 /** Pop-ups stay in this tab. `blob:` and `data:` documents are not opened: the
  * blob hook already holds the file. */
 const SAME_TAB = `(() => {

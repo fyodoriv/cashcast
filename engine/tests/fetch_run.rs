@@ -860,3 +860,17 @@ fn a_run_past_its_time_is_asked_to_stop_before_it_is_killed() {
     assert_eq!(code, 4, "{out}");
     assert!(dir.join("term").exists(), "the script got no TERM");
 }
+
+#[test]
+fn a_file_chrome_saved_itself_is_said_in_plain_words() {
+    let line = r#"{"service":"cibc","status":"stopped","step":"download account 1","reason":"in-downloads","files":[],"balances":0}"#;
+    let parsed = fetch_run::parse_line(line, "cibc").unwrap();
+    let o = fetch_run::Outcome {
+        service: parsed.service,
+        status: parsed.status,
+        reason: parsed.reason,
+        ..Default::default()
+    };
+    let said = fetch_run::advice(&o);
+    assert!(said.contains("may be in your Downloads folder"), "{said}");
+}

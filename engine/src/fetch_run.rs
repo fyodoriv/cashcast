@@ -38,7 +38,7 @@ pub const SERVICES: [&str; 8] = [
 ];
 
 /// The only reasons a script may give; any other word is refused.
-pub const REASONS: [&str; 8] = [
+pub const REASONS: [&str; 9] = [
     "drift",
     "unknown-popup",
     "session",
@@ -46,6 +46,7 @@ pub const REASONS: [&str; 8] = [
     "blocked",
     "timeout",
     "no-files",
+    "in-downloads",
     "error",
 ];
 
@@ -889,6 +890,9 @@ pub fn advice(o: &Outcome) -> String {
             o.step
         ),
         Some("timeout") => "the run took too long and was stopped".into(),
+        Some("in-downloads") => format!(
+            "a file from {svc} may be in your Downloads folder: Chrome saved it itself. Check there, delete it, then export this bank by hand"
+        ),
         Some("no-files") => format!(
             "nothing new to download: no file was saved. Check {svc} later, or run again with `--headed` to watch"
         ),

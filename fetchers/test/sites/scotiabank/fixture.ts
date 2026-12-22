@@ -21,13 +21,13 @@ export function scotiabank(): Files {
         ["Momentum Savings 98765 00011 22", "$10.00"],
       ])}
       ${accounts("Credit cards", [["Scene+ Visa 4538 *** 6789", "-$20.00"]])}
-      <a data-trusted href="/account-1.html?accountKey=S1">Open account Preferred Package</a>
-      <a data-trusted href="/account-2.html?accountKey=S2">Open account Momentum Savings</a>
+      <a data-trusted href="/my-accounts/chequing/a1.html?accountKey=S1">Open account Preferred Package</a>
+      <a data-trusted href="/my-accounts/chequing/a2.html?accountKey=S2">Open account Momentum Savings</a>
       <a href="/si.html">Smart Investor RRSP</a>`,
       TRUSTED,
     ),
-    [`${h}/account-1.html`]: account(1),
-    [`${h}/account-2.html`]: account(2),
+    [`${h}/my-accounts/chequing/a1.html`]: account(1),
+    [`${h}/my-accounts/chequing/a2.html`]: account(2),
     [`${h}/export-1.qfx`]: qfx("3456"),
     [`${h}/export-2.qfx`]: qfx("1122"),
     [`${h}/si.html`]: html(
@@ -53,7 +53,7 @@ export function scotiabankCards(): Files {
   const h = "www.scotiaonline.scotiabank.com";
   const files = scotiabank();
   const row = (n: number, name: string, four: string) =>
-    `<li><div><a data-trusted href="/account-${n}.html?accountKey=S${n}"><div><p>${name}</p><span>( ${four} )</span></div><p>$10.00</p></a></div></li>`;
+    `<li><div><a data-trusted href="/my-accounts/chequing/a${n}.html?accountKey=S${n}"><div><p>${name}</p><span>( ${four} )</span></div><p>$10.00</p></a></div></li>`;
   files[`${h}/index.html`] = html(
     `<h1>Accounts</h1><h2>Banking (3)</h2>
     <ul>${row(1, "CANARY-ACCOUNT", "3456")}${row(3, "No download here", "7777")}${row(2, "Momentum Savings", "1122")}</ul>`,
@@ -79,9 +79,9 @@ export function scotiabankCards(): Files {
       if (listed === "all") location.href = "/export-${n}.qfx"; else document.getElementById("none").hidden = false;
     };`,
   );
-  files[`${h}/account-1.html`] = account(1);
-  files[`${h}/account-2.html`] = account(2);
-  files[`${h}/account-3.html`] = html(`<h1>No download here</h1>`);
+  files[`${h}/my-accounts/chequing/a1.html`] = account(1);
+  files[`${h}/my-accounts/chequing/a2.html`] = account(2);
+  files[`${h}/my-accounts/chequing/a3.html`] = html(`<h1>No download here</h1>`);
   return files;
 }
 
@@ -90,9 +90,9 @@ export function scotiabankEmptyAccount(): Files {
   const h = "www.scotiaonline.scotiabank.com";
   const files = scotiabankCards();
   files[`${h}/index.html`] = String(files[`${h}/index.html`])
-    .replace(/<li><div><a[^>]*account-3\.html.*?<\/li>/, "")
+    .replace(/<li><div><a[^>]*a3\.html.*?<\/li>/, "")
     .replace("<ul>", `${accounts("Banking", [["Momentum Savings 98765 00011 22", "$10.00"]])}${accounts("Credit cards", [["Scene+ Visa 4538 *** 6789", "-$20.00"]])}<ul>`);
-  files[`${h}/account-2.html`] = html(
+  files[`${h}/my-accounts/chequing/a2.html`] = html(
     `<h1>USD Savings</h1><button type="button" aria-label="Download" onclick="${reveal("m")}"></button>
     <div id="m" hidden><button type="button" onclick="${reveal("none")}">Download as Quicken</button></div>
     <div role="dialog" id="none" hidden><h1>No transactions to download</h1></div>`,
@@ -107,8 +107,8 @@ export function scotiabankInvestment(): Files {
   const files = scotiabankEmptyAccount();
   files[`${h}/index.html`] = String(files[`${h}/index.html`])
     .replace("<h1>Accounts</h1>", `<script>if (sessionStorage.bounce) { sessionStorage.removeItem("bounce"); location.replace("/index.html?again"); }</script><h1>Accounts</h1>`)
-    .replace("<ul>", `<ul><li><a href="/invest.html">Plan ( 5555 )</a></li>`);
-  files[`${h}/invest.html`] = html(
+    .replace("<ul>", `<ul><li><a href="/my-accounts/other/invest.html">Plan ( 5555 )</a></li>`);
+  files[`${h}/my-accounts/other/invest.html`] = html(
     `<h1>Account information</h1><button role="tab" type="button">Overview</button>`,
     `sessionStorage.bounce = "1";`,
   );

@@ -66,8 +66,12 @@ live proof settles both.
      requests at the server for top, frame, pop-up and service-worker paths.
    - The tab skips service workers, and pop-ups load in the same tab: a new
      window's first load would start before any guard.
-   - Not covered: background requests (banks load lists with those), and moves
-     inside one page (`#` routes).
+   - A control whose text, label or address names money is never clicked
+     (`namesMoney`). A `#` or history move to a money address stops the bank.
+   - Not covered: background requests (banks load lists with those). A move
+     inside one page is stopped after it happened, not before. A frame from
+     another site gets its guard after its first page: later loads inside it
+     have a short unguarded moment, where only the first address is checked.
    A browser network error page stops at once at `site not reachable`.
 6. It prints no endpoint, no tab title, no URL. Only the fixed status line.
 7. Chrome's own consent stays the gate: the owner switches remote debugging on
@@ -76,7 +80,8 @@ live proof settles both.
    With Playwright's defaults, files you saved during a run went to a temporary
    folder and were deleted at disconnect (measured on a local Chrome). The run
    reads its own files inside its own tab (`fetchers/src/tab-downloads.ts`), so
-   none of them lands in your download folder.
+   none of them should land in your download folder. If Chrome saves one by
+   itself anyway, the bank stops with "may be in your Downloads folder".
 
 ## Consequences
 

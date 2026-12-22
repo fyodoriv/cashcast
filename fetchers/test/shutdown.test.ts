@@ -21,8 +21,12 @@ test("no tab is opened once the stop began", async () => {
 test("a tab Chrome never hands over cannot hold the stop", async () => {
   const tabs = ownTabs(() => new Promise(() => {}), 50);
   void tabs.open().catch(() => {});
-  const late = new Promise((r) => setTimeout(r, 2000, "hung").unref());
-  assert.notEqual(await Promise.race([tabs.stop(), late]), "hung");
+  // A kept timer: the test must fail, not sit idle, when the stop hangs.
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise((r) => { timer = setTimeout(r, 2000, "hung"); });
+  const got = await Promise.race([tabs.stop(), late]);
+  clearTimeout(timer);
+  assert.notEqual(got, "hung");
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

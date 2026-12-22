@@ -16,7 +16,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile }
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { chromium, type BrowserContext, type Route, type Locator, type Page } from "playwright-core";
-import { guardRedirects } from "./money-guard.ts";
+import { guardRedirects, namesMoney } from "./money-guard.ts";
 import { captureDownloads, type FileSource } from "./tab-downloads.ts";
 import { maskedShape } from "./shape.ts";
 import { unzip } from "./unzip.ts";
@@ -30,6 +30,7 @@ export type Reason =
   | "blocked"
   | "timeout"
   | "no-files"
+  | "in-downloads"
   | "error";
 
 export type Status = "ok" | "waiting" | "stopped";
@@ -301,11 +302,16 @@ export class Session {
 
   /** Where the tab's files arrive. In the owner's Chrome it is replaced by
    * `captureDownloads`, which changes no browser-wide download setting. */
-  fileSource: FileSource = (listener) => {
-    const on = (dl: import("playwright-core").Download) => listener(downloadBytes(dl, this.stage));
-    this.page.on("download", on);
-    return () => void this.page.off("download", on);
+  fileSource: FileSource = {
+    on: (listener) => {
+      const on = (dl: import("playwright-core").Download) => listener(downloadBytes(dl, this.stage));
+      this.page.on("download", on);
+      return () => void this.page.off("download", on);
+    },
+    leaked: () => false,
   };
+  /** A move to a money address was seen: nothing else is clicked. */
+  moneyReached = false;
 
   constructor(site: Site, opts: SessionOptions, ctx: BrowserContext, page: Page, stage: string) {
     this.site = site;
@@ -322,6 +328,7 @@ export class Session {
     if (this.opts.headed) say(this.site.id, `starting ${name}`, false);
     try {
       const out = await fn();
+      this.checkAddress();
       if (this.unknownPopup) throw new Stop("unknown-popup", name);
       return out;
     } catch (e) {
@@ -374,9 +381,40 @@ export class Session {
   }
 
   /** A real mouse click (a trusted event) on a landmark. */
-  async click(locator: Locator) {
+  async click(locator: Locator, timeout = this.opts.stepMs) {
     const el = await this.see(locator);
-    await el.click({ timeout: this.opts.stepMs });
+    await this.allow(el);
+    await el.click({ timeout });
+    // A move inside one page reports a moment after the click.
+    if (this.site.moneyPages) await this.page.evaluate(() => 0).catch(() => {});
+    this.checkAddress();
+  }
+
+  /** Stops the bank once its tab is at a money address, however it got there. */
+  checkAddress() {
+    const money = this.site.moneyPages;
+    if (money && (this.moneyReached || money.test(this.page.url()))) {
+      this.moneyReached = true;
+      throw new Stop("blocked", "money page");
+    }
+  }
+
+  /** Refuses a control whose text, label or address names money. */
+  async allow(el: Locator) {
+    const money = this.site.moneyPages;
+    if (!money) return;
+    this.checkAddress();
+    const facts = await el.evaluate((node) => {
+      const e = node as HTMLElement;
+      return {
+        text: e.innerText || (e as HTMLInputElement).value || "",
+        label: `${e.getAttribute("aria-label") ?? ""} ${e.title}`,
+        href: e.closest("a[href]")?.getAttribute("href") ?? "",
+      };
+    }, undefined, { timeout: this.opts.stepMs });
+    if (!namesMoney(facts, money, this.page.url())) return;
+    say(this.site.id, "refused a control that names money", false);
+    throw new Stop("drift", this.current);
   }
 
   /** Clicks `trigger` and saves the download it starts as `name`. */
@@ -392,7 +430,7 @@ export class Session {
     let timer: NodeJS.Timeout | undefined;
     const done = new Promise<void>((resolve, reject) => {
       timer = setTimeout(() => reject(Object.assign(new Error("downloads"), { name: "TimeoutError" })), this.opts.stepMs);
-      stop = this.fileSource((file) => {
+      stop = this.fileSource.on((file) => {
         file
           .then((bytes) => {
             got.push(bytes);
@@ -741,6 +779,13 @@ async function openStage() {
   return dir;
 }
 
+/** Says when a file may be in the owner's download folder. No name, no account. */
+function flag(result: Result, s: Session): Result {
+  if (!s.fileSource.leaked()) return result;
+  say(s.site.id, "a file from this bank may be in your Downloads folder", false);
+  return { ...result, status: "stopped", reason: "in-downloads", balances: 0 };
+}
+
 /** Runs one site; never throws. The engine reads the returned line. */
 export async function runSite(site: Site, opts: Options): Promise<Result> {
   return runContext(site, opts, async () => {
@@ -826,6 +871,12 @@ export async function runContext(
       shut();
     };
     page.on("popup", onPopup);
+    if (money) {
+      // `#` and history moves make no request: the address itself is checked.
+      page.on("framenavigated", (frame) => {
+        if (session && money.test(frame.url())) session.moneyReached = true;
+      });
+    }
     page.setDefaultTimeout(opts.stepMs);
     const s = new Session(site, opts, ctx, page, stage);
     session = s;
@@ -840,6 +891,7 @@ export async function runContext(
       await signIn(s);
       if (manual) await watchPopups(s);
       await site.run(s);
+      s.checkAddress();
       result.step = "done";
     } catch (e) {
       const stop = s.classify(e);
@@ -864,7 +916,7 @@ export async function runContext(
           });
         }
       }
-      return result;
+      return flag(result, s);
     }
     // Success: move every staged file into the inbox, then the balances.
     await mkdir(opts.inbox, { recursive: true });
@@ -888,7 +940,7 @@ export async function runContext(
       result.reason = "no-files";
       result.step = "nothing to download";
     }
-    return result;
+    return flag(result, s);
   } catch {
     result.status = "stopped";
     result.reason = "blocked";

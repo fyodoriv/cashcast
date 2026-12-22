@@ -30,7 +30,8 @@ test("scotiabank: monthly adds statements and the Smart Investor blob PDF", asyn
 test("scotiabank: account links without tables are opened; a gap stays visible", async () => {
   const r = await run(SITES.scotiabank, scotiabankCards(), { stepMs: 1500 });
   assert.equal(r.result.status, "stopped", JSON.stringify(r.result));
-  assert.equal(r.result.step, "read balances");
+  assert.equal(r.result.step, "account 2");
+  assert.equal(r.result.balances, 3, JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), [`scotiabank-account-1-${D}.qfx`, `scotiabank-account-3-${D}.qfx`]);
 });
 
@@ -61,7 +62,7 @@ test("scotiabank: accounts are counted only once the list stops growing", async 
   const home = "www.scotiaonline.scotiabank.com/index.html";
   // The second account draws after the first, as behind the grey placeholders.
   files[home] = String(files[home]).replace("</body>", `<script>
-    const late = document.querySelector('a[href*="account-2"]'), at = late.nextSibling;
+    const late = document.querySelector('a[href*="a2.html"]'), at = late.nextSibling;
     late.remove(); setTimeout(() => at.parentNode.insertBefore(late, at), 700);</script></body>`);
   const r = await run(SITES.scotiabank, files, { stepMs: 6000 });
   assert.equal(r.result.files.length, 2, JSON.stringify(r.result));
@@ -87,8 +88,8 @@ test("scotiabank: the new account rows give balances; investment rows are not op
   files[`${h}/index.html`] = String(files[`${h}/index.html`]).replace(/<h1>Accounts<\/h1>[\s\S]*<a href="\/si.html">Smart Investor RRSP<\/a>/,
     `<h1>Accounts</h1><ul>${row("/my-accounts/chequing/k1.html?accountKey=S1", "3456", "$10.00")}${row("/my-accounts/savings/k2.html?accountKey=S2", "1122", "$1,010.00")}${
       row("/my-accounts/investment/k5.html", "5555", "$7.00")}${row("https://wealthmanagement.scotiabank.com/wmaccount/overview/k6", "6666", "$8.00")}</ul>`);
-  files[`${h}/my-accounts/chequing/k1.html`] = files[`${h}/account-1.html`]!;
-  files[`${h}/my-accounts/savings/k2.html`] = files[`${h}/account-2.html`]!;
+  files[`${h}/my-accounts/chequing/k1.html`] = files[`${h}/my-accounts/chequing/a1.html`]!;
+  files[`${h}/my-accounts/savings/k2.html`] = files[`${h}/my-accounts/chequing/a2.html`]!;
   const r = await run(SITES.scotiabank, files, { stepMs: 5000 });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.equal(r.result.files.length, 2);
@@ -101,7 +102,7 @@ test("scotiabank: the new account rows give balances; investment rows are not op
 test("scotiabank: a page that never goes idle, and an empty account, cost seconds, not minutes", async () => {
   const files = scotiabankEmptyAccount();
   for (const n of [1, 2]) {
-    const page = `www.scotiaonline.scotiabank.com/account-${n}.html`;
+    const page = `www.scotiaonline.scotiabank.com/my-accounts/chequing/a${n}.html`;
     files[page] = String(files[page]).replace("</body>", `<script>setInterval(() => fetch("/ping").catch(() => {}), 100)</script></body>`);
   }
   const started = Date.now();

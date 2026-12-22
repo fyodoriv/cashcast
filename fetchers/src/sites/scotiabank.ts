@@ -50,11 +50,10 @@ export const scotiabank: Site = {
   moneyPages: MONEY_PAGES,
   async run(s) {
     const p = s.page;
-    // Two layouts seen: "Open account ..." links, and (2026-12-21) account links
-    // that show the last four digits in brackets.
-    const accounts = () => p.getByRole("link", { name: /open account/i })
-      // A pay or transfer link can show the same last four digits: leave those out.
-      .or(p.locator('a[href]:not([href*="/pay" i]):not([href*="/transfer" i]):not([href*="/send" i])')
+    // Two layouts seen: "Open account ..." links, and account links under
+    // `/my-accounts/` that show the last four digits in brackets.
+    const accounts = () => p.getByRole("link", { name: /^open account\b/i })
+      .or(p.locator('a[href*="/my-accounts/"], a[href*="wealthmanagement.scotiabank.com/"]')
         .filter({ hasText: /\(\s*\d{4}\s*\)/ }));
     const count = await s.step("list accounts", async () => {
       await s.see(accounts());
@@ -144,7 +143,7 @@ export const scotiabank: Site = {
           }
           await s.click(menu);
           // An empty account answers with a dialog instead of a file: nothing to fetch, not a gap.
-          const got = s.download(`account-${i + 1}`, "qfx", () => s.click(p.getByRole("button", { name: /quicken/i })))
+          const got = s.download(`account-${i + 1}`, "qfx", () => s.click(p.getByRole("button", { name: /^download as quicken$/i })))
             .then(() => true);
           got.catch(() => {});
           const none = p.getByRole("heading", { name: /^no transactions to download$/i })
@@ -186,16 +185,16 @@ export const scotiabank: Site = {
     }
     if (!s.opts.monthly) return;
     const plans = await s.step("open smart investor", async () => {
-      const links = p.getByRole("link", { name: /smart investor/i });
+      const links = p.getByRole("link", { name: /^smart investor\b/i });
       return links.count();
     });
     for (let i = 0; i < plans; i++) {
       await s.step(`smart investor statement ${i + 1}`, async () => {
-        await s.click(p.getByRole("link", { name: /smart investor/i }).nth(i));
+        await s.click(p.getByRole("link", { name: /^smart investor\b/i }).nth(i));
         await s.click(p.getByRole("button", { name: /^more options$/i }));
         await s.click(p.getByRole("menuitem", { name: /^view statements$/i }));
         await s.blobPdf(`smart-investor-${i + 1}`, () =>
-          s.click(p.getByRole("link", { name: /statement/i }).first()),
+          s.click(p.getByRole("link", { name: /^statement\b/i }).first()),
         );
         await s.click(p.getByRole("link", { name: /^accounts$/i }));
       });

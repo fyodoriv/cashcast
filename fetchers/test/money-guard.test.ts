@@ -13,8 +13,10 @@ import { cibc } from "../src/sites/cibc.ts";
 import { paypal } from "../src/sites/paypal.ts";
 import { scotiabank } from "../src/sites/scotiabank.ts";
 import { td } from "../src/sites/td.ts";
-import { ls, run, TODAY } from "./helpers.ts";
+import { html, ls, run, TODAY } from "./helpers.ts";
+import { MONEY_PAGES } from "../src/money-guard.ts";
 import * as fx from "./site-fixtures.ts";
+import { scotiabankCards } from "./sites/scotiabank/fixture.ts";
 
 const PAGES: Record<string, string> = {
   "/": `<h1>Home</h1>`,
@@ -158,4 +160,75 @@ test("td: only the named account link is clicked, never the other links of a row
   files["easyweb.td.com/extra.html"] = "<!doctype html><p>CANARY-PAGE</p>";
   const r = await run(td, files, { stepMs: 8000 });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+});
+
+test("td: a second link in a wrapper of the name cell is not clicked", async () => {
+  const files = fx.td(true);
+  const home = "easyweb.td.com/index.html";
+  files[home] = String(files[home]).replaceAll("</span></div>", `</span><div><a href="/extra.html">More</a></div></div>`);
+  files["easyweb.td.com/extra.html"] = "<!doctype html><p>CANARY-PAGE</p>";
+  const r = await run(td, files, { stepMs: 8000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+});
+
+test("scotiabank: only account links and controls by their own names are clicked", async () => {
+  const files = scotiabankCards();
+  const home = "www.scotiaonline.scotiabank.com/index.html";
+  // Neither is an account: one could pay from it, one opens a new plan.
+  files[home] = String(files[home]).replace("<ul>", `<a href="/make.html">From Chequing (1234)</a><a href="/make.html">Open a Smart Investor account</a><ul>`);
+  files["www.scotiaonline.scotiabank.com/make.html"] = "<!doctype html><p>CANARY-PAY-FORM</p>";
+  const r = await run(scotiabank, files, { stepMs: 8000, monthly: true });
+  assert.ok(!r.result.step.startsWith("smart investor"), JSON.stringify(r.result));
+  assert.equal(r.result.files.filter((f) => f.kind === "qfx").length, 2, JSON.stringify(r.result));
+});
+
+/** A run whose one step clicks `#a` on a page holding `body`. */
+async function clickRun(body: string) {
+  let clicked = false;
+  const site: Site = {
+    id: "guard",
+    start: "https://bank.test/",
+    signedIn: (p) => p.locator("h1"),
+    popups: [],
+    moneyPages: MONEY_PAGES,
+    async run(s) {
+      await s.step("click", async () => {
+        await s.click(s.page.locator("#a"));
+        clicked = true;
+      });
+      await s.step("click again", async () => s.click(s.page.locator("h1")));
+    },
+  };
+  const r = await run(site, {
+    "bank.test/index.html": html(`<h1>Home</h1>${body}`),
+    "bank.test/ok.html": html("<h1>ok</h1>"),
+  }, { stepMs: 4000 });
+  return { ...r.result, clicked };
+}
+
+test("a control that names money is never clicked", async () => {
+  for (const [name, body] of Object.entries({
+    text: `<a id="a" href="/ok.html">Pay your card</a>`,
+    label: `<button id="a" aria-label="Send money">x</button>`,
+    href: `<a id="a" href="/payments/new.html">Chequing</a>`,
+    "e-transfer": `<button id="a">Interac e-Transfer</button>`,
+  })) {
+    const r = await clickRun(body);
+    assert.equal(r.clicked, false, name);
+    assert.equal(r.status, "stopped", name);
+  }
+});
+
+test("a known download path and a plain word are clicked", async () => {
+  for (const body of [`<a id="a" href="/waw/ezw/servlet/TransferInFromNorthStarServlet">Cash Back Visa</a>`, `<a id="a" href="/ok.html">PayPal statement, billing period</a>`]) {
+    const r = await clickRun(body);
+    assert.equal(r.clicked, true, body);
+  }
+});
+
+test("a move to a money address without a page load stops the bank", async () => {
+  for (const move of [`history.pushState({}, "", "/transfers")`, `location.hash = "#/pay-bills"`]) {
+    const r = await clickRun(`<button id="a" onclick='${move}'>Accounts</button>`);
+    assert.deepEqual([r.status, r.reason, r.step], ["stopped", "blocked", "money page"], move);
+  }
 });

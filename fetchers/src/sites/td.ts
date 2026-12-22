@@ -100,15 +100,21 @@ export const td: Site = {
     // The all-accounts download holds only the most recent statement period, so
     // rows since the last statement come from each account's Account Activity page
     // (30 days or more; overlapping rows are dropped on import). Seen 2026-12-21.
-    // The account's name is the first link of the first cell. No other link of a row is clicked.
-    const links = p.locator(`${summary} ${accountRow}`).locator('[role="cell"]:first-child a:first-of-type');
+    // The account's name is the first link of a row's first cell. No other link is clicked.
+    const named = '[role="cell"]:first-child a';
+    const links = p.locator(`${summary} ${accountRow}`).filter({ has: p.locator(named) });
+    const link = (i: number) => links.nth(i).locator(named).first();
     const accountCount = await links.count();
     const home = p.url();
     const rows = p.locator(`${summary} ${accountRow}`).first();
     // Back to My Accounts: the link that shows (the page has hidden copies), else its address.
     const overview = async () => {
-      const link = p.getByRole("link", { name: /^my accounts$/i }).locator("visible=true").first();
-      if (!(await link.click({ timeout: 5000 }).then(() => true, () => false))) await p.goto(home, { timeout: s.opts.stepMs });
+      const back = p.getByRole("link", { name: /^my accounts$/i }).locator("visible=true").first();
+      const clicked = await back.waitFor({ timeout: 5000 }).then(() => s.click(back, 5000)).then(() => true, (e) => {
+        if (e instanceof Stop && e.reason === "blocked") throw e;
+        return false;
+      });
+      if (!clicked) await p.goto(home, { timeout: s.opts.stepMs });
       await s.see(rows);
     };
     for (let i = 0; i < accountCount; i++) {
@@ -120,7 +126,7 @@ export const td: Site = {
         let saved = false;
         const get = async () => {
         const blocked = s.moneyBlocked;
-        await s.click(links.nth(i));
+        await s.click(link(i));
         // The account page replaces the rows. A link that goes straight to a money
         // page leaves them, and My Accounts has its own Download button: a gap at once.
         const end = Date.now() + s.opts.stepMs;
