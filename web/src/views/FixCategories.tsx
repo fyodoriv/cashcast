@@ -170,17 +170,50 @@ export type TransferState =
   | { status: "error"; message: string }
   | { status: "ready"; pairs: TransferPair[] };
 
-/** What is wrong with an open pair, in dollars, from its first row that has a linked half. */
-function pairGap(p: TransferPair): string {
-  const l = p.lines.find((x) => x.linked && x.linked.cents !== null);
-  const dollars = (c: number) => money(c, l?.currency ?? "CAD");
-  const sides =
-    l?.linked && l.linked.cents !== null
-      ? `: ${dollars(Math.abs(l.cents))} in ${l.account}, ${dollars(Math.abs(l.linked.cents))} in ${l.linked.account}`
-      : "";
-  const gap = p.gap_cents > 0 ? `The two sides differ by ${dollars(p.gap_cents)}${sides}.` : "";
-  const missing = p.lines.some((x) => !x.linked) ? " At least one bank row has no row linked to it in MoneyWiz." : "";
+/** What is wrong with an open pair, in dollars, added up from the rows the card shows. */
+export function pairGap(p: TransferPair): string {
+  const cur = p.lines[0]?.currency ?? "CAD";
+  const dollars = (c: number) => money(Math.abs(c), cur);
+  const sides = new Map<string, { cents: number; rows: number }>();
+  const add = (account: string, cents: number) => {
+    const s = sides.get(account) ?? { cents: 0, rows: 0 };
+    sides.set(account, { cents: s.cents + cents, rows: s.rows + 1 });
+  };
+  let mixed = false;
+  for (const l of p.lines) {
+    add(l.account, l.cents);
+    if (l.linked && l.linked.cents !== null) {
+      add(l.linked.account, l.linked.cents);
+      if ((l.linked.currency || l.currency) !== cur) mixed = true;
+    }
+    if (l.currency !== cur) mixed = true;
+  }
+  const part = (account: string, s: { cents: number; rows: number }) =>
+    `${dollars(s.cents)} ${s.cents < 0 ? "left" : "came in to"} ${account}${s.rows > 1 ? ` in ${s.rows} rows` : ""}`;
+  const list = [...sides].filter(([, s]) => s.cents !== 0);
+  const net = list.reduce((n, [, s]) => n + s.cents, 0);
+  const one = list.every(([, s]) => s.cents < 0) || list.every(([, s]) => s.cents > 0);
+  let gap = "";
+  if (list.length > 0 && !mixed) {
+    const said = list.map(([a, s]) => part(a, s));
+    if (one) {
+      gap = `${said.join(" and ")} and no account shows it ${list[0][1].cents < 0 ? "coming in" : "going out"}.`;
+    } else {
+      gap = `The two sides differ by ${dollars(net)}: ${said.join(" and ")}.`;
+    }
+  } else if (p.gap_cents > 0) {
+    gap = `The two sides differ by ${money(p.gap_cents, cur)}.`;
+  }
+  const missing =
+    !one && p.lines.some((x) => !x.linked) ? " At least one bank row has no row linked to it in MoneyWiz." : "";
   return `${gap}${missing} "Leave as it is" changes nothing: the totals stay as they are and the check stops asking about this pair.`.trim();
+}
+
+/** Why a pair is open, as a sentence. */
+function pairWhy(reason: string): string {
+  if (!reason) return "Open because the bank files cannot settle it.";
+  if (/^no other half/i.test(reason)) return "No account shows the other half.";
+  return `Open because ${reason}.`;
 }
 
 /** The rows a link may name: plain rows the writer can join, not already a transfer. */
@@ -218,7 +251,7 @@ export function TransferCards({
           </h4>
           <p>
             {p.open
-              ? `Open because ${p.reason || "the bank files cannot settle it"}.`
+              ? pairWhy(p.reason)
               : p.ours
                 ? "Left as it is. MoneyWiz did not change."
                 : `Left as it is, with your own note: ${p.accepted}`}

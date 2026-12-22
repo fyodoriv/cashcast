@@ -14,8 +14,10 @@ import {
   type FixCategoriesApi,
   headline,
   monthBuckets,
+  pairGap,
   pairMoves,
   summarize,
+  TransferCards,
 } from "../views/FixCategories";
 import fixture from "./fixture.json";
 
@@ -857,5 +859,53 @@ describe("the page leads with the conclusion and handles the writer's refusals",
     setup({ load: async () => one(usual("Fun")) });
     await table();
     expect(screen.getByRole("button", { name: "This is real" }).className).not.toMatch(/primary/);
+  });
+});
+
+describe("what a transfer card says is wrong, in dollars from its rows", () => {
+  const line = (account: string, cents: number, other?: { account: string; cents: number }) => ({
+    day: "2026-03-01",
+    account,
+    cents,
+    currency: "CAD",
+    text: `T ${CANARY}`,
+    trace: null,
+    linked: other ? { ...other, day: "2026-03-02", currency: "CAD", text: "L" } : null,
+  });
+
+  it("subtracts the two sides of one linked row", () => {
+    const p = pair({ gap_cents: 1000, lines: [line("Chequing", 20000, { account: "Visa", cents: -19000 })] });
+    expect(pairGap(p)).toMatch(
+      /^The two sides differ by \$10\.00: \$200\.00 came in to Chequing and \$190\.00 left Visa\./,
+    );
+  });
+
+  it("sums every row of a pair with several rows", () => {
+    const p = pair({
+      lines: [
+        line("Chequing", 20000, { account: "Visa", cents: -19000 }),
+        line("Chequing", 10000, { account: "Visa", cents: -10000 }),
+      ],
+    });
+    expect(pairGap(p)).toMatch(
+      /differ by \$10\.00: \$300\.00 came in to Chequing in 2 rows and \$290\.00 left Visa in 2 rows\./,
+    );
+  });
+
+  it("says what is missing when one side has no row at all", () => {
+    const p = pair({ lines: [line("Savings", -50000), line("Savings", -12000)] });
+    const text = pairGap(p);
+    expect(text).toMatch(/^\$620\.00 left Savings in 2 rows and no account shows it coming in\./);
+    expect(text).not.toMatch(/differ by/);
+    const dep = pair({ lines: [line("Savings", 5000)] });
+    expect(pairGap(dep)).toMatch(/^\$50\.00 came in to Savings and no account shows it going out\./);
+  });
+
+  it("writes the reason as a sentence", async () => {
+    const pairs = [pair({ reason: "no other half in any account", lines: [line("Savings", -500)] })];
+    render(<TransferCards state={{ status: "ready", pairs }} busy="" onLeave={() => {}} onUndo={() => {}} />);
+    const text = (await screen.findByRole("list", { name: "Transfers to check" })).textContent ?? "";
+    expect(text).toMatch(/No account shows the other half\./);
+    expect(text).not.toMatch(/Open because no other half/);
   });
 });
