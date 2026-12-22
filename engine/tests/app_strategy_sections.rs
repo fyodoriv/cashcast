@@ -2893,6 +2893,13 @@ fn r4_the_report_names_the_savings_account_the_plan_draws_on() {
             "\n[[banking.accounts]]\nid = \"{id}\"\nkind = \"savings\"\nlink = \"test-package\"\nbank = \"B\"\nname = \"{name}\"\nmoneywiz = \"{name}\"\nrate = {rate}\ntransfer_days = 0\nuse = \"reserve\"\n"
         );
     }
+    // The source is shown only for a chequing account with a known balance.
+    let text = std::fs::read_to_string(u.profile()).unwrap();
+    std::fs::write(
+        u.profile(),
+        text.replace("keep = 6500\n", "keep = 6500\nmoneywiz = \"Chequing\"\n"),
+    )
+    .unwrap();
     append(&u.profile(), &extra);
     let t = md(&run(&u, today()), "reserve");
     assert!(t.contains("B Small rate at"), "{t}");
