@@ -846,9 +846,12 @@ fn run() -> Result<(), String> {
                             }
                             // The rows the statistics check leaves open, each in
                             // one bucket (read-only; counts and names only).
-                            if let Ok(s) = summarize::summarize(&exports, &cfg, today) {
+                            if let Ok(dir) = inbox::load_dir(&inbox_dir, &cfg)
+                                && let Ok(s) = summarize::summarize(&dir, &cfg, today)
+                            {
                                 for line in moneywiz::leftover_report(
                                     &store,
+                                    &dir.txns,
                                     &exports.txns,
                                     &full,
                                     &s.left_over,

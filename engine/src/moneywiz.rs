@@ -3037,7 +3037,7 @@ pub fn pair_gates(
 /// The buckets of `leftover_report`, in order. The first seven are rows with
 /// a MoneyWiz transfer or no MoneyWiz row at all; then the eight `GATES` for
 /// a row MoneyWiz holds as a plain row; the last is a row no gate stops.
-const BUCKETS: [&str; 16] = [
+const BUCKETS: [&str; 23] = [
     "not in MoneyWiz yet",
     "linked, partner untracked or excluded",
     "linked to another account than the mark",
@@ -3054,6 +3054,13 @@ const BUCKETS: [&str; 16] = [
     "already written once",
     "account on hold",
     "no gate stops it",
+    "MoneyWiz holds both legs; the partner bank row is equal but plain",
+    "MoneyWiz holds both legs; the partner bank row has another amount",
+    "MoneyWiz holds both legs; the partner bank row has another date",
+    "MoneyWiz holds both legs; no partner bank row",
+    "MoneyWiz holds only this leg",
+    "MoneyWiz row, partner account has no export",
+    "bank row not found in the plan's rows",
 ];
 
 /// A pair the sync reads as a transfer: days either side to look for a half.
@@ -3068,6 +3075,7 @@ const LEFT_DAYS: i64 = 45;
 pub fn leftover_report(
     store: &Store,
     bank: &[Txn],
+    _exports: &[Txn],
     full: &Plan,
     left: &[((String, String), Vec<usize>)],
     held: &[String],
@@ -3087,7 +3095,7 @@ pub fn leftover_report(
         if rows.is_empty() {
             continue;
         }
-        let mut counts = [0usize; 16];
+        let mut counts = [0usize; 23];
         let mut entities: BTreeMap<String, usize> = BTreeMap::new();
         let mut months: BTreeSet<String> = BTreeSet::new();
         for &i in rows {

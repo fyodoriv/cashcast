@@ -5991,10 +5991,18 @@ fn leftover_lines(
     let exports = inbox::load_exports(&home.join("inbox"), cfg).unwrap();
     let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
     let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
-    let s = summarize::summarize(&exports, cfg, today).unwrap();
-    let lines = moneywiz::leftover_report(&store, &exports.txns, &plan, &s.left_over, &[], &|n| {
-        n == "Visa Copy"
-    });
+    // The same inbox `import` reads: the bank files plus the MoneyWiz database.
+    let dir = inbox::load_dir(&home.join("inbox"), cfg).unwrap();
+    let s = summarize::summarize(&dir, cfg, today).unwrap();
+    let lines = moneywiz::leftover_report(
+        &store,
+        &dir.txns,
+        &exports.txns,
+        &plan,
+        &s.left_over,
+        &[],
+        &|n| n == "Visa Copy",
+    );
     (s, lines)
 }
 
@@ -6049,7 +6057,7 @@ fn bucket(line: &str, name: &str) -> usize {
         .unwrap()
 }
 
-const BUCKETS: [&str; 16] = [
+const BUCKETS: [&str; 23] = [
     "not in MoneyWiz yet",
     "linked, partner untracked or excluded",
     "linked to another account than the mark",
@@ -6066,6 +6074,13 @@ const BUCKETS: [&str; 16] = [
     "already written once",
     "account on hold",
     "no gate stops it",
+    "MoneyWiz holds both legs; the partner bank row is equal but plain",
+    "MoneyWiz holds both legs; the partner bank row has another amount",
+    "MoneyWiz holds both legs; the partner bank row has another date",
+    "MoneyWiz holds both legs; no partner bank row",
+    "MoneyWiz holds only this leg",
+    "MoneyWiz row, partner account has no export",
+    "bank row not found in the plan's rows",
 ];
 
 #[test]
@@ -6133,5 +6148,96 @@ fn a_pair_with_nothing_left_over_prints_no_line() {
     let (s, lines) = leftover_lines(&db, &home, &cfg);
     assert_eq!(stats_rows(&s, "Chequing / Visa"), 0);
     assert!(lines.is_empty(), "{lines:?}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+// --- End to end: the trace loads the same inbox as `import` ------------------
+
+fn engine(home: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashcast-engine"))
+        .args(args)
+        .arg("--home")
+        .arg(home)
+        .arg("--today")
+        .arg("2026-12-20")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success(), "{args:?} failed: {stderr}");
+    assert!(!stdout.contains("CANARY") && !stderr.contains("CANARY"), "private text");
+    stdout
+}
+
+/// The open pair `import` reports: "N row" after the pair's gap.
+fn import_rows(text: &str, pair: &str) -> usize {
+    let at = text.find(&format!("{pair}: gap")).unwrap_or_else(|| panic!("{pair} not open:\n{text}"));
+    text[at..]
+        .split(", ")
+        .nth(1)
+        .unwrap()
+        .split(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn import_and_the_edit_trace_agree_on_a_left_over_moneywiz_row() {
+    // MoneyWiz holds a wallet-to-Chequing transfer (both legs). The wallet
+    // has no export, so `import` reads its leg from the MoneyWiz database;
+    // Chequing's bank file shows its half as a plain row. The check leaves
+    // the wallet row open, and the trace must name that same row.
+    let (home, db, _) = setup("e2e-trace");
+    for e in std::fs::read_dir(home.join("inbox")).unwrap() {
+        std::fs::remove_file(e.unwrap().path()).unwrap();
+    }
+    std::fs::write(
+        home.join("inbox").join("bank.csv"),
+        "Date,Account,Description,Amount,Transfer,Currency\n\
+         2026-09-05,Chequing,ZQ CANARYR1,80.00,,CAD\n",
+    )
+    .unwrap();
+    std::fs::write(
+        home.join("cashcast.toml"),
+        format!(
+            "[window]\nfirst_month = \"2026-01\"\nlast_month = \"2026-12\"\n[moneywiz]\ndb = \"{}\"\n",
+            db.display()
+        ),
+    )
+    .unwrap();
+    let c = Connection::open(&db).unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (800,46,'g800',3,3,1,-80.0,?1,'ZQ CANARYMW1')",
+        rusqlite::params![ts("2026-09-05")],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (801,45,'g801',1,3,1,80.0,?1,'ZQ CANARYMW2')",
+        rusqlite::params![ts("2026-09-05")],
+    )
+    .unwrap();
+    drop(c);
+
+    let import = engine(&home, &["import"]);
+    let rows = import_rows(&import, "Cash / Chequing");
+    assert_eq!(rows, 1, "import reports one open row:\n{import}");
+
+    let edits = engine(&home, &["moneywiz", "edits", "--fixes"]);
+    let line = edits
+        .lines()
+        .find(|l| l.starts_with("Left over Cash / Chequing"))
+        .unwrap_or_else(|| panic!("no Left over line:\n{edits}"));
+    assert!(line.contains(&format!("{rows} row")), "{line}");
+    let total: usize = BUCKETS.iter().map(|b| bucket(line, b)).sum();
+    assert_eq!(total, rows, "every row in exactly one bucket: {line}");
+    assert!(line.contains("2026-09"), "{line}");
+    assert_eq!(
+        bucket(line, "MoneyWiz holds both legs; the partner bank row is equal but plain"),
+        1,
+        "{line}"
+    );
+    assert!(line.contains("TransferWithdraw 1"), "{line}");
     let _ = std::fs::remove_dir_all(home);
 }
