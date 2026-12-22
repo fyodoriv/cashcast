@@ -47,7 +47,13 @@ export const scotiabank: Site = {
         // (2026-12-21) a "Download" menu with "Download as Quicken".
         const dialogButton = p.getByRole("button", { name: /^download transactions$/i });
         const menu = p.getByRole("button", { name: /^download$/i });
-        await s.see(dialogButton.or(menu));
+        // An investment account shows tabs and has no export (its proof is the monthly statements).
+        const investment = p.getByRole("tab", { name: /^overview$/i });
+        await s.see(dialogButton.or(menu).or(investment));
+        if (!(await dialogButton.or(menu).first().isVisible())) {
+          say("scotiabank", `account ${i + 1}: investment account, no transaction export`, false);
+          return;
+        }
         const key = new URL(p.url()).searchParams.get("accountKey") ?? "";
         if (await dialogButton.first().isVisible()) {
           await s.click(dialogButton);
@@ -97,7 +103,11 @@ export const scotiabank: Site = {
         }
       });
       await s.step(`back to accounts ${i + 1}`, async () => {
-        await p.goto(list);
+        // Leaving an investment account, the list can navigate once more while it loads.
+        await p.goto(list).catch(async () => {
+          await p.waitForTimeout(2000);
+          await p.goto(list);
+        });
         await s.see(accounts());
       });
     }

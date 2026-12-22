@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SITES } from "../../../src/sites/index.ts";
 import { balances, ls, run, TODAY as D } from "../../helpers.ts";
-import { scotiabank, scotiabankCards, scotiabankEmptyAccount } from "./fixture.ts";
+import { scotiabank, scotiabankCards, scotiabankEmptyAccount, scotiabankInvestment } from "./fixture.ts";
 
 test("scotiabank: real clicks open each account and download its QFX", async () => {
   const r = await run(SITES.scotiabank, scotiabank());
@@ -38,4 +38,10 @@ test("scotiabank: an account with nothing to download is not a gap", async () =>
   const r = await run(SITES.scotiabank, scotiabankEmptyAccount(), { stepMs: 2500 });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), [`scotiabank-account-1-${D}.qfx`]);
+});
+
+test("scotiabank: an investment account has no export; the other accounts still download", async () => {
+  const r = await run(SITES.scotiabank, scotiabankInvestment(), { stepMs: 8000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`scotiabank-account-2-${D}.qfx`]);
 });

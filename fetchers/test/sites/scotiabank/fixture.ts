@@ -99,3 +99,18 @@ export function scotiabankEmptyAccount(): Files {
   );
   return files;
 }
+
+/** An investment account (outlined 2026-12-21) has tabs and no export. Coming
+ * back from it, the accounts page navigates once more while it loads. */
+export function scotiabankInvestment(): Files {
+  const h = "www.scotiaonline.scotiabank.com";
+  const files = scotiabankEmptyAccount();
+  files[`${h}/index.html`] = String(files[`${h}/index.html`])
+    .replace("<h1>Accounts</h1>", `<script>if (sessionStorage.bounce) { sessionStorage.removeItem("bounce"); location.replace("/index.html?again"); }</script><h1>Accounts</h1>`)
+    .replace("<ul>", `<ul><li><a href="/invest.html">Plan ( 5555 )</a></li>`);
+  files[`${h}/invest.html`] = html(
+    `<h1>Account information</h1><button role="tab" type="button">Overview</button>`,
+    `sessionStorage.bounce = "1";`,
+  );
+  return files;
+}
