@@ -189,6 +189,9 @@ pub struct RowSpec {
     /// account (at most `LINK_DAYS` apart) into one real transfer. Alone: no
     /// `set_*` or `delete` with it. No such row: the edit is refused.
     pub transfer_with: Option<String>,
+    /// With `transfer_with`: the exact other row (its `GID`). The edit uses
+    /// that row or is refused; it never picks another.
+    pub other_gid: Option<String>,
 }
 
 /// The most days apart two plain rows may be and still be one move.
@@ -1354,6 +1357,7 @@ fn transfer_join(store: &Store, spec: &RowSpec) -> Result<(ToTransfer, RowEdit),
                 && plain(o)
                 && o.cents == -t.cents
                 && (o.date - t.date).num_days().abs() <= LINK_DAYS
+                && spec.other_gid.as_deref().is_none_or(|g| g == o.gid)
         })
         .collect();
     closest.sort_by_key(|o| ((o.date - t.date).num_days().abs(), o.pk));

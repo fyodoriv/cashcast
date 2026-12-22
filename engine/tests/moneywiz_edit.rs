@@ -2356,4 +2356,27 @@ mod transfer_join {
         assert_eq!(r.plan.to_transfers.len(), 1, "{:?}", r.problems);
         assert!(r.problems.iter().any(|p| p.contains("already")), "{:?}", r.problems);
     }
+
+    #[test]
+    fn the_pick_names_its_exact_other_row_even_when_another_is_closer() {
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 2, "2026-04-02", -30_000),
+            row(3, 2, "2026-04-04", -30_000),
+        ]);
+        let named = PICK.replace(
+            "transfer_with = \"CANARYB\"",
+            "transfer_with = \"CANARYB\"\n        other_gid = \"g3\"",
+        );
+        let r = moneywiz_edit::resolve(&s, &file(&named), None);
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        assert_eq!(r.plan.rows[0].gid, "g3", "not the closer g2");
+        let wrong = PICK.replace(
+            "transfer_with = \"CANARYB\"",
+            "transfer_with = \"CANARYB\"\n        other_gid = \"gNONE\"",
+        );
+        let r = moneywiz_edit::resolve(&s, &file(&wrong), None);
+        assert!(r.plan.to_transfers.is_empty());
+        assert!(r.problems[0].contains("no equal and opposite row"), "{:?}", r.problems);
+    }
 }

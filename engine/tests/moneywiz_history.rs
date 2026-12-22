@@ -987,3 +987,43 @@ fn fix_row_story_stays_in_the_owner_json_only() {
     assert!(what.contains("CANARYBANKTEXT"), "{rows}");
     assert!(rows["rows"][0]["story"]["effects"].is_array());
 }
+
+#[test]
+fn fix_row_story_effects_follow_the_row_class_not_only_its_sign() {
+    // Money in under an expense category with no earlier purchase: a refund-shaped
+    // row. It lowers spending; it is not income.
+    let rows = vec![txn(2, 1, "2026-03-06", 3_000, &["Fun"], 1)];
+    let r = check(&store(rows), &ctx(), &opts("2026-01-01", By::Year));
+    let e = &story_row(&r, 2).story.effects;
+    let now = e.iter().find(|(c, _)| c == "now").map(|(_, t)| t.as_str()).unwrap();
+    assert!(now.contains("lowers spending in Fun"), "{now}");
+    assert!(!now.contains("income"), "{now}");
+}
+
+#[test]
+fn the_gift_suggestion_is_for_money_going_out_only() {
+    let rows = vec![
+        txn(1, 1, "2026-04-01", 5_000, &[], 0),
+        txn(2, 4, "2026-04-01", -5_000, &[], 0),
+    ];
+    let mut c = ctx();
+    c.gift_accounts
+        .insert(4, vec!["People".to_string(), "Gifts".to_string()]);
+    let r = check(&store(rows), &c, &opts("2026-01-01", By::Year));
+    assert_eq!(story_row(&r, 1).suggested, None, "money in is not a gift out");
+}
+
+#[test]
+fn the_story_of_ten_thousand_rows_is_built_in_reasonable_time() {
+    let rows: Vec<MwTxn> = (1..=10_000)
+        .map(|i| {
+            let m = (i % 12) + 1;
+            let d = (i % 27) + 1;
+            txn(i, 1 + (i % 2), &format!("2026-{m:02}-{d:02}"), -(100 + i), &[], 0)
+        })
+        .collect();
+    let start = std::time::Instant::now();
+    let r = check(&store(rows), &ctx(), &opts("2026-01-01", By::Year));
+    assert!(r.rows_total > 1_000);
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+}

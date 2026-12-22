@@ -19,7 +19,7 @@
 //! account, category, amount; never the payee), and the CLI then uses the
 //! stricter owner-only `agent:strategy` gate, as `charges` does.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use chrono::{Datelike, NaiveDate};
 
@@ -1161,6 +1161,12 @@ pub struct FixMatch {
     pub currency: String,
     /// The account this row is already a transfer with, when it is one.
     pub linked: Option<String>,
+    /// The row's Core Data id: a link names its other row by it.
+    pub gid: String,
+    /// A plain, whole row the writer can join into a transfer.
+    pub linkable: bool,
+    /// The category the row holds (a transfer has none, so a link drops it).
+    pub category: String,
 }
 
 /// An earlier row with the same payee text.
@@ -1315,6 +1321,15 @@ fn group_of(
 /// The most days apart that two rows may be and still be one move.
 pub const OTHER_SIDE_DAYS: i64 = 4;
 
+/// A plain deposit or withdrawal, not split, with an id: the writer can join it.
+fn plain_row(t: &MwTxn) -> bool {
+    matches!(
+        t.entity.as_str(),
+        "DepositTransaction" | "WithdrawTransaction"
+    ) && !t.split
+        && !t.gid.is_empty()
+}
+
 /// The account a transfer row is a transfer with.
 fn linked_of(store: &Store, t: &MwTxn) -> Option<String> {
     if !t.entity.starts_with("Transfer") {
@@ -1328,11 +1343,18 @@ fn linked_of(store: &Store, t: &MwTxn) -> Option<String> {
 /// Rows of the owner's other accounts that could be the other side of `t`:
 /// the opposite sign, the same amount, one currency, a day within
 /// `OTHER_SIDE_DAYS`. The closest days first, at most 3.
-fn other_sides<'a>(store: &'a Store, t: &MwTxn) -> Vec<&'a MwTxn> {
+fn other_sides<'a>(
+    store: &'a Store,
+    by_amount: &HashMap<i64, Vec<&'a MwTxn>>,
+    t: &MwTxn,
+) -> Vec<&'a MwTxn> {
     let cur = store.account(t.account).map(|a| a.currency.as_str());
-    let mut found: Vec<&MwTxn> = store
-        .txns
+    let mut found: Vec<&MwTxn> = by_amount
+        .get(&-t.cents)
+        .map(|v| v.as_slice())
+        .unwrap_or_default()
         .iter()
+        .copied()
         .filter(|o| {
             o.account != t.account
                 && o.pk != t.pk
@@ -1348,13 +1370,12 @@ fn other_sides<'a>(store: &'a Store, t: &MwTxn) -> Vec<&'a MwTxn> {
 
 /// Why no other side may be there: accounts in the same currency whose rows
 /// end before the row's day, so the bank file may not hold it yet.
-fn stale_accounts(store: &Store, t: &MwTxn) -> Option<String> {
+fn stale_accounts(
+    store: &Store,
+    last: &BTreeMap<i64, NaiveDate>,
+    t: &MwTxn,
+) -> Option<String> {
     let mine = store.account(t.account)?;
-    let mut last: BTreeMap<i64, NaiveDate> = BTreeMap::new();
-    for o in &store.txns {
-        let e = last.entry(o.account).or_insert(o.date);
-        *e = (*e).max(o.date);
-    }
     let mut stale: Vec<(NaiveDate, &str)> = last
         .iter()
         .filter(|(pk, d)| **pk != t.account && **d < t.date)
@@ -1383,29 +1404,42 @@ fn stale_accounts(store: &Store, t: &MwTxn) -> Option<String> {
 
 /// What each choice does to the totals, in plain words. The transfer pick
 /// is a real link made by `moneywiz edit`; until it is applied the row counts.
-fn effects_of(t: &MwTxn, counted: Option<bool>, group: &str) -> Vec<(String, String)> {
-    let kind = if t.cents > 0 { "income" } else { "spending" };
+fn effects_of(t: &MwTxn, class: &Class, group: &str) -> Vec<(String, String)> {
     let under = if t.category.is_empty() {
         "under no category".to_string()
     } else {
         format!("under {}", t.category.join("/"))
     };
-    let now = match counted {
-        Some(_) => format!("Counts as {kind} now, {under}."),
-        None => "Left out of earned and spent now.".to_string(),
+    let (now, kind) = match class {
+        Class::Earned(_, false) => (format!("Counts as income now, {under}."), "income"),
+        Class::Earned(_, true) => (
+            format!("Counts against income now: an expense row {under}."),
+            "income",
+        ),
+        Class::Spent(top, false) => (format!("Counts as spending in {top} now, {under}."), "spending"),
+        Class::Spent(top, true) => (
+            format!("Counts as a refund now: it lowers spending in {top}."),
+            "a refund",
+        ),
+        Class::Left(_) => ("Left out of earned and spent now.".to_string(), "left out"),
     };
-    let mut leave = format!(
-        "Nothing changes in MoneyWiz. The row counts as before, as {kind}, and the check stops asking."
-    );
+    let mut leave = if matches!(class, Class::Left(_)) {
+        "Nothing changes in MoneyWiz. The row stays left out of earned and spent, and the check stops asking."
+            .to_string()
+    } else {
+        format!("Nothing changes in MoneyWiz. The row counts as before, as {kind}, and the check stops asking.")
+    };
     if group == "refund-in-income" {
         leave = "Nothing changes in MoneyWiz. The row counts as before, as income: it does not lower your spending. The check stops asking.".to_string();
     }
+    let set = if matches!(class, Class::Left(_)) {
+        "A new category changes nothing in the totals: the row stays left out.".to_string()
+    } else {
+        format!("A new category moves it to that category's total. It still counts as {kind}.")
+    };
     vec![
         ("now".to_string(), now),
-        (
-            "set".to_string(),
-            format!("A new category moves it to that category's total. It still counts as {kind}."),
-        ),
+        ("set".to_string(), set),
         (
             "transfer".to_string(),
             "A real transfer counts as neither income nor spending. This pick links the row with its equal and opposite row when you apply the batch; until then the row still counts.".to_string(),
@@ -1490,6 +1524,15 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             by_payee.entry(key).or_default().push(t);
         }
     }
+    // Indexes for the story: rows by amount, the last day of each account.
+    let mut by_amount: HashMap<i64, Vec<&MwTxn>> = HashMap::new();
+    let mut last_day: BTreeMap<i64, NaiveDate> = BTreeMap::new();
+    for t in &store.txns {
+        by_amount.entry(t.cents).or_default().push(t);
+        let e = last_day.entry(t.account).or_insert(t.date);
+        *e = (*e).max(t.date);
+    }
+    let mut biggest_cache: HashMap<(String, i32, u32), Vec<FixMatch>> = HashMap::new();
     // Flagged rows, in priority order (a row is listed once).
     let mut flagged: Vec<Flagged> = Vec::new();
     let matched_of = |t: &MwTxn| FixMatch {
@@ -1503,6 +1546,9 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             .account(t.account)
             .map_or(String::new(), |a| a.currency.clone()),
         linked: linked_of(store, t),
+        gid: t.gid.clone(),
+        linkable: plain_row(t),
+        category: t.category.join("/"),
     };
     let mut wrong = Tally::default();
     let mut refunds = Tally::default();
@@ -1755,15 +1801,16 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         if !t.memo.trim().is_empty() && t.memo.trim() != t.text.trim() {
             what.push_str(&format!(" The original text was: {}.", t.memo.trim()));
         }
-        let sides = other_sides(store, t);
+        let sides = other_sides(store, &by_amount, t);
         let others: Vec<FixMatch> = sides.iter().map(|o| matched_of(o)).collect();
         let no_other = if others.is_empty() {
-            stale_accounts(store, t)
+            stale_accounts(store, &last_day, t)
         } else {
             None
         };
         let (mut suggested, mut why) = (suggested.clone(), why.clone());
         if suggested.is_none()
+            && t.cents < 0
             && let Some((path, o)) = sides
                 .iter()
                 .find_map(|o| ctx.gift_accounts.get(&o.account).map(|p| (p, o)))
@@ -1804,8 +1851,15 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
                         && x.t.date.year() == d.year()
                         && (!month || x.t.date.month() == d.month())
                 };
-                let mut big: Vec<&Item> = items.iter().filter(|x| in_period(x)).collect();
-                big.sort_by_key(|x| (x.home.as_ref().map_or(0, |h| h.0), x.t.pk));
+                let cache_key = (top.clone(), d.year(), if month { d.month() } else { 0 });
+                if !biggest_cache.contains_key(&cache_key) {
+                    let mut big: Vec<&Item> = items.iter().filter(|x| in_period(x)).collect();
+                    big.sort_by_key(|x| (x.home.as_ref().map_or(0, |h| h.0), x.t.pk));
+                    biggest_cache.insert(
+                        cache_key.clone(),
+                        big.iter().take(3).map(|x| matched_of(x.t)).collect(),
+                    );
+                }
                 let total = if month {
                     month_total
                         .get(&(top.clone(), d.year(), d.month()))
@@ -1829,15 +1883,10 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
                     } else {
                         None
                     },
-                    biggest: big.iter().take(3).map(|x| matched_of(x.t)).collect(),
+                    biggest: biggest_cache.get(&cache_key).cloned().unwrap_or_default(),
                 })
             }
             _ => None,
-        };
-        let counted = match &items[*i].class {
-            Class::Earned(..) => Some(true),
-            Class::Spent(..) => Some(false),
-            Class::Left(_) => None,
         };
         let story = FixStory {
             what,
@@ -1858,7 +1907,7 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
                 })
                 .collect(),
             before_counts,
-            effects: effects_of(t, counted, group),
+            effects: effects_of(t, &items[*i].class, group),
             usual,
         };
         rows.push(FixRow {
@@ -2053,6 +2102,9 @@ fn match_json(m: &FixMatch) -> serde_json::Value {
         "cents": m.cents,
         "currency": m.currency,
         "linked": m.linked,
+        "gid": m.gid,
+        "linkable": m.linkable,
+        "category": m.category,
     })
 }
 

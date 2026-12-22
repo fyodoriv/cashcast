@@ -39,6 +39,19 @@ pub struct EditPick {
     /// with its equal and opposite row there, or refuses and leaves it open.
     #[serde(default)]
     pub transfer_with: Option<String>,
+    /// The exact other row's id: the edit uses it or is refused.
+    #[serde(default)]
+    pub other_gid: Option<String>,
+}
+
+/// A staged pick to take back out of the edits file (a refused link).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Forget {
+    account: String,
+    day: String,
+    cents: i64,
+    text: String,
 }
 
 /// One row the owner decided to leave as it is.
@@ -78,6 +91,9 @@ struct Stage {
     accounts: Vec<AccountPick>,
     #[serde(default)]
     accepted_accounts: Vec<RememberAccount>,
+    /// Staged picks to remove: links the writer refused stay open.
+    #[serde(default)]
+    forget: Vec<Forget>,
 }
 
 /// The edits file text: one `[[row]]` per pick.
@@ -94,6 +110,9 @@ pub fn edits_toml(picks: &[EditPick]) -> String {
                 Some(other) => t.insert("transfer_with".into(), other.trim().to_string().into()),
                 None => t.insert("set_category".into(), p.category.trim().to_string().into()),
             };
+            if let Some(g) = p.other_gid.as_ref().filter(|_| p.transfer_with.is_some()) {
+                t.insert("other_gid".into(), g.clone().into());
+            }
             toml::Value::Table(t)
         })
         .collect();
@@ -275,6 +294,7 @@ fn earlier_picks(path: &std::path::Path) -> Vec<EditPick> {
                 text: str_of(r, "text")?,
                 category: str_of(r, "set_category").unwrap_or_default(),
                 transfer_with: str_of(r, "transfer_with"),
+                other_gid: str_of(r, "other_gid"),
             })
             .filter(|p| !p.category.is_empty() || p.transfer_with.is_some())
         })
@@ -296,6 +316,22 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
         }
     }
     let path = user.inbox().join(EDITS_FILE);
+    if !req.forget.is_empty() && path.exists() && writable(&path) {
+        let gone: BTreeSet<_> = req
+            .forget
+            .iter()
+            .map(|f| (f.account.clone(), f.day.clone(), f.cents, f.text.clone()))
+            .collect();
+        let kept: Vec<EditPick> = earlier_picks(&path)
+            .into_iter()
+            .filter(|p| !gone.contains(&(p.account.clone(), p.day.clone(), p.cents, p.text.clone())))
+            .collect();
+        if kept.is_empty() {
+            let _ = std::fs::remove_file(&path);
+        } else {
+            crate::write_private(&path, &edits_toml(&kept))?;
+        }
+    }
     let accounts_path = user.inbox().join(ACCOUNTS_FILE);
     if !req.edits.is_empty() && !writable(&path) {
         return Err(format!(
