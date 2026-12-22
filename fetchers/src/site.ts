@@ -18,7 +18,7 @@ import { extname, join } from "node:path";
 import { chromium, type BrowserContext, type Request, type Route, type Locator, type Page } from "playwright-core";
 import { guardRedirects, namesMoney } from "./money-guard.ts";
 import { captureDownloads, type FileSource } from "./tab-downloads.ts";
-import { maskedShape } from "./shape.ts";
+import { maskedCover, maskedShape } from "./shape.ts";
 import { unzip } from "./unzip.ts";
 
 /** Why a service stopped. A fixed list: the engine refuses any other word. */
@@ -307,6 +307,8 @@ export class Session {
   balances: Balance[] = [];
   stage: string;
   unknownPopup = false;
+  /** What lay over the last click that failed for it (masked). */
+  covered = "";
   /** The page is the person's own tab (real Chrome path): never navigate it first. */
   reuse = false;
   /** Steps skipped on a page change. The run still reports them: never a full "ok". */
@@ -405,7 +407,17 @@ export class Session {
   async click(locator: Locator, timeout = this.opts.stepMs) {
     const el = await this.see(locator);
     await this.allow(el);
-    await el.click({ timeout });
+    this.covered = "";
+    try {
+      await el.click({ timeout });
+    } catch (e) {
+      // Say what lies over it, so the next fix does not have to guess.
+      if (e instanceof Error && /intercepts pointer events/.test(e.message)) {
+        this.covered = await maskedCover(el);
+        if (this.covered) say(this.site.id, `covered by ${this.covered}`, false);
+      }
+      throw e;
+    }
     // A move inside one page reports a moment after the click.
     if (this.site.moneyPages) await this.page.evaluate(() => 0).catch(() => {});
     this.checkAddress();
@@ -470,7 +482,7 @@ export class Session {
     } catch {
       // Not an address: say nothing about it.
     }
-    await writeFile(join(dir, `${this.site.id}-${this.opts.today}-${step.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.txt`), `step: ${step}\naddress: ${at}\n${shape}`, { mode: 0o600 });
+    await writeFile(join(dir, `${this.site.id}-${this.opts.today}-${step.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.txt`), `step: ${step}\naddress: ${at}\n${this.covered ? `covered by: ${this.covered}\n` : ""}${shape}`, { mode: 0o600 });
   }
 
   /** True when a step timed out with nothing read or saved yet, because the tab

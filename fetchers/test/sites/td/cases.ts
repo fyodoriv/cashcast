@@ -334,3 +334,32 @@ test("td card: the gap's outline waits for the page and includes its frames", as
   assert.match(shape, /a "Export"/);
   assert.match(shape, /frame 1:/);
 });
+
+const HOME = "easyweb.td.com/index.html";
+const CARD_ROWS = [`td-activity-1-${D}.qfx`, `td-activity-2-${D}.qfx`, `td-all-accounts-${D}.qfx`];
+
+test("td: the all-accounts panel that stays open is closed before the account links", async () => {
+  const files = td(true);
+  // The panel covers the page until its own Close button is pressed.
+  files[HOME] = String(files[HOME])
+    .replace('id="dl" hidden>', 'id="dl" hidden style="position:fixed;inset:0;background:#fff;z-index:9"><button type="button" onclick="this.parentElement.hidden=true">Close</button>');
+  files["easyweb.td.com/empty.html"] = files["easyweb.td.com/da.html"];
+  const r = await run(SITES.td, files);
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), CARD_ROWS);
+});
+
+test("td: a cover on one account is a named gap; the other accounts continue", async (t) => {
+  const said: string[] = [];
+  const write = process.stderr.write.bind(process.stderr);
+  t.mock.method(process.stderr, "write", (m: string) => (said.push(String(m)), write(m)));
+  const files = td(true);
+  // Something lies over the first account's link only.
+  files[HOME] = String(files[HOME]).replace('<a href="/empty.html">CANARY-ACCOUNT</a>',
+    '<span style="position:relative;display:inline-block"><a href="/empty.html">CANARY-ACCOUNT</a><span role="note" aria-label="CANARY-NAME" style="position:absolute;inset:0;background:#fff"></span></span>');
+  const r = await run(SITES.td, files);
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "download activity 1"], JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`td-activity-2-${D}.qfx`, `td-all-accounts-${D}.qfx`]);
+  assert.match(said.join(""), /covered by span\[role=note\] "aaaaaa-aaaa"/);
+  assert.ok(!said.join("").includes("CANARY"));
+});

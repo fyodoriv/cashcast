@@ -130,6 +130,9 @@ export const td: Site = {
         await dialog.getByLabel(/quicken/i).check();
       }
       await s.download("all-accounts", "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
+      // The panel can stay open after the file and cover the account links.
+      const close = dialog.getByRole("button", { name: /^close$/i }).first();
+      if (await close.isVisible().catch(() => false)) await s.click(close);
     });
     // The all-accounts download holds only the most recent statement period, so
     // rows since the last statement come from each account's Account Activity page
@@ -279,8 +282,12 @@ export const td: Site = {
         });
       });
       } catch (e) {
-        if (!s.skip(`download activity ${i + 1}`, e)) throw e;
-        say("td", `skipped download activity ${i + 1} (${(e as Stop).reason}); the other accounts continue`, false);
+        // Something lying over one account's controls costs that account only. A
+        // dialog nobody listed still stops the run (`unknownPopup`).
+        const cause = e instanceof Stop && e.reason === "unknown-popup" && !s.unknownPopup ? new Stop("drift", e.step) : e;
+        if (!s.skip(`download activity ${i + 1}`, cause)) throw cause;
+        say("td", `skipped download activity ${i + 1} (${(cause as Stop).reason}); the other accounts continue`, false);
+        await s.outline(`download activity ${i + 1}`).catch(() => {});
         // Back to the overview once; if that fails too, stop trying more accounts.
         const back = p.locator(`${summary} ${accountRow}`).first();
         if (!(await back.isVisible().catch(() => false))) {
