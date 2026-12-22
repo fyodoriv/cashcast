@@ -803,9 +803,10 @@ export async function waitSignedIn(
       reloaded = true;
       await page.reload({ waitUntil: "commit", timeout: 10_000 }).catch(() => {});
     }
-    if (there && !blank && !(await fields.first().isVisible().catch(() => false))) {
+    if (there && !(await fields.first().isVisible().catch(() => false))) {
       since ||= Date.now();
-      if (Date.now() - since >= ADDRESS_HOLD_MS) return true;
+      // An empty page holds the answer back; it does not restart the hold.
+      if (!blank && Date.now() - since >= ADDRESS_HOLD_MS) return true;
     } else since = 0;
     if (Date.now() >= end) return false;
     await new Promise((r) => setTimeout(r, 250));
