@@ -70,6 +70,7 @@ fetchers/node_modules/
 !tests/parity/fixture/api-balances.json
 !docs/proof/metrics.json
 !engine/tests/fixtures/ledger-etrade-api.json
+!engine/tests/fixtures/careerbrew-jobs-market.json
 !skills/*/evals/evals.json
 !engine/data/*.js
 *.toml

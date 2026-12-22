@@ -823,6 +823,132 @@
    "ui": true
   },
   {
+   "agent_note": null,
+   "args": [
+    {
+     "choices": [
+      "compare"
+     ],
+     "default": "compare",
+     "flag": null,
+     "help": "",
+     "kind": "choice",
+     "name": "action",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--role",
+     "help": "for example web or ai-engineer",
+     "kind": "text",
+     "name": "role",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--level",
+     "help": "for example senior or staff",
+     "kind": "text",
+     "name": "level",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--pay",
+     "help": "one offer: yearly pay before tax, in that city's currency (needs --city; careerbrew is not used)",
+     "kind": "text",
+     "name": "pay",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--city",
+     "help": "with --pay: the offer's city id, for example toronto",
+     "kind": "text",
+     "name": "city",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--salary-only",
+     "help": "with --pay: the offer has no bonus or stock figure",
+     "kind": "flag",
+     "name": "salary_only",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--home",
+     "help": "a pay row id to compare with (default: your [job]); `market` ignores your job and compares market rows",
+     "kind": "text",
+     "name": "home",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--rent",
+     "help": "your monthly rent in CAD (default: rent.monthly)",
+     "kind": "text",
+     "name": "rent",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--spending",
+     "help": "all monthly spending in CAD, rent included (default: goals.monthly_spending)",
+     "kind": "text",
+     "name": "spending",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--rent-away",
+     "help": "monthly rent in the other city, in its currency",
+     "kind": "text",
+     "name": "rent_away",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--fx",
+     "help": "CAD per USD (default: the rate cashcast uses)",
+     "kind": "text",
+     "name": "fx",
+     "required": false
+    },
+    {
+     "choices": [
+      "single",
+      "joint"
+     ],
+     "default": null,
+     "flag": "--filing",
+     "help": "US filing status (default single)",
+     "kind": "choice",
+     "name": "filing",
+     "required": false
+    }
+   ],
+   "command": "bin/cashcast jobs",
+   "confirm": null,
+   "confirm_choices": {},
+   "help": "compare a job in two cities: what you would save a year after tax and living costs; pay facts come from careerbrew, or pass one offer with --pay and --city",
+   "name": "jobs",
+   "terminal_only": null,
+   "terminal_only_choices": {},
+   "ui": true
+  },
+  {
    "agent_note": "agents: follow skills/grocery-cart; fill carts in the owner's Chrome, never check out or pay",
    "args": [
     {
@@ -3415,9 +3541,9 @@
    "superficial_loss_flags": []
   },
   "knowledge": {
-   "estimates": 24,
-   "facts": 237,
-   "files": 14,
+   "estimates": 34,
+   "facts": 247,
+   "files": 16,
    "heuristics": 24,
    "problems": [],
    "stale": [],
@@ -3427,6 +3553,12 @@
      "name": "banks",
      "reviewBy": "2027-01-31",
      "title": "Canadian chequing packages, fee waivers and card rebates"
+    },
+    {
+     "asOf": "2026-12-21",
+     "name": "city_costs",
+     "reviewBy": "2027-06-30",
+     "title": "Living costs by city"
     },
     {
      "asOf": "2026-10-19",
@@ -3505,6 +3637,12 @@
      "name": "tax_deductions",
      "reviewBy": "2027-01-31",
      "title": "Canadian deductions and credits checklist (2026)"
+    },
+    {
+     "asOf": "2026-12-21",
+     "name": "tax_us_2026",
+     "reviewBy": "2027-01-31",
+     "title": "US federal and California tax 2026"
     }
    ]
   },
