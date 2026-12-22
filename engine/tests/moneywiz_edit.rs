@@ -2188,3 +2188,172 @@ mod payroll {
         assert!(plan.to_transfers.is_empty() && is_empty(&plan));
     }
 }
+
+/// `transfer_with`: the Fix categories pick "It is a transfer" joins two plain
+/// rows into one real transfer (task fix-row-story).
+mod transfer_join {
+    use cashcast_engine::moneywiz::{Account, MwTxn, Store};
+    use cashcast_engine::moneywiz_edit::{self, EditsFile};
+    use chrono::NaiveDate;
+
+    fn day(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    fn row(pk: i64, account: i64, date: &str, cents: i64) -> MwTxn {
+        MwTxn {
+            pk,
+            account,
+            entity: if cents < 0 {
+                "WithdrawTransaction".into()
+            } else {
+                "DepositTransaction".into()
+            },
+            date: day(date),
+            cents,
+            text: format!("CANARYJOIN{pk}"),
+            memo: String::new(),
+            category: Vec::new(),
+            category_kind: None,
+            fixed_amount: false,
+            split: false,
+            other_account: None,
+            holding: None,
+            gid: format!("g{pk}"),
+            pending: false,
+        }
+    }
+
+    fn account(pk: i64, name: &str, cur: &str) -> Account {
+        Account {
+            pk,
+            name: name.into(),
+            kind: "BankChequeAccount".into(),
+            currency: cur.into(),
+            opening_cents: 0,
+            gid: format!("ga{pk}"),
+            archived: false,
+            net_worth: true,
+        }
+    }
+
+    fn store(txns: Vec<MwTxn>) -> Store {
+        Store {
+            file_name: "MoneyWiz.sqlite".into(),
+            layout: String::new(),
+            accounts: vec![
+                account(1, "CANARYA", "CAD"),
+                account(2, "CANARYB", "CAD"),
+                account(3, "CANARYUSD", "USD"),
+            ],
+            txns,
+            categories: Vec::new(),
+            category_types: Default::default(),
+            path_kinds: Default::default(),
+            category_links: Default::default(),
+            trades: Default::default(),
+            holdings: Default::default(),
+        }
+    }
+
+    fn file(text: &str) -> EditsFile {
+        toml::from_str(text).unwrap()
+    }
+
+    const PICK: &str = r#"
+        [[row]]
+        account = "CANARYA"
+        date = "2026-04-01"
+        amount = 300.00
+        transfer_with = "CANARYB"
+    "#;
+
+    #[test]
+    fn a_transfer_pick_joins_the_row_with_its_equal_and_opposite_row() {
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 2, "2026-04-03", -30_000),
+            row(3, 2, "2026-04-02", -29_000),
+        ]);
+        let r = moneywiz_edit::resolve(&s, &file(PICK), None);
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        // The deposit becomes a transfer from the other account; the plain
+        // withdrawal goes, so the other balance does not change twice.
+        assert_eq!(r.plan.to_transfers.len(), 1);
+        let t = &r.plan.to_transfers[0];
+        assert_eq!((t.gid.as_str(), t.from_name.as_str()), ("g1", "CANARYB"));
+        assert_eq!(t.account_name, "CANARYA");
+        assert_eq!(r.plan.rows.len(), 1);
+        assert!(r.plan.rows[0].delete);
+        assert_eq!(r.plan.rows[0].gid, "g2");
+    }
+
+    #[test]
+    fn a_withdrawal_side_pick_joins_in_the_same_way() {
+        let s = store(vec![
+            row(1, 1, "2026-04-01", -30_000),
+            row(2, 2, "2026-04-03", 30_000),
+        ]);
+        let pick = PICK.replace("300.00", "-300.00");
+        let r = moneywiz_edit::resolve(&s, &file(&pick), None);
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        assert_eq!(r.plan.to_transfers[0].gid, "g2");
+        assert_eq!(r.plan.to_transfers[0].from_name, "CANARYA");
+        assert_eq!(r.plan.rows[0].gid, "g1");
+    }
+
+    #[test]
+    fn with_no_equal_and_opposite_row_the_plan_stays_empty_and_says_so() {
+        // Too far (5 days), wrong amount, wrong sign: none is the other side.
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 2, "2026-04-06", -30_000),
+            row(3, 2, "2026-04-02", -29_000),
+            row(4, 2, "2026-04-02", 30_000),
+        ]);
+        let r = moneywiz_edit::resolve(&s, &file(PICK), None);
+        assert!(r.plan.to_transfers.is_empty() && r.plan.rows.is_empty());
+        assert!(
+            r.problems[0].contains("no equal and opposite row in CANARYB"),
+            "{:?}",
+            r.problems
+        );
+    }
+
+    #[test]
+    fn a_pick_across_currencies_or_onto_a_transfer_is_refused() {
+        let pick_usd = PICK.replace("CANARYB", "CANARYUSD");
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 3, "2026-04-02", -30_000),
+        ]);
+        let r = moneywiz_edit::resolve(&s, &file(&pick_usd), None);
+        assert!(r.plan.to_transfers.is_empty());
+        assert!(r.problems[0].contains("one currency"), "{:?}", r.problems);
+        let mut done = row(2, 2, "2026-04-02", -30_000);
+        done.entity = "TransferWithdrawTransaction".into();
+        done.other_account = Some(3);
+        let r = moneywiz_edit::resolve(
+            &store(vec![row(1, 1, "2026-04-01", 30_000), done]),
+            &file(PICK),
+            None,
+        );
+        assert!(r.plan.to_transfers.is_empty(), "already linked: not a plain row");
+        assert!(!r.problems.is_empty());
+    }
+
+    #[test]
+    fn two_picks_never_use_one_other_row_twice() {
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 1, "2026-04-02", 30_000),
+            row(3, 2, "2026-04-02", -30_000),
+        ]);
+        let two = format!(
+            "{PICK}\n[[row]]\naccount = \"CANARYA\"\ndate = \"2026-04-02\"\namount = 300.00\ntransfer_with = \"CANARYB\"\n"
+        );
+        let r = moneywiz_edit::resolve(&s, &file(&two), None);
+        assert_eq!(r.plan.to_transfers.len(), 1, "{:?}", r.problems);
+        assert!(r.problems.iter().any(|p| p.contains("already")), "{:?}", r.problems);
+    }
+}
