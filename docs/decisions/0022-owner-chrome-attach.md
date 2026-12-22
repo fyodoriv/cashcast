@@ -42,28 +42,41 @@ live proof settles both.
    opens one new tab per bank in the owner's default browser context. It runs
    the site script in that tab, saves the download into the inbox as usual,
    closes its tab and disconnects. Chrome stays open.
-3. The script never reads, lists, counts or navigates a tab it did not open
-   and never listens for new tabs in the browser. It follows only popups that
-   its own tab opened, and closes them with the run. Ctrl-C or the engine's time
-   limit (TERM, then KILL) closes the run's tabs. Fixtures, the PDF hook and the close are
-   attached to its own tab, never to the context (`runContext`, scope `tab`).
+3. The script never reads, lists, counts or navigates a tab it did not open.
+   It follows only pop-ups of its own tab and closes them with the run. A tab
+   you open from a link in a bank tab of the run counts as one of them: it is
+   closed at the end too. Playwright itself attaches to every tab of the browser
+   when it connects; cashcast reads nothing from the others. Ctrl-C (also twice)
+   or the engine's time limit (TERM, then KILL) closes the run's tabs, and no tab
+   opens once the stop began. Fixtures, the PDF hook and the close are attached
+   to its own tab, never to the context (`runContext`, scope `tab`).
 4. It never types a password or code and never solves a CAPTCHA; the owner
    signs in (or 1Password fills) in the tab. Passwords stay `op://` references.
    The run detects a finished sign-in itself: attached to its own tab, it
    waits (`--wait-seconds`) until the bank's signed-in page shows, then goes
    on. No step needs a chat message such as "signed in". Test:
    `owner mode notices a finished sign-in on its own tab...`.
-5. The run's own tab never opens a known page that moves money, whoever asks
-   for it, the bank's page included: an empty 204 keeps the current page
-   (`Site.moneyPages`: TD a transfer form seen 2026-12-21; PayPal its send and
-   transfer pages; no CIBC or Scotiabank address is known yet). The guard is a
-   second line behind choosing the right button. It covers page loads in the
-   tab, its frames and its popups, not background requests (banks load lists
-   with those). A popup's first load can precede the guard, so that popup is
-   closed. A browser network error page stops at once at `site not reachable`.
+5. The run's own tab never opens a page that moves money, whoever asks for it.
+   Each bank has a list (`MONEY_PAGES`: transfer, payment, bill and move-money
+   paths; TD also the transfer form seen 2026-12-21). The list is our own
+   guess at likely paths, not addresses seen on the banks. It is a second line
+   behind clicking the right link; TD clicks only the account-name link.
+   - `route` stops the first address. A redirect hop is dropped over CDP
+     before it is sent (`fetchers/src/money-guard.ts`): a test counts 0
+     requests at the server for top, frame, pop-up and service-worker paths.
+   - The tab skips service workers, and pop-ups load in the same tab: a new
+     window's first load would start before any guard.
+   - Not covered: background requests (banks load lists with those), and moves
+     inside one page (`#` routes).
+   A browser network error page stops at once at `site not reachable`.
 6. It prints no endpoint, no tab title, no URL. Only the fixed status line.
 7. Chrome's own consent stays the gate: the owner switches remote debugging on
    and allows each session. cashcast cannot switch it on.
+8. No browser-wide download setting changes (`noDefaults` on the attach).
+   With Playwright's defaults, files you saved during a run went to a temporary
+   folder and were deleted at disconnect (measured on a local Chrome). The run
+   reads its own files inside its own tab (`fetchers/src/tab-downloads.ts`), so
+   none of them lands in your download folder.
 
 ## Consequences
 

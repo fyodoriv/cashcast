@@ -154,12 +154,11 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 - [ ] Scotiabank: prove the last account and read balances on the new layout
   - **ID**: scotiabank-live-gaps
   - **Tags**: fetchers, scotiabank, attended
-  - **Details**: Seen 2026-12-21. Account 5 (an investment account) is not proven live. Later runs met
-    the browser's network error page on the bank's host; the cause is not proven (a stale session or
-    the bank refusing after many page loads; never work around a refusal). The run now goes back to
-    the list through history with a 3 s gap. The new accounts page has no balance tables, so the run
-    ends `stopped` at `read balances` even when every file saves. CIBC's grouped layout reads no
-    balances either.
+  - **Details**: One attended run ended `ok` on 2026-12-21 (3 files, 4 balances, 338 s). Account 5
+    (an investment account) has no export and is skipped. Earlier runs met the browser's network
+    error page; the cause is not proven (never work around a refusal). CIBC's grouped layout reads
+    no balances. The downloads are now read over CDP in the tab (decision 0022 item 8), so every
+    bank needs a new live proof.
   - **Files**: `fetchers/src/sites/scotiabank.ts`, `fetchers/src/sites/cibc.ts`, `fetchers/test/gaps.test.ts`
   - **Hypothesis**: fewer page loads keep the bank reachable, and the list rows hold the balances
   - **Measurement**: attended runs, the `status`, `step`, `files` and `balances` of the fetch status line
