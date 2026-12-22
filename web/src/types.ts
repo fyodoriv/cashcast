@@ -170,6 +170,8 @@ export interface Plan {
   sections: Section[];
   forecast: ForecastRow[];
   forecastAccuracy?: ForecastAccuracy | null;
+  /** Net worth by month, with assumptions and what the forecast learned. Absent on an old engine. */
+  netWorthForecast?: NetWorthForecast | null;
   tasks: PlanTask[];
   netTotal: NetTotal | null;
   cashback: CashBack | null;
@@ -680,4 +682,93 @@ export interface StrategyReport {
   holds: { title: string; text: string }[];
   calendar: CalendarStep[];
   fiveDay: { allVerified: boolean; rows: FiveDayRow[] };
+}
+
+// ---- Net worth forecast (plan.netWorthForecast), from the engine ----
+
+export type NetWorthStatus = "ok" | "no-net-total" | "no-forecast";
+
+export interface NetWorthMonth {
+  month: string; // YYYY-MM
+  cash: number;
+  toInvest: number;
+  /** Why this month's amount is smaller than the forecast's, when it is. */
+  toInvestNote: string | null;
+  payroll: number;
+  growth: number;
+  investments: number;
+  crypto: number;
+  debts: number;
+  netWorth: number;
+  /** 80 % range; null when there is too little history to compute one. */
+  low: number | null;
+  high: number | null;
+  /** The same month with no new investing, cash kept as cash. */
+  doNothing: number;
+  /** Net worth in today's dollars. */
+  realNetWorth: number;
+}
+
+export interface NetWorthAssumption {
+  id: string;
+  label: string;
+  value: number;
+  low: number | null;
+  high: number | null;
+  unit: string; // per_year, ratio, ...
+  source: string | null;
+  asOf: string | null;
+  confidence: "verified" | "estimate" | "heuristic";
+  changeWhere: string | null;
+}
+
+export interface NetWorthScore {
+  method: string;
+  monthEndWape: number | null;
+  netWape: number | null;
+  coverage80: number | null;
+  role: string;
+}
+
+export interface NetWorthDecision {
+  date: string;
+  action: string;
+  from?: string | null;
+  to?: string | null;
+  why: string;
+}
+
+export interface NetWorthMiss {
+  made: string;
+  month: string;
+  forecast: number;
+  actual: number;
+  low: number | null;
+  high: number | null;
+  inside: boolean | null;
+  byPart: { cash: number; investments: number; crypto: number; debts: number };
+}
+
+export interface NetWorthLearning {
+  mode: string; // auto | a method name
+  champion: string;
+  since: string | null;
+  intervalScale: number;
+  origins: number;
+  matured: number;
+  scores: NetWorthScore[];
+  policy: { loop: number | null; neverSwitch: number | null; naive: number | null } | null;
+  lastDecision: { date: string; action: string; why: string } | null;
+  history: NetWorthDecision[];
+  misses: NetWorthMiss[];
+}
+
+export interface NetWorthForecast {
+  asOf: string;
+  status: NetWorthStatus;
+  warnings: string[];
+  start: { cash: number; investments: number; crypto: number; debts: number; netWorth: number };
+  months: NetWorthMonth[];
+  assumptions: NetWorthAssumption[];
+  learning: NetWorthLearning | null;
 }

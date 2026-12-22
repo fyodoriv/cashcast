@@ -2,6 +2,7 @@ import { ForecastFan } from "../ForecastFan";
 import { TableWrap } from "../TableWrap";
 import { friendlyDates, money, monthLabel, pct, sign } from "../format";
 import type { Plan } from "../types";
+import { NetWorthForecastView } from "./NetWorthForecast";
 import { SectionText } from "./SectionView";
 
 export function Forecast({ plan }: { plan: Plan }) {
@@ -13,6 +14,7 @@ export function Forecast({ plan }: { plan: Plan }) {
   const hasRange = rows.some((r) => r.low != null && r.high != null);
   return (
     <section>
+      {plan.netWorthForecast && <NetWorthForecastView data={plan.netWorthForecast} />}
       <div className="page-head">
         <h2>Balance forecast</h2>
         {rows.length > 0 && rows.every((r) => r.income === 0) && (

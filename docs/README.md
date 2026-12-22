@@ -38,6 +38,8 @@ One row per doc: the question it answers and who reads it.
 | [design.md](design.md) | Which apps does the web UI learn from, and what rules does it follow? | both |
 | [scripted-downloads-plan.md](scripted-downloads-plan.md) | How will scripts, not an AI agent, sign in to banks, download and read balances? | both |
 | [privacy.md](privacy.md) | Where does personal data live, and what may leave the machine? | both |
+| [model-cards/net-worth-forecast.md](model-cards/net-worth-forecast.md) | What does the net worth forecast use, assume, learn and never learn, and how can it fail? | both |
+| [case-studies/self-improving-forecast.md](case-studies/self-improving-forecast.md) | How was a self-improving forecast designed and tested with only 11 origins? | human |
 | [../README.md](../README.md) | How do I install it and which commands exist? (tutorial + reference) | human |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | How do I add a strategy, connector or fact? (how-to) | both |
 | [../connectors/README.md](../connectors/README.md) | Which services are supported, and how? (reference) | both |

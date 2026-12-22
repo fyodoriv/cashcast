@@ -1,0 +1,338 @@
+import { NetWorthFan } from "../ForecastFan";
+import { TableWrap } from "../TableWrap";
+import { dateLabel, money, monthLabel, pct, sign } from "../format";
+import type { NetWorthAssumption, NetWorthForecast, NetWorthLearning, NetWorthMiss } from "../types";
+
+// Net worth by month, the assumptions behind it, and how the forecast is learning.
+// The engine sends one object (plan.netWorthForecast); this file only shows it.
+
+const PART_NAMES = { cash: "cash", investments: "investments", crypto: "crypto", debts: "debts" } as const;
+
+/** The part of a miss with the biggest error, so the page can say what was wrong. */
+export function biggestPart(miss: NetWorthMiss): { part: keyof typeof PART_NAMES; amount: number } {
+  let best: keyof typeof PART_NAMES = "cash";
+  for (const part of Object.keys(PART_NAMES) as (keyof typeof PART_NAMES)[]) {
+    if (Math.abs(miss.byPart[part]) > Math.abs(miss.byPart[best])) best = part;
+  }
+  return { part: best, amount: miss.byPart[best] };
+}
+
+const signed = (x: number) => `${x < 0 ? "−" : "+"}${money(Math.abs(x))}`;
+
+export function assumptionValue(a: NetWorthAssumption): string {
+  if (a.unit === "per_year") return `${pct(a.value, 1)} a year`;
+  return String(a.value);
+}
+
+function assumptionRange(a: NetWorthAssumption): string {
+  if (a.low == null || a.high == null) return "—";
+  if (a.unit === "per_year") return `${pct(a.low, 1)} to ${pct(a.high, 1)}`;
+  return `${a.low} to ${a.high}`;
+}
+
+const SURE: Record<NetWorthAssumption["confidence"], string> = {
+  verified: "Verified",
+  estimate: "Estimate",
+  heuristic: "Rule of thumb",
+};
+
+export function NetWorthForecastView({ data }: { data: NetWorthForecast }) {
+  const noRange = data.months.length > 0 && data.months.every((m) => m.low == null || m.high == null);
+  const last = data.months[data.months.length - 1];
+  return (
+    <div className="networth">
+      <div className="page-head">
+        <h2>Net worth by month</h2>
+        <p className="lead">These are planning numbers, not predictions of the market.</p>
+        {data.warnings.map((w) => (
+          <p className="banner" key={w}>
+            {w}
+          </p>
+        ))}
+        {data.status === "no-net-total" && (
+          <p className="banner">
+            No net worth forecast yet: there is no net total to start from. Add your balances (run{" "}
+            <code>bin/cashcast status</code> to see what is missing), then refresh.
+          </p>
+        )}
+        {data.status === "no-forecast" && (
+          <p className="banner">
+            No net worth forecast yet: the cash forecast is blocked. Fix what the Balance forecast below says first.
+          </p>
+        )}
+        {data.status === "ok" && last && <Lead data={data} noRange={noRange} />}
+      </div>
+      {data.status === "ok" && data.months.length > 0 && (
+        <>
+          <div className="panel">
+            <NetWorthFan months={data.months} />
+            <p className="legend">
+              <span>
+                <span className="swatch end" />
+                expected net worth (solid line)
+              </span>
+              {!noRange && (
+                <span>
+                  <span className="swatch range" />
+                  80 % range
+                </span>
+              )}
+              <span>
+                <span className="swatch base" />
+                do nothing (dashed line): no new investing, cash kept as cash
+              </span>
+            </p>
+          </div>
+          <Assumptions items={data.assumptions} />
+          <MonthTable data={data} noRange={noRange} />
+        </>
+      )}
+      {data.status !== "ok" && <Assumptions items={data.assumptions} />}
+      {data.learning && <Learning learning={data.learning} firstMonth={data.months[0]?.month ?? null} />}
+    </div>
+  );
+}
+
+function Lead({ data, noRange }: { data: NetWorthForecast; noRange: boolean }) {
+  const last = data.months[data.months.length - 1];
+  const n = data.months.length;
+  return (
+    <p className="lead">
+      By <b>{monthLabel(last.month)}</b> ({n} {n === 1 ? "month" : "months"} ahead) we expect your net worth to be about{" "}
+      <b>{money(last.netWorth)}</b>
+      {noRange ? (
+        <>. No range yet: {rangeReason(data.learning)}</>
+      ) : (
+        <>
+          , likely between <b>{money(last.low)}</b> and <b>{money(last.high)}</b> (80 % range: 8 times in 10 the real
+          number should land inside).
+        </>
+      )}{" "}
+      In today's dollars that is about <b>{money(last.realNetWorth)}</b>. Doing nothing would give{" "}
+      <b>{money(last.doNothing)}</b>.
+    </p>
+  );
+}
+
+function rangeReason(l: NetWorthLearning | null): string {
+  if (!l) return "there is too little history to check the forecast against.";
+  return `it needs at least 6 past months to check against, and there ${l.origins === 1 ? "is" : "are"} ${l.origins} so far.`;
+}
+
+function Assumptions({ items }: { items: NetWorthAssumption[] }) {
+  if (items.length === 0) return null;
+  return (
+    <details className="panel assumptions" open>
+      <summary>
+        <h3>Assumptions</h3>
+      </summary>
+      <p className="lead">
+        These are planning numbers, not predictions of the market. Change one where the last column says, and the
+        forecast follows.
+      </p>
+      <TableWrap>
+        <table>
+          <thead>
+            <tr>
+              <th>What we assume</th>
+              <th className="num">Value</th>
+              <th className="num">Range</th>
+              <th>Source and date</th>
+              <th>How sure</th>
+              <th>Where to change it</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((a) => (
+              <tr key={a.id}>
+                <td>{a.label}</td>
+                <td className="num">
+                  <b>{assumptionValue(a)}</b>
+                </td>
+                <td className="num">{assumptionRange(a)}</td>
+                <td>
+                  {a.source ? (
+                    <a href={a.source} target="_blank" rel="noreferrer noopener">
+                      Source
+                    </a>
+                  ) : (
+                    "No source"
+                  )}
+                  {a.asOf ? `, ${dateLabel(a.asOf)}` : ""}
+                </td>
+                <td>{SURE[a.confidence]}</td>
+                <td>{a.changeWhere ?? "Not changeable"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+    </details>
+  );
+}
+
+function MonthTable({ data, noRange }: { data: NetWorthForecast; noRange: boolean }) {
+  const notes = data.months.filter((m) => m.toInvestNote);
+  return (
+    <>
+      <TableWrap>
+        <table>
+          <caption className="sr-only">Net worth by month</caption>
+          <thead>
+            <tr>
+              <th>Month</th>
+              <th className="num">To invest</th>
+              <th className="num">Payroll</th>
+              <th className="num">Growth</th>
+              <th className="num">Cash</th>
+              <th className="num">Investments</th>
+              <th className="num">Crypto</th>
+              <th className="num">Debts</th>
+              <th className="num">Net worth</th>
+              <th className="num">Range (80 %)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.months.map((m) => (
+              <tr key={m.month}>
+                <td>{monthLabel(m.month)}</td>
+                <td className="num">
+                  {money(m.toInvest)}
+                  {m.toInvestNote ? <sup title={m.toInvestNote}> *</sup> : null}
+                </td>
+                <td className="num">{money(m.payroll)}</td>
+                <td className={`num ${sign(m.growth) ?? ""}`}>{money(m.growth)}</td>
+                <td className="num">{money(m.cash)}</td>
+                <td className="num">{money(m.investments)}</td>
+                <td className="num">{money(m.crypto)}</td>
+                <td className="num">{money(m.debts)}</td>
+                <td className={`num ${sign(m.netWorth) ?? ""}`}>
+                  <b>{money(m.netWorth)}</b>
+                </td>
+                <td className="num">{m.low != null && m.high != null ? `${money(m.low)} to ${money(m.high)}` : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      {notes.length > 0 && (
+        <ul className="legend notes">
+          {notes.map((m) => (
+            <li key={m.month}>
+              * <b>{monthLabel(m.month)}:</b> {m.toInvestNote}
+            </li>
+          ))}
+        </ul>
+      )}
+      {noRange && <p className="legend">The range column stays empty until a range is computed.</p>}
+    </>
+  );
+}
+
+function Learning({ learning: l, firstMonth }: { learning: NetWorthLearning; firstMonth: string | null }) {
+  const held = l.misses.filter((m) => m.inside != null);
+  const inside = held.filter((m) => m.inside).length;
+  const rolledBack = l.history.filter((h) => /roll/i.test(h.action));
+  const lastRollback = l.lastDecision != null && /roll/i.test(l.lastDecision.action);
+  return (
+    <section className="panel learning" aria-labelledby="nw-learning">
+      <h3 id="nw-learning">How the forecast is learning</h3>
+      <p>
+        Method in use: <b>{l.champion}</b>
+        {l.mode === "auto"
+          ? " (the forecast may switch method on its own, with a gate)"
+          : " (you chose it; it never switches)"}
+        {l.since ? `, since ${dateLabel(l.since)}` : ""}.
+      </p>
+      <p>
+        Last decision:{" "}
+        {l.lastDecision ? (
+          <>
+            <b>{dateLabel(l.lastDecision.date)}</b>, {l.lastDecision.action}. {l.lastDecision.why}
+          </>
+        ) : (
+          "none yet. The forecast keeps its method until the evidence is strong enough to switch."
+        )}
+      </p>
+      {lastRollback && (
+        <p className="banner">
+          The forecast went back to its earlier method because the new one did worse on later months.
+        </p>
+      )}
+      {rolledBack.length > 0 && !lastRollback && (
+        <p className="legend">
+          Rolled back before: {rolledBack.map((h) => `${dateLabel(h.date)} (${h.why})`).join("; ")}
+        </p>
+      )}
+      {l.matured === 0 ? (
+        <p>
+          No prediction has been scored yet. A prediction is scored once its month is over and its bank export is
+          imported. The first one can be scored after {firstMonth ? monthLabel(firstMonth) : "the first forecast month"}{" "}
+          ends.
+        </p>
+      ) : (
+        <>
+          <p>
+            Your last {held.length === 1 ? "prediction" : `${held.length} predictions`} against what happened.{" "}
+            {held.length > 0 && (
+              <>
+                The 80 % range held <b>{inside}</b> of <b>{held.length}</b> times (the aim is about 8 in 10).
+              </>
+            )}
+          </p>
+          <TableWrap>
+            <table>
+              <caption className="sr-only">Past predictions against what happened</caption>
+              <thead>
+                <tr>
+                  <th>Made</th>
+                  <th>For</th>
+                  <th className="num">Forecast</th>
+                  <th className="num">Actual</th>
+                  <th className="num">Range</th>
+                  <th>Inside the range?</th>
+                  <th>What was most wrong</th>
+                </tr>
+              </thead>
+              <tbody>
+                {l.misses.map((m) => {
+                  const w = biggestPart(m);
+                  return (
+                    <tr key={`${m.made}-${m.month}`}>
+                      <td>{dateLabel(m.made)}</td>
+                      <td>{monthLabel(m.month)}</td>
+                      <td className="num">{money(m.forecast)}</td>
+                      <td className="num">{money(m.actual)}</td>
+                      <td className="num">
+                        {m.low != null && m.high != null ? `${money(m.low)} to ${money(m.high)}` : "—"}
+                      </td>
+                      <td>{m.inside == null ? "No range" : m.inside ? "Yes, inside" : "No, outside"}</td>
+                      <td>
+                        {PART_NAMES[w.part]}, off by {signed(w.amount)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </TableWrap>
+        </>
+      )}
+      <p>
+        {l.policy ? (
+          <>
+            Honest test of the learning rule, error on past months (lower is better): switching by the rule{" "}
+            <b>{pct(l.policy.loop, 1)}</b>, never switching <b>{pct(l.policy.neverSwitch, 1)}</b>, naive repeat{" "}
+            <b>{pct(l.policy.naive, 1)}</b>. Each month the rule only used earlier months to pick.
+          </>
+        ) : (
+          <>The rule is not tested against "never switch" yet: there are {l.origins} past months and it needs more.</>
+        )}
+      </p>
+      <p className="legend">
+        Only the cash method and the width of the range are learned. Stock and crypto returns never are: a few months of
+        prices say almost nothing about the long run.
+      </p>
+    </section>
+  );
+}

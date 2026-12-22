@@ -2124,3 +2124,40 @@ tr.fix-done {
     border-width: 2px;
   }
 }
+
+/* ---- Net worth by month ---- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.networth {
+  margin-bottom: var(--space-lg, 24px);
+}
+.assumptions summary {
+  cursor: pointer;
+  min-height: 24px;
+}
+.assumptions summary h3,
+.learning h3 {
+  display: inline;
+  margin: 0;
+}
+.legend.notes {
+  list-style: none;
+  padding: 0;
+  flex-direction: column;
+}
+.networth sup {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+@media (prefers-reduced-motion: reduce) {
+  .networth * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

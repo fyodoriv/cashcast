@@ -550,3 +550,15 @@ a preview and the following week.
 | error | `tests/e2e/us-43-job-compare.sh` `us43_error_withheld_without_consent_and_says_what_is_missing` and `engine/tests/jobs.rs` `missing_rent_or_spending_says_how_to_fix_it` `an_unknown_role_lists_the_roles_on_file` `a_missing_or_failing_careerbrew_says_what_to_do` `a_reply_with_another_schema_names_both_versions` `a_slow_careerbrew_is_stopped` | `report_withheld` |
 | edge | `engine/tests/jobs.rs` `a_range_that_crosses_zero_names_no_winner` `company_rows_pair_by_company_and_never_join_the_market` `a_row_with_no_partner_at_home_is_listed_with_its_savings` `a_private_row_is_marked_and_never_the_other_side` `a_private_permit_note_or_currency_never_shows_its_text` `careerbrew_rows_reach_the_report_and_private_ones_without_their_free_text` `public_data_holds_no_job_facts` | none |
 | agent | `skills/job-compare/SKILL.md` (asked what a job elsewhere would save, the agent runs `jobs compare`) | none |
+
+## US-44: See my net worth by month, and why to trust it
+
+- **As** a person planning to invest, **I want** my expected net worth for each coming month, what to invest, the assumptions behind it and how the forecast is learning, **so that** I can judge the numbers instead of trusting them.
+- **Metric**: months that break `net worth = cash + investments + crypto - debts`, ranges printed that were not computed, and assumption rows without a source or a "how sure". **Target**: 0, 0 and 0. In use: `report_shown` events for `forecast`.
+- The Forecast view leads with net worth by month: one sentence, a chart (expected line, 80 % range, "do nothing" line), then a table. Assumptions sit under the chart, open. "How the forecast is learning" shows the method, the last decision, past misses and the policy score. Component tests: `web/src/test/networth.test.tsx`.
+
+| Case | Test | Log event |
+|---|---|---|
+| happy | `web/src/test/networth.test.tsx` "leads with one sentence, the planning-numbers line, assumptions open and the table" | `report_shown` |
+| error | `web/src/test/networth.test.tsx` "no-net-total: says why, shows no chart or table" | none |
+| edge | `web/src/test/networth.test.tsx` "is absent", "no range", "0 matured" and "a rollback is stated in words" | none |
