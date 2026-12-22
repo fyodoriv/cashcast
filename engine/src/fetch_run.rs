@@ -866,6 +866,31 @@ pub fn advice(o: &Outcome) -> String {
     }
 }
 
+/// Balances that were not used, and checked ones with no profile account.
+fn push_balance_notes(s: &mut String, o: &Outcome) {
+    for (profile, r) in &o.refused {
+        let why = match r {
+            Refusal::NoFile => "no download from this run holds its closing balance",
+            Refusal::Mismatch => "the page and the download disagree",
+            Refusal::Range => "the number is not believable",
+        };
+        let name = match profile {
+            Some(id) => format!("account {id}"),
+            None => "an account not linked to a profile".to_string(),
+        };
+        s.push_str(&format!(
+            "  - {name}: not used ({why}). The transfer plan needs it typed: `--balance ID=AMOUNT`.\n"
+        ));
+    }
+    if o.unmapped > 0 {
+        s.push_str(&format!(
+            "  - {} not linked to a profile account: add `[fetch.{}.accounts]` \"LAST4\" = \"profile-id\" in cashcast.toml.\n",
+            plural(o.unmapped, "checked balance"),
+            o.service
+        ));
+    }
+}
+
 /// The report: counts and fixed words only, never an amount.
 pub fn render(outcomes: &[Outcome]) -> String {
     let mut s = String::from("# Scripted downloads\n\n");
@@ -908,33 +933,21 @@ pub fn render(outcomes: &[Outcome]) -> String {
             if history_only(o) {
                 s.push_str("  - No live balance from this script. Verify it separately.\n");
             }
-            for (profile, r) in &o.refused {
-                let why = match r {
-                    Refusal::NoFile => "no download from this run holds its closing balance",
-                    Refusal::Mismatch => "the page and the download disagree",
-                    Refusal::Range => "the number is not believable",
-                };
-                let name = match profile {
-                    Some(id) => format!("account {id}"),
-                    None => "an account not linked to a profile".to_string(),
-                };
-                s.push_str(&format!(
-                    "  - {name}: not used ({why}). The transfer plan needs it typed: `--balance ID=AMOUNT`.\n"
-                ));
-            }
-            if o.unmapped > 0 {
-                s.push_str(&format!(
-                    "  - {} not linked to a profile account: add `[fetch.{}.accounts]` \"LAST4\" = \"profile-id\" in cashcast.toml.\n",
-                    plural(o.unmapped, "checked balance"),
-                    o.service
-                ));
-            }
+            push_balance_notes(&mut s, o);
         } else {
             s.push_str(&format!("- {}: {} — {}.", o.service, o.status, advice(o)));
             if !o.files.is_empty() {
                 s.push_str(&format!(" {} in the inbox.", plural(o.files.len(), "file")));
             }
+            if o.verified + o.refused.len() > 0 {
+                s.push_str(&format!(
+                    " {} of {} bank and card balances match the download.",
+                    o.verified,
+                    o.verified + o.refused.len()
+                ));
+            }
             s.push('\n');
+            push_balance_notes(&mut s, o);
         }
     }
     let done = outcomes.iter().filter(|o| o.status == "ok").count();

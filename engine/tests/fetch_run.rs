@@ -767,6 +767,7 @@ const GAP_LINE: &str = r#"{"service":"SVC","status":"stopped","step":"download a
 fn a_skipped_account_keeps_the_checked_balances_and_counts_the_files() {
     let env = Env::new();
     let (u, dir) = setup(&env, "td");
+    app::append(&u.config(), "\n[fetch.td.accounts]\n\"8901\" = \"alpha\"\n");
     std::fs::write(
         dir.join("file.qfx"),
         qfx(&[("STMTRS", "xxxx8901", "2000.00")]),
@@ -782,6 +783,7 @@ fn a_skipped_account_keeps_the_checked_balances_and_counts_the_files() {
     unset("CASHCAST_FETCHER");
     assert_eq!(code, 4, "{out}{err}");
     assert!(out.contains("1 file in the inbox"), "{out}");
+    assert!(out.contains("1 of 1 bank and card balances match"), "{out}");
     no_canary(&format!("{out}{err}"));
     let today = chrono::NaiveDate::parse_from_str(DAY, "%Y-%m-%d").unwrap();
     assert_eq!(fetch_run::verified_for(&u, today).len(), 1);
