@@ -76,7 +76,9 @@ impl Rent {
         use chrono::Datelike;
         let ahead = match (self.paid_ahead_from_day, category, self.category.as_deref()) {
             (Some(day), Some(c), Some(rent)) => {
-                let under = c.strip_prefix(rent).is_some_and(|r| r.is_empty() || r.starts_with(" > "));
+                let under = c
+                    .strip_prefix(rent)
+                    .is_some_and(|r| r.is_empty() || r.starts_with(" > "));
                 under && date.day() >= day
             }
             _ => false,
