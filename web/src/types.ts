@@ -466,6 +466,39 @@ export interface FixRows {
   off_net_worth_accounts?: FixAccount[];
 }
 
+/** One bank row of an open transfer pair, and the MoneyWiz row it links to (owner's page only). */
+export interface TransferLine {
+  day: string;
+  account: string;
+  cents: number;
+  currency: string;
+  text: string;
+  /** Why the check still counts the row, from the MoneyWiz trace. Null when MoneyWiz is not read. */
+  trace: string | null;
+  linked: { account: string; day: string | null; cents: number | null; text: string } | null;
+}
+
+/** One own-account pair the statistics check cannot settle. */
+export interface TransferPair {
+  key: string;
+  a: string;
+  b: string;
+  gap_cents: number;
+  rows: number;
+  months: string[];
+  reason: string;
+  open: boolean;
+  /** The saved note when the owner left the pair as it is. */
+  accepted: string | null;
+  lines: TransferLine[];
+}
+
+/** GET /api/open-transfers */
+export interface OpenTransfers {
+  error?: string;
+  pairs: TransferPair[];
+}
+
 export interface FixAccount {
   account: string;
   kind: string;

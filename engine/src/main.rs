@@ -386,6 +386,25 @@ fn run() -> Result<(), String> {
                     .map_err(|_| "--today must be YYYY-MM-DD")?,
                 None => chrono::Local::now().date_naive(),
             };
+            // The pair list and the "leave it as it is" entry read the inbox
+            // and the config only: no MoneyWiz database, and nothing written to it.
+            match args.get(1).map(String::as_str) {
+                Some("transfers") => {
+                    print!("{}", cashcast_engine::open_transfers::report(&home, today)?);
+                    return Ok(());
+                }
+                Some("leave-transfer") => {
+                    let pair = flag("--pair").ok_or("--pair \"A / B\" is required")?;
+                    let line = if args.iter().any(|a| a == "--undo") {
+                        cashcast_engine::open_transfers::undo(&home, &pair)?
+                    } else {
+                        cashcast_engine::open_transfers::leave(&home, today, &pair)?
+                    };
+                    println!("{line}");
+                    return Ok(());
+                }
+                _ => {}
+            }
             let db = moneywiz::find_db(cfg.moneywiz.as_ref())?;
             match args.get(1).map(String::as_str) {
                 Some("status") => {

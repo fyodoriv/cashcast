@@ -42,6 +42,37 @@ pub struct PairLeft {
     pub reason: String,
 }
 
+/// One own-account pair that does not net to zero, as the check sees it.
+#[derive(Clone, Debug)]
+pub struct PairItem {
+    pub key: (String, String),
+    pub gap_cents: i64,
+    pub rows: usize,
+    pub months: Vec<String>,
+    /// The reason from `explain_pair`.
+    pub reason: String,
+    /// False when the owner's accepted entry matches the pair as it is now.
+    pub open: bool,
+}
+
+impl PairItem {
+    /// The key in `[statistics.accepted]`: "A / B".
+    pub fn accepted_key(&self) -> String {
+        format!("{} / {}", self.key.0, self.key.1)
+    }
+
+    /// The value the check reads back: day, gap, rows and months. Written
+    /// from the data as it is now, so a later change reopens the pair.
+    pub fn accepted_value(&self, day: NaiveDate, why: &str) -> String {
+        format!(
+            "{day}: gap={:.2} rows={} months={} {why}",
+            self.gap_cents as f64 / 100.0,
+            self.rows,
+            self.months.join(","),
+        )
+    }
+}
+
 pub fn rows_text(n: usize) -> String {
     format!("{n} row{}", if n == 1 { "" } else { "s" })
 }

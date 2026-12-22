@@ -49,6 +49,7 @@ pub mod moneywiz_ledger;
 pub mod moneywiz_view;
 pub mod net_total;
 pub mod ofx;
+pub mod open_transfers;
 pub mod paperwork;
 pub mod pdf;
 pub mod proof;

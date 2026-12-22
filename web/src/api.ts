@@ -9,6 +9,7 @@ import type {
   FixStageResult,
   Groceries,
   MoneyWizCategories,
+  OpenTransfers,
   Plan,
   RelocationAction,
   RelocationData,
@@ -67,6 +68,8 @@ export const fetchBankSync = (user: string) => get<BankSync>(`/api/moneywiz-sync
 export const fetchCategories = (user: string) => get<MoneyWizCategories>(`/api/moneywiz-categories?${q(user)}`);
 
 export const fetchFixRows = (user: string) => get<FixRows>(`/api/fix-categories?${q(user)}`);
+/** Open transfer pairs with their rows and bank text: the owner's page only. */
+export const fetchOpenTransfers = (user: string) => get<OpenTransfers>(`/api/open-transfers?${q(user)}`);
 /** Saves the picks: the edits file for `moneywiz edit` and the rows to leave alone. Counts come back. */
 export async function stageFixes(user: string, req: FixStageRequest): Promise<FixStageResult> {
   const res = await fetch(`/api/fix-categories/stage?${q(user)}`, {

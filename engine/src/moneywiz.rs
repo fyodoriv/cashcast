@@ -3144,6 +3144,94 @@ fn plain_mw_row(t: &MwTxn) -> bool {
         && t.cents != 0
 }
 
+/// Where a left-over row of the inbox sits in MoneyWiz: the join between
+/// the inbox rows, the bank files, the plan and the MoneyWiz store.
+struct RowMap<'a> {
+    /// Bank row -> its MoneyWiz row, from the plan's pairs and fixes.
+    mw_of: HashMap<usize, i64>,
+    by_pk: HashMap<i64, &'a MwTxn>,
+    /// The identity of a row the import made from the MoneyWiz database.
+    from_mw: HashMap<u64, i64>,
+    /// A bank-file row of `dir` -> the same row of `exports`.
+    export_row: Vec<Option<usize>>,
+}
+
+impl<'a> RowMap<'a> {
+    fn new(store: &'a Store, dir: &[Txn], exports: &[Txn], full: &Plan) -> Self {
+        let mut mw_of: HashMap<usize, i64> = HashMap::new();
+        for ap in &full.accounts {
+            for &(pk, i) in ap.pairs.iter().chain(ap.fix.iter()) {
+                mw_of.insert(i, pk);
+            }
+        }
+        let by_pk: HashMap<i64, &MwTxn> = store.txns.iter().map(|t| (t.pk, t)).collect();
+        // The identity of a row the import made from the MoneyWiz database.
+        let from_mw: HashMap<u64, i64> = store
+            .txns
+            .iter()
+            .map(|t| (mw_fingerprint(t.pk), t.pk))
+            .collect();
+        // A bank-file row of `dir` -> the same row of `exports`: by fingerprint,
+        // the nth repeat of a fingerprint to the nth repeat.
+        let mut in_exports: HashMap<u64, Vec<usize>> = HashMap::new();
+        for (j, t) in exports.iter().enumerate() {
+            in_exports.entry(t.fingerprint).or_default().push(j);
+        }
+        let mut seen: HashMap<u64, usize> = HashMap::new();
+        let export_row: Vec<Option<usize>> = dir
+            .iter()
+            .map(|t| {
+                let n = seen.entry(t.fingerprint).or_default();
+                let j = in_exports
+                    .get(&t.fingerprint)
+                    .and_then(|v| v.get(*n))
+                    .copied();
+                *n += 1;
+                j
+            })
+            .collect();
+        RowMap {
+            mw_of,
+            by_pk,
+            from_mw,
+            export_row,
+        }
+    }
+
+    /// The row's MoneyWiz row, its bucket (see `BUCKETS`) and whether the row
+    /// came from the MoneyWiz database (not from a bank file).
+    fn row(
+        &self,
+        cx: &GateCx,
+        dir: &[Txn],
+        links: &HashMap<i64, LinkState>,
+        i: usize,
+    ) -> (Option<&'a MwTxn>, usize, bool) {
+        if let Some(m) = self
+            .from_mw
+            .get(&dir[i].fingerprint)
+            .and_then(|pk| self.by_pk.get(pk))
+            .copied()
+        {
+            (Some(m), cx.mw_row_bucket(m, links), true)
+        } else if let Some(j) = self.export_row[i] {
+            let mw = self
+                .mw_of
+                .get(&j)
+                .and_then(|pk| self.by_pk.get(pk))
+                .copied();
+            let bucket = match mw {
+                None => 0,
+                Some(m) if m.other_account.is_some() => cx.linked_bucket(j, m),
+                Some(_) => cx.gate(j).map_or(15, |g| 7 + g),
+            };
+            (mw, bucket, false)
+        } else {
+            (None, 22, false)
+        }
+    }
+}
+
 /// Read-only: one line per own-account pair the statistics check leaves
 /// open. `left` holds the rows it counts, per pair, as indexes into `dir`:
 /// the inbox `import` reads (bank files plus the MoneyWiz database).
@@ -3165,39 +3253,7 @@ pub fn leftover_report(
     excluded: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
     let cx = GateCx::new(store, exports, full, held, excluded);
-    // Bank row -> its MoneyWiz row, from the plan's pairs and fixes.
-    let mut mw_of: HashMap<usize, i64> = HashMap::new();
-    for ap in &full.accounts {
-        for &(pk, i) in ap.pairs.iter().chain(ap.fix.iter()) {
-            mw_of.insert(i, pk);
-        }
-    }
-    let by_pk: HashMap<i64, &MwTxn> = store.txns.iter().map(|t| (t.pk, t)).collect();
-    // The identity of a row the import made from the MoneyWiz database.
-    let from_mw: HashMap<u64, i64> = store
-        .txns
-        .iter()
-        .map(|t| (mw_fingerprint(t.pk), t.pk))
-        .collect();
-    // A bank-file row of `dir` -> the same row of `exports`: by fingerprint,
-    // the nth repeat of a fingerprint to the nth repeat.
-    let mut in_exports: HashMap<u64, Vec<usize>> = HashMap::new();
-    for (j, t) in exports.iter().enumerate() {
-        in_exports.entry(t.fingerprint).or_default().push(j);
-    }
-    let mut seen: HashMap<u64, usize> = HashMap::new();
-    let export_row: Vec<Option<usize>> = dir
-        .iter()
-        .map(|t| {
-            let n = seen.entry(t.fingerprint).or_default();
-            let j = in_exports
-                .get(&t.fingerprint)
-                .and_then(|v| v.get(*n))
-                .copied();
-            *n += 1;
-            j
-        })
-        .collect();
+    let map = RowMap::new(store, dir, exports, full);
     let mut out = Vec::new();
     for ((x, y), rows) in left {
         if rows.is_empty() {
@@ -3212,33 +3268,18 @@ pub fn leftover_report(
         let mut both: Vec<(&MwTxn, &MwTxn)> = Vec::new();
         for &i in rows {
             months.insert(dir[i].date.format("%Y-%m").to_string());
-            let (mw, bucket) = if let Some(m) = from_mw
-                .get(&dir[i].fingerprint)
-                .and_then(|pk| by_pk.get(pk))
-                .copied()
-            {
-                let b = cx.mw_row_bucket(m, links);
-                if matches!(b, 20 | 23..=25) {
+            let (mw, bucket, from_db) = map.row(&cx, dir, links, i);
+            if from_db && let Some(m) = mw {
+                if matches!(bucket, 20 | 23..=25) {
                     one_sided.push(m);
                 }
                 if let Some(LinkState::To(q)) = links.get(&m.pk)
-                    && let Some(q) = by_pk.get(q)
-                    && matches!(b, 16..=19)
+                    && let Some(q) = map.by_pk.get(q)
+                    && matches!(bucket, 16..=19)
                 {
                     both.push((m, q));
                 }
-                (Some(m), b)
-            } else if let Some(j) = export_row[i] {
-                let mw = mw_of.get(&j).and_then(|pk| by_pk.get(pk)).copied();
-                let bucket = match mw {
-                    None => 0,
-                    Some(m) if m.other_account.is_some() => cx.linked_bucket(j, m),
-                    Some(_) => cx.gate(j).map_or(15, |g| 7 + g),
-                };
-                (mw, bucket)
-            } else {
-                (None, 22)
-            };
+            }
             let entity = mw.map_or("none".to_string(), |m| {
                 m.entity.trim_end_matches("Transaction").to_string()
             });
@@ -3270,6 +3311,69 @@ pub fn leftover_report(
         if let Some(line) = cx.join_proposals(x, y, &one_sided, full, links) {
             out.push(line);
         }
+    }
+    out
+}
+
+/// The other leg a MoneyWiz transfer row links to. Private text: only the
+/// owner's web page may show it.
+pub struct LinkedRow {
+    pub account: String,
+    /// None when the link points at no readable row.
+    pub date: Option<NaiveDate>,
+    pub cents: Option<i64>,
+    pub text: String,
+}
+
+/// Where one left-over row stands in MoneyWiz: one of `BUCKETS`, and the row
+/// its MoneyWiz transfer links to, if any.
+pub struct RowTrace {
+    pub bucket: &'static str,
+    pub linked: Option<LinkedRow>,
+}
+
+/// The trace of each left-over row (`left`, as for `leftover_report`), by its
+/// index in `dir`. Read-only. Holds row text: for the owner's web page only.
+#[allow(clippy::too_many_arguments)]
+pub fn trace_left_rows(
+    store: &Store,
+    dir: &[Txn],
+    exports: &[Txn],
+    full: &Plan,
+    left: &[((String, String), Vec<usize>)],
+    links: &HashMap<i64, LinkState>,
+    held: &[String],
+    excluded: &dyn Fn(&str) -> bool,
+) -> HashMap<usize, RowTrace> {
+    let cx = GateCx::new(store, exports, full, held, excluded);
+    let map = RowMap::new(store, dir, exports, full);
+    let mut out = HashMap::new();
+    for &i in left.iter().flat_map(|(_, rows)| rows) {
+        let (mw, bucket, _) = map.row(&cx, dir, links, i);
+        let linked = mw.and_then(|m| {
+            let name = |pk: i64| store.account(pk).map(|a| a.name.clone());
+            match links.get(&m.pk) {
+                Some(LinkState::To(q)) => map.by_pk.get(q).map(|q| LinkedRow {
+                    account: name(q.account).unwrap_or_default(),
+                    date: Some(q.date),
+                    cents: Some(q.cents),
+                    text: q.text.clone(),
+                }),
+                _ => m.other_account.and_then(name).map(|account| LinkedRow {
+                    account,
+                    date: None,
+                    cents: None,
+                    text: String::new(),
+                }),
+            }
+        });
+        out.insert(
+            i,
+            RowTrace {
+                bucket: BUCKETS[bucket],
+                linked,
+            },
+        );
     }
     out
 }

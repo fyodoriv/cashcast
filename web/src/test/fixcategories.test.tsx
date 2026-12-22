@@ -1,6 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ActionResult, FixRow, FixRows, FixStageRequest, MoneyWizCategories } from "../types";
+import type {
+  ActionResult,
+  FixRow,
+  FixRows,
+  FixStageRequest,
+  MoneyWizCategories,
+  OpenTransfers,
+  TransferPair,
+} from "../types";
 import { FixCategories, type FixCategoriesApi, monthBuckets, pairMoves, summarize } from "../views/FixCategories";
 import fixture from "./fixture.json";
 
@@ -57,6 +65,7 @@ function setup(over: Partial<FixCategoriesApi> = {}) {
   const api: FixCategoriesApi = {
     load: async () => data,
     categories: async () => cats,
+    transfers: async () => ({ pairs: [] }),
     stage: async (_u, req) => {
       calls.stage.push(req);
       return { edits: req.edits.length, remembered: req.accepted.length };
@@ -406,5 +415,104 @@ describe("detail, year filter, sort, paging and speed", () => {
     const ms = performance.now() - start;
     console.info(`first paint, 2000 rows: ${Math.round(ms)} ms`);
     expect(ms).toBeLessThan(1000);
+  });
+});
+
+const pair = (over: Partial<TransferPair> = {}): TransferPair => ({
+  key: `Bank ${CANARY} / Card ${CANARY}`,
+  a: `Bank ${CANARY}`,
+  b: `Card ${CANARY}`,
+  gap_cents: 20000,
+  rows: 1,
+  months: ["2026-03"],
+  reason: "the other half is a plain row in Card (counted as spending)",
+  open: true,
+  accepted: null,
+  lines: [
+    {
+      day: "2026-03-01",
+      account: `Bank ${CANARY}`,
+      cents: 20000,
+      currency: "CAD",
+      text: `MOVE ${CANARY}77`,
+      trace: "linked, other half has another amount",
+      linked: { account: `Card ${CANARY}`, day: "2026-03-03", cents: -19000, text: `PAY ${CANARY}88` },
+    },
+  ],
+  ...over,
+});
+
+describe("Transfers to check", () => {
+  const open = (pairs: TransferPair[], over: Partial<FixCategoriesApi> = {}) => {
+    const current = pairs;
+    return setup({ transfers: async (): Promise<OpenTransfers> => ({ pairs: current }), ...over });
+  };
+
+  it("adds one group with one card per pair: reason, rows and the linked MoneyWiz row", async () => {
+    open([pair(), pair({ key: "X / Y", a: "X", b: "Y", lines: [] })]);
+    fireEvent.click(await screen.findByRole("button", { name: /Transfers to check/ }));
+    const cards = await screen.findByRole("list", { name: "Transfers to check" });
+    expect(
+      within(cards)
+        .getAllByRole("listitem", {})
+        .filter((li) => li.classList.contains("transfer-card")),
+    ).toHaveLength(2);
+    const text = cards.textContent ?? "";
+    expect(text).toMatch(/Open because the other half is a plain row in Card/);
+    expect(text).toMatch(/Mar 1, 2026/);
+    expect(text).toMatch(/\$200\.00/);
+    expect(text).toContain(`MOVE ${CANARY}77`);
+    expect(text).toMatch(/MoneyWiz: linked, other half has another amount/);
+    expect(text).toMatch(/linked to Card .*Mar 3, 2026.*PAY CANARY88/);
+    expect(screen.getByRole("button", { name: /Transfers to check/ }).textContent).toMatch(/2/);
+  });
+
+  it("has no group when no pair is open", async () => {
+    open([pair({ open: false })]);
+    await table();
+    expect(screen.queryByRole("button", { name: /Transfers to check/ })).toBeNull();
+  });
+
+  it("Leave as it is runs the registry action with a confirm, then offers Undo", async () => {
+    const p = pair();
+    const calls = open([p]);
+    fireEvent.click(await screen.findByRole("button", { name: /Transfers to check/ }));
+    fireEvent.click(await screen.findByRole("button", { name: `Leave as it is: ${p.key}` }));
+    const undo = await screen.findByRole("button", { name: `Undo: ${p.key}` });
+    expect(calls.run).toEqual([{ values: { action: "leave-transfer", pair: p.key }, confirm: true }]);
+    expect(calls.stage).toHaveLength(0);
+    expect(screen.getByRole("list", { name: "Transfers to check" }).textContent).toMatch(/MoneyWiz did not change/);
+    fireEvent.click(undo);
+    await screen.findByRole("button", { name: `Leave as it is: ${p.key}` });
+    expect(calls.run[1]).toEqual({ values: { action: "leave-transfer", pair: p.key, undo: true }, confirm: true });
+  });
+
+  it("shows the action's error and keeps the card open", async () => {
+    const p = pair();
+    open([p], {
+      run: async () => ({ action: "moneywiz", argv: [], exit: 1, output: "no such pair" }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Transfers to check/ }));
+    fireEvent.click(await screen.findByRole("button", { name: `Leave as it is: ${p.key}` }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/no such pair/);
+    expect(screen.queryByRole("button", { name: `Undo: ${p.key}` })).toBeNull();
+  });
+
+  it("shows a busy state while the action runs", async () => {
+    const p = pair();
+    let release: (r: ActionResult) => void = () => undefined;
+    open([p], {
+      run: () =>
+        new Promise<ActionResult>((res) => {
+          release = res;
+        }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Transfers to check/ }));
+    const btn = await screen.findByRole("button", { name: `Leave as it is: ${p.key}` });
+    fireEvent.click(btn);
+    await waitFor(() => expect(btn.getAttribute("aria-busy")).toBe("true"));
+    expect((btn as HTMLButtonElement).disabled).toBe(true);
+    release({ action: "moneywiz", argv: [], exit: 0, output: "ok" });
+    await screen.findByRole("button", { name: `Undo: ${p.key}` });
   });
 });

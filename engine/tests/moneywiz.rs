@@ -6178,6 +6178,56 @@ fn every_left_over_row_lands_in_one_bucket_and_the_count_matches_the_check() {
 }
 
 #[test]
+fn each_left_over_row_has_a_trace_with_its_bucket_and_the_account_it_links_to() {
+    let (home, db, cfg) = left_world(
+        "left-trace",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa,CAD\n\
+         2026-11-03,Visa,ZQ CANARYR2,250.00,,CAD\n\
+         2026-11-10,Chequing,ZQ CANARYR3,-50.00,Visa,CAD\n\
+         2026-11-20,Chequing,ZQ CANARYR4,-40.00,Visa,CAD\n",
+        "",
+    );
+    plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
+    Connection::open(&db)
+        .unwrap()
+        .execute(
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (730,46,'g730',1,1,2,-50.0,?1,'ZQ CANARYMR3')",
+            rusqlite::params![ts("2026-11-10")],
+        )
+        .unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let dir = inbox::load_dir(&home.join("inbox"), &cfg).unwrap();
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+    let s = summarize::summarize(&dir, &cfg, today).unwrap();
+    let traces = moneywiz::trace_left_rows(
+        &store,
+        &dir.txns,
+        &exports.txns,
+        &plan,
+        &s.left_over,
+        &moneywiz::transfer_links(&db, &store).unwrap_or_default(),
+        &[],
+        &|n| n == "Visa Copy",
+    );
+    let idx: Vec<usize> = s.left_over.iter().flat_map(|(_, r)| r.clone()).collect();
+    assert_eq!(traces.len(), idx.len(), "one trace per left-over row");
+    let by_bucket = |name: &str| idx.iter().filter(|i| traces[i].bucket == name).count();
+    assert_eq!(by_bucket("not in MoneyWiz yet"), 1);
+    assert_eq!(by_bucket("amount differs"), 1);
+    assert_eq!(by_bucket("linked, other half has another amount"), 1);
+    // The MoneyWiz transfer names the account it links to.
+    let linked: Vec<&str> = idx
+        .iter()
+        .filter_map(|i| traces[i].linked.as_ref())
+        .map(|l| l.account.as_str())
+        .collect();
+    assert_eq!(linked, vec!["Visa"], "{linked:?}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
 fn a_pair_with_nothing_left_over_prints_no_line() {
     let (home, db, cfg) = left_world(
         "left-none",
