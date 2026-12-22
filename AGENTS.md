@@ -37,8 +37,8 @@ Use the [routing table](docs/agent-reference.md#where-to-change-what) to find th
 ## Rules
 
 1. **Privacy first.** Never open, read, search, print, copy or upload anything
-   in a user's `inbox/`, `data/`, `out/` or `docs/` (`private/inbox|data|out|docs` and
-   `private/users/*/inbox|data|out|docs`). Learn about data only from
+   in a user's `inbox/`, `downloads/`, `data/`, `out/` or `docs/` (`private/inbox|downloads|data|out|docs` and
+   `private/users/*/inbox|downloads|data|out|docs`). Learn about data only from
    `bin/cashcast` output. Never open a user's `paperwork/` folder or any
    `.sqv` file: use the redacted `paperwork` and `citizenship` output.
 2. You may read and edit a user's `profile.toml` and `cashcast.toml`. Never

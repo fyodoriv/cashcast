@@ -15,10 +15,10 @@ import { rmSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
-import { chromium, type BrowserContext, type Route, type Locator, type Page } from "playwright-core";
+import { chromium, type BrowserContext, type Request, type Route, type Locator, type Page } from "playwright-core";
 import { guardRedirects, namesMoney } from "./money-guard.ts";
 import { captureDownloads, type FileSource } from "./tab-downloads.ts";
-import { maskedShape } from "./shape.ts";
+import { maskedCover, maskedShape } from "./shape.ts";
 import { unzip } from "./unzip.ts";
 
 /** Why a service stopped. A fixed list: the engine refuses any other word. */
@@ -72,6 +72,8 @@ export interface Options {
   /** Serve every host from this folder instead of the internet (tests). */
   fixtures?: string;
   shapeDir?: string;
+  /** The user's `downloads/` folder: each run stages in its own subfolder. */
+  stageDir?: string;
   /** The tabs this run opened, for the caller to close on a signal. */
   tabs?: Set<Page>;
   /** Opens the run's tab, so the caller counts it from the first moment. */
@@ -132,6 +134,8 @@ export interface Result {
   service: string;
   status: Status;
   step: string;
+  /** Other steps skipped in the same run, beside `step`. */
+  gaps?: string[];
   reason?: Reason;
   files: { name: string; kind: FileKind }[];
   balances: number;
@@ -305,6 +309,8 @@ export class Session {
   balances: Balance[] = [];
   stage: string;
   unknownPopup = false;
+  /** What lay over the last click that failed for it (masked). */
+  covered = "";
   /** The page is the person's own tab (real Chrome path): never navigate it first. */
   reuse = false;
   /** Steps skipped on a page change. The run still reports them: never a full "ok". */
@@ -365,6 +371,7 @@ export class Session {
       await this.step(name, fn);
     } catch (e) {
       if (!this.skip(name, e)) throw e;
+      await this.outline(name).catch(() => {});
       if (this.opts.headed) say(this.site.id, `skipped ${name} (${(e as Stop).reason}); the rest continues`, false);
     }
   }
@@ -393,26 +400,110 @@ export class Session {
   }
 
   /** Waits for a landmark; returns it. */
-  async see(locator: Locator): Promise<Locator> {
+  async see(locator: Locator, timeout = this.opts.stepMs): Promise<Locator> {
     const first = locator.first();
-    await first.waitFor({ state: "visible", timeout: this.opts.stepMs });
+    await first.waitFor({ state: "visible", timeout });
     return first;
   }
 
   /** A real mouse click (a trusted event) on a landmark. */
   async click(locator: Locator, timeout = this.opts.stepMs) {
-    const el = await this.see(locator);
+    const el = await this.see(locator, timeout);
     await this.allow(el);
-    await el.click({ timeout });
+    this.covered = "";
+    try {
+      await el.click({ timeout });
+    } catch (e) {
+      // Say what lies over it, so the next fix does not have to guess.
+      if (e instanceof Error && /intercepts pointer events/.test(e.message)) {
+        this.covered = await maskedCover(el);
+        if (this.covered) say(this.site.id, `covered by ${this.covered}`, false);
+      }
+      throw e;
+    }
     // A move inside one page reports a moment after the click.
     if (this.site.moneyPages) await this.page.evaluate(() => 0).catch(() => {});
     this.checkAddress();
   }
 
+  /** One money address let through the guard once (`onePass`): the page it must
+   * be asked from, the address, and, once used, the exact address let through. */
+  private pass?: { from: RegExp; to: RegExp };
+  passed?: string;
+  /** True once the run's one pass has let an address through: there is no other. */
+  passSpent = false;
+
+  /** Runs `fn` with one pass armed: the run's own top page, showing an address
+   * `from` matches, may load one address `to` matches, once. Every other money
+   * address stays blocked. An unused pass ends with `fn`, also on an error. The
+   * address let through stays accepted until the tab leaves it. */
+  async onePass<T>(from: RegExp, to: RegExp, fn: () => Promise<T>): Promise<T> {
+    if (this.passSpent) throw new Stop("drift", this.current);
+    this.pass = { from, to };
+    try {
+      return await fn();
+    } finally {
+      this.disarm();
+    }
+  }
+
+  /** Drops a pass that is still unused. */
+  disarm() {
+    this.pass = undefined;
+  }
+
+  /** True when `request` is the armed pass: it is then spent. */
+  admit(request: Request): boolean {
+    const pass = this.pass;
+    if (!pass || request.frame() !== this.page.mainFrame()) return false;
+    if (!pass.from.test(this.page.url()) || !pass.to.test(request.url())) return false;
+    this.pass = undefined;
+    this.passSpent = true;
+    this.passed = request.url();
+    return true;
+  }
+
+  /** Saves a masked outline of the page and its frames (no values) for the
+   * next fix, one file per step. Clicks nothing. */
+  async outline(step: string) {
+    const dir = this.opts.shapeDir;
+    if (!dir) return;
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    // A page can finish drawing after it loads: wait, within a few seconds,
+    // until two reads agree.
+    await this.page.waitForLoadState("networkidle", { timeout: 3000 }).catch(() => {});
+    let shape = "";
+    const end = Date.now() + 6000;
+    for (;;) {
+      const next = await maskedShape(this.page).catch(() => "");
+      const same = next === shape;
+      shape = next || shape;
+      if (same || Date.now() >= end) break;
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    if (!shape) return;
+    let at = "?";
+    try {
+      const u = new URL(this.page.url());
+      at = `${u.host}${u.pathname.split("/").map((p) => (PATH_WORDS.has(p.toLowerCase()) ? p : "*")).join("/")}`;
+    } catch {
+      // Not an address: say nothing about it.
+    }
+    await writeFile(join(dir, `${this.site.id}-${this.opts.today}-${step.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.txt`), `step: ${step}\naddress: ${at}\n${this.covered ? `covered by: ${this.covered}\n` : ""}${shape}`, { mode: 0o600 });
+  }
+
+  /** True when a step timed out with nothing read or saved yet, because the tab
+   * is no longer at the site's signed-in address. */
+  async signedOutAtStart(e: unknown): Promise<boolean> {
+    if (!this.site.signedInAddress || this.files.length || this.balances.length || this.gaps.length) return false;
+    if (this.classify(e).reason !== "drift" || onSignedInAddress(this.page, this.site)) return false;
+    return !(await this.site.signedIn(this.page).first().isVisible().catch(() => false));
+  }
+
   /** Stops the bank once its tab is at a money address, however it got there. */
   checkAddress() {
     const money = this.site.moneyPages;
-    if (money && (this.moneyReached || money.test(this.page.url()))) {
+    if (money && (this.moneyReached || (money.test(this.page.url()) && this.page.url() !== this.passed))) {
       this.moneyReached = true;
       throw new Stop("money-page", "money page");
     }
@@ -667,6 +758,7 @@ async function signIn(s: Session) {
 }
 
 export const ADDRESS_HOLD_MS = 2000;
+const BLANK_RELOAD_MS = 45_000;
 
 /** Address words an outline may keep; every other path part can name an account. */
 const PATH_WORDS = new Set(["", "my-accounts", "accounts", "account", "details", "download", "downloads", "transactions",
@@ -689,7 +781,9 @@ export function onSignedInAddress(page: Page, site: Site): boolean {
 }
 
 /** Signed in: the landmark shows, or the address rule holds for ADDRESS_HOLD_MS with
- * no password or code field visible. Polls until `timeoutMs`. */
+ * no password or code field visible and something drawn: a busy computer can show the
+ * address with an empty page for a long time (TD, 2026-12-22). Such a page is loaded
+ * again once after BLANK_RELOAD_MS. Polls until `timeoutMs`. */
 export async function waitSignedIn(
   page: Page,
   site: Site,
@@ -698,14 +792,26 @@ export async function waitSignedIn(
 ): Promise<boolean> {
   const end = Date.now() + timeoutMs;
   let since = 0;
+  let blankSince = 0;
+  let reloaded = false;
   const fields = page.locator('input[type=password], input[autocomplete="one-time-code"], input[name*="otp" i]');
   for (;;) {
     if (onNetworkError(page)) throw new Stop("blocked", UNREACHABLE);
     if (await site.signedIn(page).first().isVisible().catch(() => false)) return true;
     if (onErrorPage && (await site.errorPage?.(page).first().isVisible().catch(() => false))) await onErrorPage();
-    if (onSignedInAddress(page, site) && !(await fields.first().isVisible().catch(() => false))) {
+    const there = onSignedInAddress(page, site);
+    // Only whether there is any text is kept, never the text.
+    // A read that fails says nothing: only an empty read is a blank page.
+    const blank = there && (await page.locator("body").innerText({ timeout: 1000 }).then((t) => !t.trim(), () => false));
+    if (!blank) blankSince = 0;
+    else if (!reloaded && Date.now() - (blankSince ||= Date.now()) >= BLANK_RELOAD_MS) {
+      reloaded = true;
+      await page.reload({ waitUntil: "commit", timeout: 10_000 }).catch(() => {});
+    }
+    if (there && !(await fields.first().isVisible().catch(() => false))) {
       since ||= Date.now();
-      if (Date.now() - since >= ADDRESS_HOLD_MS) return true;
+      // An empty page holds the answer back; it does not restart the hold.
+      if (!blank && Date.now() - since >= ADDRESS_HOLD_MS) return true;
     } else since = 0;
     if (Date.now() >= end) return false;
     await new Promise((r) => setTimeout(r, 250));
@@ -721,6 +827,7 @@ async function downloadBytes(dl: import("playwright-core").Download, stage: stri
   } catch {
     const copy = join(stage, `dl-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     await dl.saveAs(copy);
+    await chmod(copy, 0o600);
     return readFile(copy);
   }
 }
@@ -786,15 +893,28 @@ export async function sweepStages(temp = tmpdir()) {
 
 let swept: Promise<void> | undefined;
 
-async function openStage() {
+async function openStage(service: string, folder?: string) {
   if (!swept) {
     watchExit();
     swept = sweepStages();
   }
   await swept;
-  const dir = await mkdtemp(join(tmpdir(), `${STAGE}${process.pid}-`));
+  if (folder) {
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    await chmod(folder, 0o700);
+    await sweepStages(folder);
+  }
+  // The name says whose run this is: the process (for the sweep) and the bank.
+  const dir = await mkdtemp(join(folder ?? tmpdir(), `${STAGE}${process.pid}-${service}-`));
   stages.add(dir);
   return dir;
+}
+
+/** Names every skipped step: `step` holds only the one that decided the result. */
+function withGaps(result: Result, s: Session): Result {
+  const rest = [...new Set(s.gaps)].filter((g) => g !== result.step);
+  if (rest.length) result.gaps = rest;
+  return result;
 }
 
 /** The last word on a result: a file Chrome saved itself outranks any other
@@ -848,7 +968,7 @@ export async function runContext(
   const popups: Page[] = [];
   let stage: string | undefined;
   try {
-    stage = await openStage();
+    stage = await openStage(site.id, opts.stageDir);
     ctx = await open();
     const page = existing ?? (scope === "tab" ? (tab = await (opts.openTab?.() ?? ctx.newPage())) : (ctx.pages()[0] ?? (await ctx.newPage())));
     const own = scope === "tab" ? page : ctx;
@@ -862,6 +982,7 @@ export async function runContext(
     const money = site.moneyPages;
     const guard = (route: Route) => {
       if (!route.request().isNavigationRequest()) return route.fallback();
+      if (session?.admit(route.request())) return route.fallback();
       say(site.id, "blocked a page that moves money", false);
       if (session) session.moneyBlocked++;
       // An empty 204 answer leaves the current page on screen.
@@ -894,7 +1015,13 @@ export async function runContext(
     if (money) {
       // `#` and history moves make no request: the address itself is checked.
       page.on("framenavigated", (frame) => {
-        if (session && money.test(frame.url())) session.moneyReached = true;
+        if (!session) return;
+        if (frame === page.mainFrame()) {
+          if (frame.url() === session.passed) return;
+          // Left: the address let through once is not accepted again.
+          session.passed = undefined;
+        }
+        if (money.test(frame.url())) session.moneyReached = true;
       });
     }
     page.setDefaultTimeout(opts.stepMs);
@@ -910,7 +1037,19 @@ export async function runContext(
     try {
       await signIn(s);
       if (manual) await watchPopups(s);
-      await site.run(s);
+      // A bank can show its signed-in address while it loads and only then ask
+      // for a sign-in (TD, 2026-12-22): wait for the person again, do not stop.
+      for (let again = 0; ; again++) {
+        try {
+          await site.run(s);
+          break;
+        } catch (e) {
+          if (!manual || again >= 3 || !(await s.signedOutAtStart(e))) throw e;
+          say(site.id, "the bank asked for a sign-in after all; waiting for it", false);
+          opts.onWait?.();
+          if (!(await waitSignedIn(page, site, opts.waitMs))) throw new Stop("session", "sign in", "waiting");
+        }
+      }
       s.checkAddress();
       result.step = "done";
     } catch (e) {
@@ -926,17 +1065,8 @@ export async function runContext(
         });
         result.files.push({ name: f.name, kind: f.kind });
       }
-      if (opts.shapeDir) {
-        await mkdir(opts.shapeDir, { recursive: true, mode: 0o700 });
-        const shape = await maskedShape(page).catch(() => "");
-        if (shape) {
-          const at = (() => { try { const u = new URL(page.url()); const path = u.pathname.split("/").map((p) => (PATH_WORDS.has(p.toLowerCase()) ? p : "*")).join("/"); return `${u.host}${path}`; } catch { return "?"; } })();
-          await writeFile(join(opts.shapeDir, `${site.id}-${opts.today}.txt`), `step: ${stop.step}\naddress: ${at}\n${shape}`, {
-            mode: 0o600,
-          });
-        }
-      }
-      return flag(result, s);
+      await s.outline(stop.step).catch(() => {});
+      return flag(withGaps(result, s), s);
     }
     // Success: move every staged file into the inbox, then the balances.
     await mkdir(opts.inbox, { recursive: true });
@@ -960,7 +1090,7 @@ export async function runContext(
       result.reason = "no-files";
       result.step = "nothing to download";
     }
-    return flag(result, s);
+    return flag(withGaps(result, s), s);
   } catch {
     result.status = "stopped";
     result.reason = "blocked";

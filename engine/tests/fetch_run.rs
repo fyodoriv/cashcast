@@ -46,6 +46,7 @@ while [ $# -gt 0 ]; do
     --balances) bal=$2; shift;;
     --today) day=$2; shift;;
     --profile) prof=$2; shift;;
+    --stage) echo "$2" > "$FAKE_DIR/stage.txt"; shift;;
   esac
   shift
 done
@@ -295,17 +296,17 @@ fn a_script_that_hangs_is_stopped_at_the_limit_with_its_children() {
 fn a_script_that_breaks_its_contract_counts_as_stopped() {
     let env = Env::new();
     let (_u, dir) = setup(&env, "td");
-    for bad in [
-        r#"{"service":"SVC","status":"ok","step":"done","files":[],"balances":0,"page":"CANARY-PAGE"}"#,
-        r#"{"service":"SVC","status":"stopped","step":"done","reason":"CANARY-PAGE","files":[],"balances":0}"#,
-        r#"{"service":"SVC","status":"stopped","step":"Pay CANARY-PAYEE","reason":"drift","files":[],"balances":0}"#,
-        "not json CANARY-PAGE",
+    for (bad, why) in [
+        (r#"{"service":"SVC","status":"ok","step":"done","files":[],"balances":0,"page":"CANARY-PAGE"}"#, "the status line has unexpected keys"),
+        (r#"{"service":"SVC","status":"stopped","step":"done","reason":"CANARY-PAGE","files":[],"balances":0}"#, "unknown reason"),
+        (r#"{"service":"SVC","status":"stopped","step":"Pay CANARY-PAYEE","reason":"drift","files":[],"balances":0}"#, "the step name is not a plain step name"),
+        ("not json CANARY-PAGE", "the status line is not a JSON object"),
     ] {
-        std::fs::write(dir.join("line.json"), bad).unwrap();
+        std::fs::write(dir.join("line.json"), bad.replace("SVC", "td")).unwrap();
         let (code, out, err) = run(&["td"]);
         assert_eq!(code, 4, "{out}");
         assert!(
-            out.contains("- td: stopped — the script stopped at step \"start\""),
+            out.contains(&format!("- td: stopped — the script's result was refused: {why}")),
             "{out}"
         );
         no_canary(&out);
@@ -395,6 +396,14 @@ fn fetch_shape_prints_the_newest_masked_outline() {
         out.contains("# td-2026-12-06.txt") && out.contains("step: download"),
         "{out}"
     );
+    // One file per step: every outline of the newest day is printed.
+    std::fs::write(dir.join("td-2026-12-06-sign-in.txt"), "step: sign in\n").unwrap();
+    std::fs::write(dir.join("td-2026-12-06-download-activity-2.txt"), "step: card\n").unwrap();
+    let (_, out, _) = cli(&["--user", "alex", "fetch", "shape", "td"]);
+    for want in ["step: card", "step: sign in", "step: download\n"] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+    assert!(!out.contains("step: old"), "{out}");
     let (_, out, _) = cli(&["--user", "alex", "fetch", "shape", "cibc"]);
     assert!(out.contains("No page outline saved for cibc"), "{out}");
 }
@@ -788,6 +797,40 @@ fn a_skipped_account_keeps_the_checked_balances_and_counts_the_files() {
 }
 
 #[test]
+fn the_report_names_every_skipped_step_and_refuses_page_text_there() {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "td");
+    let line = GAP_LINE
+        .replace("SVC", "td")
+        .replace("DAY", DAY)
+        .replace(
+            r#""balances":1"#,
+            r#""balances":0,"gaps":["download activity 4"]"#,
+        );
+    std::fs::write(dir.join("line.json"), &line).unwrap();
+    let (code, out, err) = run(&["td"]);
+    unset("CASHCAST_FETCHER");
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(out.contains("download activity 3"), "{out}");
+    assert!(
+        out.contains("Also skipped: \"download activity 4\""),
+        "{out}"
+    );
+    for bad in [r#"["Pay CANARY-PAYEE"]"#, r#""CANARY-PAGE""#, "[1]"] {
+        let line = line.replace(r#"["download activity 4"]"#, bad);
+        assert!(parse_line(&line, "td").is_err(), "accepted: {bad}");
+    }
+    let ok = OK_LINE
+        .replace("SVC", "td")
+        .replace("DAY", DAY)
+        .replace(r#""balances":3"#, r#""balances":3,"gaps":["read balances"]"#);
+    assert!(
+        parse_line(&ok, "td").is_err(),
+        "a finished run has no skipped step"
+    );
+}
+
+#[test]
 fn one_banks_bad_line_does_not_drop_the_others() {
     let env = Env::new();
     let (_u, dir) = setup(&env, "td,cibc");
@@ -914,4 +957,69 @@ fn each_stop_keeps_its_cause_from_the_script_to_the_report() {
     // A skipped account still keeps the balances the run read.
     let line = r#"{"service":"cibc","status":"stopped","step":"account 1","reason":"money-word","files":[],"balances":2}"#;
     assert_eq!(parse_line(line, "cibc").unwrap().balances, 2);
+}
+
+#[test]
+fn a_run_stages_in_the_users_downloads_folder_and_the_command_reports_it() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td");
+    grant_by_hand(&u, &["actions:site-fetch", "agent:aggregates"]);
+    std::fs::write(dir.join("file.qfx"), qfx(&[("STMTRS", "1234567", "1.00")])).unwrap();
+    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    run(&["td"]);
+    let staged = std::fs::read_to_string(dir.join("stage.txt")).unwrap();
+    assert_eq!(Path::new(staged.trim()), u.home.join("downloads"));
+
+    // A folder a killed run left behind, and one the run did not make.
+    let left = u.home.join("downloads/cashcast-fetch-999999999-cibc-AAAAAA");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("CANARY-ACCOUNT.qfx"), "CANARY-PAYEE").unwrap();
+    std::fs::create_dir_all(u.home.join("downloads/other")).unwrap();
+
+    let (code, out, err) = cli(&["--user", "alex", "fetch", "downloads"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("td: saved to inbox: 1 file,"), "{out}");
+    assert!(out.contains("cibc: left over: 1 file,"), "{out}");
+    no_canary(&out);
+    assert!(!out.contains(".qfx") && !out.contains("other"), "{out}");
+    assert!(left.join("CANARY-ACCOUNT.qfx").exists(), "read-only");
+}
+
+#[test]
+fn a_file_chrome_saved_itself_is_shown_until_a_later_run_of_that_bank_works() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td");
+    grant_by_hand(&u, &["actions:site-fetch", "agent:aggregates"]);
+    std::fs::write(
+        dir.join("line.json"),
+        r#"{"service":"SVC","status":"stopped","step":"download","reason":"in-downloads","files":[],"balances":0}"#,
+    )
+    .unwrap();
+    run(&["td"]);
+    let report = || cli(&["--user", "alex", "fetch", "downloads"]).1;
+    assert!(report().contains("td: saved by Chrome itself"), "{}", report());
+
+    std::fs::write(
+        dir.join("line.json"),
+        r#"{"service":"SVC","status":"stopped","step":"sign in","reason":"session","files":[],"balances":0}"#,
+    )
+    .unwrap();
+    run(&["td"]);
+    assert!(report().contains("td: saved by Chrome itself"), "{}", report());
+
+    std::fs::write(dir.join("file.qfx"), qfx(&[("STMTRS", "1234567", "1.00")])).unwrap();
+    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    run(&["td"]);
+    assert!(!report().contains("saved by Chrome itself"), "{}", report());
+}
+
+#[test]
+fn a_report_file_that_cannot_be_written_does_not_stop_the_other_banks() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "cibc,td");
+    std::fs::write(dir.join("line.json"), OK_LINE).unwrap();
+    std::fs::create_dir_all(u.data().join("fetch/cibc-last.txt")).unwrap();
+    let (_, out, err) = run(&[]);
+    assert!(out.contains("cibc") && out.contains("td"), "{out}{err}");
+    assert!(err.contains("could not save the download report"), "{out}{err}");
 }

@@ -285,3 +285,146 @@ test("a move to a money address without a page load stops the bank", async (t) =
   }
   assert.match(said(), /^cashcast-fetch: guard: the tab reached a page that moves money, so this bank was stopped$/m);
 });
+
+const PASS = { from: /^https:\/\/bank\.test\/card\.html$/, to: /^https:\/\/bank\.test\/OCATransferInServlet$/ };
+
+/** Runs `act` on a page with an armed or spent pass; returns what was blocked. */
+async function passRun(act: (s: import("../src/site.ts").Session, go: (path: string) => Promise<void>) => Promise<void>) {
+  const seen = { blocked: 0, at: [] as string[] };
+  const site: Site = {
+    id: "guard",
+    start: "https://bank.test/",
+    signedIn: (p) => p.locator("h1"),
+    popups: [],
+    moneyPages: /OCATransferInServlet|\/money/,
+    async run(s) {
+      const go = async (path: string) => {
+        await s.page.evaluate((to) => { location.href = to; }, path);
+        await s.page.waitForTimeout(600);
+        seen.at.push(new URL(s.page.url()).pathname);
+      };
+      await act(s, go);
+      seen.blocked = s.moneyBlocked;
+    },
+  };
+  const r = await run(site, {
+    "bank.test/index.html": html("<h1>Home</h1>"),
+    "bank.test/card.html": html("<h1>Card</h1>"),
+    "bank.test/OCATransferInServlet.html": html("<h1>Servlet</h1>"),
+    "bank.test/money.html": html("<h1>Money</h1>"),
+  });
+  return { ...seen, result: r.result };
+}
+
+test("the one-time pass opens its address once, from its page, in the top frame", async () => {
+  const r = await passRun(async (s, go) => {
+    await go("/card.html");
+    await s.onePass(PASS.from, PASS.to, async () => {
+      await go("/money.html");
+      await go("/OCATransferInServlet");
+      await go("/card.html");
+      await go("/OCATransferInServlet");
+    });
+  });
+  assert.deepEqual(r.at, ["/card.html", "/card.html", "/OCATransferInServlet", "/card.html", "/card.html"]);
+  assert.equal(r.blocked, 2);
+});
+
+test("the pass is not usable from another page or in a frame", async () => {
+  const r = await passRun(async (s, go) => {
+    await s.onePass(PASS.from, PASS.to, async () => {
+      await go("/OCATransferInServlet");
+      await go("/card.html");
+      await s.page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<iframe src="/OCATransferInServlet"></iframe>'));
+      await s.page.waitForTimeout(600);
+      assert.equal(s.page.frames().filter((f) => f.url().endsWith("Servlet")).length, 0);
+    });
+  });
+  assert.deepEqual(r.at, ["/", "/card.html"]);
+  assert.equal(r.blocked, 2);
+});
+
+test("the pass is refused to a pop-up and gone after an error", async () => {
+  const r = await passRun(async (s, go) => {
+    await go("/card.html");
+    await s.onePass(PASS.from, PASS.to, async () => {
+      const popup = { frame: () => ({}), url: () => "https://bank.test/OCATransferInServlet" };
+      assert.equal(s.admit(popup as never), false);
+    });
+    await assert.rejects(s.onePass(PASS.from, PASS.to, async () => { throw new Error("boom"); }));
+    await go("/OCATransferInServlet");
+  });
+  assert.deepEqual(r.at, ["/card.html", "/card.html"]);
+  assert.equal(r.blocked, 1);
+});
+
+test("a redirect from the passed address to another money address is still blocked", async (t) => {
+  let hits = 0;
+  let passed = 0;
+  const server = createServer((req, res) => {
+    const path = req.url!.split("?")[0];
+    if (path === "/money") hits++;
+    if (path === "/OCATransferInServlet") {
+      passed++;
+      return void res.writeHead(302, { location: "/money" }).end();
+    }
+    res.setHeader("content-type", "text/html");
+    res.end(`<h1>${path}</h1>`);
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const work = await mkdtemp(join(tmpdir(), "cashcast-pass-"));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  const site: Site = {
+    id: "guard",
+    start: `${base}/card`,
+    signedIn: (p) => p.locator("h1"),
+    popups: [],
+    moneyPages: /OCATransferInServlet|\/money/,
+    async run(s) {
+      await s.onePass(/\/card$/, /\/OCATransferInServlet$/, async () => {
+        await s.page.evaluate(() => { location.href = "/OCATransferInServlet"; });
+        await s.page.waitForTimeout(800);
+      });
+    },
+  };
+  await runContext(site, {
+    service: site.id, inbox: join(work, "inbox"), balances: join(work, "balances.json"), today: TODAY,
+    headed: false, monthly: false, waitMs: 3000, stepMs: 3000,
+  }, () => chromium.launchPersistentContext(join(work, "profile"), {
+    channel: process.env.CASHCAST_FETCH_CHROME ? undefined : "chrome",
+    executablePath: process.env.CASHCAST_FETCH_CHROME || undefined,
+    headless: true,
+    args: ["--use-mock-keychain", "--password-store=basic"],
+  }));
+  assert.deepEqual([passed, hits], [1, 0]);
+});
+
+test("after the pass, a hash move, a history move and a reload on that address are all refused", async () => {
+  for (const [move, reached] of [
+    [`location.hash = "pay"`, true],
+    [`history.pushState(null, "", "/OCATransferInServlet?again=1")`, true],
+    [`location.reload()`, false],
+  ] as const) {
+    const r = await passRun(async (s, go) => {
+      await go("/card.html");
+      await s.onePass(PASS.from, PASS.to, () => go("/OCATransferInServlet"));
+      s.checkAddress();
+      await s.page.evaluate((js) => { setTimeout(js, 0); }, move);
+      await s.page.waitForTimeout(600);
+      if (reached) assert.throws(() => s.checkAddress(), /money page/, move);
+      else assert.equal(s.moneyBlocked, 1, move);
+    });
+    assert.ok(r.result, move);
+  }
+});
+
+test("a pass used once stays gone when the page was left, even back at that address", async () => {
+  await passRun(async (s, go) => {
+    await go("/card.html");
+    await s.onePass(PASS.from, PASS.to, () => go("/OCATransferInServlet"));
+    await go("/card.html");
+    assert.equal(s.passed, undefined);
+  });
+});

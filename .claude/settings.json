@@ -64,7 +64,11 @@
       "Read(./private/docs/**)",
       "Edit(./private/docs/**)",
       "Read(./private/users/*/docs/**)",
-      "Edit(./private/users/*/docs/**)"
+      "Edit(./private/users/*/docs/**)",
+      "Read(./private/downloads/**)",
+      "Edit(./private/downloads/**)",
+      "Read(./private/users/*/downloads/**)",
+      "Edit(./private/users/*/downloads/**)"
     ]
   }
 }

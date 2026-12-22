@@ -504,7 +504,7 @@ fn command_args(name: &str) -> Vec<Arg> {
                 .help("record: the currency of the amounts"),
         ],
         "fetch" => vec![
-            Arg::positional("action").choices(&["plan", "collect", "run", "shape"]),
+            Arg::positional("action").choices(&["plan", "collect", "run", "shape", "downloads"]),
             Arg::positional("service")
                 .maybe()
                 .help("run: one service or a comma-separated list with --headed (default: all enabled); shape: the service"),

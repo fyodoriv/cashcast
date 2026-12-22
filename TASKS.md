@@ -202,19 +202,19 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: the status line cannot carry more than one cause without account text: keep one
   - **Anchor**: decision 0022; AGENTS.md rule 8
 
-- [ ] TD card: the card page sends our tab to a balance transfer form
+- [ ] TD card: prove the page behind the card's Download button
   - **ID**: td-card-activity-servlet
   - **Tags**: fetchers, td, attended
-  - **Details**: Seen 2026-12-21 on the live pages. The card link hands over to TD's older site and
-    the card page opens. Its one Download button loads `OCATransferInServlet` in the same tab, so our
-    own click opened the guarded address (the page does not ask for it by itself). It may be one more
-    hand-over, but nobody has proven that: the block stays, and only the owner may lift it. The run no
-    longer clicks Download on the card page; the card rows since the last statement are a named gap.
+  - **Details**: The owner allowed the script to open the page behind the card page's one Download
+    button (`OCATransferInServlet`). It opens once per run, only from that click (decision 0022
+    item 5). Nobody has seen what comes after. The script accepts a file or the known period and
+    format dialog; anything else is a named gap with a masked outline. The live proof is open: after
+    the first attended run, read `fetch shape td` when the card is still a gap and build from it.
   - **Files**: `fetchers/src/site.ts`, `fetchers/src/sites/td.ts`, `fetchers/test/sites/td/cases.ts`
   - **Hypothesis**: the address is a read-only hand-over that holds the card's download
-  - **Measurement**: the owner's yes to open it once, then attended TD runs, `files` in the status line
+  - **Measurement**: attended TD runs, `files` in the status line and the card gap in the report
   - **Success**: 2 runs in a row save one file per account with activity, card included
-  - **Pivot**: the page can move money, or the owner says no: keep the card a hand export for good
+  - **Pivot**: the page can move money: keep the card a hand export for good
   - **Anchor**: AGENTS.md rule 6 (money actions are never done)
 
 - [ ] Close the open items of the review-1220b follow-up
@@ -1557,7 +1557,7 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     bump engine crates (serde_json, aes-gcm, getrandom, calamine, rusqlite) and #14-#18 bump web dev
     tools (vitest, vite, typescript, biome, plugin-react). Several are major versions (vitest 2 to 4,
     vite 5 to 6, typescript 5 to 7, biome 1 to 2, rusqlite 0.40 to 0.43), so they may need code
-    changes, and each runs both `gate` and `fresh-mac`. Merge the patch and minor ones whose CI is
+    changes, and each runs `gate`. Merge the patch and minor ones whose CI is
     green; for each major one, either fix what breaks in the same PR or close it with the reason and
     an `ignore` rule for that major version. Keep the `limit 5` per ecosystem.
     Checked 2026-12-21: all 47 open security alerts (8 critical) are in web development tools
@@ -1565,7 +1565,7 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Hypothesis**: open Dependabot PRs drop from 10 to 0 within one session, and later weekly
     batches stay at 3 or fewer open, because each one is merged or closed with a reason.
   - **Measurement**: `gh pr list --repo fyodoriv/cashcast --author app/dependabot --state open --json number --jq length`.
-  - **Success**: 0 open from this batch, every merged one with green `gate` and `fresh-mac`.
+  - **Success**: 0 open from this batch, every merged one with a green `gate`.
   - **Pivot**: if more than 3 major bumps each need over an hour of fixes, group the web dev tools
     into one Dependabot group and do them as one planned upgrade task instead.
   - **Anchor**: GitHub Dependabot version updates docs (https://docs.github.com/en/code-security/dependabot);

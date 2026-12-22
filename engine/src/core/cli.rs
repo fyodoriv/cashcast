@@ -186,6 +186,7 @@ enum Cmd {
     /// `fetch run [SERVICE] [--headed] [--monthly]`.
     FetchRun(crate::fetch_run::Opts),
     FetchShape(Option<String>),
+    FetchDownloads,
     Moneywiz(Box<Mw>),
     Notion {
         source: String,
@@ -288,7 +289,9 @@ impl Cmd {
             Cmd::Start(_) => "start",
             Cmd::Connectors(..) => "connectors",
             Cmd::Action(..) => "action",
-            Cmd::FetchPlan(_) | Cmd::FetchCollect(_) | Cmd::FetchRun(_) | Cmd::FetchShape(_) => {
+            Cmd::FetchPlan(_) | Cmd::FetchCollect(_) | Cmd::FetchRun(_)
+            | Cmd::FetchShape(_)
+            | Cmd::FetchDownloads => {
                 "fetch"
             }
             Cmd::Moneywiz(_) => "moneywiz",
@@ -548,6 +551,7 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             monthly: ns.flag("monthly"),
         }),
         "fetch" if action == "shape" => Cmd::FetchShape(s("service")),
+        "fetch" if action == "downloads" => Cmd::FetchDownloads,
         "fetch" => Cmd::FetchCollect(match ns.get("minutes") {
             Val::Int(n) => *n,
             _ => 60,
@@ -1015,6 +1019,10 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
             };
             let text = crate::fetch_run::shape(user, service)?;
             super::gate::emit(user, &text, "agent:aggregates", "fetch", day)?;
+        }
+        Cmd::FetchDownloads => {
+            let text = crate::fetch_run::downloads(user);
+            super::gate::emit(user, &text, "agent:aggregates", "fetch-downloads", day)?;
         }
         Cmd::Help => println!("{HELP}"),
         Cmd::ApiRecord {

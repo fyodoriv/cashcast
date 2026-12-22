@@ -1331,7 +1331,8 @@
       "plan",
       "collect",
       "run",
-      "shape"
+      "shape",
+      "downloads"
      ],
      "default": null,
      "flag": null,

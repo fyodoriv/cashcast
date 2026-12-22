@@ -186,10 +186,49 @@ test("a stop saves a masked page shape with no data in it", async () => {
   );
   const r = await run(fake(), { [`${H}/index.html`]: page });
   assert.equal(r.result.reason, "drift");
-  const shape = await readFile(join(r.shapes, "fake-2026-12-06.txt"), "utf8");
+  const shape = await readFile(join(r.shapes, "fake-2026-12-06-download.txt"), "utf8");
   for (const c of CANARIES) assert.ok(!shape.includes(c), `${c} in shape`);
   assert.ok(!/1,234|4567/.test(shape), "amount or account digits in shape");
   assert.match(shape, /step: download/);
   assert.match(shape, /th "Account"/);
   assert.match(shape, /table aria="Accounts"/);
+});
+
+test("an outline waits until the page has settled", async () => {
+  const site: Site = {
+    id: "late",
+    start: "https://bank.test/",
+    signedIn: (p) => p.getByRole("heading"),
+    popups: [],
+    async run(s) {
+      await s.page.evaluate(() => { setTimeout(() => document.body.insertAdjacentHTML("beforeend", '<a href="#x">Export</a>'), 800); });
+      await s.outline("late step");
+    },
+  };
+  const r = await run(site, { "bank.test/index.html": html("<h1>Home</h1>") });
+  assert.match(await readFile(join(r.shapes, "late-2026-12-06-late-step.txt"), "utf8"), /a "Export"/);
+});
+
+test("a covered click says which element covers it, masked, also in the outline", async (t) => {
+  const said: string[] = [];
+  const write = process.stderr.write.bind(process.stderr);
+  t.mock.method(process.stderr, "write", (m: string) => (said.push(String(m)), write(m)));
+  const r = await run(fake(), {
+    [`${H}/index.html`]: home('<div id="x" aria-label="Cancel CANARY-NAME 4567" style="position:fixed;inset:0;background:#fff"></div>'),
+  });
+  assert.equal(r.result.reason, "unknown-popup", JSON.stringify(r.result));
+  assert.match(said.join(""), /covered by div "Cancel aaaaaa-aaaa 9999"/);
+  const shape = await readFile(join(r.shapes, "fake-2026-12-06-download.txt"), "utf8");
+  assert.match(shape, /covered by: div "Cancel aaaaaa-aaaa 9999"/);
+});
+
+test("the outline marks what is not visible", async () => {
+  const r = await run(fake(), {
+    [`${H}/index.html`]: html(`<h1>Home</h1><div role="alertdialog" aria-label="Cancel" style="display:none"><button>Close</button></div><a href="#">Export</a><x-wrap style="display:contents"><a href="#">Help</a></x-wrap>`),
+  });
+  const shape = await readFile(join(r.shapes, "fake-2026-12-06-read-balances.txt"), "utf8");
+  assert.match(shape, /div\[role=alertdialog\] \[hidden\]/);
+  // A wrapper without a box of its own is not hidden: its content shows.
+  assert.match(shape, /^\s*x-wrap$/m);
+  assert.match(shape, /^\s*a "Export"$/m);
 });

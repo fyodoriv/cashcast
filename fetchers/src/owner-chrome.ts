@@ -20,7 +20,7 @@ import { chromium, type Browser, type Page } from "playwright-core";
 import { type Options, type Result, runContext, say, type Site } from "./site.ts";
 
 type OwnerOptions = Pick<Options, "inbox" | "balances" | "today" | "monthly" | "fixtures" |
-  "shapeDir" | "waitMs" | "stepMs"> & { attachWaitMs?: number };
+  "shapeDir" | "stageDir" | "waitMs" | "stepMs"> & { attachWaitMs?: number };
 
 /** The user data directory of the owner's Chrome (macOS stable). The env
  * override is for a Chrome channel other than stable and for tests. */

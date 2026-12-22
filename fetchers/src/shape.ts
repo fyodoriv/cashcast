@@ -8,7 +8,7 @@
 // is not in VOCAB, so "Pay Jane" shows as "Pay aaaa".
 // Masked: every other text and aria-label (letters become "a", digits "9").
 
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 
 /** Words banks and brokers use on controls. Only these survive the mask. */
 export const VOCAB = new Set(
@@ -47,6 +47,25 @@ export async function maskedShape(page: Page, timeoutMs = 3000): Promise<string>
   }
 }
 
+/** What lies over `target`'s middle: tag, role and masked name. Empty when
+ * nothing does, or it could not be read. */
+export async function maskedCover(target: Locator): Promise<string> {
+  return target.evaluate((node, vocab: string[]) => {
+    const V = new Set(vocab);
+    const m = (t: string) => t.replace(/[A-Za-z]/g, "a").replace(/\d/g, "9");
+    const words = (t: string) => t.replace(/[^\s,.:;!?()&*+]+/g, (w) => (V.has(w.toLowerCase()) ? w : m(w)));
+    const box = node.getBoundingClientRect();
+    let el = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    if (!el || node.contains(el)) return "";
+    // Up to the part that names itself, never past one that holds the target.
+    while (!el.hasAttribute("role") && !el.hasAttribute("aria-label") && el.tagName !== "DIALOG" &&
+      el.parentElement && !el.parentElement.contains(node)) el = el.parentElement;
+    const role = el.getAttribute("role");
+    const name = (el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+    return `${el.tagName.toLowerCase()}${role ? `[role=${role}]` : ""}${name ? ` "${words(name)}"` : ""}`;
+  }, [...VOCAB], { timeout: 2000 }).catch(() => "");
+}
+
 /** The main page, then every child frame (an old page can be only a frameset).
  * Frames are numbered, never named by address. */
 async function readAllFrames(page: Page): Promise<string> {
@@ -73,7 +92,7 @@ async function readShape(page: Page | import("playwright-core").Frame): Promise<
     // Word by word: only a UI word from the list shows.
     const words = (t: string) => t.replace(/[^\s,.:;!?()&*+]+/g, (w) => (V.has(w.toLowerCase()) ? w : m(w)));
     const lines: string[] = [];
-    const walk = (el: Element, depth: number, inside: boolean) => {
+    const walk = (el: Element, depth: number, inside: boolean, unseen: boolean) => {
       if (lines.length > 4000) return;
       const tag = el.tagName.toLowerCase();
       if (["script", "style", "svg", "noscript"].includes(tag)) return;
@@ -91,12 +110,16 @@ async function readShape(page: Page | import("playwright-core").Frame): Promise<
       let line = `${"  ".repeat(depth)}${tag}`;
       if (role) line += `[role=${role}]`;
       if (type) line += `[type=${type}]`;
+      // Marked once, on the topmost element the page does not show.
+      // A wrapper with no box of its own (display: contents) is not hidden.
+      const hidden = !unseen && getComputedStyle(el).display !== "contents" && !el.checkVisibility({ visibilityProperty: true });
+      if (hidden) line += " [hidden]";
       if (aria) line += ` aria="${keep ? words(aria.slice(0, 40)) : m(aria.slice(0, 40))}"`;
       if (own) line += ` "${keep ? words(own.slice(0, 40)) : m(own.slice(0, 40))}"`;
       lines.push(line);
-      for (const c of el.children) walk(c, depth + 1, inside || (control && holds(el, role)));
+      for (const c of el.children) walk(c, depth + 1, inside || (control && holds(el, role)), unseen || hidden);
     };
-    walk(document.body, 0, false);
+    walk(document.body, 0, false, false);
     return lines.join("\n");
   }, [...VOCAB]);
 }

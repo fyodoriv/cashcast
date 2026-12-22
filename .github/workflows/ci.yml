@@ -115,8 +115,10 @@ jobs:
 
   # Someone else's Mac: a clean macOS runner, a fresh HOME and a missing tool,
   # then the README one-line install and a first use (scripts/fresh-mac.sh).
+  # Only by hand (Actions > ci > Run workflow): hosted Macs were often not
+  # available, so a merge does not wait for one. Run the script on a Mac instead.
   fresh-mac:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:

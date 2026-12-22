@@ -104,7 +104,7 @@ test("a failing run prints only fixed words and saves a masked shape", async () 
   assert.deepEqual([r.status, r.reason, r.step], ["stopped", "drift", "open download form"]);
   noCanary("stdout", out.stdout);
   noCanary("stderr", out.stderr);
-  const shape = await readFile(join(out.work, "shapes", `cibc-${TODAY}.txt`), "utf8");
+  const shape = await readFile(join(out.work, "shapes", (await readdir(join(out.work, "shapes"))).find((n) => n.startsWith(`cibc-${TODAY}-`))!), "utf8");
   noCanary("shape", shape);
   assert.ok(!/1,000\.00|7890|1234/.test(shape), "amount or account digits in the shape");
   await assert.rejects(readdir(join(out.work, "inbox")));
