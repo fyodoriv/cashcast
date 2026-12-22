@@ -1474,8 +1474,21 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
     let (mut out_row, mut out_month) = (Tally::default(), Tally::default());
     let mut out_ok = Tally::default();
     let mut outlier_reasons = outliers::ReasonCounts::default();
-    let evidence = outliers::Evidence::new(store);
     let listed: HashSet<i64> = flagged.iter().map(|f| items[f.1].t.pk).collect();
+    // Only a bank-backed, counted spending row, not listed above, may vote
+    // that a payee is usual: wrong rows never vouch for each other.
+    let voters: HashSet<i64> = items
+        .iter()
+        .filter(|it| matches!(it.class, Class::Spent(_, false)) && it.t.cents < 0)
+        .filter(|it| {
+            ctx.bank_backed
+                .as_ref()
+                .is_some_and(|b| b.contains(&it.t.pk))
+                && !listed.contains(&it.t.pk)
+        })
+        .map(|it| it.t.pk)
+        .collect();
+    let evidence = outliers::Evidence::new(store, &voters);
     for (i, it) in items.iter().enumerate() {
         let (Class::Spent(top, false), Some((cents, _))) = (&it.class, &it.home) else {
             continue;
@@ -1485,22 +1498,27 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         }
         let d = it.t.date;
         let row_cents = -cents;
-        let row_hit = year_total
-            .get(&(top.clone(), d.year()))
-            .is_some_and(|(total, n)| outliers::row_outlier(top, row_cents, *total, *n));
-        let month_hit = matches!((
-            medians.get(top.as_str()),
-            month_total.get(&(top.clone(), d.year(), d.month())),
-        ), (Some(med), Some(month)) if outliers::month_outlier(top, *month, *med, row_cents));
+        let year = year_total.get(&(top.clone(), d.year()));
+        let month = month_total.get(&(top.clone(), d.year(), d.month()));
+        let med = medians.get(top.as_str());
+        let row_hit = year.is_some_and(|(total, n)| outliers::row_outlier(row_cents, *total, *n));
+        let month_hit = matches!((med, month), (Some(m), Some(mo)) if outliers::month_outlier(*mo, *m, row_cents));
         if !row_hit && !month_hit {
             continue;
         }
+        // The stricter limits (travel, tax, small median) never un-flag a
+        // row: they are one more reason to explain a bank-backed row.
+        let strict_hit = (row_hit
+            && year.is_some_and(|(t, n)| outliers::row_outlier_strict(top, row_cents, *t, *n)))
+            || (month_hit
+                && matches!((med, month), (Some(m), Some(mo)) if outliers::month_outlier_strict(top, *mo, *m, row_cents)));
         // One verdict per row: settled by bank data, or held with a reason.
         let verdict = evidence.judge(
             it.t,
             top,
             ctx.bank_backed.as_ref(),
             listed.contains(&it.t.pk),
+            !strict_hit,
         );
         outlier_reasons.add(verdict, 1);
         if verdict.is_explained() {
@@ -1508,11 +1526,12 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             continue;
         }
         let why = Some(verdict.reason().to_string());
+        // A row in both groups counts once, in the row group (one row decides
+        // its year).
         if row_hit {
             out_row.add(d);
-            flagged.push(("outlier-row", i, None, why.clone(), None));
-        }
-        if month_hit {
+            flagged.push(("outlier-row", i, None, why, None));
+        } else {
             out_month.add(d);
             flagged.push(("outlier-month", i, None, why, None));
         }
@@ -1576,6 +1595,7 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
                     ctx.account_notes.get(&a.pk).map(String::as_str),
                     last_row.get(&a.pk).copied(),
                     o.today,
+                    store.balance(a.pk),
                 );
                 acct.2 = v.reason();
                 off_reasons.add(v, 1);

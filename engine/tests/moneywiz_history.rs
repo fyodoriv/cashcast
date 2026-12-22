@@ -607,7 +607,8 @@ fn check_flags_an_outlier_month_and_an_outlier_row() {
     }
     rows.push(txn(20, 1, "2025-09-10", -120_000, &["Fun"], 1));
     let r = check(&store(rows), &ctx(), &opts("2025-01-01", By::Year));
-    assert_eq!(group(&r, "outlier-month").count, 1);
+    // One row that is both counts once, in the row group.
+    assert_eq!(group(&r, "outlier-month").count, 0);
     assert_eq!(group(&r, "outlier-row").count, 1);
     assert!(
         r.rows

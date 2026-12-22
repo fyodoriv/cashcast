@@ -158,11 +158,11 @@ fn few_earlier_rows_and_other_category_are_held() {
         txn(7, 1, "2025-07-10", -5_000, "CANARYMIXED", "Home"),
         txn(8, 1, "2025-08-10", -120_000, "CANARYMIXED", "Fun"),
     ]);
-    let ev = Evidence::new(&s);
+    let ev = Evidence::new(&s, &set(1..=30));
     let backed = set(1..=8);
     let judge = |pk: i64| {
         let t = s.txns.iter().find(|t| t.pk == pk).unwrap();
-        ev.judge(t, "Fun", Some(&backed), false)
+        ev.judge(t, "Fun", Some(&backed), false, false)
     };
     assert_eq!(judge(3), Verdict::Held(rules::R_FEW));
     assert_eq!(judge(8), Verdict::Held(rules::R_OTHER_CATEGORY));
@@ -187,23 +187,23 @@ fn a_possible_duplicate_and_a_possible_own_move_are_held() {
     rows.push(txn(12, 1, "2025-10-10", -130_000, "CANARYSHOP", "Fun"));
     rows.push(txn(13, 2, "2025-10-12", 130_000, "CANARYBACK", "Fun"));
     let s = store(rows);
-    let ev = Evidence::new(&s);
+    let ev = Evidence::new(&s, &set(1..=30));
     let backed = set(1..=13);
     let judge = |pk: i64| {
         let t = s.txns.iter().find(|t| t.pk == pk).unwrap();
-        ev.judge(t, "Fun", Some(&backed), false)
+        ev.judge(t, "Fun", Some(&backed), false, false)
     };
     assert_eq!(judge(10), Verdict::Held(rules::R_DUPLICATE));
     assert_eq!(judge(12), Verdict::Held(rules::R_OWN_MOVE));
     // A row another check already lists is not decided here.
     let t = s.txns.iter().find(|t| t.pk == 12).unwrap();
     assert_eq!(
-        ev.judge(t, "Fun", Some(&backed), true),
+        ev.judge(t, "Fun", Some(&backed), true, false),
         Verdict::Held(rules::R_LISTED)
     );
     // No bank rows known at all: held.
     assert_eq!(
-        ev.judge(t, "Fun", None, false),
+        ev.judge(t, "Fun", None, false, false),
         Verdict::Held(rules::R_NO_BANK)
     );
 }
@@ -218,24 +218,25 @@ fn a_yearly_bill_is_explained_by_two_earlier_years() {
         txn(4, 1, "2024-03-01", -110_000, "CANARYCLUB", "Home"),
         txn(5, 1, "2025-03-02", -120_000, "CANARYCLUB", "Home"),
     ]);
-    let ev = Evidence::new(&s);
+    let ev = Evidence::new(&s, &set(1..=30));
     let backed = set(1..=5);
     let t3 = s.txns.iter().find(|t| t.pk == 3).unwrap();
     let t5 = s.txns.iter().find(|t| t.pk == 5).unwrap();
     assert_eq!(
-        ev.judge(t3, "Home", Some(&backed), false),
+        ev.judge(t3, "Home", Some(&backed), false, false),
         Verdict::Explained(rules::R_YEARLY)
     );
     assert_eq!(
-        ev.judge(t5, "Home", Some(&backed), false),
+        ev.judge(t5, "Home", Some(&backed), false, false),
         Verdict::Held(rules::R_FEW)
     );
 }
 
 #[test]
-fn a_tiny_median_does_not_flag_an_ordinary_purchase() {
-    // Eight months of $5, then one $700 month. 700 is 140x the median, but
-    // the median is read as $100: the month must reach $800 (8 x $100).
+fn a_tiny_median_month_stays_flagged_without_evidence() {
+    // Eight months of $5, then one $700 month: the old limit flags it, and
+    // the stricter limit (median read as $100: $800) would not. Without a
+    // bank row or a payee with history the question stays.
     let mut rows: Vec<MwTxn> = (1..=8)
         .map(|m| {
             txn(
@@ -249,24 +250,200 @@ fn a_tiny_median_does_not_flag_an_ordinary_purchase() {
         })
         .collect();
     rows.push(txn(20, 1, "2025-09-10", -70_000, "CANARYTRINKET", "Fun"));
-    let r = check(&store(rows), &ctx(&[]), &opts());
-    assert_eq!(group(&r, "outlier-month").count, 0);
+    let r = check(&store(rows.clone()), &ctx(&backed_all()), &opts());
+    assert_eq!(
+        group(&r, "outlier-month").count + group(&r, "outlier-row").count,
+        1
+    );
+    assert!(r.rows.iter().any(|x| x.pk == 20), "new payee: still asked");
+    // The same month from a payee with other rows here is explained.
+    rows.last_mut().unwrap().text = "CANARYCOFFEE".into();
+    let r = check(&store(rows), &ctx(&backed_all()), &opts());
+    assert!(r.rows.iter().all(|x| x.pk != 20));
 }
 
 #[test]
-fn travel_and_tax_months_need_16_times_the_median() {
-    assert!(rules::month_outlier("Fun", 100_000, 10_000, 100_000));
-    assert!(!rules::month_outlier("Travel", 100_000, 10_000, 100_000));
-    assert!(rules::month_outlier("Travel", 170_000, 10_000, 170_000));
-    assert!(!rules::month_outlier(
+fn a_travel_row_of_70_percent_of_its_year_stays_without_evidence() {
+    let rows = vec![
+        txn(1, 1, "2025-01-10", -30_000, "CANARYAIR", "Travel"),
+        txn(2, 1, "2025-03-10", -30_000, "CANARYHOTEL", "Travel"),
+        txn(3, 1, "2025-05-10", -30_000, "CANARYTRAIN", "Travel"),
+        txn(4, 1, "2025-09-10", -210_000, "CANARYTOURS", "Travel"),
+    ];
+    let r = check(&store(rows), &ctx(&backed_all()), &opts());
+    let x = r.rows.iter().find(|x| x.pk == 4).expect("still listed");
+    assert_eq!(x.why.as_deref(), Some(rules::R_NEW_PAYEE));
+    assert_eq!(group(&r, "outlier-row").count, 1);
+}
+
+#[test]
+fn a_travel_row_under_the_strict_limit_is_explained_by_a_payee_with_history() {
+    let s = store(vec![
+        txn(1, 1, "2025-01-10", -30_000, "CANARYAIR", "Travel"),
+        txn(2, 1, "2025-03-10", -30_000, "CANARYHOTEL", "Travel"),
+        txn(3, 1, "2025-05-10", -30_000, "CANARYAIR", "Travel"),
+        txn(4, 1, "2025-09-10", -210_000, "CANARYAIR", "Travel"),
+    ]);
+    let ev = Evidence::new(&s, &set(1..=30));
+    let t = s.txns.iter().find(|t| t.pk == 4).unwrap();
+    let b = set(1..=30);
+    assert_eq!(
+        ev.judge(t, "Travel", Some(&b), false, true),
+        Verdict::Explained(rules::R_BELOW_LIMIT)
+    );
+    assert_eq!(
+        ev.judge(t, "Travel", Some(&b), false, false),
+        Verdict::Held(rules::R_FEW)
+    );
+}
+
+#[test]
+fn the_flag_limits_do_not_move_and_the_strict_limits_are_stricter() {
+    assert!(rules::month_outlier(100_000, 10_000, 100_000));
+    assert!(!rules::month_outlier_strict(
+        "Travel", 100_000, 10_000, 100_000
+    ));
+    assert!(rules::month_outlier_strict(
+        "Travel", 170_000, 10_000, 170_000
+    ));
+    assert!(!rules::month_outlier_strict(
         "Income Tax",
         100_000,
         10_000,
         100_000
     ));
-    // A row is an outlier of its year at over half; in travel, over 3/4.
-    assert!(rules::row_outlier("Fun", 200_000, 350_000, 3));
-    assert!(!rules::row_outlier("Travel", 200_000, 350_000, 3));
+    assert!(rules::row_outlier(200_000, 350_000, 3));
+    assert!(!rules::row_outlier_strict("Travel", 200_000, 350_000, 3));
+    assert!(rules::row_outlier_strict("Fun", 200_000, 350_000, 3));
+}
+
+#[test]
+fn a_transfer_with_a_small_fee_is_not_hidden() {
+    let s = store(vec![
+        txn(1, 1, "2025-01-10", -4_000, "CANARYSHOP", "Gifts"),
+        txn(2, 1, "2025-02-10", -4_000, "CANARYSHOP", "Gifts"),
+        txn(3, 1, "2025-03-10", -4_000, "CANARYSHOP", "Gifts"),
+        txn(4, 1, "2025-09-10", -500_121, "CANARYSHOP", "Gifts"),
+        txn(5, 2, "2025-09-10", 500_000, "CANARYBANK", "Misc"),
+        // 0.5 % of a big amount, over 5.00: still held.
+        txn(6, 1, "2025-10-10", -2_000_000, "CANARYSHOP", "Gifts"),
+        txn(7, 2, "2025-10-11", 1_990_500, "CANARYBANK", "Misc"),
+        // Too far apart in size: not a move.
+        txn(8, 1, "2025-11-10", -500_121, "CANARYSHOP", "Gifts"),
+        txn(9, 2, "2025-11-10", 400_000, "CANARYBANK", "Misc"),
+    ]);
+    let ev = Evidence::new(&s, &set(1..=30));
+    let b = set(1..=30);
+    let j = |pk: i64| {
+        let t = s.txns.iter().find(|t| t.pk == pk).unwrap();
+        ev.judge(t, "Gifts", Some(&b), false, false)
+    };
+    assert_eq!(j(4), Verdict::Held(rules::R_OWN_MOVE));
+    assert_eq!(j(6), Verdict::Held(rules::R_OWN_MOVE));
+    assert_eq!(j(8), Verdict::Explained(rules::R_USUAL));
+}
+
+#[test]
+fn text_that_reads_like_a_transfer_is_held() {
+    let s = store(vec![
+        txn(
+            1,
+            1,
+            "2025-01-10",
+            -4_000,
+            "E-TRANSFER CANARYFRIEND",
+            "Gifts",
+        ),
+        txn(
+            2,
+            1,
+            "2025-02-10",
+            -4_000,
+            "E-TRANSFER CANARYFRIEND",
+            "Gifts",
+        ),
+        txn(
+            3,
+            1,
+            "2025-03-10",
+            -4_000,
+            "E-TRANSFER CANARYFRIEND",
+            "Gifts",
+        ),
+        txn(
+            4,
+            1,
+            "2025-09-10",
+            -500_000,
+            "E-TRANSFER CANARYFRIEND",
+            "Gifts",
+        ),
+    ]);
+    let ev = Evidence::new(&s, &set(1..=30));
+    let b = set(1..=30);
+    let t = s.txns.iter().find(|t| t.pk == 4).unwrap();
+    assert_eq!(
+        ev.judge(t, "Gifts", Some(&b), false, false),
+        Verdict::Held(rules::R_TRANSFER_TEXT)
+    );
+}
+
+#[test]
+fn generic_bank_text_is_no_payee() {
+    assert_eq!(rules::payee_key("INTERAC E-TRANSFER"), "");
+    assert_eq!(rules::payee_key("Payment Thank You"), "");
+    assert_eq!(rules::payee_key("PAYMENT THANK YOU ACME 12"), "acme");
+    let s = store(vec![
+        txn(1, 1, "2025-01-10", -4_000, "POS PURCHASE ONLINE", "Fun"),
+        txn(2, 1, "2025-02-10", -4_000, "POS PURCHASE ONLINE", "Fun"),
+        txn(3, 1, "2025-03-10", -4_000, "POS PURCHASE ONLINE", "Fun"),
+        txn(4, 1, "2025-09-10", -500_000, "POS PURCHASE ONLINE", "Fun"),
+    ]);
+    let ev = Evidence::new(&s, &set(1..=30));
+    let b = set(1..=30);
+    let t = s.txns.iter().find(|t| t.pk == 4).unwrap();
+    assert_eq!(
+        ev.judge(t, "Fun", Some(&b), false, false),
+        Verdict::Held(rules::R_NO_PAYEE)
+    );
+}
+
+#[test]
+fn wrong_rows_do_not_vote_for_each_other() {
+    let s = store(vec![
+        txn(1, 1, "2025-01-10", -4_000, "CANARYSHOP", "Gifts"),
+        txn(2, 1, "2025-02-10", -4_000, "CANARYSHOP", "Gifts"),
+        txn(3, 1, "2025-03-10", -4_000, "CANARYSHOP", "Gifts"),
+        txn(4, 1, "2025-09-10", -500_000, "CANARYSHOP", "Gifts"),
+    ]);
+    // The three earlier rows are not voters (hand entries, listed elsewhere).
+    let ev = Evidence::new(&s, &set(4..=4));
+    let b = set(1..=4);
+    let t = s.txns.iter().find(|t| t.pk == 4).unwrap();
+    assert_eq!(
+        ev.judge(t, "Gifts", Some(&b), false, false),
+        Verdict::Held(rules::R_NEW_PAYEE)
+    );
+    // End to end: rows with no bank row never vouch for a bank-backed one.
+    let r = check(&s, &ctx(&[4]), &opts());
+    let x = r.rows.iter().find(|x| x.pk == 4).expect("still asked");
+    assert_eq!(x.why.as_deref(), Some(rules::R_NEW_PAYEE));
+}
+
+#[test]
+fn a_row_in_both_outlier_groups_counts_once() {
+    // pk 20 is both an outlier month and an outlier row of its year.
+    let r = check(
+        &store(usual_payee_rows("CANARYSHOP", "2025-09-10")),
+        &ctx(&[]),
+        &opts(),
+    );
+    assert_eq!(
+        group(&r, "outlier-month").count + group(&r, "outlier-row").count,
+        1
+    );
+    assert_eq!(group(&r, "outlier-row").count, 1);
+    assert_eq!(r.decisions, 1);
 }
 
 #[test]
@@ -322,10 +499,21 @@ fn an_account_declared_not_in_use_needs_no_question_and_keeps_its_rows() {
 }
 
 #[test]
-fn an_old_account_with_no_note_needs_no_question() {
-    let r = check(&old_account_store("2025-02-10"), &ctx(&[]), &opts());
+fn an_old_account_with_no_note_and_no_balance_needs_no_question() {
+    let mut s = old_account_store("2025-02-10");
+    s.accounts[1].opening_cents = 4_000; // the two -20.00 rows empty it
+    let r = check(&s, &ctx(&[]), &opts());
     assert_eq!(off_status(&r), (0, 2));
     assert_eq!(r.off_accounts[0].4, rules::A_OLD);
+}
+
+#[test]
+fn an_old_account_with_no_note_that_still_has_a_balance_is_asked_about() {
+    let mut s = old_account_store("2025-02-10");
+    s.accounts[1].opening_cents = 100_000;
+    let r = check(&s, &ctx(&[]), &opts());
+    assert_eq!(off_status(&r), (2, 0));
+    assert_eq!(r.off_accounts[0].4, rules::A_OLD_BALANCE);
 }
 
 #[test]

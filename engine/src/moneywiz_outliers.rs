@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{Datelike, NaiveDate};
 
-use crate::moneywiz::{MwTxn, Store};
+use crate::moneywiz::{MwTxn, Store, reads_like_transfer};
 
 /// A payee needs at least this many other rows to be "usual" in a category.
 pub const USUAL_MIN_ROWS: usize = 3;
@@ -35,14 +35,23 @@ pub const OWN_MOVE_DAYS: i64 = 5;
 /// An account with a row this recently is in use.
 pub const RECENT_DAYS: i64 = 180;
 
-/// A month is an outlier at this many times the median month...
+/// An equal and opposite row is a possible own move when the amounts differ
+/// by at most this many cents or this share (the larger): a transfer fee.
+pub const FEE_CENTS: i64 = 500;
+/// ...or this share of the amount, in thousandths (0.5 %).
+pub const FEE_PER_MILLE: i64 = 5;
+
+/// A month is an outlier at this many times the median month: the limit that
+/// FLAGS a row. It never moves, so no row leaves the list without evidence.
 pub const MONTH_TIMES: f64 = 8.0;
-/// ...and 16 times in a lumpy category (travel, tax), which is big by nature.
+/// The stricter limit for a lumpy category (travel, tax), which is big by
+/// nature: 16 times. A flagged row under the strict limits may be explained
+/// when a bank row and a payee with history back it (`R_BELOW_LIMIT`).
 pub const MONTH_TIMES_LUMPY: f64 = 16.0;
 /// ...and at least this big (home cents).
 pub const MONTH_MIN_CENTS: i64 = 50_000;
-/// A median month under this is read as this, so a category with a tiny
-/// median does not flag every ordinary purchase.
+/// The strict limit reads a median month under this as this, so a category
+/// with a tiny median does not count every ordinary purchase as large.
 pub const MEDIAN_FLOOR_CENTS: i64 = 10_000;
 /// A single row is an outlier when it is at least this big...
 pub const ROW_MIN_CENTS: i64 = 100_000;
@@ -57,11 +66,14 @@ const LUMPY_WORDS: &[&str] = &[
 pub const R_USUAL: &str = "this payee is usually in this category (3 or more other rows, at least 4 in 5 here) and a bank row backs it";
 pub const R_YEARLY: &str = "a yearly bill: this payee has the same category near the same day in 2 or more earlier years, and a bank row backs it";
 pub const R_NO_BANK: &str = "no bank row backs it: it is a hand entry";
-pub const R_NO_PAYEE: &str = "the row has no payee text to compare";
+pub const R_NO_PAYEE: &str =
+    "the row text names no payee (only generic bank words), so there is nothing to compare";
+pub const R_BELOW_LIMIT: &str = "under the stricter limit for this kind of category (travel, tax or a small median month), the payee has other rows here, and a bank row backs it";
 pub const R_DUPLICATE: &str =
     "possible duplicate: the same amount in the same account within 3 days";
 pub const R_OWN_MOVE: &str =
-    "possible own move: an equal and opposite amount in another account within 5 days";
+    "possible own move: an opposite amount in another account within 5 days (a small fee allowed)";
+pub const R_TRANSFER_TEXT: &str = "the row text reads like a move between accounts";
 pub const R_LISTED: &str = "another check already asks about this row";
 pub const R_NEW_PAYEE: &str = "new payee: no other row has it";
 pub const R_FEW: &str = "few earlier rows: this payee has fewer than 3 other rows";
@@ -73,6 +85,7 @@ pub const A_DECLARED: &str =
 pub const A_OLD: &str =
     "no row in the last 180 days and no note: an old account, its past rows stay counted";
 pub const A_DECLARED_BUT_USED: &str = "declared not in use, yet it has a row in the last 180 days";
+pub const A_OLD_BALANCE: &str = "old account that still has a balance";
 pub const A_RECENT: &str = "rows in the last 180 days and no note that says it is not in use";
 pub const A_EXPECTED: &str =
     "a cash, loan, investment or asset account: expected outside net worth";
@@ -106,7 +119,16 @@ pub fn is_lumpy(top: &str) -> bool {
 
 /// True when a month's spending in one category is an outlier month, and the
 /// row is at least a fifth of it. `median` is that category's median month.
-pub fn month_outlier(top: &str, month: i64, median: i64, row_cents: i64) -> bool {
+/// This is the limit that flags a row.
+pub fn month_outlier(month: i64, median: i64, row_cents: i64) -> bool {
+    month >= MONTH_MIN_CENTS
+        && (month as f64) >= MONTH_TIMES * (median as f64)
+        && row_cents * 5 >= month
+}
+
+/// The stricter month limit: a median under the floor reads as the floor, and
+/// a lumpy category needs 16 times. Used only as a reason to explain.
+pub fn month_outlier_strict(top: &str, month: i64, median: i64, row_cents: i64) -> bool {
     let times = if is_lumpy(top) {
         MONTH_TIMES_LUMPY
     } else {
@@ -116,9 +138,14 @@ pub fn month_outlier(top: &str, month: i64, median: i64, row_cents: i64) -> bool
     month >= MONTH_MIN_CENTS && (month as f64) >= times * (base as f64) && row_cents * 5 >= month
 }
 
-/// True when one row is an outlier of its category-year: more than half of it
-/// (more than three quarters in a lumpy category), big, in a year of 3+ rows.
-pub fn row_outlier(top: &str, row_cents: i64, year_total: i64, year_rows: usize) -> bool {
+/// True when one row is an outlier of its category-year: more than half of it,
+/// big, in a year of 3+ rows. This is the limit that flags a row.
+pub fn row_outlier(row_cents: i64, year_total: i64, year_rows: usize) -> bool {
+    year_rows >= ROW_MIN_YEAR_ROWS && row_cents >= ROW_MIN_CENTS && row_cents * 2 > year_total
+}
+
+/// The stricter row limit: over three quarters in a lumpy category.
+pub fn row_outlier_strict(top: &str, row_cents: i64, year_total: i64, year_rows: usize) -> bool {
     let over = if is_lumpy(top) {
         row_cents * 4 > year_total * 3
     } else {
@@ -127,12 +154,64 @@ pub fn row_outlier(top: &str, row_cents: i64, year_total: i64, year_rows: usize)
     year_rows >= ROW_MIN_YEAR_ROWS && row_cents >= ROW_MIN_CENTS && over
 }
 
-/// The first two words (3+ letters) of a payee text, lowercase: the same shop
-/// with another store number or city code has the same key. Empty: none.
+/// Words every bank statement has: they name no payee.
+const GENERIC_WORDS: &[&str] = &[
+    "interac",
+    "transfer",
+    "etransfer",
+    "e-transfer",
+    "payment",
+    "pmt",
+    "thank",
+    "you",
+    "pre",
+    "authorized",
+    "preauthorized",
+    "debit",
+    "credit",
+    "purchase",
+    "online",
+    "bill",
+    "visa",
+    "mastercard",
+    "card",
+    "point",
+    "sale",
+    "pos",
+    "deposit",
+    "withdrawal",
+    "atm",
+    "fee",
+    "from",
+    "mobile",
+    "banking",
+    "bank",
+    "the",
+    "and",
+    "for",
+    "send",
+    "sent",
+    "received",
+    "wire",
+    "misc",
+    "recurring",
+    "autopay",
+    "auto",
+    "cash",
+    "cheque",
+    "check",
+    "refund",
+    "return",
+    "reversal",
+];
+
+/// The first two words (3+ letters, not generic bank words) of a payee text,
+/// lowercase: the same shop with another store number or city code has the
+/// same key. Empty: the text names no payee.
 pub fn payee_key(text: &str) -> String {
     text.to_lowercase()
         .split(|c: char| !c.is_alphabetic())
-        .filter(|w| w.chars().count() >= 3)
+        .filter(|w| w.chars().count() >= 3 && !GENERIC_WORDS.contains(w))
         .take(2)
         .collect::<Vec<_>>()
         .join(" ")
@@ -140,41 +219,81 @@ pub fn payee_key(text: &str) -> String {
 
 /// The rows that tell whether a large row is usual, built once per check.
 pub struct Evidence<'a> {
+    /// Rows that may vote that a payee is usual in a category, by payee key.
     by_payee: HashMap<String, Vec<&'a MwTxn>>,
+    /// Every row by amount, for the duplicate check.
     by_cents: HashMap<i64, Vec<&'a MwTxn>>,
+    /// Every row by date, for the own-move check.
+    by_date: Vec<&'a MwTxn>,
 }
 
 impl<'a> Evidence<'a> {
-    pub fn new(store: &'a Store) -> Self {
+    /// `voters`: the rows that may vote. A voter is bank-backed, counted as
+    /// spending (so the same sign, not a transfer, loan, refund or a row in an
+    /// untracked account), not listed in another check group and not worded
+    /// like a transfer. A wrong row never makes another row look usual.
+    pub fn new(store: &'a Store, voters: &HashSet<i64>) -> Self {
         let mut by_payee: HashMap<String, Vec<&MwTxn>> = HashMap::new();
         let mut by_cents: HashMap<i64, Vec<&MwTxn>> = HashMap::new();
+        let mut by_date: Vec<&MwTxn> = Vec::new();
         for t in &store.txns {
-            let key = payee_key(&t.text);
-            if !key.is_empty() && !t.category.is_empty() {
-                by_payee.entry(key).or_default().push(t);
+            if voters.contains(&t.pk) && !t.category.is_empty() && !reads_like_transfer(t) {
+                let key = payee_key(&t.text);
+                if !key.is_empty() {
+                    by_payee.entry(key).or_default().push(t);
+                }
             }
             if t.cents != 0 {
                 by_cents.entry(t.cents).or_default().push(t);
+                by_date.push(t);
             }
         }
-        Evidence { by_payee, by_cents }
+        by_date.sort_by_key(|t| t.date);
+        Evidence {
+            by_payee,
+            by_cents,
+            by_date,
+        }
+    }
+
+    /// True when another account has an opposite amount within `OWN_MOVE_DAYS`
+    /// whose size differs by at most `FEE_CENTS` or `FEE_PER_MILLE` (the larger).
+    fn possible_own_move(&self, t: &MwTxn) -> bool {
+        let slack = FEE_CENTS.max(t.cents.abs() * FEE_PER_MILLE / 1000);
+        let from = t.date - chrono::Duration::days(OWN_MOVE_DAYS);
+        let start = self.by_date.partition_point(|o| o.date < from);
+        self.by_date[start..]
+            .iter()
+            .take_while(|o| (o.date - t.date).num_days() <= OWN_MOVE_DAYS)
+            .any(|o| {
+                o.account != t.account
+                    && (o.cents > 0) != (t.cents > 0)
+                    && (o.cents.abs() - t.cents.abs()).abs() <= slack
+            })
     }
 
     /// Decides one large spending row of top-level category `top`.
     /// `bank_backed`: the rows a bank file or statement backs (None: unknown).
     /// `listed`: another check group already lists the row.
+    /// `below_strict`: the row is under the stricter limits (a lumpy category
+    /// or a small median month), which may explain it, but only with a bank
+    /// row and a payee that has other rows in this category.
     pub fn judge(
         &self,
         t: &MwTxn,
         top: &str,
         bank_backed: Option<&HashSet<i64>>,
         listed: bool,
+        below_strict: bool,
     ) -> Verdict {
         if listed {
             return Verdict::Held(R_LISTED);
         }
         if !bank_backed.is_some_and(|b| b.contains(&t.pk)) {
             return Verdict::Held(R_NO_BANK);
+        }
+        if reads_like_transfer(t) {
+            return Verdict::Held(R_TRANSFER_TEXT);
         }
         let key = payee_key(&t.text);
         if key.is_empty() {
@@ -187,10 +306,7 @@ impl<'a> Evidence<'a> {
         }) {
             return Verdict::Held(R_DUPLICATE);
         }
-        if self.by_cents.get(&-t.cents).is_some_and(|v| {
-            v.iter()
-                .any(|o| o.account != t.account && near(o, OWN_MOVE_DAYS))
-        }) {
+        if self.possible_own_move(t) {
             return Verdict::Held(R_OWN_MOVE);
         }
         let others: Vec<&&MwTxn> = self
@@ -207,6 +323,9 @@ impl<'a> Evidence<'a> {
         }
         if yearly(t, same.iter().map(|o| ***o)) {
             return Verdict::Explained(R_YEARLY);
+        }
+        if below_strict && !same.is_empty() {
+            return Verdict::Explained(R_BELOW_LIMIT);
         }
         Verdict::Held(match others.len() {
             0 => R_NEW_PAYEE,
@@ -248,12 +367,20 @@ pub fn declared_not_in_use(note: &str) -> bool {
 
 /// Decides one bank or card account outside net worth. `note`: its
 /// `[moneywiz.out_of_scope]` reason. `last_row`: its latest row of any kind.
-pub fn judge_account(note: Option<&str>, last_row: Option<NaiveDate>, today: NaiveDate) -> Verdict {
+/// `balance`: its balance in cents. An old account with no note is explained
+/// only when the balance is 0: money still in it is a real question.
+pub fn judge_account(
+    note: Option<&str>,
+    last_row: Option<NaiveDate>,
+    today: NaiveDate,
+    balance: i64,
+) -> Verdict {
     let recent = last_row.is_some_and(|d| (today - d).num_days() <= RECENT_DAYS);
     match (note.is_some_and(declared_not_in_use), recent) {
         (true, false) => Verdict::Explained(A_DECLARED),
         (true, true) => Verdict::Held(A_DECLARED_BUT_USED),
-        (false, false) => Verdict::Explained(A_OLD),
+        (false, false) if balance == 0 => Verdict::Explained(A_OLD),
+        (false, false) => Verdict::Held(A_OLD_BALANCE),
         (false, true) => Verdict::Held(A_RECENT),
     }
 }
