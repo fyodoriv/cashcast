@@ -281,7 +281,7 @@ fn a_travel_row_under_the_strict_limit_is_explained_by_a_payee_with_history() {
     let s = store(vec![
         txn(1, 1, "2025-01-10", -30_000, "CANARYAIR", "Travel"),
         txn(2, 1, "2025-03-10", -30_000, "CANARYHOTEL", "Travel"),
-        txn(3, 1, "2025-05-10", -30_000, "CANARYAIR", "Travel"),
+        txn(3, 1, "2025-05-10", -150_000, "CANARYAIR", "Travel"),
         txn(4, 1, "2025-09-10", -210_000, "CANARYAIR", "Travel"),
     ]);
     let ev = Evidence::new(&s, &set(1..=30));
@@ -561,4 +561,71 @@ fn the_declared_words_are_exact() {
     ));
     assert!(rules::declared_not_in_use("closed 2024"));
     assert!(!rules::declared_not_in_use("a card with no export"));
+}
+
+#[test]
+fn one_small_row_does_not_vouch_for_a_large_one_under_the_strict_limit() {
+    let s = store(vec![
+        txn(1, 1, "2025-01-10", -2_000, "CANARYAIR", "Travel"),
+        txn(2, 1, "2025-05-10", -500_000, "CANARYAIR", "Travel"),
+        txn(3, 1, "2025-09-10", -900_000, "CANARYAIR", "Travel"),
+        txn(4, 1, "2024-03-10", -2_000, "CANARYTOURS", "Travel"),
+        txn(5, 1, "2025-10-10", -900_000, "CANARYTOURS", "Travel"),
+        txn(6, 1, "2024-05-03", -600_000, "CANARYTRAIN", "Travel"),
+        txn(7, 1, "2025-11-10", -900_000, "CANARYTRAIN", "Travel"),
+    ]);
+    let ev = Evidence::new(&s, &set(1..=30));
+    let b = set(1..=30);
+    let j = |pk: i64| {
+        let t = s.txns.iter().find(|t| t.pk == pk).unwrap();
+        ev.judge(t, "Travel", Some(&b), false, true)
+    };
+    // One 20.00 row of the payee: not enough for 9,000.00.
+    assert_eq!(j(5), Verdict::Held(rules::R_FEW));
+    // One row of 6,000.00 (half to double of 9,000.00): enough.
+    assert_eq!(j(7), Verdict::Explained(rules::R_BELOW_LIMIT));
+}
+
+#[test]
+fn large_wrong_rows_flagged_in_the_same_pass_do_not_vouch_for_each_other() {
+    let mut rows: Vec<MwTxn> = (1..=8)
+        .map(|m| {
+            txn(
+                m,
+                1,
+                &format!("2025-{m:02}-10"),
+                -10_000,
+                "CANARYSHOP",
+                "Fun",
+            )
+        })
+        .collect();
+    for (k, m) in [9, 10, 11, 12].iter().enumerate() {
+        rows.push(txn(
+            20 + k as i64,
+            1,
+            &format!("2025-{m:02}-10"),
+            -120_000,
+            "CANARYBIG",
+            "Fun",
+        ));
+    }
+    let r = check(&store(rows), &ctx(&backed_all()), &opts());
+    for pk in 20..24 {
+        let x = r
+            .rows
+            .iter()
+            .find(|x| x.pk == pk)
+            .unwrap_or_else(|| panic!("pk {pk} still asked"));
+        assert_eq!(x.why.as_deref(), Some(rules::R_NEW_PAYEE));
+    }
+}
+
+#[test]
+fn more_generic_words_and_names_that_hold_a_soft_word() {
+    assert_eq!(rules::payee_key("PYMT TFR TRF"), "");
+    assert_eq!(rules::payee_key("CASH"), "");
+    assert_eq!(rules::payee_key("AUTO POINT"), "");
+    assert_eq!(rules::payee_key("MOBILE KLINIK 12"), "mobile klinik");
+    assert_eq!(rules::payee_key("POINT ROBERTS CAFE"), "point roberts");
 }

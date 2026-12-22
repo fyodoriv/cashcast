@@ -154,9 +154,17 @@ pub fn row_outlier_strict(top: &str, row_cents: i64, year_total: i64, year_rows:
     year_rows >= ROW_MIN_YEAR_ROWS && row_cents >= ROW_MIN_CENTS && over
 }
 
+/// Words that are generic alone but can be one word of a real name ("Mobile
+/// Klinik", "Point Roberts Cafe"): kept in a key, yet a key of only these
+/// names no payee.
+const SOFT_WORDS: &[&str] = &["auto", "point", "mobile", "cash"];
+
 /// Words every bank statement has: they name no payee.
 const GENERIC_WORDS: &[&str] = &[
     "interac",
+    "pymt",
+    "tfr",
+    "trf",
     "transfer",
     "etransfer",
     "e-transfer",
@@ -175,7 +183,6 @@ const GENERIC_WORDS: &[&str] = &[
     "visa",
     "mastercard",
     "card",
-    "point",
     "sale",
     "pos",
     "deposit",
@@ -183,7 +190,6 @@ const GENERIC_WORDS: &[&str] = &[
     "atm",
     "fee",
     "from",
-    "mobile",
     "banking",
     "bank",
     "the",
@@ -196,8 +202,6 @@ const GENERIC_WORDS: &[&str] = &[
     "misc",
     "recurring",
     "autopay",
-    "auto",
-    "cash",
     "cheque",
     "check",
     "refund",
@@ -209,18 +213,25 @@ const GENERIC_WORDS: &[&str] = &[
 /// lowercase: the same shop with another store number or city code has the
 /// same key. Empty: the text names no payee.
 pub fn payee_key(text: &str) -> String {
-    text.to_lowercase()
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower
         .split(|c: char| !c.is_alphabetic())
         .filter(|w| w.chars().count() >= 3 && !GENERIC_WORDS.contains(w))
         .take(2)
-        .collect::<Vec<_>>()
-        .join(" ")
+        .collect();
+    if words.iter().all(|w| SOFT_WORDS.contains(w)) {
+        return String::new();
+    }
+    words.join(" ")
 }
 
 /// The rows that tell whether a large row is usual, built once per check.
 pub struct Evidence<'a> {
     /// Rows that may vote that a payee is usual in a category, by payee key.
     by_payee: HashMap<String, Vec<&'a MwTxn>>,
+    /// Rows that may vouch for a yearly bill: the voters plus the large rows
+    /// this check flags, since a yearly bill needs earlier large rows.
+    by_payee_yearly: HashMap<String, Vec<&'a MwTxn>>,
     /// Every row by amount, for the duplicate check.
     by_cents: HashMap<i64, Vec<&'a MwTxn>>,
     /// Every row by date, for the own-move check.
@@ -233,14 +244,25 @@ impl<'a> Evidence<'a> {
     /// untracked account), not listed in another check group and not worded
     /// like a transfer. A wrong row never makes another row look usual.
     pub fn new(store: &'a Store, voters: &HashSet<i64>) -> Self {
+        Self::with_yearly(store, voters, voters)
+    }
+
+    /// Like `new`, with `yearly` (a superset of `voters`) for the yearly-bill
+    /// rule only: the rows this check flags must not vouch for each other,
+    /// yet an earlier large row is what makes a bill yearly.
+    pub fn with_yearly(store: &'a Store, voters: &HashSet<i64>, yearly: &HashSet<i64>) -> Self {
         let mut by_payee: HashMap<String, Vec<&MwTxn>> = HashMap::new();
+        let mut by_payee_yearly: HashMap<String, Vec<&MwTxn>> = HashMap::new();
         let mut by_cents: HashMap<i64, Vec<&MwTxn>> = HashMap::new();
         let mut by_date: Vec<&MwTxn> = Vec::new();
         for t in &store.txns {
-            if voters.contains(&t.pk) && !t.category.is_empty() && !reads_like_transfer(t) {
-                let key = payee_key(&t.text);
-                if !key.is_empty() {
-                    by_payee.entry(key).or_default().push(t);
+            let key = payee_key(&t.text);
+            if !key.is_empty() && !t.category.is_empty() && !reads_like_transfer(t) {
+                if voters.contains(&t.pk) {
+                    by_payee.entry(key.clone()).or_default().push(t);
+                }
+                if yearly.contains(&t.pk) {
+                    by_payee_yearly.entry(key).or_default().push(t);
                 }
             }
             if t.cents != 0 {
@@ -251,6 +273,7 @@ impl<'a> Evidence<'a> {
         by_date.sort_by_key(|t| t.date);
         Evidence {
             by_payee,
+            by_payee_yearly,
             by_cents,
             by_date,
         }
@@ -321,10 +344,21 @@ impl<'a> Evidence<'a> {
         if others.len() >= USUAL_MIN_ROWS && same.len() * 5 >= others.len() * USUAL_SHARE_FIFTHS {
             return Verdict::Explained(R_USUAL);
         }
-        if yearly(t, same.iter().map(|o| ***o)) {
+        let earlier_large = self
+            .by_payee_yearly
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .filter(|o| o.pk != t.pk && o.category.first().map(String::as_str) == Some(top));
+        if yearly(t, earlier_large.copied()) {
             return Verdict::Explained(R_YEARLY);
         }
-        if below_strict && !same.is_empty() {
+        // Enough rows of the payee, or one of a similar size (half to double).
+        let alike = same.iter().any(|o| {
+            let ratio = o.cents as f64 / t.cents as f64;
+            (0.5..=2.0).contains(&ratio)
+        });
+        if below_strict && (same.len() >= USUAL_MIN_ROWS || alike) {
             return Verdict::Explained(R_BELOW_LIMIT);
         }
         Verdict::Held(match others.len() {

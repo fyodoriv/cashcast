@@ -1488,7 +1488,14 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         })
         .map(|it| it.t.pk)
         .collect();
-    let evidence = outliers::Evidence::new(store, &voters);
+    // First find the rows the outlier limits flag. They must not vouch for
+    // each other, except for a yearly bill, which needs earlier large rows.
+    struct Hit {
+        i: usize,
+        row: bool,
+        strict: bool,
+    }
+    let mut hits: Vec<Hit> = Vec::new();
     for (i, it) in items.iter().enumerate() {
         let (Class::Spent(top, false), Some((cents, _))) = (&it.class, &it.home) else {
             continue;
@@ -1512,6 +1519,22 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             && year.is_some_and(|(t, n)| outliers::row_outlier_strict(top, row_cents, *t, *n)))
             || (month_hit
                 && matches!((med, month), (Some(m), Some(mo)) if outliers::month_outlier_strict(top, *mo, *m, row_cents)));
+        hits.push(Hit {
+            i,
+            row: row_hit,
+            strict: strict_hit,
+        });
+    }
+    let flagged_now: HashSet<i64> = hits.iter().map(|h| items[h.i].t.pk).collect();
+    let usual_voters: HashSet<i64> = voters.difference(&flagged_now).copied().collect();
+    let evidence = outliers::Evidence::with_yearly(store, &usual_voters, &voters);
+    for h in &hits {
+        let (i, row_hit, strict_hit) = (h.i, h.row, h.strict);
+        let it = &items[i];
+        let Class::Spent(top, _) = &it.class else {
+            continue;
+        };
+        let d = it.t.date;
         // One verdict per row: settled by bank data, or held with a reason.
         let verdict = evidence.judge(
             it.t,

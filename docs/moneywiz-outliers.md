@@ -60,17 +60,19 @@ A row is an outlier when its month or its category-year is far above normal
 | 1 | Another check group already lists the row | another check already asks about this row |
 | 2 | A bank file or statement backs the row | no bank row backs it: it is a hand entry |
 | 3 | The text does not read like a transfer | the row text reads like a move between accounts |
-| 4 | The text names a payee (generic bank words such as "interac", "transfer", "payment", "thank you" do not count) | the row text names no payee |
+| 4 | The text names a payee (generic bank words such as "interac", "transfer", "payment", "pymt", "tfr", "trf", "thank you" do not count; "auto", "point", "mobile" and "cash" stay in a name like "Mobile Klinik" but a text of only those names no payee) | the row text names no payee |
 | 5 | No same amount in the same account within 3 days | possible duplicate |
 | 6 | No opposite amount in another account within 5 days, whose size differs by at most 5.00 or 0.5 % (the larger): a transfer with a fee | possible own move |
 | 7 | The payee has 3 or more other voting rows, and at least 4 in 5 are in this top-level category | new payee, few earlier rows, or often in another category |
 | 7b | Or a yearly bill: in 2 or more earlier years, a voting row of the same payee and category within 31 days of the same day and between half and double the amount | (same reasons) |
-| 7c | Or the row is under the stricter limits below, and the payee has at least one other voting row in this category | (same reasons) |
+| 7c | Or the row is under the stricter limits below, and the payee has 3 or more other voting rows in this category, or one of a similar size (half to double the amount) | (same reasons) |
 
 Only a **voting** row counts as evidence for a payee: bank-backed, counted as
 spending (so negative, not a transfer, loan, refund or a row in a
-`not_tracked` account), not listed in another check group, and not worded like
-a transfer. Wrong rows never vouch for each other.
+`not_tracked` account), not listed in another check group, not flagged by the outlier limits in the
+same pass, and not worded like a transfer. Wrong rows never vouch for each
+other. The one exception is the yearly-bill rule (7b): it also counts earlier
+flagged large rows, because a yearly bill is an earlier large row.
 
 Pass 1 to 7, 7b or 7c: the row is **explained** (group `outlier-explained`, no
 question). A row the owner decided (`accepted_rows`) is never judged. A category
