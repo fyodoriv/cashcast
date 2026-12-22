@@ -575,9 +575,10 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             }
             continue;
         };
-        let group = fingerprints
-            .entry(t.fingerprint)
-            .or_insert((0, t.date, t.account.clone(), Vec::new()));
+        let group =
+            fingerprints
+                .entry(t.fingerprint)
+                .or_insert((0, t.date, t.account.clone(), Vec::new()));
         group.0 += 1;
         group.3.push(t.proof);
         if matches!(kind, Kind::UncategorizedIn)
@@ -775,8 +776,8 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let mut duplicate_groups = 0;
     for (count, date, account, proofs) in fingerprints.values() {
         if *count > 1 {
-            // Only the bank's own data closes a group: every row carries a running
-            // balance and no two rows share one, so each moved it.
+            // Only the bank's own data closes a group: every row's running balance
+            // follows from its neighbour in the file, and no two rows share one.
             let distinct: BTreeSet<_> = proofs.iter().collect();
             if !proofs.contains(&0) && distinct.len() == proofs.len() {
                 continue;
@@ -1007,11 +1008,15 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         check(
             "possible duplicate groups inside one file",
             duplicate_groups,
-            format!(
-                "months: {}; accounts: {}",
-                join(&duplicate_months),
-                join(&duplicate_accounts)
-            ),
+            if duplicate_groups == 0 {
+                format!("months: {}", join(&duplicate_months))
+            } else {
+                format!(
+                    "months: {}; accounts: {}",
+                    join(&duplicate_months),
+                    join(&duplicate_accounts)
+                )
+            },
         ),
         check(
             "rows left uncategorized (no category, no rule, no keyword)",
