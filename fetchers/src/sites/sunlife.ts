@@ -25,8 +25,8 @@ export const sunlife: Site = {
   // Seen live 2026-12-22: the start page shows a sign-in form even while the
   // session is good. The signed-in landing page is this one.
   home: "https://www.sunnet.sunlife.com/client-investment-portfolio",
-  // The heading is English only; the plan link also shows on the French page.
-  signedIn: (p) => p.getByRole("heading", { name: /^workplace investments$/i }).or(p.getByRole("link", { name: PLAN_LINK })),
+  // The heading is English only. On the French page the address rule signs in (live run r10 passed sign in that way).
+  signedIn: (p) => p.getByRole("heading", { name: /^workplace investments$/i }),
   signedInAddress: { host: "www.sunnet.sunlife.com", path: "/client-investment-portfolio" },
   moneyPages: new RegExp(`${MONEY_PAGES.source}|${PLAN_MONEY.source}`, "i"),
   signIn: {

@@ -7,14 +7,16 @@ export function sunlife(opts: { total?: boolean; rowLink?: boolean; fr?: boolean
   const h = "www.sunnet.sunlife.com";
   const row = (d: string, fund: string) =>
     `<tr><td>${d}</td><td>Group RRSP</td><td><strong>Contribution</strong><div>${fund}</div><div>1.5 units at $10.00</div></td><td>$15.00</td></tr>`;
+  // The real French page signs in by address (https only), which fixtures cannot use: the English
+  // heading stays so a French run can start.
   const fr = opts.fr;
   const money = (v: string) => (fr ? v.replace("$", "").replace(",", " ").replace(".", ",") + " $" : v);
   const home = html(
-    `<h1>${fr ? "Placements en milieu de travail" : "Workplace investments"}</h1>
+    `<h1>Workplace investments</h1>
     ${opts.total ? `` : ""}
     <button type="button" aria-expanded="false" onclick="document.getElementById('m').hidden=!document.getElementById('m').hidden">${fr ? "Gérer le régime" : "Manage plan"}</button>
     <ul id="m" hidden><li><a href="/documents.html">${fr ? "Voir les documents" : "View documents"}</a></li><li><a href="/beneficiaries.html">Manage beneficiaries</a></li></ul>
-    <a href="/plan.html">${fr ? "Régime enregistré d'épargne-retraite (REER)" : "Registered Retirement Savings Plan (RRSP)"}</a><span>${money("$12,300.00")}</span>${opts.total ? `<span>${fr ? "Solde total" : "Total balance"}</span><span>${money("$12,345.67")}</span>` : ""}`,
+    <a href="/plan.html">${fr ? "Régime enregistré d'épargne-retraite (REER)" : "Registered Retirement Savings Plan (RRSP)"}</a><span>${money("$12,300.00")}</span>${opts.total !== false ? `<span>${fr ? "Solde total" : "Total balance"}</span><span>${money("$12,345.67")}</span>` : ""}`,
   );
   return {
     [`${h}/signin/mysunlife/home.wca.html`]: home,

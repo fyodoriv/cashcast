@@ -49,7 +49,7 @@ test("sunlife: a French page gives the same files and balance (names are not nee
 });
 
 test("sunlife: an unread plan value is a gap in the report, not an ok", async () => {
-  const r = await run(SITES.sunlife, sunlife());
+  const r = await run(SITES.sunlife, sunlife({ total: false }));
   assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "read plan value"], JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), [`sunlife-history-${D}.csv`]);
 });
