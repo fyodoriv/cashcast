@@ -400,6 +400,22 @@ fn your_job_can_give_total_pay_with_stock() {
 }
 
 #[test]
+fn a_job_pay_that_is_not_above_zero_is_an_error() {
+    for bad in ["\"250k\"", "0", "-5"] {
+        let profile = py::table(
+            &format!(
+                "[income]\nemployment = 200000\n[job]\ncity = \"toronto\"\npay = {bad}\n\
+                 [rent]\nmonthly = 3000\n[goals]\nmonthly_spending = 9000\n"
+            )
+            .parse()
+            .unwrap(),
+        );
+        let err = report(&facts(), &profile, &options()).unwrap_err();
+        assert!(err.contains("`pay` in [job]"), "{bad}: {err}");
+    }
+}
+
+#[test]
 fn a_job_without_pay_in_the_profile_says_which_key_to_set() {
     let profile = py::table(
         &"[job]\ncity = \"toronto\"\n[rent]\nmonthly = 3000\n[goals]\nmonthly_spending = 9000\n"
@@ -503,7 +519,7 @@ fn a_private_permit_note_or_currency_never_shows_its_text() {
     let text = report(&data, &profile(), &options()).unwrap();
     assert!(text.contains("a permit note of your own"), "{text}");
     assert!(
-        text.contains("replaces a public fact with the same id"),
+        text.contains("A note with a public fact's id replaces it"),
         "{text}"
     );
     assert!(!text.contains("acme"), "{text}");

@@ -221,7 +221,14 @@ impl Pay {
             return Err("[job] in profile.toml needs `city`, for example \"toronto\".".into());
         }
         let above_zero = |v: Option<&Json>| py::num(v).filter(|p| *p > 0.0);
-        let pay = above_zero(job.get("pay"))
+        let total = above_zero(job.get("pay"));
+        if total.is_none() && job.get("pay").is_some() {
+            return Err(
+                "`pay` in [job] must be a number above 0: your yearly pay before tax, with stock."
+                    .into(),
+            );
+        }
+        let pay = total
             .or_else(|| above_zero(obj(profile, "income").get("employment")))
             .ok_or("[job] is set, so set income.employment in profile.toml to your yearly pay before tax.")?;
         Ok(Some(Pay {
@@ -1148,7 +1155,7 @@ pub fn compare(
 fn fact_line(r: &Json) -> String {
     if r.get("private").is_some_and(Json::truthy) {
         return "- You have a permit note of your own in careerbrew's `jobs/market.yaml`. \
-                It replaces a public fact with the same id."
+                A note with a public fact's id replaces it."
             .into();
     }
     format!(
