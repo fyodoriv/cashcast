@@ -85,7 +85,7 @@ pub struct Opt {
     pub why: String,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct Input {
     pub today: String,
     #[serde(default)]
@@ -128,6 +128,20 @@ pub struct Point {
     pub total: f64,
     #[serde(default)]
     pub by_kind: BTreeMap<String, f64>,
+    /// One row a source, so a later change can name what moved. Empty on
+    /// points saved before parts were stored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Part>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Deserialize)]
+pub struct Part {
+    pub label: String,
+    pub kind: String,
+    pub cad: f64,
+    /// The oldest reading behind `cad`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub as_of: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -156,6 +170,12 @@ pub struct Report {
     pub missing: Vec<String>,
     pub history: Vec<Point>,
     pub changes: Vec<Change>,
+    /// What moved in the last 30 days, biggest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<String>,
+    /// Said when a source that held money is not counted now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
     pub boundaries: Boundaries,
     /// Options inside the boundaries, best first by first-year effect.
     pub ranked: Vec<Ranked>,
@@ -419,6 +439,133 @@ pub fn changes(history: &[Point], today: NaiveDate) -> Vec<Change> {
         .collect()
 }
 
+/// Lines under the 30-day change, at most.
+const MOVED_LINES: usize = 5;
+
+fn same_source(a: &Part, b: &Part) -> bool {
+    a.label == b.label && a.kind == b.kind
+}
+
+/// The point the sources are compared with: the 30-day one, or the oldest
+/// one after it, before today, that has parts.
+fn parts_baseline<'a>(history: &'a [Point], then: &'a Point) -> Option<&'a Point> {
+    let today = &history.last()?.date;
+    history
+        .iter()
+        .find(|p| p.date >= then.date && p.date < *today && !p.parts.is_empty())
+}
+
+/// What moved since the 30-day point: one line by part, then one a source.
+fn moved(history: &[Point], change: Option<&Change>) -> Vec<String> {
+    let (Some(now), Some(change)) = (history.last(), change) else {
+        return Vec::new();
+    };
+    let Some(then) = history.iter().find(|p| p.date == change.since) else {
+        return Vec::new();
+    };
+    let mut by_kind: Vec<(&str, i64)> = now
+        .by_kind
+        .keys()
+        .chain(then.by_kind.keys().filter(|k| !now.by_kind.contains_key(*k)))
+        .map(|k| {
+            let at = |p: &Point| cents(p.by_kind.get(k).copied().unwrap_or(0.0));
+            let name = KINDS.iter().find(|(id, _)| id == k).map_or(k.as_str(), |x| x.1);
+            (name, at(now) - at(then))
+        })
+        .filter(|(_, d)| *d != 0)
+        .collect();
+    by_kind.sort_by_key(|(_, d)| -d.abs());
+    let mut lines = Vec::new();
+    if !by_kind.is_empty() {
+        let parts: Vec<String> = by_kind
+            .iter()
+            .map(|(name, d)| format!("{name} {}", signed(*d as f64 / 100.0)))
+            .collect();
+        lines.push(format!("By part: {}", parts.join(", ")));
+    }
+    let Some(base) = parts_baseline(history, then) else {
+        lines.push(format!("Sources are known from {}", now.date));
+        return lines;
+    };
+    let mut sources: Vec<(i64, &str, String)> = Vec::new();
+    for new in &now.parts {
+        match base.parts.iter().find(|old| same_source(old, new)) {
+            None => sources.push((
+                cents(new.cad),
+                &new.label,
+                format!("{}, now counted (a counting change)", signed(new.cad)),
+            )),
+            Some(old) => {
+                let d = cents(new.cad) - cents(old.cad);
+                let still = new.as_of.as_deref().filter(|_| new.as_of == old.as_of);
+                let what = match (d, still) {
+                    (0, None) => continue,
+                    (0, Some(day)) => format!("not read again since {day}"),
+                    (_, Some(day)) => {
+                        format!("{}, reading date still {day}", signed(d as f64 / 100.0))
+                    }
+                    (_, None) => format!("{}, value changed", signed(d as f64 / 100.0)),
+                };
+                sources.push((d, &new.label, what));
+            }
+        }
+    }
+    for old in &base.parts {
+        if !now.parts.iter().any(|new| same_source(old, new)) {
+            sources.push((
+                -cents(old.cad),
+                &old.label,
+                format!("{}, no longer counted (a counting change)", signed(-old.cad)),
+            ));
+        }
+    }
+    sources.sort_by(|a, b| b.0.abs().cmp(&a.0.abs()).then_with(|| a.1.cmp(b.1)));
+    let note = (base.date != then.date).then(|| format!("Sources are known from {}", base.date));
+    let room = MOVED_LINES - lines.len() - usize::from(note.is_some());
+    lines.extend(
+        sources
+            .into_iter()
+            .take(room)
+            .map(|(_, label, what)| format!("{label}: {what}")),
+    );
+    lines.extend(note);
+    lines
+}
+
+/// Names each source that held money at the 30-day point, or at the last
+/// reading, and is not counted today.
+fn warning(history: &[Point], change: Option<&Change>) -> Option<String> {
+    let (now, before) = history.split_last()?;
+    let month = change
+        .and_then(|c| before.iter().find(|p| p.date == c.since))
+        .and_then(|then| parts_baseline(history, then));
+    let last = before.iter().rev().find(|p| !p.parts.is_empty());
+    let mut gone: Vec<&Part> = Vec::new();
+    let mut since = None;
+    for base in month.into_iter().chain(last) {
+        for old in &base.parts {
+            let here = |new: &Part| same_source(old, new);
+            if cents(old.cad) != 0
+                && !now.parts.iter().any(here)
+                && !gone.iter().any(|g| here(g))
+            {
+                gone.push(old);
+                since.get_or_insert(&base.date);
+            }
+        }
+    }
+    let names: Vec<&str> = gone.iter().map(|p| p.label.as_str()).collect();
+    let verb = if gone.len() == 1 { "is" } else { "are" };
+    let held: i64 = gone.iter().map(|p| cents(p.cad)).sum();
+    let way = if held > 0 { "drop" } else { "rise" };
+    since.map(|day| {
+        format!(
+            "{} held money on {day} and {verb} not counted now. The {way} may not be real.",
+            names.join(", ")
+        )
+    })
+}
+
 pub fn compute(input: &Input, profile: &str, mut history: Vec<Point>) -> Result<Report, String> {
     let today = NaiveDate::parse_from_str(&input.today, "%Y-%m-%d")
         .map_err(|_| "net-total input: today must be YYYY-MM-DD")?;
@@ -453,6 +600,15 @@ pub fn compute(input: &Input, profile: &str, mut history: Vec<Point>) -> Result<
             date: input.today.clone(),
             total,
             by_kind: by_kind.clone(),
+            parts: groups(&items)
+                .into_iter()
+                .map(|((label, kind), (cad, as_of))| Part {
+                    label,
+                    kind,
+                    cad: cents(cad) as f64 / 100.0,
+                    as_of,
+                })
+                .collect(),
         },
     );
     let cash = by_kind.get("cash").copied().unwrap_or(0.0);
@@ -469,10 +625,14 @@ pub fn compute(input: &Input, profile: &str, mut history: Vec<Point>) -> Result<
     };
     ranked.sort_by(order);
     refused.sort_by(order);
+    let changes = changes(&history, today);
+    let month = changes.iter().find(|c| c.days == 30);
     Ok(Report {
         today: input.today.clone(),
         total,
-        changes: changes(&history, today),
+        moved: moved(&history, month),
+        warning: warning(&history, month),
+        changes,
         by_kind,
         items,
         stale,
@@ -562,6 +722,14 @@ pub fn render(r: &Report) -> String {
             signed(c.change),
             c.since
         );
+        if c.days == 30 {
+            for line in &r.moved {
+                o += &format!("  - {line}\n");
+            }
+        }
+    }
+    if let Some(w) = &r.warning {
+        o += &format!("\n**Check this:** {w}\n");
     }
     o += "\n| Part | CAD |\n|---|---|\n";
     for (k, name) in KINDS {

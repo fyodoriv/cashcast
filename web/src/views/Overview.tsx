@@ -47,6 +47,18 @@ function NetTotalHero({ nt, go }: { nt: NetTotal; go: (view: string) => void }) 
               </span>
             ))}
       </p>
+      {nt.warning && (
+        <p className="neg" role="alert">
+          {nt.warning}
+        </p>
+      )}
+      {nt.moved && (
+        <ul className="muted" aria-label="What moved in 30 days">
+          {nt.moved.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
       <ul className="net-parts" aria-label="Parts of the net total">
         {PARTS.filter(([k]) => nt.byKind[k] !== undefined).map(([k, label]) => (
           <li key={k}>

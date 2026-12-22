@@ -137,6 +137,8 @@ export interface NetTotal {
   total: number;
   byKind: Record<string, number>; // cash, investment, crypto, other, debt (negative)
   changes: { days: number; since: string; change: number }[];
+  moved?: string[]; // what moved in 30 days, biggest first
+  warning?: string; // a source that held money is not counted now
   history: { date: string; total: number }[];
   ranked: NetOption[];
   refused: NetOption[];

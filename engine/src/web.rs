@@ -332,7 +332,7 @@ fn net_total_json(nd: &Json) -> Json {
             ),
         ])
     };
-    obj(vec![
+    let mut out = vec![
         ("total", num(nd.get("total").and_then(as_f))),
         (
             "byKind",
@@ -383,7 +383,14 @@ fn net_total_json(nd: &Json) -> Json {
         ),
         ("stale", nd.get("stale").cloned().unwrap_or(Json::Null)),
         ("missing", nd.get("missing").cloned().unwrap_or(Json::Null)),
-    ])
+    ];
+    // Only when there is something to say.
+    for key in ["moved", "warning"] {
+        if let Some(v) = nd.get(key) {
+            out.push((key, v.clone()));
+        }
+    }
+    obj(out)
 }
 
 fn connectors_json() -> Result<Json, Unported> {

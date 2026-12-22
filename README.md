@@ -246,6 +246,14 @@ see `forecast/cashcast.example.toml`.
   each option's effect a year on the net total ranks it. Before ranking, each
   option is checked against your `[boundaries]` in `profile.toml`:
 
+  Under the 30-day change, cashcast names what moved (at most 5 lines): first
+  by part, then by source, biggest first. A source is "now counted" or "no
+  longer counted" (a counting change), "value changed", or has a reading date
+  that did not move. It warns when a source that held money is gone, because
+  the drop may not be real. The history saves one name, part, value and
+  reading date a source (no payees). Older points have no sources, and the
+  page says from when they are known. **Home** shows the same lines.
+
   | Key | Default | Refuses an option that… |
   |---|---|---|
   | `work_hours_week`, `max_work_hours_week` | unset, 45 | adds work beyond your limit (no burnout); extra work is refused while your hours are unset |
