@@ -5478,34 +5478,57 @@ fn equal_rows_with_no_mark_and_no_transfer_words_are_never_repaired() {
 }
 
 #[test]
-fn two_possible_partners_are_chosen_by_a_shared_bank_reference_when_one_fits() {
-    let csv = "2026-11-10,Chequing,ZQ REF884412 CANARYR1,-600.00,Visa\n\
-               2026-11-10,Visa,ZQ REF884412 CANARYR2,600.00,\n\
-               2026-11-11,Visa,ZQ REF990011 CANARYR3,600.00,\n";
-    let (home, db, cfg) = repair_world("repair-ref", csv, "");
-    plain_row(&db, 710, 1, -600.0, "2026-11-10", "ZQ CANARYMR1");
-    let (store, exports, plan, moves) = world_moves(&db, &home, &cfg, None);
-    let pairs = moneywiz::split_transfers(&store, &exports.txns, &plan);
-    assert_eq!(pairs.len(), 1, "the shared reference picks the partner");
-    assert!(matches!(pairs[0].0, moneywiz::Leg::Plain(710, _)));
-    assert!(moves.candidates.is_empty(), "nothing is left doubtful");
-    let _ = std::fs::remove_dir_all(home);
+fn two_possible_partners_are_never_chosen_by_a_shared_token() {
+    // The review's case: the same-day Visa row is the real partner; the
+    // next-day row shares a date token with the Chequing row. Two candidates
+    // mean no pair and no delete, whatever the texts share.
+    for token in ["10NOV2026", "ACCT12345"] {
+        let csv = format!(
+            "2026-11-10,Chequing,ZQ {token} CANARYR1,-600.00,Visa\n\
+             2026-11-10,Visa,ZQ CANARYR2,600.00,\n\
+             2026-11-11,Visa,ZQ {token} CANARYR3,600.00,\n"
+        );
+        let (home, db, cfg) = repair_world("repair-token", &csv, "");
+        plain_row(&db, 710, 1, -600.0, "2026-11-10", "ZQ CANARYMR1");
+        let (store, exports, plan, moves) = world_moves(&db, &home, &cfg, None);
+        assert!(
+            moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty(),
+            "a shared token ({token}) must not choose a partner"
+        );
+        assert_eq!(moves.candidates.len(), 2, "both stay doubtful");
+        let text = moneywiz::own_moves_report(&store, &moves);
+        assert!(
+            text.contains("2026-11"),
+            "names the month to look at: {text}"
+        );
+        assert!(!text.contains("CANARY") && !text.contains("600"), "{text}");
+        let _ = std::fs::remove_dir_all(home);
+    }
+}
 
-    // Without a shared reference, nothing is proposed and the months are named.
-    let csv = "2026-11-10,Chequing,ZQ CANARYR1,-600.00,Visa\n\
-               2026-11-10,Visa,ZQ CANARYR2,600.00,\n\
-               2026-11-11,Visa,ZQ CANARYR3,600.00,\n";
-    let (home, db, cfg) = repair_world("repair-noref", csv, "");
-    plain_row(&db, 710, 1, -600.0, "2026-11-10", "ZQ CANARYMR1");
-    let (store, exports, plan, moves) = world_moves(&db, &home, &cfg, None);
-    assert!(moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty());
-    assert_eq!(moves.candidates.len(), 2);
-    let text = moneywiz::own_moves_report(&store, &moves);
+#[test]
+fn a_bank_row_is_not_withheld_for_a_pair_the_edit_would_skip() {
+    // The review's case: Chequing -310 (plain in MoneyWiz) marked to Visa,
+    // Visa +310 and Cash +310 both missing. Deleting the plain row would
+    // leave two partners, so `edit --fixes` skips the pair; the sync must
+    // then add the Visa row instead of waiting for a repair that never comes.
+    let csv = "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa\n\
+               2026-11-03,Visa,ZQ CANARYR2,310.00,\n\
+               2026-11-04,Cash,ZQ CANARYR3,310.00,\n";
+    let (home, db, cfg) = repair_world("repair-waits", csv, "");
+    plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
+    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
+    let visa = exports
+        .txns
+        .iter()
+        .position(|t| t.account == "Visa" && t.cents == 31_000)
+        .expect("the Visa row");
+    let links = moneywiz::add_links(&store, &exports, &plan);
     assert!(
-        text.contains("2026-11"),
-        "names the month to look at: {text}"
+        links.iter().any(|l| l.rows.contains(&visa)),
+        "the Visa row is added: {:?}",
+        links.iter().map(|l| (l.kind, l.rows.clone())).collect::<Vec<_>>()
     );
-    assert!(!text.contains("CANARY") && !text.contains("600"), "{text}");
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -5920,62 +5943,6 @@ fn a_payment_and_its_reversal_make_two_pairs_each_with_its_own_day() {
     let mut got: Vec<(i64, i64)> = pairs.iter().map(|p| (pks(p.0), pks(p.1))).collect();
     got.sort();
     assert_eq!(got, vec![(700, 701), (702, 703)]);
-    let _ = std::fs::remove_dir_all(home);
-}
-
-#[test]
-fn a_reference_that_other_rows_carry_or_that_is_short_picks_no_partner() {
-    // The token is on three rows (a date-like account word): no partner chosen.
-    let csv = "2026-11-10,Chequing,ZQ REF884412 CANARYR1,-600.00,Visa\n\
-               2026-11-10,Visa,ZQ REF884412 CANARYR2,600.00,\n\
-               2026-11-11,Visa,ZQ REF884412 CANARYR3,600.00,\n";
-    let (home, db, cfg) = repair_world("repair-ref-shared", csv, "");
-    plain_row(&db, 710, 1, -600.0, "2026-11-10", "ZQ CANARYMR1");
-    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
-    assert!(
-        moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty(),
-        "a token on three rows is no reference"
-    );
-    let _ = std::fs::remove_dir_all(home);
-
-    // A short token.
-    let csv = "2026-11-10,Chequing,ZQ A1B2C CANARYR1,-600.00,Visa\n\
-               2026-11-10,Visa,ZQ A1B2C CANARYR2,600.00,\n\
-               2026-11-11,Visa,ZQ CANARYR3,600.00,\n";
-    let (home, db, cfg) = repair_world("repair-ref-short", csv, "");
-    plain_row(&db, 710, 1, -600.0, "2026-11-10", "ZQ CANARYMR1");
-    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
-    assert!(moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty());
-    let _ = std::fs::remove_dir_all(home);
-
-    // A number with no letter (an account number or a date) is no reference.
-    let csv = "2026-11-10,Chequing,ZQ 20261110 CANARYR1,-600.00,Visa\n\
-               2026-11-10,Visa,ZQ 20261110 CANARYR2,600.00,\n\
-               2026-11-11,Visa,ZQ CANARYR3,600.00,\n";
-    let (home, db, cfg) = repair_world("repair-ref-digits", csv, "");
-    plain_row(&db, 710, 1, -600.0, "2026-11-10", "ZQ CANARYMR1");
-    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
-    assert!(moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty());
-    let _ = std::fs::remove_dir_all(home);
-}
-
-#[test]
-fn a_pair_next_to_a_referenced_pair_still_needs_its_own_evidence() {
-    // x1 and y1 share a reference. x2 and y2 are equal, on the same days,
-    // with no mark and no transfer words: they are not repaired by elimination.
-    let csv = "2026-11-10,Chequing,ZQ REF884412 CANARYR1,-600.00,Visa\n\
-               2026-11-10,Visa,ZQ REF884412 CANARYR2,600.00,\n\
-               2026-11-10,Chequing,ZQ CANARYR3,-75.00,\n\
-               2026-11-10,Visa,ZQ CANARYR4,75.00,\n";
-    let (home, db, cfg) = repair_world("repair-elimination", csv, "");
-    plain_row(&db, 710, 1, -600.0, "2026-11-10", "ZQ CANARYMR1");
-    plain_row(&db, 711, 2, 600.0, "2026-11-10", "ZQ CANARYMR2");
-    plain_row(&db, 712, 1, -75.0, "2026-11-10", "ZQ CANARYMR3");
-    plain_row(&db, 713, 2, 75.0, "2026-11-10", "ZQ CANARYMR4");
-    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
-    let pairs = moneywiz::split_transfers(&store, &exports.txns, &plan);
-    assert_eq!(pairs.len(), 1, "{pairs:?}");
-    assert!(matches!(pairs[0].0, moneywiz::Leg::Plain(710, _)));
     let _ = std::fs::remove_dir_all(home);
 }
 
