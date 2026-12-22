@@ -7,6 +7,22 @@
 import { MONEY_PAGES } from "../money-guard.ts";
 import { parseCents, promo, Stop, type BalanceKind, type Site } from "../site.ts";
 
+/** Which account an Activity CSV belongs to, told from the file: its account column's last
+ * four digits against the ones read on the chequing and card pages, or the card layout
+ * (a merchant or post date column and no account column). Nothing else is guessed. */
+export function accountOf(bytes: Buffer, digits: { bank?: string; card?: string }): "chequing" | "credit-card" | undefined {
+  const [head = "", first = ""] = bytes.toString("utf8").replace(/^\uFEFF/, "").split(/\r?\n/);
+  const cols = head.split(",").map((c) => c.trim().replace(/^"|"$/g, "").toLowerCase());
+  const at = cols.indexOf("account_number");
+  if (at >= 0) {
+    const four = (first.split(",")[at] ?? "").match(/(\d{4})\D*$/)?.[1];
+    if (!four) return undefined;
+    if (four === digits.bank) return "chequing";
+    return four === digits.card ? "credit-card" : undefined;
+  }
+  return cols.includes("merchant") || cols.includes("post_date") ? "credit-card" : undefined;
+}
+
 /** A plain name for an investment account (no digits): TFSA, RRSP, Crypto… */
 function bucket(label: string): string | undefined {
   for (const k of ["TFSA", "RRSP", "FHSA", "RESP", "Crypto"]) {
@@ -40,6 +56,8 @@ export const wealthsimple: Site = {
   moneyPages: MONEY,
   dialogs: [/export|download/i],
   async run(s) {
+    // Last four digits read on the chequing and card pages; the export files are told apart by them.
+    const lastFour: { bank?: string; card?: string } = {};
     const p = s.page;
     const rail = (name: RegExp) => p.getByRole("menuitem", { name }).or(p.getByRole("link", { name }));
     let ambiguous = "";
@@ -113,6 +131,7 @@ export const wealthsimple: Site = {
         const amount = p.getByRole("heading").filter({ hasText: /^\s*[-−]?\s*\$\s*[\d,]+\.\d{2}\s*$/ });
         await s.see(amount);
         if (!four) throw new Stop("drift", "read bank and card balances");
+        if (kind === "bank" || kind === "card") lastFour[kind] = four;
         s.balance(four, kind, parseCents(await amount.first().innerText()));
       }
     });
@@ -140,8 +159,22 @@ export const wealthsimple: Site = {
       if (count < 1) throw new Stop("drift", "export activity");
       // Seen live: the files can be fewer than the boxes. Keep what arrives, name a shortfall.
       const names = Array.from({ length: count + 4 }, (_, i) => `activity-${i + 1}`);
-      const got = await s.downloads(names, "csv", () => s.click(scope.getByRole("button", { name: /^download csv$/i })), { settleMs: 2500 });
+      // The import finds an account by its file name, so each file is named for its account,
+      // told from the file itself, never from the order the site gives them in.
+      const used = new Set<string>();
+      let unnamed = false;
+      const name = (bytes: Buffer, i: number) => {
+        const account = accountOf(bytes, lastFour);
+        if (account && !used.has(account)) {
+          used.add(account);
+          return `${account}-activities`;
+        }
+        unnamed = true;
+        return names[i];
+      };
+      const got = await s.downloads(names, "csv", () => s.click(scope.getByRole("button", { name: /^download csv$/i })), { settleMs: 2500, name });
       if (got < count) s.gaps.push("export activity");
+      if (unnamed) s.gaps.push("name activity files");
     });
     if (!s.opts.monthly) return;
     await s.soft("monthly statements", async () => {

@@ -52,6 +52,7 @@ while [ $# -gt 0 ]; do
 done
 mkdir -p "$inbox"
 [ -f "$FAKE_DIR/file.qfx" ] && cp "$FAKE_DIR/file.qfx" "$inbox/$svc-all-accounts-$day.qfx"
+[ -f "$FAKE_DIR/file.csv" ] && cp "$FAKE_DIR/file.csv" "$inbox/$svc-$(cat "$FAKE_DIR/csvname")-$day.csv"
 [ -f "$FAKE_DIR/balances.json" ] && cp "$FAKE_DIR/balances.json" "$bal"
 echo "user=${CASHCAST_FETCH_USERNAME_REF:-} pass=${CASHCAST_FETCH_PASSWORD_REF:-} profile=$prof token=${OP_SERVICE_ACCOUNT_TOKEN:-} session=${OP_SESSION_canary:-} bio=${OP_BIOMETRIC_UNLOCK_ENABLED:-}" > "$FAKE_DIR/env.txt"
 echo "Traceback: page text CANARY-PAGE" >&2
@@ -1077,4 +1078,86 @@ fn the_report_says_a_balance_was_read_on_the_site_with_no_file_to_compare() {
     );
     assert!(!out.contains("match the download"), "{out}");
     assert!(!out.contains("No live balance from this script"), "{out}");
+}
+
+fn csv_line(name: &str) -> String {
+    format!(
+        r#"{{"service":"SVC","status":"ok","step":"done","files":[{{"name":"SVC-{name}-DAY.csv","kind":"csv"}}],"balances":0}}"#
+    )
+}
+
+fn run_with_csv(name: &str) -> (i32, String) {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "wealthsimple");
+    std::fs::write(dir.join("file.csv"), "date,amount\n2026-12-01,-1.00\n").unwrap();
+    std::fs::write(dir.join("csvname"), name).unwrap();
+    std::fs::write(dir.join("line.json"), csv_line(name)).unwrap();
+    let (code, out, err) = run(&["wealthsimple"]);
+    no_canary(&format!("{out}{err}"));
+    (code, out)
+}
+
+#[test]
+fn a_saved_file_whose_account_is_not_known_is_not_called_done() {
+    let (code, out) = run_with_csv("activity-2");
+    assert_eq!(code, 4, "{out}");
+    assert!(
+        out.contains("saved, but the account is not known for 1 file"),
+        "{out}"
+    );
+    assert!(!out.contains("done. 1 file"), "{out}");
+}
+
+#[test]
+fn a_saved_file_named_for_its_account_is_done() {
+    for name in ["chequing-activities", "credit-card-activities"] {
+        let (code, out) = run_with_csv(name);
+        assert_eq!(code, 0, "{name}: {out}");
+        assert!(!out.contains("account is not known"), "{name}: {out}");
+    }
+}
+
+#[test]
+fn the_import_knows_an_account_from_config_or_its_name() {
+    let cfg = cashcast_engine::config::parse(
+        "[accounts]\n\"wealthsimple-activity-1*\" = \"cash\"\n[moneywiz.export_aliases]\n\"wealthsimple-activity-2*\" = \"Chequing\"\n[files.\"wealthsimple-activity-3-2026-12-06.csv\"]\naccount = \"Card\"\n",
+    )
+    .unwrap();
+    let f = |n: &str| (format!("{n}-2026-12-06.csv"), "csv".to_string());
+    let files = [
+        f("wealthsimple-activity-1"),
+        f("wealthsimple-activity-2"),
+        f("wealthsimple-activity-3"),
+        f("wealthsimple-activity-4"),
+        (
+            "wealthsimple-activity-5-2026-12-06.qfx".to_string(),
+            "qfx".to_string(),
+        ),
+    ];
+    assert_eq!(fetch_run::unknown_account_files(&cfg, &files), 1);
+}
+
+/// Without an `[accounts]` entry, only a name that says its account is known. The CSV names
+/// of Casa, PayPal and Sun Life say nothing, so a run that saves them is reported until the
+/// owner names them (a key ending in `*` covers every dated download).
+#[test]
+fn a_script_csv_name_is_known_only_when_it_says_its_account() {
+    let cfg = cashcast_engine::config::Config::default();
+    let probe = |n: &str| {
+        fetch_run::unknown_account_files(&cfg, &[(format!("{n}-2026-12-06.csv"), "csv".into())])
+    };
+    for n in [
+        "wealthsimple-chequing-activities",
+        "wealthsimple-credit-card-activities",
+    ] {
+        assert_eq!(probe(n), 0, "{n}");
+    }
+    for n in [
+        "wealthsimple-activity-1",
+        "casa-transactions",
+        "paypal-activity",
+        "sunlife-history",
+    ] {
+        assert_eq!(probe(n), 1, "{n}");
+    }
 }

@@ -11,7 +11,8 @@ const HOME = "https://my.wealthsimple.com/app/home";
 
 test("wealthsimple: signs in by address, reads each investment link, exports every account's CSV", async () => {
   const r = await run(site, wealthsimple(), OK);
-  assert.deepEqual(await ls(r.inbox), [1, 2, 3].map((i) => `wealthsimple-activity-${i}-${D}.csv`));
+  // Named for the account, whatever order the site gives them in (card first here).
+  assert.deepEqual(await ls(r.inbox), [`wealthsimple-chequing-activities-${D}.csv`, `wealthsimple-credit-card-activities-${D}.csv`]);
   assert.deepEqual(await balances(r.balances), [
     { key: "TFSA", kind: "investment", amount: 100000 },
     { key: "FHSA", kind: "investment", amount: 200 },
@@ -35,7 +36,7 @@ test("wealthsimple: an account page without digits is a named gap and the other 
   files[page] = String(files[page]).replace(/<button type="button" aria-label="View account details">.*?<\/button>/s, "");
   const r = await run(site, files, { ...OK, stepMs: 2500 });
   assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "read bank and card balances"], JSON.stringify(r.result));
-  assert.equal((await ls(r.inbox)).length, 3);
+  assert.equal((await ls(r.inbox)).length, 2);
 });
 
 test("wealthsimple: a signed-in address is declared (host and path seen live)", () => {
@@ -50,7 +51,7 @@ test("wealthsimple: Home without a Home heading or the account landmark is signe
   // The start page signs in on its own, then lands on Home (the passkey was approved).
   files["my.wealthsimple.com/app/login.html"] = `<!doctype html><h1>Welcome</h1><script>setTimeout(() => location.replace("/app/home"), 100)</script>`;
   const r = await run(site, files, OK);
-  assert.equal((await ls(r.inbox)).length, 3, JSON.stringify(r.result));
+  assert.equal((await ls(r.inbox)).length, 2, JSON.stringify(r.result));
 });
 
 test("wealthsimple: fewer files than account boxes keeps the files and names the gap", async () => {
@@ -63,7 +64,7 @@ test("wealthsimple: a nicknamed non-registered account is never counted as Perso
   const groups = [{ label: "TFSA", accounts: [["TFSA", "$3.00"]] as [string, string][] }, { label: "Non-registered", accounts: [["Non-registered", "$4.00"], ["Non-registered kid", "$5.00"]] as [string, string][] }];
   const r = await run(site, wealthsimple({ groups }), OK);
   assert.deepEqual(await balances(r.balances), [{ key: "TFSA", kind: "investment", amount: 300 }, { key: "Personal", kind: "investment", amount: 400 }, { key: "5678", kind: "bank", amount: 30000 }, { key: "9012", kind: "card", amount: 4000 }]);
-  assert.equal((await ls(r.inbox)).length, 3, "files are kept");
+  assert.equal((await ls(r.inbox)).length, 2, "files are kept");
   // Leaving it out is expected every week, so the bank is done.
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
 });
@@ -73,7 +74,7 @@ test("wealthsimple: two plain non-registered accounts are not summed into one ba
   const r = await run(site, wealthsimple({ groups }), OK);
   assert.deepEqual((await balances(r.balances)).map((b) => b.key), ["TFSA", "5678", "9012"]);
   assert.equal(r.result.step, "read other investment balances", JSON.stringify(r.result));
-  assert.equal((await ls(r.inbox)).length, 3, "files are kept");
+  assert.equal((await ls(r.inbox)).length, 2, "files are kept");
 });
 
 test("wealthsimple: a stand-alone investment account is read by its own name", async () => {
@@ -96,7 +97,7 @@ test("wealthsimple: a statement list with no readable month saves none and keeps
   const r = await run(site, wealthsimple({ statements: [{ header: "Latest", rows: ["A", "B"] }] }), { ...OK, monthly: true });
   const names = await ls(r.inbox);
   assert.equal(names.filter((n) => n.includes("statement")).length, 0, JSON.stringify(r.result));
-  assert.equal(names.filter((n) => n.includes("activity")).length, 3);
+  assert.equal(names.filter((n) => n.includes("activities")).length, 2);
 });
 
 test("wealthsimple: no money page is opened and no money control is clicked", async () => {
@@ -112,4 +113,34 @@ test("wealthsimple: no money page is opened and no money control is clicked", as
   for (const text of ["Transfer money", "Interac e-Transfer", "Send wire transfer", "Send international transfer"]) {
     assert.ok(namesMoney({ text, label: "", href: "" }, site.moneyPages!, HOME), text);
   }
+});
+
+const NAMES = (D: string) => [`wealthsimple-chequing-activities-${D}.csv`, `wealthsimple-credit-card-activities-${D}.csv`];
+
+test("wealthsimple: each file is named for its account whatever order the site gives them in", async () => {
+  for (const exports of [["card", "chequing"], ["chequing", "card"]] as const) {
+    const r = await run(site, wealthsimple({ exports: [...exports] }), OK);
+    assert.deepEqual(await ls(r.inbox), NAMES(D), exports.join());
+    assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  }
+});
+
+test("wealthsimple: a file whose account cannot be told is saved under a plain name and named as a gap", async () => {
+  const r = await run(site, wealthsimple({ dialogAccounts: ["Chequing", "Credit card", "Savings"], exports: ["chequing", "other", "card"] }), OK);
+  assert.deepEqual(await ls(r.inbox), [`wealthsimple-activity-2-${D}.csv`, ...NAMES(D)].sort());
+  assert.equal(r.result.step, "name activity files", JSON.stringify(r.result));
+});
+
+test("wealthsimple: two files for one account keep both, the second under a plain name, with the gap", async () => {
+  const r = await run(site, wealthsimple({ exports: ["chequing", "chequing"] }), OK);
+  assert.deepEqual(await ls(r.inbox), [`wealthsimple-activity-2-${D}.csv`, NAMES(D)[0]].sort());
+  assert.equal(r.result.step, "name activity files", JSON.stringify(r.result));
+});
+
+test("wealthsimple: no digits read for the chequing page means its file is not guessed", async () => {
+  const files = wealthsimple();
+  const page = "my.wealthsimple.com/app/account-details/id-0.html";
+  files[page] = String(files[page]).replace(/<button type="button" aria-label="View account details">.*?<\/button>/s, "");
+  const r = await run(site, files, { ...OK, stepMs: 2500 });
+  assert.ok(!(await ls(r.inbox)).some((n) => n.includes("chequing")), JSON.stringify(r.result));
 });

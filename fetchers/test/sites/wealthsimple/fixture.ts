@@ -12,6 +12,8 @@ export interface Layout {
   /** Activity dialog: account checkboxes, and how many files the download gives. */
   dialogAccounts?: string[];
   files?: number;
+  /** The CSV each download holds, in the order the site gives them (default: card, then chequing). */
+  exports?: ("chequing" | "card" | "other")[];
   /** Statement groups, newest first: a header text and one account row each. */
   statements?: { header: string; rows: string[] }[];
   /** Last digits shown on the Chequing and card pages. */
@@ -32,10 +34,17 @@ const nav = `<nav>
   <button type="button" role="menuitem">Log out</button>
 </div>`;
 
+/** The three Activity CSV layouts (columns as the engine reads them; all values invented). */
+const EXPORTS = (bank: string) => ({
+  chequing: `transaction_date,account_number,transaction_type,status,amount,currency\n2026-12-01,XXXX${bank},Spend,settled,-1.00,CAD\n`,
+  card: `transaction_date,transaction_type,status,merchant,amount,currency,category\n2026-12-01,Purchase,settled,CANARY-PAYEE,-1.00,CAD,Food\n`,
+  other: `transaction_date,account_number,transaction_type,status,amount,currency\n2026-12-01,XXXX0000,Spend,settled,-1.00,CAD\n`,
+});
+
 /** Script text that downloads one CSV after `delay` ms (a blob: Playwright cancels routed downloads). */
-const blob = (name: string, delay: string) => `setTimeout(() => {
+const blob = (name: string, delay: string, body: string = CSV) => `setTimeout(() => {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([${JSON.stringify(CSV)}], { type: "text/csv" }));
+  a.href = URL.createObjectURL(new Blob([${JSON.stringify(body)}], { type: "text/csv" }));
   a.download = ${JSON.stringify(name)}; document.body.append(a); a.click();
 }, ${delay});`;
 
@@ -46,8 +55,10 @@ export function wealthsimple(l: Layout = {}): Files {
     { label: "FHSA", accounts: [["FHSA", "$2.00"]] },
     { label: "Non-registered", accounts: [["Non-registered", "$5.00"]] },
   ];
-  const dialogAccounts = l.dialogAccounts ?? ["Chequing", "Credit card", "TFSA"];
+  const dialogAccounts = l.dialogAccounts ?? ["Chequing", "Credit card"];
   const nFiles = l.files ?? dialogAccounts.length;
+  const csvs = EXPORTS(l.digits?.[0] ?? "5678");
+  const exports = Array.from({ length: nFiles }, (_, i) => csvs[(l.exports ?? ["card", "chequing"])[i] ?? "other"]);
   const statements = l.statements ?? [
     { header: "November 2026", rows: ["Account one", "Account two"] },
     { header: "October 2026", rows: ["Account one", "Account two"] },
@@ -105,7 +116,7 @@ export function wealthsimple(l: Layout = {}): Files {
       `document.getElementById("go").onclick = () => {
         if (!document.getElementById("all").checked) return;
         document.getElementById("dl").hidden = true;
-        for (let i = 0; i < ${nFiles}; i++) { ${blob("exp.csv", "i * 150")} }
+        ${exports.map((body, i) => blob("exp.csv", String(i * 150), body)).join("\n        ")}
       };`,
     ),
     [`${H}/app/docs.html`]: html(

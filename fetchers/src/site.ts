@@ -532,8 +532,14 @@ export class Session {
   }
 
   /** Collects every download `trigger` starts until `names.length` arrived.
-   * A failed or cancelled download stops the step; the listener is removed. */
-  async downloads(names: string[], kind: FileKind, trigger: () => Promise<void>, settle?: { settleMs: number }): Promise<number> {
+   * A failed or cancelled download stops the step; the listener is removed.
+   * `settle.name` names a file from its own bytes (and its place), before it is saved. */
+  async downloads(
+    names: string[],
+    kind: FileKind,
+    trigger: () => Promise<void>,
+    settle?: { settleMs: number; name?: (bytes: Buffer, i: number) => string },
+  ): Promise<number> {
     const got: Buffer[] = [];
     let stop: (() => void) | undefined;
     let timer: NodeJS.Timeout | undefined;
@@ -567,7 +573,7 @@ export class Session {
       clearTimeout(quiet);
       stop?.();
     }
-    for (const [i, bytes] of got.entries()) await this.save(names[i], kind, bytes);
+    for (const [i, bytes] of got.entries()) await this.save(settle?.name?.(bytes, i) ?? names[i], kind, bytes);
     return got.length;
   }
 

@@ -481,6 +481,39 @@ pub struct Outcome {
     pub refused: Vec<(Option<String>, Refusal)>,
     pub totals: usize,
     pub refused_line: Option<String>,
+    /// Saved files whose account the import cannot tell (see `unknown_account_files`).
+    pub unknown_files: usize,
+}
+
+/// True when `name` is a key, or starts the prefix of a key ending in `*`.
+fn key_listed<'a>(mut keys: impl Iterator<Item = &'a String>, name: &str) -> bool {
+    keys.any(|k| match k.strip_suffix('*') {
+        Some(prefix) => name.starts_with(prefix),
+        None => k == name,
+    })
+}
+
+/// Saved CSV files that the import would put in an account it does not know: the file
+/// name (the account) is in no `[accounts]` key (a key ending in `*` covers a prefix), no
+/// `[moneywiz.export_aliases]` key, no `[files."name"] account`, and says nothing about its
+/// class (`detect::guess_class`). Their rows would stay out of every total.
+pub fn unknown_account_files(cfg: &crate::config::Config, files: &[(String, String)]) -> usize {
+    files
+        .iter()
+        .filter(|(_, kind)| kind == "csv")
+        .filter(|(name, _)| {
+            let stem = name.strip_suffix(".csv").unwrap_or(name);
+            let set_in_files = cfg.files.get(name).is_some_and(|f| f.account.is_some());
+            let aliased = cfg
+                .moneywiz
+                .as_ref()
+                .is_some_and(|m| key_listed(m.export_aliases.keys(), stem));
+            !set_in_files
+                && !aliased
+                && !key_listed(cfg.accounts.keys(), stem)
+                && crate::detect::guess_class(stem, None, "", "").1 == crate::detect::UNKNOWN_REASON
+        })
+        .count()
 }
 
 fn site_balances_path(user: &UserHome) -> PathBuf {
@@ -872,6 +905,11 @@ fn settle(
         refused_line: line.refused_line.clone(),
         ..Outcome::default()
     };
+    let user_config = std::fs::read_to_string(user.config())
+        .ok()
+        .and_then(|text| crate::config::parse(&text).ok())
+        .unwrap_or_default();
+    out.unknown_files = unknown_account_files(&user_config, &line.files);
     let path = user
         .data()
         .join("fetch")
@@ -1048,7 +1086,14 @@ pub fn render(outcomes: &[Outcome]) -> String {
     let history_only =
         |o: &Outcome| o.verified == 0 && o.refused.is_empty() && o.totals == 0 && o.site_only == 0;
     for o in outcomes {
-        if o.status == "ok" {
+        if o.status == "ok" && o.unknown_files > 0 {
+            s.push_str(&format!(
+                "- {}: saved, but the account is not known for {} ({} in the inbox). Their rows stay out of every total. Name each file's account under `[accounts]` in cashcast.toml (a key may end in `*`), or fix the script's file names.\n",
+                o.service,
+                plural(o.unknown_files, "file"),
+                plural(o.files.len(), "file"),
+            ));
+        } else if o.status == "ok" {
             let mut kinds: Vec<&str> = o.files.iter().map(|(_, k)| k.as_str()).collect();
             kinds.sort_unstable();
             kinds.dedup();
@@ -1102,7 +1147,10 @@ pub fn render(outcomes: &[Outcome]) -> String {
             push_balance_notes(&mut s, o);
         }
     }
-    let done = outcomes.iter().filter(|o| o.status == "ok").count();
+    let done = outcomes
+        .iter()
+        .filter(|o| o.status == "ok" && o.unknown_files == 0)
+        .count();
     if done != outcomes.len()
         || outcomes
             .iter()
@@ -1182,7 +1230,10 @@ pub fn run(user: &UserHome, opts: &Opts, day: NaiveDate) -> Result<(String, i32)
             outcomes.push(o);
         }
     }
-    let code = if outcomes.iter().all(|o| o.status == "ok") {
+    let code = if outcomes
+        .iter()
+        .all(|o| o.status == "ok" && o.unknown_files == 0)
+    {
         0
     } else {
         4
