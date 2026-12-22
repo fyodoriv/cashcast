@@ -265,6 +265,18 @@ pub struct ToTransfer {
     /// The receiving account's name: `verify` looks for the transfer there.
     #[serde(default)]
     pub account_name: String,
+    /// The row that becomes the withdrawal side (`GID`), kept with its own
+    /// date, payee, description, notes and ids: a one-sided transfer
+    /// withdrawal (reused and linked) or a plain withdrawal (rebuilt as a
+    /// transfer withdrawal, then deleted by the writer). Absent: the
+    /// withdrawal copies the plain deposit. `from_name` names its account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_gid: Option<String>,
+    /// The writer's guard for the `from_gid` row: its amount and day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_expect_amount: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_expect_date: Option<String>,
 }
 
 /// One budget, found by name: tick these category paths, or delete it.
@@ -2572,6 +2584,12 @@ pub fn payroll_edits(
             .iter()
             .any(|a| a.name == clear.trim() && a.net_worth);
         for t in rows.iter().filter(|t| label(t, "member")) {
+            // Another fix (the auto-settle rules) already changes this row.
+            if plan.to_transfers.iter().any(|x| x.gid == t.gid)
+                || plan.rows.iter().any(|r| r.gid == t.gid && r.delete)
+            {
+                continue;
+            }
             if settled.contains(&t.date) {
                 counts.employer += 1;
             } else if !employer_days.contains(&t.date) {
@@ -2596,6 +2614,9 @@ pub fn payroll_edits(
                     expect_date: t.date.to_string(),
                     from_name: clear.trim().to_string(),
                     account_name: account.name.clone(),
+                    from_gid: None,
+                    from_expect_amount: None,
+                    from_expect_date: None,
                 });
             }
         }

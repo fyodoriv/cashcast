@@ -14,17 +14,18 @@
 //! `MOVE_DAYS`; neither account is a gift or untracked account. Any doubt
 //! holds the row with one named reason. Counts only are printed.
 //!
-//! The writer ops are the existing ones: delete the leg, then turn the plain
-//! deposit into a transfer from the leg's account (`to_transfers`). A second
+//! The writer op is `to_transfers`, told which row is the withdrawal side
+//! (`from_gid`): the leg stays, with its own date, payee, notes and ids, and
+//! the plain deposit becomes the deposit side with its own. A second
 //! run finds no one-sided leg, so it changes nothing.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::export::Txn;
 use crate::moneywiz::{ADDED_MEMO, LinkState, MOVE_DAYS, MwTxn, Plan, Store};
-use crate::moneywiz_edit::{RowEdit, ToTransfer, WriterPlan, dollars};
+use crate::moneywiz_edit::{ToTransfer, WriterPlan, dollars};
 
-/// A category leaf that says "money came back", not a choice of the owner.
+/// A top-level category that says "money came back", not a choice of the owner.
 const GENERIC: [&str; 4] = ["return", "returns", "refund", "refunds"];
 
 /// What the rules need to know about the bank and the config.
@@ -56,7 +57,7 @@ impl Evidence {
                 else {
                     continue;
                 };
-                if t.cents == b.cents {
+                if t.cents == b.cents && (t.date - b.date).num_days().abs() <= MOVE_DAYS {
                     let cat = if b.category_from_file {
                         b.category.clone()
                     } else {
@@ -115,11 +116,9 @@ pub fn card_payments<'a>(
     let mut out = Settled::default();
     let one_sided = |t: &MwTxn| {
         t.entity.starts_with("Transfer")
-            && matches!(
-                links.get(&t.pk),
-                Some(LinkState::Empty | LinkState::Missing)
-            )
+            && matches!(links.get(&t.pk), Some(LinkState::Empty))
     };
+    // Plain rows that could be the other half of a leg.
     let candidates = |m: &MwTxn| -> Vec<&'a MwTxn> {
         let Some(other) = m.other_account else {
             return Vec::new();
@@ -134,6 +133,20 @@ pub fn card_payments<'a>(
                     && (p.date - m.date).num_days().abs() <= MOVE_DAYS
             })
             .collect()
+    };
+    // Every row of any kind in `account` that equals `cents` within the
+    // window of `day`: linked legs and plain rows too.
+    let rivals = |account: i64, cents: i64, day: chrono::NaiveDate| -> usize {
+        store
+            .txns
+            .iter()
+            .filter(|r| {
+                r.account == account
+                    && r.cents == cents
+                    && !r.is_correction()
+                    && (r.date - day).num_days().abs() <= MOVE_DAYS
+            })
+            .count()
     };
     let legs: Vec<&MwTxn> = store.txns.iter().filter(|t| one_sided(t)).collect();
     // A plain row two legs both want is not certain for either.
@@ -158,7 +171,9 @@ pub fn card_payments<'a>(
             continue;
         };
         let (a, b) = (m.account, p.account);
-        if ev.barred.contains(&a) || ev.barred.contains(&b) {
+        if rivals(b, -m.cents, m.date) != 1 || rivals(a, -p.cents, p.date) != 1 {
+            hold("another equal row, of any kind, could be the other half");
+        } else if ev.barred.contains(&a) || ev.barred.contains(&b) {
             hold("an account is a gift or untracked account");
         } else if wanted[&p.pk] != 1 {
             hold("two legs want the same row");
@@ -188,10 +203,8 @@ pub fn card_payments<'a>(
                     .get(&p.pk)
                     .is_some_and(|c| same_category(c, &p.category));
                 let ours = p.memo.starts_with(ADDED_MEMO) && from_bank;
-                let generic = p
-                    .category
-                    .last()
-                    .is_some_and(|l| GENERIC.contains(&l.to_lowercase().as_str()));
+                // Only a top-level Return or Refund: "Tax > Refund" is a choice.
+                let generic = matches!(p.category.as_slice(), [c] if GENERIC.contains(&c.to_lowercase().as_str()));
                 if !(ours || generic) {
                     hold("the plain row has a category the owner chose");
                     continue;
@@ -216,27 +229,16 @@ pub fn apply(store: &Store, settled: &Settled, plan: &mut WriterPlan) -> Vec<Str
         else {
             continue;
         };
-        plan.rows.push(RowEdit {
-            entity: j.leg.entity.clone(),
-            gid: j.leg.gid.clone(),
-            expect_amount: dollars(j.leg.cents),
-            expect_date: j.leg.date.to_string(),
-            amount: None,
-            category: None,
-            category_kind: None,
-            payee: None,
-            memo: None,
-            date: None,
-            delete: true,
-            account: None,
-            unlink: false,
-        });
         plan.to_transfers.push(ToTransfer {
             gid: j.plain.gid.clone(),
             expect_amount: dollars(j.plain.cents),
             expect_date: j.plain.date.to_string(),
             from_name: from.name.clone(),
             account_name: to.name.clone(),
+            // The leg stays: it keeps its own date, payee, notes and ids.
+            from_gid: Some(j.leg.gid.clone()),
+            from_expect_amount: Some(dollars(j.leg.cents)),
+            from_expect_date: Some(j.leg.date.to_string()),
         });
     }
     report(settled)
@@ -469,20 +471,85 @@ mod tests {
     }
 
     #[test]
-    fn the_plan_deletes_the_leg_and_turns_the_deposit_into_a_transfer() {
+    fn the_plan_keeps_the_leg_as_the_withdrawal_and_turns_the_deposit_into_a_transfer() {
         let s = world(vec![]);
         let r = card_payments(&s, &links(), &evidence());
         let mut plan = crate::moneywiz_edit::WriterPlan::default();
         let lines = apply(&s, &r, &mut plan);
-        assert_eq!(plan.rows.len(), 1);
-        assert!(plan.rows[0].delete && plan.rows[0].gid == "g10");
+        // No delete: the leg keeps its own date, payee, notes and ids.
+        assert!(plan.rows.is_empty());
         assert_eq!(plan.to_transfers.len(), 1);
-        assert_eq!(plan.to_transfers[0].gid, "g11");
-        assert_eq!(plan.to_transfers[0].from_name, "Chequing");
-        assert_eq!(plan.to_transfers[0].account_name, "Card");
+        let t = &plan.to_transfers[0];
+        assert_eq!(t.gid, "g11");
+        assert_eq!(t.expect_date, "2026-09-06");
+        assert_eq!(t.from_gid.as_deref(), Some("g10"));
+        assert_eq!(t.from_expect_date.as_deref(), Some("2026-09-05"));
+        assert_eq!(t.from_expect_amount, Some(-80.0));
+        assert_eq!(t.from_name, "Chequing");
+        assert_eq!(t.account_name, "Card");
         let text = lines.join("\n");
         assert!(text.contains("1 joined"), "{text}");
         assert!(!text.contains("CANARY") && !text.contains("80"), "{text}");
+    }
+
+    #[test]
+    fn a_category_under_another_parent_is_a_choice_even_when_it_ends_in_refund() {
+        let mut s = world(vec![]);
+        cat(&mut s, &["Tax", "Refund"], "");
+        let r = card_payments(&s, &links(), &evidence());
+        assert!(r.joins.is_empty());
+        assert_eq!(r.held["the plain row has a category the owner chose"], 1);
+        let mut s = world(vec![]);
+        cat(&mut s, &["Refund"], "");
+        assert_eq!(card_payments(&s, &links(), &evidence()).joins.len(), 1);
+    }
+
+    #[test]
+    fn a_linked_leg_or_a_plain_withdrawal_that_equals_the_row_holds_the_join() {
+        // Another leg in the card, already linked, equals the leg.
+        let mut linked = row(14, 2, "TransferDepositTransaction", 8000, 5);
+        linked.other_account = Some(3);
+        let s = world(vec![linked]);
+        let mut l = links();
+        l.insert(14, LinkState::To(99));
+        let r = card_payments(&s, &l, &evidence());
+        assert!(r.joins.is_empty());
+        // A plain withdrawal in the leg's account equals the deposit.
+        let s = world(vec![row(15, 1, "WithdrawTransaction", -8000, 6)]);
+        let r = card_payments(&s, &links(), &evidence());
+        assert!(r.joins.is_empty());
+        assert_eq!(
+            r.held["another equal row, of any kind, could be the other half"],
+            1
+        );
+    }
+
+    #[test]
+    fn a_leg_whose_link_points_to_a_gone_row_is_left_for_the_writer_to_refuse() {
+        let s = world(vec![]);
+        let l = HashMap::from([(10, LinkState::Missing)]);
+        assert!(card_payments(&s, &l, &evidence()).joins.is_empty());
+    }
+
+    #[test]
+    fn a_member_row_the_rules_already_convert_is_not_converted_twice() {
+        // The plain deposit is also a payroll "member" row of its account.
+        let mut s = world(vec![]);
+        s.txns[1].text = "PAY (member)".into();
+        s.accounts[1].name = "Pension".into();
+        let r = card_payments(&s, &links(), &evidence());
+        let mut plan = crate::moneywiz_edit::WriterPlan::default();
+        apply(&s, &r, &mut plan);
+        assert_eq!(plan.to_transfers.len(), 1);
+        let clear = std::collections::BTreeMap::from([("Pension".to_string(), "Clearing".to_string())]);
+        s.accounts.push(acct(9, "Clearing"));
+        s.accounts[2].net_worth = false;
+        s.txns.push(row(12, 2, "DepositTransaction", 5000, 20));
+        s.txns[2].text = "PAY (employer)".into();
+        s.txns[2].date = day(6);
+        let (n, _) = crate::moneywiz_edit::payroll_edits(&s, &clear, &HashMap::new(), &mut plan);
+        assert_eq!(plan.to_transfers.iter().filter(|t| t.gid == "g11").count(), 1);
+        assert_eq!(n.converted, 0);
     }
 
     #[test]
