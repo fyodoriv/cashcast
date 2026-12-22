@@ -1871,8 +1871,24 @@ table[aria-labelledby="relocation-results"] th.num {
 }
 /* The story is what the owner reads to decide: normal size and ink, not small grey print. */
 .fix-story .fix-detail {
-  font-size: 0.95em;
-  margin-top: 0.2rem;
+  font-size: 1em;
+  margin-top: 0.25rem;
+}
+.fix-headline {
+  font-weight: 600;
+  margin: 0.2rem 0;
+}
+.fix-refused {
+  color: #9a1f1f;
+}
+.fix-link {
+  display: grid;
+  gap: 0.25rem;
+}
+.fixcats th.fix-why,
+.fixcats td:nth-child(3) {
+  width: 42%;
+  min-width: 18rem;
 }
 .fix-more summary {
   cursor: pointer;
