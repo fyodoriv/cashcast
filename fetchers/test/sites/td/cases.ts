@@ -86,3 +86,16 @@ test("td: choose Quicken and select each group in Download Account Activity", as
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.equal((await ls(r.inbox)).length, 2);
 });
+
+test("td: a card page that never loads is skipped; the other files are kept", async () => {
+  const files = td(true);
+  const path = "easyweb.td.com/index.html";
+  // The card link opens a page with no rows and no Download button (the legacy servlet stall).
+  files[path] = String(files[path]).replace('href="/card.html"', 'href="/stall.html"');
+  files["easyweb.td.com/stall.html"] = "<!doctype html><html><body><p>.</p></body></html>";
+  const started = Date.now();
+  const r = await run(SITES.td, files, { stepMs: 1500 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
+  assert.ok(Date.now() - started < 30_000, "a stall must not hold the run");
+});

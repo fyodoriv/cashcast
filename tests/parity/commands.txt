@@ -209,3 +209,5 @@ nosuch
 --user alex fetch run
 --user alex fetch shape
 --user alex fetch shape td
+--user alex jobs compare --pay 250000 --city san-francisco --rent 3000 --spending 9000 --fx 1.4394
+--user alex jobs compare --pay 250000 --city paris --rent 3000 --spending 9000

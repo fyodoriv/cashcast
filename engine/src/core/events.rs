@@ -46,6 +46,7 @@ pub fn story(command: &str) -> &'static str {
         "moneywiz" => "US-14",
         "notion" => "US-15",
         "fetch" => "US-22",
+        "jobs" => "US-43",
         _ => "US-00",
     }
 }

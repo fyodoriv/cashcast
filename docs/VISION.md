@@ -46,7 +46,7 @@ a household: each person has their own private folder.
   tool gives screens, rules and arithmetic; investment moves show a gain
   range with evidence, rank "do nothing" beside them and respect the owner's
   overrides (decision 0013). It is not a licensed advisor.
-- No support outside Canada (tax, accounts and card rules are Canadian).
+- No support outside Canada (tax, accounts and card rules are Canadian). One exception: `jobs compare` estimates a job in another city, US tax included.
 - No Musk-affiliated services or APIs.
 
 ## Kill criteria

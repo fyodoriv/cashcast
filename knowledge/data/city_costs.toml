@@ -1,0 +1,42 @@
+# Living costs by city, for `bin/cashcast jobs`. Public facts only.
+# Pay, hiring and work permit facts come from careerbrew (decision 0021).
+
+[meta]
+title = "Living costs by city"
+as_of = 2026-12-21
+review_by = 2027-06-30
+sources = [
+  "https://www.numbeo.com/cost-of-living/compare_cities.jsp?country1=Canada&city1=Toronto&country2=United+States&city2=San+Francisco%2C+CA",
+  "https://www.zumper.com/rent-research/san-francisco-ca",
+  "https://www.kff.org/health-costs/2026-employer-health-benefits-survey/",
+]
+
+# `prices_ratio` and `rent_ratio` compare the city with Toronto, in one currency.
+
+[[cities]]
+id = "toronto"
+name = "Toronto"
+region = "ON"
+currency = "CAD"
+prices_ratio = 1.0
+rent_ratio = 1.0
+health = 0
+notes = "The base city: every ratio in this file compares with Toronto."
+source = "https://www.numbeo.com/cost-of-living/in/Toronto"
+confidence = "estimate"
+
+[[cities]]
+id = "san-francisco"
+name = "San Francisco"
+region = "US-CA"
+currency = "USD"
+prices_ratio = 1.362
+rent_ratio = 2.417
+rent_1br = 4200
+rent_2br = 6040
+health = 3627
+rent_source = "https://www.zumper.com/rent-research/san-francisco-ca"
+health_source = "https://www.kff.org/health-costs/2026-employer-health-benefits-survey/"
+notes = "Health is one person's yearly share of a work plan (1,672) plus a full deductible (1,955)."
+source = "https://www.numbeo.com/cost-of-living/compare_cities.jsp?country1=Canada&city1=Toronto&country2=United+States&city2=San+Francisco%2C+CA"
+confidence = "estimate"

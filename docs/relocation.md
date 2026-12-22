@@ -5,6 +5,7 @@ gross annual salary and monthly costs in CAD. Toronto is the initial baseline.
 Cashcast keeps the gross salary fixed. Select the locations your employer allows.
 Excluded places stay visible for comparison. Permission to work abroad, visas
 and payroll arrangements still need separate confirmation.
+To compare jobs with different pay, run `bin/cashcast jobs compare` instead.
 
 1. Check the defaults. Salary comes from `income.employment`. Current rent uses
    `rent.monthly` or the monthly average of categories containing the word

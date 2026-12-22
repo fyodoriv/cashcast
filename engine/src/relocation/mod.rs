@@ -1,7 +1,7 @@
 //! Local scenario inputs and price caches belong to one UserHome. Only sync uses the network.
 mod prices;
 mod statcan;
-mod tax;
+pub(crate) mod tax;
 
 use crate::core::{
     http,

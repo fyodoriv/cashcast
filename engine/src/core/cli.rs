@@ -50,6 +50,8 @@ Strategy (the main number is your net total; every option is ranked by what it a
   cards now [--balance CARD=AMOUNT ...]     which card to use now: cap left, reset date, credit left
   cards bills                               each recurring bill, the card that pays it and the best card
   charges [find WORD]                       duplicate subscriptions, new or pricier charges; find: one merchant's charges
+  jobs compare [--role R] [--level L]       what a job in another city would save you a year (pay facts from careerbrew)
+  jobs compare --pay N --city C             one offer, without careerbrew
 Groceries (prices you read on store pages; carts filled in your browser, you check out):
   grocery items | grocery show ITEM | grocery best ITEM | grocery stale --items A,B
   grocery compare --items A,B [--days N]   each store's total with fees and promos, full baskets first
@@ -116,6 +118,7 @@ enum Cmd {
     Charges(Option<String>, Option<String>),
     /// `grocery ACTION [NAME] [options]`: the grocery price database.
     Grocery(Box<Grocery>),
+    Jobs(Box<Jobs>),
     Help,
     Stop,
     Init,
@@ -191,6 +194,23 @@ enum Cmd {
     Web {
         port: i64,
     },
+}
+
+/// `jobs ACTION` and its options, as argparse reads them; numbers stay text
+/// until `jobs` reads them.
+#[derive(Debug, Default)]
+pub struct Jobs {
+    role: Option<String>,
+    level: Option<String>,
+    city: Option<String>,
+    home: Option<String>,
+    rent: Option<String>,
+    spending: Option<String>,
+    rent_away: Option<String>,
+    fx: Option<String>,
+    filing: Option<String>,
+    pay: Option<String>,
+    salary_only: bool,
 }
 
 /// `grocery ACTION [NAME]` and its options, as argparse reads them.
@@ -282,6 +302,7 @@ impl Cmd {
             Cmd::Cards(..) => "cards",
             Cmd::Charges(..) => "charges",
             Cmd::Grocery(_) => "grocery",
+            Cmd::Jobs(_) => "jobs",
             Cmd::Stop => "stop",
             Cmd::Init => "init",
             Cmd::Report(name, _) | Cmd::Forecast(name, _) => name,
@@ -467,6 +488,19 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             (action == "find").then(|| s("word").unwrap_or_default()),
             None,
         ),
+        "jobs" => Cmd::Jobs(Box::new(Jobs {
+            role: s("role"),
+            level: s("level"),
+            city: s("city"),
+            home: s("home"),
+            rent: s("rent"),
+            spending: s("spending"),
+            rent_away: s("rent_away"),
+            fx: s("fx"),
+            filing: s("filing"),
+            pay: s("pay"),
+            salary_only: ns.flag("salary_only"),
+        })),
         "grocery" => Cmd::Grocery(Box::new(Grocery {
             action,
             name: s("name"),
@@ -584,6 +618,7 @@ fn reads_today(cmd: &Cmd) -> bool {
         | Cmd::Weekly(..)
         | Cmd::WeeklyStatus(_)
         | Cmd::Grocery(_)
+        | Cmd::Jobs(_)
         | Cmd::FetchPlan(_)
         | Cmd::FetchRun(_) => true,
         // The engine subprocesses get `--today` only when it is given.
@@ -1088,6 +1123,7 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
             return Ok(code);
         }
         Cmd::Grocery(g) => return grocery(user, g, day),
+        Cmd::Jobs(j) => return jobs(user, j, day),
         Cmd::FirstError => {
             if consent::agent_context() && !consent::allowed(user, "agent:raw-row", today())? {
                 consent::require(user, "agent:raw-row", today())?;
@@ -3058,8 +3094,81 @@ fn weekly_fold(
     )
 }
 
-/// `grocery …`: the grocery price database (moved from sidequest). Usage
-/// mistakes print one line and exit 2; "nothing found" exits 1.
+/// `jobs compare`. It reads the person's profile, so its report goes through
+/// the consent gate.
+fn jobs(user: &UserHome, j: &Jobs, day: NaiveDate) -> Result<i32, AppError> {
+    use crate::jobs;
+    let crash = |e: crate::strategy::situation::Unported| AppError::new("crash", e.0);
+    let stop = |message: String| {
+        eprintln!("error: {message}");
+        Ok(2)
+    };
+    let number = |flag: &str, text: &Option<String>| match text {
+        None => Ok(None),
+        Some(t) => t
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite() && *n >= 0.0)
+            .map(Some)
+            .ok_or_else(|| format!("{flag} needs a number of at least 0")),
+    };
+    let numbers = number("--rent", &j.rent).and_then(|rent| {
+        Ok((
+            rent,
+            number("--spending", &j.spending)?,
+            number("--rent-away", &j.rent_away)?,
+            number("--fx", &j.fx)?,
+            number("--pay", &j.pay)?,
+        ))
+    });
+    let (rent, spending, rent_away, fx, pay) = match numbers {
+        Ok(n) => n,
+        Err(e) => return stop(e),
+    };
+    let offer = match (pay, &j.city) {
+        (Some(pay), Some(city)) if pay > 0.0 => Some(jobs::Offer {
+            pay,
+            city: city.clone(),
+            salary_only: j.salary_only,
+        }),
+        (None, None) if !j.salary_only => None,
+        _ => {
+            return stop(
+                "--pay N (above 0) and --city C go together; --salary-only needs both.".into(),
+            );
+        }
+    };
+    let sit =
+        crate::strategy::situation::Situation::load_for_cash(&user.home, day).map_err(crash)?;
+    let mut data = sit.knowledge("city_costs").map_err(crash)?;
+    if offer.is_none() {
+        use crate::careerbrew;
+        match careerbrew::market(careerbrew::find(), careerbrew::LIMIT) {
+            Ok(reply) => data = jobs::with_market(data, &reply),
+            Err(e) => return stop(e),
+        }
+    }
+    let usd = sit.to_cad(1.0, "USD").map_err(crash)?.unwrap_or(0.0);
+    let options = jobs::Options {
+        role: j.role.clone(),
+        level: j.level.clone(),
+        home: j.home.clone(),
+        rent,
+        spending,
+        rent_away,
+        fx,
+        joint: j.filing.as_deref() == Some("joint"),
+        offer,
+    };
+    match jobs::compare(&data, &sit.profile, &options, usd, day) {
+        Ok(text) => {
+            super::gate::emit(user, &text, "agent:strategy", "jobs", day)?;
+            Ok(0)
+        }
+        Err(e) => stop(e),
+    }
+}
+
 fn grocery(user: &UserHome, g: &Grocery, day: NaiveDate) -> Result<i32, AppError> {
     use crate::groceries as gr;
     let fail = |e: String| AppError::new("runtimeerror", e);
