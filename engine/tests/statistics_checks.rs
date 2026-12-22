@@ -82,7 +82,10 @@ fn the_other_half_as_a_plain_row_names_its_account_and_month() {
 fn a_transfer_with_no_partner_says_so() {
     let (s, _) = run(
         "none",
-        &[("Bank A", "2026-04-01", "-300.00", "Card C", "")],
+        &[
+            ("Bank A", "2026-04-01", "-300.00", "Card C", ""),
+            ("Card C", "2026-04-02", "-5.00", "", "Food > Snacks"),
+        ],
         "",
     );
     let (count, detail) = pairs(&s);

@@ -16,6 +16,9 @@ use crate::inbox::Inbox;
 use crate::money::fmt_cents;
 use crate::text::Hint;
 
+mod statistics;
+use statistics::{Left, join_and, parse_accepted, rows_text};
+
 #[derive(Serialize)]
 pub struct Summary {
     pub generated_on: String,
@@ -468,20 +471,17 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let mut pair_net: BTreeMap<(String, String), i64> = BTreeMap::new();
     // Per pair: every transfer row (account, day, amount), to match the two
     // sides after the loop.
-    let mut pair_rows: BTreeMap<(String, String), Vec<(String, NaiveDate, i64)>> = BTreeMap::new();
+    let mut pair_rows: BTreeMap<(String, String), Vec<(String, NaiveDate, i64, usize)>> =
+        BTreeMap::new();
+    // Salary rows outside cash accounts: account to its row dates.
+    let mut salary_rows: BTreeMap<String, Vec<NaiveDate>> = BTreeMap::new();
     let mut fingerprints: HashMap<u64, (usize, NaiveDate)> = HashMap::new();
     let mut deposits: Vec<(&Txn, i64)> = Vec::new();
     let mut charges: Vec<Charge> = Vec::new();
     let mut spend_rows: Vec<SpendRow> = Vec::new();
     let mut data_until: HashMap<&str, NaiveDate> = HashMap::new();
-    let (
-        mut future,
-        mut before,
-        mut uncategorized,
-        mut unknown_transfers,
-        mut salary_outside_cash,
-        mut matched,
-    ) = (0, 0, 0, 0, 0, 0);
+    let (mut future, mut before, mut uncategorized, mut unknown_transfers, mut matched) =
+        (0, 0, 0, 0, 0);
 
     for (idx, t) in txns.iter().enumerate() {
         let class = classes[t.account.as_str()];
@@ -524,10 +524,12 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             } else {
                 (other.clone(), t.account.clone())
             };
-            pair_rows
-                .entry(key.clone())
-                .or_default()
-                .push((t.account.clone(), t.date, t.cents));
+            pair_rows.entry(key.clone()).or_default().push((
+                t.account.clone(),
+                t.date,
+                t.cents,
+                idx,
+            ));
             *pair_net.entry(key).or_insert(0) += t.cents;
         }
         if let Kind::Spend(category) = kind
@@ -587,7 +589,10 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             Kind::Salary => deposits.push((t, cents)),
             Kind::Income { kind, source } => {
                 if kind == SALARY_OTHER {
-                    salary_outside_cash += 1;
+                    salary_rows
+                        .entry(t.account.clone())
+                        .or_default()
+                        .push(t.date);
                 }
                 add(&mut income, kind, i, cents);
                 add(&mut income_by_category, source, i, cents);
@@ -759,11 +764,17 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     // as spending. What is left over names its reason.
     let mut fee_transfers = 0usize;
     let mut fee_total = 0i64;
-    let mut left_over: BTreeMap<(String, String), String> = BTreeMap::new();
+    let mut left_over: BTreeMap<(String, String), statistics::PairLeft> = BTreeMap::new();
+    // A row that is not marked as a transfer can be the other half of one.
+    let plain: Vec<bool> = txns
+        .iter()
+        .enumerate()
+        .map(|(i, t)| t.transfer.is_empty() && !matches!(kinds_of[i], Kind::Internal { .. }))
+        .collect();
     for (key, rows) in pair_rows.iter_mut() {
         rows.sort_by_key(|r| (r.1, r.2));
         let n = rows.len();
-        let near = |a: &(String, NaiveDate, i64), b: &(String, NaiveDate, i64)| {
+        let near = |a: &(String, NaiveDate, i64, usize), b: &(String, NaiveDate, i64, usize)| {
             a.0 != b.0 && (a.1 - b.1).num_days().abs() <= TRANSFER_MATCH_DAYS
         };
         let mut used = vec![false; n];
@@ -807,53 +818,93 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
                 *pair_net.entry(key.clone()).or_insert(0) += fee;
             }
         }
-        let mut per_side: BTreeMap<&str, usize> = BTreeMap::new();
-        let mut in_export = 0;
-        for row in rows.iter().zip(&used).filter(|(_, u)| !**u).map(|(r, _)| r) {
-            *per_side.entry(row.0.as_str()).or_insert(0) += 1;
-            if txns.iter().any(|o| {
-                classes.get(o.account.as_str()) == Some(&Class::Excluded)
-                    && o.cents == -row.2
-                    && (o.date - row.1).num_days().abs() <= 10
-            }) {
-                in_export += 1;
-            }
-        }
-        let rest: usize = per_side.values().sum();
-        let reason = if per_side.len() == 1 {
-            format!("one side only: {rest} rows")
-        } else {
-            format!(
-                "amounts differ: {}",
-                per_side
-                    .values()
-                    .map(|c| format!("{c} rows"))
-                    .collect::<Vec<_>>()
-                    .join(" and ")
-            )
-        };
-        let export_note = if in_export > 0 {
-            format!(", {in_export} held as an equal row in an excluded bank export")
-        } else {
-            String::new()
-        };
-        left_over.insert(key.clone(), format!("{reason}{export_note}"));
+        let left: Vec<Left> = rows
+            .iter()
+            .zip(&used)
+            .filter(|(_, u)| !**u)
+            .map(|(r, _)| Left {
+                account: r.0.clone(),
+                date: r.1,
+                cents: r.2,
+                idx: r.3,
+            })
+            .collect();
+        left_over.insert(
+            key.clone(),
+            statistics::explain_pair(key, left, txns, &plain, &classes),
+        );
     }
-    let unbalanced: Vec<i64> = pair_net.values().copied().filter(|v| *v != 0).collect();
-    // Each unbalanced pair by name, with its gap and why.
-    let unbalanced_pairs: Vec<String> = pair_net
-        .iter()
-        .filter(|(_, v)| **v != 0)
-        .map(|(k, v)| {
-            format!(
-                "{} / {}: gap {}, {}",
-                k.0,
-                k.1,
-                fmt_cents(v.abs()),
-                left_over.get(k).map_or("", String::as_str)
+    // The owner's decisions on these items. Each key must match an item.
+    let accepted_cfg = &cfg.statistics.accepted;
+    for (key, value) in accepted_cfg {
+        parse_accepted(key, value)?;
+    }
+    let mut matched_keys: BTreeSet<String> = BTreeSet::new();
+    // Marks an item accepted or open from its key, its current gap (pairs)
+    // and its row count. Returns the text to append and whether it is open.
+    let mut decide = |key: &str, gap: Option<i64>, rows: usize| -> (String, bool) {
+        let Some(value) = accepted_cfg.get(key) else {
+            return (String::new(), true);
+        };
+        matched_keys.insert(key.to_string());
+        let Ok(a) = parse_accepted(key, value) else {
+            return (String::new(), true);
+        };
+        if a.holds(gap, rows) {
+            (format!(" ({})", a.note()), false)
+        } else {
+            let want = gap.map_or(String::new(), |g| format!("gap={} ", fmt_cents(g)));
+            (
+                format!(" (open again: the accepted entry does not match; now {want}rows={rows})"),
+                true,
             )
-        })
-        .collect();
+        }
+    };
+    let mut open_pairs = 0usize;
+    let mut open_gap = 0i64;
+    let mut unbalanced_pairs: Vec<String> = Vec::new();
+    for (k, v) in pair_net.iter().filter(|(_, v)| **v != 0) {
+        let gap = v.abs();
+        let (rows, months, reason) = left_over
+            .get(k)
+            .map_or((0, String::new(), String::new()), |l| {
+                (l.rows, join_and(&l.months), l.reason.clone())
+            });
+        let (note, open) = decide(&format!("{} / {}", k.0, k.1), Some(gap), rows);
+        if open {
+            open_pairs += 1;
+            open_gap += gap;
+        }
+        unbalanced_pairs.push(format!(
+            "{} / {}: gap {}, {} in {}, {}{note}",
+            k.0,
+            k.1,
+            fmt_cents(gap),
+            rows_text(rows),
+            months,
+            reason
+        ));
+    }
+    let mut open_salary = 0usize;
+    let mut salary_lines: Vec<String> = Vec::new();
+    for (account, dates) in &salary_rows {
+        let months: Vec<String> = dates
+            .iter()
+            .map(|d| d.format("%Y-%m").to_string())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let (note, open) = decide(&format!("salary {account}"), None, dates.len());
+        if open {
+            open_salary += dates.len();
+        }
+        salary_lines.push(format!(
+            "{account}: {} in {}{note}",
+            rows_text(dates.len()),
+            join_and(&months)
+        ));
+    }
+    let stale = statistics::stale_keys(accepted_cfg, &matched_keys);
     let unused: Vec<&str> = cfg
         .accounts
         .keys()
@@ -921,10 +972,10 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         ),
         check(
             "own-account transfer pairs that do not net to zero",
-            unbalanced.len(),
+            open_pairs,
             format!(
                 "total gap {}{}",
-                fmt_cents(unbalanced.iter().map(|v| v.abs()).sum()),
+                fmt_cents(open_gap),
                 if unbalanced_pairs.is_empty() {
                     String::new()
                 } else {
@@ -939,8 +990,8 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         ),
         check(
             &format!("salary rows outside cash accounts (income type {SALARY_OTHER})"),
-            salary_outside_cash,
-            String::new(),
+            open_salary,
+            salary_lines.join("; "),
         ),
         check(
             &format!(
@@ -970,6 +1021,14 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             String::new(),
         ),
     ];
+    // Only when an accepted key matches nothing, so a quiet month adds no line.
+    if !stale.is_empty() {
+        checks.push(check(
+            "statistics.accepted entries that match nothing (remove or fix them)",
+            stale.len(),
+            stale.join(", "),
+        ));
+    }
     // Only when a transfer lost a fee, so a quiet month adds no line.
     if fee_transfers > 0 {
         let at = checks
@@ -1878,7 +1937,12 @@ pub fn render(s: &Summary) -> String {
             .join(", ")
     );
     let _ = writeln!(o, "\n## Data checks\n");
-    for c in s.checks.iter().filter(|c| c.count > 0) {
+    // An item the owner accepted is still printed, marked accepted.
+    for c in s
+        .checks
+        .iter()
+        .filter(|c| c.count > 0 || c.detail.contains("(accepted "))
+    {
         let detail = if c.detail.is_empty() {
             String::new()
         } else {
