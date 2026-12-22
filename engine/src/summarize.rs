@@ -836,26 +836,38 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     }
     // The owner's decisions on these items. Each key must match an item.
     let accepted_cfg = &cfg.statistics.accepted;
-    for (key, value) in accepted_cfg {
-        parse_accepted(key, value)?;
-    }
+    // A value that cannot be read warns by key and leaves its item open.
+    let malformed: Vec<String> = accepted_cfg
+        .iter()
+        .filter_map(|(k, v)| parse_accepted(k, v).err().map(|e| format!("{k}: {e}")))
+        .collect();
     let mut matched_keys: BTreeSet<String> = BTreeSet::new();
     // Marks an item accepted or open from its key, its current gap (pairs)
     // and its row count. Returns the text to append and whether it is open.
-    let mut decide = |key: &str, gap: Option<i64>, rows: usize| -> (String, bool) {
+    let mut decide = |key: &str,
+                      gap: Option<i64>,
+                      rows: usize,
+                      months: &[String]|
+     -> (String, bool) {
         let Some(value) = accepted_cfg.get(key) else {
             return (String::new(), true);
         };
         matched_keys.insert(key.to_string());
         let Ok(a) = parse_accepted(key, value) else {
-            return (String::new(), true);
+            return (
+                " (the accepted entry is malformed: see the warning)".to_string(),
+                true,
+            );
         };
-        if a.holds(gap, rows) {
+        if a.holds(gap, rows, months) {
             (format!(" ({})", a.note()), false)
         } else {
             let want = gap.map_or(String::new(), |g| format!("gap={} ", fmt_cents(g)));
+            let months = months.join(",");
             (
-                format!(" (open again: the accepted entry does not match; now {want}rows={rows})"),
+                format!(
+                    " (open again: the accepted entry does not match; now {want}rows={rows} months={months})"
+                ),
                 true,
             )
         }
@@ -865,12 +877,13 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let mut unbalanced_pairs: Vec<String> = Vec::new();
     for (k, v) in pair_net.iter().filter(|(_, v)| **v != 0) {
         let gap = v.abs();
-        let (rows, months, reason) = left_over
+        let (rows, month_list, reason) = left_over
             .get(k)
-            .map_or((0, String::new(), String::new()), |l| {
-                (l.rows, join_and(&l.months), l.reason.clone())
+            .map_or((0, Vec::new(), String::new()), |l| {
+                (l.rows, l.months.clone(), l.reason.clone())
             });
-        let (note, open) = decide(&format!("{} / {}", k.0, k.1), Some(gap), rows);
+        let months = join_and(&month_list);
+        let (note, open) = decide(&format!("{} / {}", k.0, k.1), Some(gap), rows, &month_list);
         if open {
             open_pairs += 1;
             open_gap += gap;
@@ -894,7 +907,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        let (note, open) = decide(&format!("salary {account}"), None, dates.len());
+        let (note, open) = decide(&format!("salary {account}"), None, dates.len(), &months);
         if open {
             open_salary += dates.len();
         }
@@ -1027,6 +1040,13 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             "statistics.accepted entries that match nothing (remove or fix them)",
             stale.len(),
             stale.join(", "),
+        ));
+    }
+    if !malformed.is_empty() {
+        checks.push(check(
+            "statistics.accepted entries that are malformed (their items stay open)",
+            malformed.len(),
+            malformed.join("; "),
         ));
     }
     // Only when a transfer lost a fee, so a quiet month adds no line.

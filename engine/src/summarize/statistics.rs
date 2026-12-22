@@ -255,46 +255,70 @@ pub struct Accepted {
     pub day: String,
     pub reason: String,
     pub gap_cents: Option<i64>,
-    pub rows: Option<usize>,
+    pub rows: usize,
+    pub months: Vec<String>,
 }
 
-/// Parses `"YYYY-MM-DD: gap=12.50 rows=3 why"`; the gap and rows are optional
-/// here and decide, when they differ from the data, that the item is open.
+/// Parses `"YYYY-MM-DD: gap=12.50 rows=3 months=2026-03,2026-04 reason"`. A
+/// pair needs the gap, rows and months; a salary item needs rows and months.
+/// A value that lacks one or cannot be read is an error naming what to write.
 pub fn parse_accepted(key: &str, value: &str) -> Result<Accepted, String> {
+    let pair = !key.starts_with("salary ");
+    let shape = if pair {
+        "YYYY-MM-DD: gap=12.50 rows=3 months=2026-03,2026-04 reason"
+    } else {
+        "YYYY-MM-DD: rows=4 months=2026-03,2026-05 reason"
+    };
+    let bad = |what: &str| format!("{what}; write \"{shape}\"");
     let (day, rest) = value.split_once(':').unwrap_or((value, ""));
     let day = day.trim();
     if NaiveDate::parse_from_str(day, "%Y-%m-%d").is_err() {
-        return Err(format!(
-            "[statistics.accepted] \"{key}\": write \"YYYY-MM-DD: gap=12.50 rows=3 reason\" (a pair) or \"YYYY-MM-DD: rows=3 reason\" (salary)"
-        ));
+        return Err(bad("the day is not YYYY-MM-DD"));
     }
-    let (mut gap_cents, mut rows) = (None, None);
+    let (mut gap_cents, mut rows, mut months) = (None, None, None);
     let mut why: Vec<&str> = Vec::new();
     for word in rest.split_whitespace() {
         if let Some(g) = word.strip_prefix("gap=") {
-            gap_cents = g
-                .replace(',', "")
-                .parse::<f64>()
-                .ok()
-                .map(|v| (v * 100.0).round() as i64);
+            gap_cents = Some(
+                g.replace(',', "")
+                    .parse::<f64>()
+                    .map(|v| (v * 100.0).round() as i64)
+                    .map_err(|_| bad("gap= is not a number"))?,
+            );
         } else if let Some(r) = word.strip_prefix("rows=") {
-            rows = r.parse().ok();
+            rows = Some(r.parse().map_err(|_| bad("rows= is not a whole number"))?);
+        } else if let Some(m) = word.strip_prefix("months=") {
+            let list: Vec<String> = m.split(',').map(str::to_string).collect();
+            let ok = list
+                .iter()
+                .all(|x| NaiveDate::parse_from_str(&format!("{x}-01"), "%Y-%m-%d").is_ok());
+            if !ok {
+                return Err(bad("months= is not a list of YYYY-MM"));
+            }
+            months = Some(list);
         } else {
             why.push(word);
         }
     }
+    if pair && gap_cents.is_none() {
+        return Err(bad("gap= is missing"));
+    }
+    let rows = rows.ok_or_else(|| bad("rows= is missing"))?;
+    let mut months = months.ok_or_else(|| bad("months= is missing"))?;
+    months.sort();
     Ok(Accepted {
         day: day.to_string(),
         reason: why.join(" "),
         gap_cents,
         rows,
+        months,
     })
 }
 
 impl Accepted {
-    /// Whether the stored numbers equal the data's. A pair needs both.
-    pub fn holds(&self, gap_cents: Option<i64>, rows: usize) -> bool {
-        self.rows == Some(rows) && (gap_cents.is_none() || self.gap_cents == gap_cents)
+    /// Whether the stored numbers and months equal the data's.
+    pub fn holds(&self, gap_cents: Option<i64>, rows: usize, months: &[String]) -> bool {
+        self.rows == rows && self.gap_cents == gap_cents && self.months == months
     }
 
     pub fn note(&self) -> String {

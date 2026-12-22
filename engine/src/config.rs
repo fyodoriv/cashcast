@@ -41,9 +41,9 @@ pub struct Config {
 /// `[statistics]`: the owner's decisions on the statistics check items.
 #[derive(Deserialize, Default)]
 pub struct Statistics {
-    /// Item to `"YYYY-MM-DD: gap=12.50 rows=3 reason"`. The key is a transfer
+    /// Item to `"YYYY-MM-DD: gap=12.50 rows=3 months=2026-03 reason"`. The key is a transfer
     /// pair `"A / B"` (names in sorted order) or `"salary ACCOUNT"`. The
-    /// item stays accepted while its gap and row count equal the stored ones.
+    /// item stays accepted while its gap, row count and months equal the stored ones.
     #[serde(default)]
     pub accepted: BTreeMap<String, String>,
 }
