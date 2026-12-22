@@ -7,6 +7,28 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] `moneywiz edit --fixes` settles the card payments the bank proves
+  - **ID**: auto-settle-card-payments
+  - **Tags**: moneywiz, engine, tests, auto-settle
+  - **Details**: Found 2026-12-22. A one-sided transfer leg and the one plain deposit that is its other
+    half were only proposed ("Join proposal"), and a category on the deposit (the import's own, or a
+    generic Return) held the row. Rule 1 (`engine/src/moneywiz_auto_settle.rs`) joins them when the
+    leg link is empty or gone, each row is the other's only candidate within 3 days, both equal their
+    own bank row, and neither account is a gift or untracked account. A category blocks only when the
+    owner chose it. Rules 2 (two plain halves) and 3 (wrong partner) follow in a second PR.
+  - **Files**: `engine/src/moneywiz_auto_settle.rs`, `engine/src/main.rs`
+  - **Acceptance**: a proven card payment is joined; two candidates, no bank row, a hand-set category,
+    a gift account or another payee hold the row with a named reason; a second run changes nothing
+  - **Hypothesis**: auto-joining proven card payments cuts the owner's open join questions by the rows
+    held only by a generic category
+  - **Measurement**: `bin/cashcast moneywiz edit --fixes --dry-run` prints `Auto-settle, card
+    payments: N joined` and one count per hold reason; compare N with the `join drops category`
+    count before the change
+  - **Success**: every row held only by a generic or cashcast-set category is joined (0 left under
+    `join drops category Return`); 0 joins with a category the owner chose
+  - **Pivot**: if one join is later found wrong on the bank site, hold all category joins and ask
+  - **Anchor**: docs/agent-reference.md Gotchas 2026-12-22 (half-recorded transfers); decision 0007
+
 - [ ] Remove the temporary copies that a stopped run leaves behind
   - **ID**: remove-leftover-temp-copies
   - **Tags**: privacy, engine, tests, disk

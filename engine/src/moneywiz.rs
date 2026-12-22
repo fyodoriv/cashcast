@@ -3163,7 +3163,7 @@ fn links_of(conn: &Connection, store: &Store) -> Result<HashMap<i64, LinkState>,
 
 /// A plain expense or income row `find_moves` may pair: not a correction, a
 /// split or an investment row, and with an id to edit it by.
-fn plain_mw_row(t: &MwTxn) -> bool {
+pub(crate) fn plain_mw_row(t: &MwTxn) -> bool {
     matches!(
         t.entity.as_str(),
         "WithdrawTransaction" | "DepositTransaction"

@@ -909,6 +909,38 @@ fn run() -> Result<(), String> {
                     };
                     let mut resolved = moneywiz_edit::resolve(&store, &file, fixes);
                     if args.iter().any(|a| a == "--fixes") {
+                        // Rule 1 of the auto-settle rules: card payments the
+                        // bank proves (`moneywiz_auto_settle`).
+                        if let (Some((bank, sync)), Ok(links)) =
+                            (fixes, moneywiz::transfer_links(&db, &store))
+                        {
+                            let barred: Vec<&str> = cfg
+                                .moneywiz
+                                .iter()
+                                .flat_map(|m| m.gift_accounts.keys().chain(m.not_tracked.keys()))
+                                .map(String::as_str)
+                                .collect();
+                            let taken = resolved
+                                .plan
+                                .rows
+                                .iter()
+                                .map(|r| r.gid.clone())
+                                .chain(resolved.plan.to_transfers.iter().map(|t| t.gid.clone()))
+                                .collect();
+                            let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
+                                &store, bank, sync, &barred, taken,
+                            );
+                            let settled = cashcast_engine::moneywiz_auto_settle::card_payments(
+                                &store, &links, &ev,
+                            );
+                            for line in cashcast_engine::moneywiz_auto_settle::apply(
+                                &store,
+                                &settled,
+                                &mut resolved.plan,
+                            ) {
+                                println!("{line}");
+                            }
+                        }
                         if let (Ok(h), Some(m)) =
                             (ledger::load_dir(&inbox_dir, &cfg), cfg.moneywiz.as_ref())
                         {

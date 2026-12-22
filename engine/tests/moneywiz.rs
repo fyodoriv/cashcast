@@ -6840,3 +6840,30 @@ fn a_plain_row_with_a_category_is_its_own_join_group_naming_the_category() {
     assert!(!join.contains("would join"), "{join}");
     let _ = std::fs::remove_dir_all(home);
 }
+
+// --- Auto-settle rule 1: card payments the bank proves ---
+
+#[test]
+fn a_leg_with_no_bank_row_is_held_by_the_auto_settle_rule_on_a_real_plan() {
+    // The wallet leg has no bank file: only the plain row is bank-backed, so
+    // nothing is joined and the reason is counted.
+    let (home, db, cfg) = link_world("auto-settle-held", &[]);
+    plain_row(&db, 810, 1, 80.0, "2026-09-05", "ZQ CANARYMR1");
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let links = moneywiz::transfer_links(&db, &store).unwrap();
+    let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
+        &store,
+        &exports.txns,
+        &plan,
+        &[],
+        Default::default(),
+    );
+    let settled = cashcast_engine::moneywiz_auto_settle::card_payments(&store, &links, &ev);
+    assert!(settled.joins.is_empty());
+    assert_eq!(settled.held["a row has no equal bank row"], 1);
+    let text = cashcast_engine::moneywiz_auto_settle::report(&settled).join("\n");
+    assert!(text.contains("0 joined") && !text.contains("CANARY"), "{text}");
+    let _ = std::fs::remove_dir_all(home);
+}

@@ -609,7 +609,7 @@ fn split_path(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn dollars(cents: i64) -> f64 {
+pub(crate) fn dollars(cents: i64) -> f64 {
     cents as f64 / 100.0
 }
 
