@@ -167,8 +167,29 @@ pub struct RecurringPayment {
 pub struct OpenDuplicate {
     pub account: String,
     pub date: NaiveDate,
-    pub fingerprint: u64,
+    /// What equal rows share besides the account and day, so the group's rows
+    /// can be found again in another load of the files (an alias renames the
+    /// account, so a fingerprint of the first load would not match).
+    pub key: RowKey,
     pub rows: usize,
+}
+
+/// The amount, currency and a hash of the text of a row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowKey {
+    pub cents: i64,
+    pub currency: String,
+    pub text: u64,
+}
+
+pub fn row_key(t: &Txn) -> RowKey {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(&t.text, &mut h);
+    RowKey {
+        cents: t.cents,
+        currency: t.currency.clone(),
+        text: std::hash::Hasher::finish(&h),
+    }
 }
 
 /// The name of the check that counts the open duplicate groups.
@@ -514,7 +535,8 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         BTreeMap::new();
     // Salary rows outside cash accounts: account to its row dates.
     let mut salary_rows: BTreeMap<String, Vec<NaiveDate>> = BTreeMap::new();
-    let mut fingerprints: HashMap<u64, (usize, NaiveDate, String, Vec<u64>)> = HashMap::new();
+    let mut fingerprints: HashMap<u64, (usize, NaiveDate, String, Vec<u64>, RowKey)> =
+        HashMap::new();
     let mut deposits: Vec<(&Txn, i64)> = Vec::new();
     let mut charges: Vec<Charge> = Vec::new();
     let mut spend_rows: Vec<SpendRow> = Vec::new();
@@ -601,10 +623,13 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             }
             continue;
         };
-        let group =
-            fingerprints
-                .entry(t.fingerprint)
-                .or_insert((0, t.date, t.account.clone(), Vec::new()));
+        let group = fingerprints.entry(t.fingerprint).or_insert((
+            0,
+            t.date,
+            t.account.clone(),
+            Vec::new(),
+            row_key(t),
+        ));
         group.0 += 1;
         group.3.push(t.proof);
         if matches!(kind, Kind::UncategorizedIn)
@@ -801,7 +826,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let mut duplicate_accounts = BTreeSet::new();
     let mut duplicate_groups = 0;
     let mut open_duplicates: Vec<OpenDuplicate> = Vec::new();
-    for (fingerprint, (count, date, account, proofs)) in &fingerprints {
+    for (_, (count, date, account, proofs, key)) in &fingerprints {
         if *count > 1 {
             // Only the bank's own data closes a group: every row's running balance
             // follows from its neighbour in the file, and no two rows share one.
@@ -813,7 +838,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             open_duplicates.push(OpenDuplicate {
                 account: account.clone(),
                 date: *date,
-                fingerprint: *fingerprint,
+                key: key.clone(),
                 rows: *count,
             });
             duplicate_months.insert(date.format("%Y-%m").to_string());

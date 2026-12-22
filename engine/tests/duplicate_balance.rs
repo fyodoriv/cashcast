@@ -17,7 +17,7 @@ fn ts(date: &str) -> f64 {
 
 /// One chequing account with the given opening balance, and the given rows
 /// (pk, amount, date).
-fn make_db(path: &Path, opening: f64, rows: &[(i64, f64, &str)]) {
+fn make_db(path: &Path, name: &str, opening: f64, rows: &[(i64, f64, &str)]) {
     let c = Connection::open(path).unwrap();
     c.execute_batch(
         "CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER PRIMARY KEY, Z_NAME VARCHAR, Z_SUPER INTEGER, Z_MAX INTEGER);
@@ -31,8 +31,8 @@ fn make_db(path: &Path, opening: f64, rows: &[(i64, f64, &str)]) {
     )
     .unwrap();
     c.execute(
-        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME,ZCURRENCYNAME,ZOPENINGBALANCE) VALUES (1,11,'Chequing','CAD',?1)",
-        [opening],
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME,ZCURRENCYNAME,ZOPENINGBALANCE) VALUES (1,11,?2,'CAD',?1)",
+        rusqlite::params![opening, name],
     )
     .unwrap();
     for (pk, amount, date) in rows {
@@ -52,6 +52,10 @@ struct Case {
     mw_rows: Vec<(i64, f64, &'static str)>,
     stated: Option<&'static str>,
     extra_file: Option<(&'static str, &'static str)>,
+    /// The file names the account "Chequing-9", an alias of the export account
+    /// "Chequing" (`[moneywiz.export_aliases]`); the MoneyWiz account is named
+    /// apart and linked by `[moneywiz.accounts]`.
+    alias: bool,
 }
 
 fn run(name: &str, case: &Case) -> (usize, String) {
@@ -60,21 +64,33 @@ fn run(name: &str, case: &Case) -> (usize, String) {
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("inbox")).unwrap();
     let db = home.join("ipadMoneyWiz.sqlite");
-    make_db(&db, case.opening, &case.mw_rows);
+    let (mw_name, file_name) = if case.alias {
+        ("Canary Chequing", "Chequing-9")
+    } else {
+        ("Chequing", "Chequing")
+    };
+    make_db(&db, mw_name, case.opening, &case.mw_rows);
     std::fs::write(
         home.join("inbox/bank.csv"),
-        "Date,Account,Description,Amount\n2026-09-03,Chequing,CANARYSHOP,-10.00\n2026-09-03,Chequing,CANARYSHOP,-10.00\n",
+        format!(
+            "Date,Account,Description,Amount\n2026-09-03,{file_name},CANARYSHOP,-10.00\n2026-09-03,{file_name},CANARYSHOP,-10.00\n"
+        ),
     )
     .unwrap();
     if let Some((file, body)) = case.extra_file {
         std::fs::write(home.join("inbox").join(file), body).unwrap();
     }
     let mut text = format!(
-        "[window]\nfirst_month = \"2026-05\"\nlast_month = \"2026-09\"\n\n[accounts]\n\"Chequing\" = \"cash\"\n\n[moneywiz]\ndb = \"{}\"\n",
+        "[window]\nfirst_month = \"2026-05\"\nlast_month = \"2026-09\"\n\n[accounts]\n\"{file_name}\" = \"cash\"\n\n[moneywiz]\ndb = \"{}\"\n",
         db.display()
     );
+    if case.alias {
+        text.push_str(
+            "\n[moneywiz.export_aliases]\n\"Chequing-*\" = \"Chequing\"\n\n[moneywiz.accounts]\n\"Canary Chequing\" = \"Chequing\"\n",
+        );
+    }
     if let Some(b) = case.stated {
-        text.push_str(&format!("\n[moneywiz.balances]\n\"Chequing\" = \"{b}\"\n"));
+        text.push_str(&format!("\n[moneywiz.balances]\n\"{mw_name}\" = \"{b}\"\n"));
     }
     let cfg = config::parse(&text).unwrap();
     let today = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
@@ -104,6 +120,7 @@ fn true_pair() -> Case {
         mw_rows: vec![(100, -10.0, "2026-09-03"), (101, -10.0, "2026-09-03")],
         stated: Some("-20.00@2026-09-30"),
         extra_file: None,
+        alias: false,
     }
 }
 
@@ -173,6 +190,7 @@ fn an_opening_balance_is_fine_when_an_earlier_stated_balance_matched() {
             "older.csv",
             "Date,Account,Description,Amount,Balance\n2026-08-01,Chequing,CANARYSHOP,100.00,107.00\n",
         )),
+        alias: false,
     };
     let (n, detail) = run("earlier", &case);
     assert_eq!(n, 0, "{detail}");
@@ -198,4 +216,44 @@ fn a_stated_balance_before_the_group_proves_nothing() {
     let (n, detail) = run("before", &case);
     assert_eq!(n, 1);
     assert!(detail.contains(duplicate_balance::M_NO_BALANCE), "{detail}");
+}
+
+#[test]
+fn a_group_in_an_aliased_export_resolves_to_its_moneywiz_account() {
+    // The file names the account "Chequing-9"; the alias maps it to the export
+    // account "Chequing", and `[moneywiz.accounts]` links that to the MoneyWiz
+    // account, as the sync does.
+    let case = Case {
+        alias: true,
+        ..true_pair()
+    };
+    let (n, detail) = run("alias", &case);
+    assert_eq!(n, 0, "{detail}");
+    // The same alias with a false copy stays open: the balance is off.
+    let case = Case {
+        alias: true,
+        stated: Some("-10.00@2026-09-30"),
+        ..true_pair()
+    };
+    let (n, detail) = run("alias-off", &case);
+    assert_eq!(n, 1);
+    assert!(detail.contains(duplicate_balance::M_OFF), "{detail}");
+}
+
+#[test]
+fn the_alias_is_resolved_by_one_shared_function() {
+    use std::collections::BTreeMap;
+    let aliases: BTreeMap<String, String> = [("wild-*".to_string(), "canary".to_string())].into();
+    assert_eq!(
+        cashcast_engine::inbox::alias_target(&aliases, "wild-2026"),
+        Some("canary".into())
+    );
+    assert_eq!(
+        cashcast_engine::inbox::alias_target(&aliases, "canary"),
+        None
+    );
+    assert_eq!(
+        cashcast_engine::inbox::alias_target(&aliases, "other"),
+        None
+    );
 }

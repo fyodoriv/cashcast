@@ -102,6 +102,12 @@ pub fn apply(
     summary.open_duplicates = open;
 }
 
+/// The export account a group's name stands for: its alias target, else itself.
+pub fn export_account(name: &str, cfg: Option<&MoneyWiz>) -> String {
+    cfg.and_then(|c| crate::inbox::alias_target(&c.export_aliases, name))
+        .unwrap_or_else(|| name.to_string())
+}
+
 /// None: the balance proves the group. Some: the proof that is missing.
 pub fn missing_proof(
     store: &Store,
@@ -110,7 +116,11 @@ pub fn missing_proof(
     cfg: Option<&MoneyWiz>,
     g: &OpenDuplicate,
 ) -> Option<&'static str> {
-    let Some(ap) = plan.accounts.iter().find(|a| a.export_account == g.account) else {
+    // The group's export name may be an alias of the account the sync links
+    // (`[moneywiz.export_aliases]`); `[moneywiz.accounts]` names the MoneyWiz
+    // account of that target, as the plan's links do.
+    let account = export_account(&g.account, cfg);
+    let Some(ap) = plan.accounts.iter().find(|a| a.export_account == account) else {
         return Some(M_NO_ACCOUNT);
     };
     let rows: Vec<usize> = exports
@@ -118,8 +128,9 @@ pub fn missing_proof(
         .iter()
         .enumerate()
         .filter(|(_, t)| {
-            t.account == g.account
-                && t.fingerprint == g.fingerprint
+            t.account == account
+                && t.date == g.date
+                && summarize::row_key(t) == g.key
                 && moneywiz::from_bank(exports, t)
         })
         .map(|(i, _)| i)
