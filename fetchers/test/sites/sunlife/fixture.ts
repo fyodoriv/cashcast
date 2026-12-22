@@ -3,25 +3,27 @@ import { html, PDF, type Files } from "../../helpers.ts";
 /** The member site as seen 2026-12-22: a home page with "Workplace investments",
  * a "Manage plan" menu, the plan page with tabs, a card whose heading opens the
  * transaction history, and a documents list. Structure and control names only. */
-export function sunlife(opts: { total?: boolean; rowLink?: boolean } = {}): Files {
+export function sunlife(opts: { total?: boolean; rowLink?: boolean; fr?: boolean } = {}): Files {
   const h = "www.sunnet.sunlife.com";
   const row = (d: string, fund: string) =>
     `<tr><td>${d}</td><td>Group RRSP</td><td><strong>Contribution</strong><div>${fund}</div><div>1.5 units at $10.00</div></td><td>$15.00</td></tr>`;
+  const fr = opts.fr;
+  const money = (v: string) => (fr ? v.replace("$", "").replace(",", " ").replace(".", ",") + " $" : v);
   const home = html(
-    `<h1>Workplace investments</h1>
+    `<h1>${fr ? "Placements en milieu de travail" : "Workplace investments"}</h1>
     ${opts.total ? `` : ""}
-    <button type="button" aria-expanded="false" onclick="document.getElementById('m').hidden=!document.getElementById('m').hidden">Manage plan</button>
-    <ul id="m" hidden><li><a href="/documents.html">View documents</a></li><li><a href="/beneficiaries.html">Manage beneficiaries</a></li></ul>
-    <a href="/plan.html">Registered Retirement Savings Plan (RRSP)</a><span>$12,300.00</span>${opts.total ? `<span>Total balance</span><span>$12,345.67</span>` : ""}`,
+    <button type="button" aria-expanded="false" onclick="document.getElementById('m').hidden=!document.getElementById('m').hidden">${fr ? "Gérer le régime" : "Manage plan"}</button>
+    <ul id="m" hidden><li><a href="/documents.html">${fr ? "Voir les documents" : "View documents"}</a></li><li><a href="/beneficiaries.html">Manage beneficiaries</a></li></ul>
+    <a href="/plan.html">${fr ? "Régime enregistré d'épargne-retraite (REER)" : "Registered Retirement Savings Plan (RRSP)"}</a><span>${money("$12,300.00")}</span>${opts.total ? `<span>${fr ? "Solde total" : "Total balance"}</span><span>${money("$12,345.67")}</span>` : ""}`,
   );
   return {
     [`${h}/signin/mysunlife/home.wca.html`]: home,
     [`${h}/client-investment-portfolio.html`]: home,
     [`${h}/plan.html`]: html(
-      `<h1>Registered Retirement Savings Plan (RRSP)</h1><a href="/change-investments.html">Change investments</a><a href="/beneficiaries.html">Manage beneficiaries</a>
+      `<h1>${fr ? "Régime enregistré d'épargne-retraite (REER)" : "Registered Retirement Savings Plan (RRSP)"}</h1><a href="/change-investments.html">Change investments</a><a href="/beneficiaries.html">Manage beneficiaries</a>
       <div role="tablist"><button role="tab" aria-selected="true">Overview</button>
       <button role="tab" aria-selected="false" onclick="document.getElementById('t').hidden=false">Transactions</button><button role="tab" aria-selected="false">Investments</button></div>
-      <div id="t" hidden><h2>Manage your Transactions</h2><div onclick="location.href='/GRS_MBR/wca/transHistoryDetails.html'"><h3>View transaction history</h3></div></div>`,
+      <div id="t" hidden><h2>${fr ? "Gérez vos transactions" : "Manage your Transactions"}</h2><div onclick="location.href='/GRS_MBR/wca/transHistoryDetails.html'"><h3>${fr ? "Historique des transactions" : "View transaction history"}</h3></div></div>`,
     ),
     [`${h}/GRS_MBR/wca/transHistoryDetails.html`]: html(
       `<nav><a href="/client-investment-portfolio.html">Home</a><a href="/plan.html">Plan overview</a><a href="/put-money-in.html">Put money in</a><a href="/documents.html">Documents</a></nav>

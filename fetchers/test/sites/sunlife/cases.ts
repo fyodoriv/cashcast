@@ -19,30 +19,37 @@ test("sunlife: plan value and the history CSV built in the page", async () => {
   assert.match(csv, /^Date,Plan,Transaction type,Fund name,Units,Unit price,Amount\n2026-11-02,/);
 });
 
-test("sunlife: a page with no total label saves the history and names the plan value as a gap", async () => {
-  const r = await run(SITES.sunlife, sunlife());
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-  assert.deepEqual(await ls(r.inbox), [`sunlife-history-${D}.csv`]);
-  assert.equal(r.result.balances, 0);
-});
-
 test("sunlife: a statement row with no link is a named gap, the history stays", async () => {
   const r = await run(SITES.sunlife, sunlife({ total: true, rowLink: false }), { monthly: true });
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "statement"], JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), [`sunlife-history-${D}.csv`]);
 });
 
-test("sunlife: two total labels are not read", async () => {
+test("sunlife: a third amount in the plan block is not read", async () => {
   const files = sunlife({ total: true });
   const k = "www.sunnet.sunlife.com/client-investment-portfolio.html";
-  files[k] = String(files[k]).replace("</body>", "<span>Total balance</span><span>$1.00</span></body>");
+  files[k] = String(files[k]).replace("</body>", "<span>$1.00</span></body>");
   files["www.sunnet.sunlife.com/signin/mysunlife/home.wca.html"] = files[k]!;
   const r = await run(SITES.sunlife, files);
   assert.equal(r.result.balances, 0);
+  assert.equal(r.result.step, "read plan value");
 });
 
 test("sunlife: monthly adds the newest statement", async () => {
   const r = await run(SITES.sunlife, sunlife({ total: true }), { monthly: true });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.ok((await ls(r.inbox)).includes(`sunlife-statement-${D}.pdf`));
+});
+
+test("sunlife: a French page gives the same files and balance (names are not needed)", async () => {
+  const r = await run(SITES.sunlife, sunlife({ total: true, fr: true }));
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`sunlife-history-${D}.csv`]);
+  assert.deepEqual(await balances(r.balances), [{ key: "RRSP", kind: "investment", amount: 1234567 }]);
+});
+
+test("sunlife: an unread plan value is a gap in the report, not an ok", async () => {
+  const r = await run(SITES.sunlife, sunlife());
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "read plan value"], JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`sunlife-history-${D}.csv`]);
 });

@@ -5,12 +5,14 @@
 
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { parseCents, promo, say, type Site } from "../site.ts";
+import { parseCents, promo, Stop, type Site } from "../site.ts";
 import { MONEY_PAGES } from "../money-guard.ts";
 
-// Seen live 2026-12-22: the plan card on the home page shows "Total balance" next to
-// the plan's amount. It is read only when exactly one such label is on the page.
-const TOTAL_LABEL = /^total balance$/i;
+// The page can come in French (seen in a live run, 2026-12-22), so controls are found by
+// structure first; only names proven by a live outline are accepted as words.
+// English plan link (seen), French plan link (its masked outline matches letter for letter).
+const PLAN_LINK = /^(?:registered retirement savings plan|r[ée]gime enregistr[ée] d['’]épargne-retraite)\b/i;
+const MONEY = /^(?:-?\$\s?\d[\d,]*\.\d{2}|-?\d[\d\s\u00a0\u202f]*,\d{2}\s?\$)$/;
 // Pages that change investments, move funds, set contributions or withdraw. Own
 // list: the plan page shows "Change investments" and the top menu "Put money in"
 // (seen 2026-12-22); their addresses were not opened.
@@ -23,7 +25,8 @@ export const sunlife: Site = {
   // Seen live 2026-12-22: the start page shows a sign-in form even while the
   // session is good. The signed-in landing page is this one.
   home: "https://www.sunnet.sunlife.com/client-investment-portfolio",
-  signedIn: (p) => p.getByRole("heading", { name: /^workplace investments$/i }),
+  // The heading is English only; the plan link also shows on the French page.
+  signedIn: (p) => p.getByRole("heading", { name: /^workplace investments$/i }).or(p.getByRole("link", { name: PLAN_LINK })),
   signedInAddress: { host: "www.sunnet.sunlife.com", path: "/client-investment-portfolio" },
   moneyPages: new RegExp(`${MONEY_PAGES.source}|${PLAN_MONEY.source}`, "i"),
   signIn: {
@@ -34,45 +37,55 @@ export const sunlife: Site = {
   popups: [promo(/survey|feedback|new/i)],
   async run(s) {
     const p = s.page;
-    await s.step("read plan value", async () => {
-      // The first amount after a known total label; with none, the balance is a
-      // named gap and the history still runs: a wrong balance is worse than none.
-      const label = p.getByText(TOTAL_LABEL);
+    // The plan card holds the plan's link, its amount, then a "Total balance" label
+    // and the total (seen 2026-12-22, English; the French page has the same order).
+    // Read by structure: climb from the plan link to the first block with amounts
+    // and take the second of exactly two. Any other count is a gap.
+    await s.soft("read plan value", async () => {
+      const link = p.getByRole("link", { name: PLAN_LINK }).first();
       try {
-        await label.first().waitFor({ state: "visible", timeout: s.opts.stepMs });
+        await link.waitFor({ state: "visible", timeout: s.opts.stepMs });
       } catch {
-        say("sunlife", "plan value: no total label on the page, not read", false);
-        return;
+        throw new Stop("drift", "read plan value");
       }
-      // Two plans would give two labels: the total cannot be tied to the RRSP.
-      if ((await label.count()) !== 1) {
-        say("sunlife", "plan value: more than one total label, not read", false);
-        return;
-      }
-      const text = await label.first().evaluate((el, src) => {
-        const re = new RegExp(src, "i");
-        const money = /\$\s?[\d,]+\.\d{2}/;
-        for (let n: Element | null = el; n; n = n.parentElement) {
-          const t = (n as HTMLElement).innerText ?? "";
-          if (t.length > 300) return "";
-          const at = t.search(re);
-          const m = t.slice(at < 0 ? 0 : at).match(money);
-          if (m) return m[0];
+      const amounts = await link.evaluate((el, src) => {
+        const re = new RegExp(src);
+        for (let n: Element | null = el.parentElement; n; n = n.parentElement) {
+          const found = [...n.querySelectorAll("*")]
+            .filter((x) => !x.children.length && re.test(((x as HTMLElement).innerText ?? "").trim()))
+            .map((x) => (x as HTMLElement).innerText.trim());
+          if (found.length >= 2) return found;
+          if (((n as HTMLElement).innerText ?? "").length > 600) return [];
         }
-        return "";
-      }, TOTAL_LABEL.source.replace(/^\^|\$$/g, ""));
+        return [];
+      }, MONEY.source);
+      if (amounts.length !== 2) throw new Stop("drift", "read plan value");
+      // "12 345,67 $" reads as "$12345.67".
+      const t = amounts[1]!;
+      const text = t.includes(",") && !/\.\d{2}$/.test(t) ? `$${t.replace(/[^\d,-]/g, "").replace(",", ".")}` : t;
       try {
         s.balance("RRSP", "investment", parseCents(text));
       } catch {
-        say("sunlife", "plan value: no amount beside the total label, not read", false);
+        throw new Stop("drift", "read plan value");
       }
     });
     await s.step("open transaction history", async () => {
-      // Home > the plan's link > Transactions tab > "View transaction history"
-      // (a card whose heading takes the click). A direct link shows a maintenance page.
-      await s.click(p.getByRole("link", { name: /^registered retirement savings plan\b/i }).first());
-      await s.click(p.getByRole("tab", { name: /^transactions$/i }));
-      await s.click(p.getByRole("heading", { name: /^view transaction history$/i }));
+      // Home > the plan's link > the second tab > the card heading under the tabs
+      // (a heading takes the click; there is no link role). A direct link shows a maintenance page.
+      await s.click(p.getByRole("link", { name: PLAN_LINK }).first());
+      const tabs = p.getByRole("tablist").first().getByRole("tab");
+      await s.see(tabs.first());
+      // Seen: Overview, Transactions, Investments. Else the English name.
+      const tab = (await tabs.count()) === 3 ? tabs.nth(1) : p.getByRole("tab", { name: /^transactions$/i });
+      await s.click(tab);
+      // After the tabs the visible headings are the panel's title and the history card.
+      const cards = p.getByRole("tablist").first().locator("xpath=following::*[@role='heading' or self::h1 or self::h2 or self::h3 or self::h4 or self::h5 or self::h6]");
+      const shown = cards.filter({ visible: true });
+      await shown.first().waitFor({ state: "visible", timeout: s.opts.stepMs }).catch(() => {});
+      const named = p.getByRole("heading", { name: /^view transaction history$/i });
+      if (await named.first().isVisible().catch(() => false)) await s.click(named.first());
+      else if ((await shown.count()) === 2) await s.click(shown.nth(1));
+      else throw new Stop("drift", "open transaction history");
       await s.see(p.locator("table.transHistActivityDetail"));
     });
     await s.step("build history", async () => {
@@ -82,7 +95,7 @@ export const sunlife: Site = {
       });
     });
     if (!s.opts.monthly) return;
-    await s.step("statement", async () => {
+    await s.soft("statement", async () => {
       // Home again, then Manage plan > View documents. The "Statements" link narrows
       // the list. Seen live: a row has cells (date, name, type, plan) and no link
       // or button was in the outline, so the PDF control is taken only when the
@@ -93,16 +106,14 @@ export const sunlife: Site = {
       const filter = p.getByRole("link", { name: /^statements\b/i });
       await s.see(filter.first());
       if ((await filter.count()) !== 1) {
-        say("sunlife", "statement: no single Statements filter, not fetched", false);
-        return;
+        throw new Stop("drift", "statement");
       }
       await s.click(filter);
       const rows = p.locator("tbody tr").filter({ has: p.locator("td") });
       await s.see(rows.first());
       const links = rows.first().getByRole("link");
       if ((await links.count()) !== 1) {
-        say("sunlife", "statement: the newest row has no single link, not fetched", false);
-        return;
+        throw new Stop("drift", "statement");
       }
       // The list is newest first.
       await s.download("statement", "pdf", () => s.click(links));
