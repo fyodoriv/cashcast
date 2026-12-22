@@ -809,7 +809,8 @@ fn run() -> Result<(), String> {
                     let sync_plan;
                     let fixes = if args.iter().any(|a| a == "--fixes") {
                         exports = inbox::load_exports(&inbox_dir, &cfg)?;
-                        let mut plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref())?;
+                        let mut plan =
+                            moneywiz::plan_unchecked(&store, &exports, cfg.moneywiz.as_ref())?;
                         moneywiz::add_pending_trades(&mut plan, &store, &exports, &cfg, &home);
                         // Held accounts (the sync gate) get no edits either.
                         let mode = moneywiz::mode(cfg.moneywiz.as_ref())?;
@@ -818,7 +819,9 @@ fn run() -> Result<(), String> {
                         // gate that stopped it (counts and names only). The plan
                         // is built again: `drop_held` already took the held
                         // accounts out of the first one.
-                        if let Ok(full) = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()) {
+                        if let Ok(full) =
+                            moneywiz::plan_unchecked(&store, &exports, cfg.moneywiz.as_ref())
+                        {
                             let names: Vec<String> = held.iter().map(|h| h.0.clone()).collect();
                             // Excluded by the config's `[accounts]` (an exact name,
                             // or the longest `prefix*` that fits).
@@ -857,9 +860,6 @@ fn run() -> Result<(), String> {
                                     &s.left_over,
                                     &moneywiz::transfer_links(&db, &store).unwrap_or_default(),
                                     &names,
-                                    cfg.moneywiz
-                                        .as_ref()
-                                        .map_or(&[][..], |m| &m.join_drops_categories),
                                     &excluded,
                                 ) {
                                     println!("{line}");

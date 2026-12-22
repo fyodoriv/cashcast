@@ -1748,7 +1748,22 @@ fn drop_card_checks(store: &Store, amounts: &HashMap<i64, i64>, pks: &mut Vec<i6
     });
 }
 
+/// The plan the sync and every report use: `plan_unchecked`, with the pairs
+/// the next sync would not add back as one transfer left out
+/// (`drop_unsafe_pairs`), so a bank row waits only for a repair
+/// `edit --fixes` really proposes. `edit --fixes` reads `plan_unchecked`,
+/// drops the held accounts, then calls `drop_unsafe_pairs` itself.
 pub fn plan(store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) -> Result<Plan, String> {
+    let mut p = plan_unchecked(store, inbox, cfg)?;
+    drop_unsafe_pairs(&mut p, store, inbox, cfg);
+    Ok(p)
+}
+
+pub fn plan_unchecked(
+    store: &Store,
+    inbox: &Inbox,
+    cfg: Option<&MoneyWiz>,
+) -> Result<Plan, String> {
     let since = match cfg.and_then(|c| c.since.as_deref()) {
         Some(s) => Some(
             NaiveDate::parse_from_str(s, "%Y-%m-%d")
@@ -2478,8 +2493,6 @@ struct MoveSide {
     cur: String,
     like: bool,
     only: bool,
-    /// The bank row's text, to find a reference both sides carry.
-    text: String,
     /// The account the bank row says the money moved to or from.
     mark: String,
     /// The names this side's account goes by (export and MoneyWiz).
@@ -2548,7 +2561,6 @@ pub fn find_moves(
                     cur: cur_of(ap.mw),
                     like: like(i, Some(pk)),
                     only: false,
-                    text: bank[i].text.clone(),
                     mark: bank[i].transfer.clone(),
                     names: names_of(ap.mw, &ap.export_account),
                 });
@@ -2568,7 +2580,6 @@ pub fn find_moves(
                 cur: cur_of(ap.mw),
                 like: like(i, None),
                 only: false,
-                text: bank[i].text.clone(),
                 mark: bank[i].transfer.clone(),
                 names: names_of(ap.mw, &ap.export_account),
             });
@@ -2591,7 +2602,6 @@ pub fn find_moves(
             cur: cur_of(t.account),
             like: crate::text::transfer_like(&t.text),
             only: true,
-            text: String::new(),
             mark: String::new(),
             names: names_of(t.account, ""),
         });
@@ -2667,53 +2677,6 @@ pub fn find_moves(
     edges.retain(|(_, x, y, k)| match k {
         Ok(MoveKind::Exact) | Err(_) => true,
         Ok(_) => !has_exact.contains(x) && !has_exact.contains(y),
-    });
-    // Two possible partners: a reference both bank texts carry picks the
-    // partner, only when each side has exactly one such edge. A reference is
-    // a token of 8 or more characters with a letter and a digit that exactly
-    // two bank rows carry: a date, an account number, a word the bank puts on
-    // many rows, or a short code never chooses. Anything else stays doubtful.
-    let tokens = |text: &str| -> HashSet<String> {
-        text.split(|c: char| !c.is_alphanumeric())
-            .filter(|w| {
-                w.chars().count() >= 8
-                    && w.chars().any(|c| c.is_ascii_digit())
-                    && w.chars().any(|c| c.is_alphabetic())
-            })
-            .map(str::to_uppercase)
-            .collect()
-    };
-    let mut token_rows: HashMap<String, usize> = HashMap::new();
-    for t in bank {
-        for w in tokens(&t.text) {
-            *token_rows.entry(w).or_default() += 1;
-        }
-    }
-    let refs = |s: &MoveSide| -> HashSet<String> {
-        tokens(&s.text)
-            .into_iter()
-            .filter(|w| token_rows.get(w) == Some(&2))
-            .collect()
-    };
-    let shares = |x: usize, y: usize| !refs(&sides[x]).is_disjoint(&refs(&sides[y]));
-    let mut ref_degree: HashMap<usize, usize> = HashMap::new();
-    for (_, x, y, k) in &edges {
-        if k.is_ok() && shares(*x, *y) {
-            *ref_degree.entry(*x).or_default() += 1;
-            *ref_degree.entry(*y).or_default() += 1;
-        }
-    }
-    let chosen: HashSet<usize> = edges
-        .iter()
-        .filter(|(_, x, y, k)| {
-            k.is_ok() && shares(*x, *y) && ref_degree[x] == 1 && ref_degree[y] == 1
-        })
-        .flat_map(|(_, x, y, _)| [*x, *y])
-        .collect();
-    edges.retain(|(_, x, y, k)| {
-        k.is_err()
-            || !(chosen.contains(x) || chosen.contains(y))
-            || (shares(*x, *y) && ref_degree[x] == 1 && ref_degree[y] == 1)
     });
     let mut degree: HashMap<usize, usize> = HashMap::new();
     for (_, x, y, k) in &edges {
@@ -2823,7 +2786,7 @@ pub fn drop_unsafe_pairs(
         }
         let mut after = store.clone();
         after.txns.retain(|t| !gone.contains(&t.pk));
-        let readded: HashSet<(usize, usize)> = match self::plan(&after, inbox, cfg) {
+        let readded: HashSet<(usize, usize)> = match plan_unchecked(&after, inbox, cfg) {
             Ok(p) => add_links(&after, inbox, &p)
                 .into_iter()
                 .filter(|l| l.kind == "transfer" && l.rows.len() == 2)
@@ -3163,56 +3126,6 @@ fn plain_mw_row(t: &MwTxn) -> bool {
         && t.cents != 0
 }
 
-/// The writer ops a join would run, from existing operations: delete the
-/// one-sided transfer leg, then turn the plain deposit into a transfer from
-/// the leg's account (`to_transfers`). The deposit keeps its day, amount and
-/// memo; the leg's memo, any category and any tag go. Both accounts keep
-/// their balance: the leg and the plain row are equal and opposite.
-#[derive(Debug, Clone, PartialEq)]
-pub struct JoinOps {
-    pub delete_gid: String,
-    pub to_transfer: crate::moneywiz_edit::ToTransfer,
-}
-
-/// The ops for joining the transfer leg `leg` with the plain deposit `plain`.
-/// Refuses what the ops cannot do without dropping the owner's category.
-pub fn join_ops(store: &Store, leg: i64, plain: i64) -> Result<JoinOps, String> {
-    let find = |pk: i64| {
-        store
-            .txns
-            .iter()
-            .find(|t| t.pk == pk)
-            .ok_or_else(|| "a row to join is not in MoneyWiz".to_string())
-    };
-    let (l, p) = (find(leg)?, find(plain)?);
-    if !l.entity.starts_with("Transfer") || !plain_mw_row(p) || p.entity != "DepositTransaction" {
-        return Err("a join needs a transfer leg and a plain deposit".into());
-    }
-    if l.cents != -p.cents || l.account == p.account {
-        return Err("the rows are not equal and opposite in two accounts".into());
-    }
-    if !p.category.is_empty() || !l.category.is_empty() {
-        return Err("a category would be dropped".into());
-    }
-    let unique = |pk: i64| {
-        let a = store.account(pk)?;
-        (store.accounts.iter().filter(|x| x.name == a.name).count() == 1).then(|| a.name.clone())
-    };
-    let (Some(from), Some(to)) = (unique(l.account), unique(p.account)) else {
-        return Err("an account name is not unique".into());
-    };
-    Ok(JoinOps {
-        delete_gid: l.gid.clone(),
-        to_transfer: crate::moneywiz_edit::ToTransfer {
-            gid: p.gid.clone(),
-            expect_amount: p.cents as f64 / 100.0,
-            expect_date: p.date.to_string(),
-            from_name: from,
-            account_name: to,
-        },
-    })
-}
-
 /// Read-only: one line per own-account pair the statistics check leaves
 /// open. `left` holds the rows it counts, per pair, as indexes into `dir`:
 /// the inbox `import` reads (bank files plus the MoneyWiz database).
@@ -3231,7 +3144,6 @@ pub fn leftover_report(
     left: &[((String, String), Vec<usize>)],
     links: &HashMap<i64, LinkState>,
     held: &[String],
-    drops: &[String],
     excluded: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
     let cx = GateCx::new(store, exports, full, held, excluded);
@@ -3337,7 +3249,7 @@ pub fn leftover_report(
         if let Some(line) = cx.relink_proposals(x, y, &both, links) {
             out.push(line);
         }
-        if let Some(line) = cx.join_proposals(x, y, &one_sided, full, links, drops) {
+        if let Some(line) = cx.join_proposals(x, y, &one_sided, full, links) {
             out.push(line);
         }
     }
@@ -3406,8 +3318,7 @@ impl GateCx<'_> {
     /// equal and opposite empty-link legs joined to each other; otherwise
     /// not certain, with one reason and the months. A plain row with a
     /// category is its own group: a transfer has no category, so the join
-    /// drops it, and the group is held until `join_drops_categories` names
-    /// it. Each proposal names its writer op and whether it exists today. A
+    /// drops it, so the group is held (never joined by default). Each proposal names its writer op and whether it exists today. A
     /// join keeps both accounts at the bank's balance: the rows are equal
     /// and opposite. Counts, months, day gaps and a category name only.
     fn join_proposals(
@@ -3417,7 +3328,6 @@ impl GateCx<'_> {
         legs: &[&MwTxn],
         full: &Plan,
         links: &HashMap<i64, LinkState>,
-        drops: &[String],
     ) -> Option<String> {
         if legs.is_empty() {
             return None;
@@ -3466,7 +3376,7 @@ impl GateCx<'_> {
         }
         enum Verdict {
             Join(bool),
-            Category(String, bool),
+            Category(String),
             LegLeg,
             Add,
             Unsure(String),
@@ -3474,8 +3384,8 @@ impl GateCx<'_> {
         let (mut join, mut add, mut legleg) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let (mut nj, mut na, mut nl, mut memo_kept) = (0, 0, 0, 0);
         let mut unsure: BTreeMap<String, (usize, BTreeSet<String>)> = BTreeMap::new();
-        // Category groups: name -> (rows, months, released by the setting).
-        let mut cats: BTreeMap<String, (usize, BTreeSet<String>, bool)> = BTreeMap::new();
+        // Category groups: name -> (rows, months).
+        let mut cats: BTreeMap<String, (usize, BTreeSet<String>)> = BTreeMap::new();
         for m in legs {
             let month = m.date.format("%Y-%m").to_string();
             let cands = candidates(m);
@@ -3485,13 +3395,12 @@ impl GateCx<'_> {
             let backed = |pk: i64| ap_b.is_some_and(|ap| ap.pairs.iter().any(|p| p.0 == pk));
             let verdict: Verdict = match cands.as_slice() {
                 [p] if wanted[&p.pk] == 1 && backed(p.pk) => {
-                    // What the join would drop (`join_ops`).
+                    // What a join would drop: the leg's memo, any category, any tag.
                     let name = p.category.join(" > ");
                     if !p.category.is_empty() && p.cents > 0 && m.category.is_empty() {
                         let ok = m.memo.is_empty() || m.memo == p.memo;
                         if ok {
-                            let released = drops.iter().any(|d| *d == name);
-                            Verdict::Category(name, released)
+                            Verdict::Category(name)
                         } else {
                             Verdict::Unsure("the leg has a memo the join would drop".into())
                         }
@@ -3576,8 +3485,8 @@ impl GateCx<'_> {
                     memo_kept += usize::from(kept);
                     join.insert(month);
                 }
-                Verdict::Category(name, released) => {
-                    let e = cats.entry(name).or_insert((0, BTreeSet::new(), released));
+                Verdict::Category(name) => {
+                    let e = cats.entry(name).or_insert((0, BTreeSet::new()));
                     e.0 += 1;
                     e.1.insert(month);
                 }
@@ -3611,20 +3520,12 @@ impl GateCx<'_> {
             p.push_str("; tags are not read");
             parts.push(p);
         }
-        for (name, (n, months, released)) in &cats {
-            parts.push(if *released {
-                format!(
-                    "{} would join, drops category {name} ({}); writer ops exist today and drop the category",
-                    row(*n),
-                    list(months)
-                )
-            } else {
-                format!(
-                    "{} held: join drops category {name} ({}); held until [moneywiz] join_drops_categories names it; writer ops exist today and drop the category",
-                    row(*n),
-                    list(months)
-                )
-            });
+        for (name, (n, months)) in &cats {
+            parts.push(format!(
+                "{} held: join drops category {name} ({}); writer ops exist today and drop the category",
+                row(*n),
+                list(months)
+            ));
         }
         if nl > 0 {
             parts.push(format!(
@@ -3950,7 +3851,7 @@ pub fn own_moves_report(store: &Store, moves: &Moves) -> String {
             })
             .collect();
         out.push_str(&format!(
-            "\nTwo possible partners: look at {}. A reference both bank rows carry would choose one.\n",
+            "\nTwo possible partners: look at {}.\n",
             list.join("; ")
         ));
     }

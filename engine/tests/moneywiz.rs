@@ -5159,7 +5159,7 @@ fn world_moves(
 ) {
     let store = moneywiz::open(db).unwrap();
     let exports = inbox::load_exports(&home.join("inbox"), cfg).unwrap();
-    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let plan = moneywiz::plan_unchecked(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
     let moves = moneywiz::find_moves(&store, &exports.txns, &plan, rates);
     (store, exports, plan, moves)
 }
@@ -5515,9 +5515,14 @@ fn a_bank_row_is_not_withheld_for_a_pair_the_edit_would_skip() {
     let csv = "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa\n\
                2026-11-03,Visa,ZQ CANARYR2,310.00,\n\
                2026-11-04,Cash,ZQ CANARYR3,310.00,\n";
-    let (home, db, cfg) = repair_world("repair-waits", csv, "");
+    let (home, db, cfg) = repair_world(
+        "repair-waits",
+        csv,
+        "\n[moneywiz.accounts]\n\"Cash\" = \"Cash\"\n",
+    );
     plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
-    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
+    let (store, exports, _, _) = world_moves(&db, &home, &cfg, None);
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
     let visa = exports
         .txns
         .iter()
@@ -5527,7 +5532,10 @@ fn a_bank_row_is_not_withheld_for_a_pair_the_edit_would_skip() {
     assert!(
         links.iter().any(|l| l.rows.contains(&visa)),
         "the Visa row is added: {:?}",
-        links.iter().map(|l| (l.kind, l.rows.clone())).collect::<Vec<_>>()
+        links
+            .iter()
+            .map(|l| (l.kind, l.rows.clone()))
+            .collect::<Vec<_>>()
     );
     let _ = std::fs::remove_dir_all(home);
 }
@@ -5969,9 +5977,6 @@ fn leftover_lines(
         &s.left_over,
         &moneywiz::transfer_links(db, &store).unwrap_or_default(),
         &[],
-        cfg.moneywiz
-            .as_ref()
-            .map_or(&[][..], |m| &m.join_drops_categories),
         &|n| n == "Visa Copy",
     );
     (s, lines)
@@ -6174,8 +6179,8 @@ fn import_and_the_edit_trace_agree_on_a_left_over_moneywiz_row() {
     }
     std::fs::write(
         home.join("inbox").join("bank.csv"),
-        "Date,Account,Description,Amount,Transfer,Currency,Category\n\
-         2026-09-05,Chequing,ZQ CANARYR1,80.00,,CAD,Misc\n",
+        "Date,Account,Description,Amount,Transfer,Currency\n\
+         2026-09-05,Chequing,ZQ CANARYR1,80.00,,CAD\n",
     )
     .unwrap();
     std::fs::write(
@@ -6235,8 +6240,8 @@ fn link_world(name: &str, extra: &[&str]) -> (PathBuf, PathBuf, config::Config) 
     }
     std::fs::write(
         home.join("inbox").join("bank.csv"),
-        "Date,Account,Description,Amount,Transfer,Currency,Category\n\
-         2026-09-05,Chequing,ZQ CANARYR1,80.00,,CAD,Misc\n",
+        "Date,Account,Description,Amount,Transfer,Currency\n\
+         2026-09-05,Chequing,ZQ CANARYR1,80.00,,CAD\n",
     )
     .unwrap();
     let cfg = config::parse(&format!(
@@ -6523,26 +6528,6 @@ fn another_amount_says_which_side_disagrees_with_its_bank() {
 }
 
 #[test]
-fn a_marked_leg_with_one_equal_unmarked_bank_row_is_no_longer_left_over() {
-    // The pairing miss: the bank row names no account and has no category, and
-    // is the only equal half of the marked wallet leg.
-    let (home, db, cfg) = link_world("both-paired", &BOTH_LEGS);
-    std::fs::write(
-        home.join("inbox").join("bank.csv"),
-        "Date,Account,Description,Amount,Transfer,Currency\n\
-         2026-09-05,Chequing,ZQ CANARYR1,80.00,,CAD\n",
-    )
-    .unwrap();
-    let (s, lines) = leftover_lines(&db, &home, &cfg);
-    assert_eq!(stats_rows(&s, "Cash / Chequing"), 0, "{lines:?}");
-    assert!(
-        lines.iter().all(|l| !l.starts_with("Left over")),
-        "{lines:?}"
-    );
-    let _ = std::fs::remove_dir_all(home);
-}
-
-#[test]
 fn a_join_never_drops_a_memo_the_leg_carries() {
     let (home, db, cfg) = link_world(
         "join-memo-leg",
@@ -6580,40 +6565,6 @@ fn a_join_keeps_a_memo_only_the_plain_row_carries_and_names_the_writer_ops() {
         "{join}"
     );
     assert!(!join.contains("CANARY"), "{join}");
-    let _ = std::fs::remove_dir_all(home);
-}
-
-#[test]
-fn the_join_ops_keep_both_balances_and_a_second_run_proposes_nothing() {
-    let (home, db, cfg) = link_world("join-ops", &[]);
-    plain_row(&db, 810, 1, 80.0, "2026-09-05", "ZQ CANARYMR1");
-    let before = moneywiz::open(&db).unwrap();
-    let (cash, cheq) = (before.balance(3), before.balance(1));
-    let ops = moneywiz::join_ops(&before, 800, 810).unwrap();
-    assert_eq!(ops.delete_gid, "g800");
-    assert_eq!(ops.to_transfer.gid, "g810");
-    assert_eq!(ops.to_transfer.from_name, "Cash");
-    assert_eq!(ops.to_transfer.account_name, "Chequing");
-    assert_eq!(ops.to_transfer.expect_amount, 80.0);
-    assert_eq!(ops.to_transfer.expect_date, "2026-09-05");
-    // What the writer does with those ops, on the same database: the leg and
-    // the plain row go, one linked pair takes their place.
-    Connection::open(&db)
-        .unwrap()
-        .execute_batch(&format!(
-            "DELETE FROM ZSYNCOBJECT WHERE Z_PK IN (800, 810);
-             INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZRECIPIENTTRANSACTION) VALUES (820,46,'g820',3,3,1,-80.0,{ts},821);
-             INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZSENDERTRANSACTION) VALUES (821,45,'g821',1,3,1,80.0,{ts},820);",
-            ts = ts("2026-09-05")
-        ))
-        .unwrap();
-    let after = moneywiz::open(&db).unwrap();
-    assert_eq!((after.balance(3), after.balance(1)), (cash, cheq));
-    let (_, lines) = leftover_lines(&db, &home, &cfg);
-    assert!(
-        lines.iter().all(|l| !l.starts_with("Join proposal")),
-        "a second run proposes nothing: {lines:?}"
-    );
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -6762,7 +6713,7 @@ fn an_equal_leg_with_a_link_of_its_own_is_named() {
 }
 
 #[test]
-fn a_plain_row_with_a_category_is_a_held_join_group_naming_the_category() {
+fn a_plain_row_with_a_category_is_its_own_join_group_naming_the_category() {
     let (home, db, cfg) = link_world("cat-held", &[]);
     plain_row(&db, 810, 1, 80.0, "2026-09-05", "ZQ CANARYMR1");
     Connection::open(&db)
@@ -6775,33 +6726,6 @@ fn a_plain_row_with_a_category_is_a_held_join_group_naming_the_category() {
         join.contains("1 row held: join drops category Food > Groceries (2026-09)"),
         "{join}"
     );
-    assert!(
-        join.contains("held until [moneywiz] join_drops_categories names it"),
-        "{join}"
-    );
     assert!(!join.contains("would join"), "{join}");
-    let _ = std::fs::remove_dir_all(home);
-}
-
-#[test]
-fn a_setting_that_names_the_category_releases_the_group() {
-    let (home, db, _) = link_world("cat-allowed", &[]);
-    plain_row(&db, 810, 1, 80.0, "2026-09-05", "ZQ CANARYMR1");
-    Connection::open(&db)
-        .unwrap()
-        .execute("INSERT INTO ZCATEGORYASSIGMENT VALUES (50,810,5,80.0)", [])
-        .unwrap();
-    let cfg = config::parse(&format!(
-        "[window]\nfirst_month = \"2026-01\"\nlast_month = \"2026-12\"\n[moneywiz]\ndb = \"{}\"\njoin_drops_categories = [\"Food > Groceries\"]\n",
-        db.display()
-    ))
-    .unwrap();
-    let (_, lines) = leftover_lines(&db, &home, &cfg);
-    let join = proposal(&lines);
-    assert!(
-        join.contains("1 row would join, drops category Food > Groceries (2026-09)"),
-        "{join}"
-    );
-    assert!(!join.contains("held"), "{join}");
     let _ = std::fs::remove_dir_all(home);
 }
