@@ -1801,6 +1801,23 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if one-off costs distort the average, use the median month
   - **Anchor**: Kahneman and Tversky 1979 (the planning fallacy)
 
+- [ ] Judge the next job comparison again, after the fixes from judge round 2
+  - **ID**: jobs-answer-rejudge
+  - **Tags**: jobs, docs
+  - **Details**: Found 2026-12-22. In the last judging round of the `job-compare` work, two of three
+    judges scored 7 and the bar is 8. Every fix they asked for is merged (#129, careerbrew #1291) and
+    each check they named passes, but no independent judge has read the fixed result. The rounds were
+    used up. On the next comparison, run both judges once: `cross-border-relocation-finance` and
+    `labour-market-evidence-skeptic`.
+  - **Files**: `skills/job-compare/SKILL.md`, `tests/repo/job-compare-rules.sh`
+  - **Acceptance**: both judges read one frozen answer; each finding is fixed in the skill or filed
+  - **Hypothesis**: the rules added after round 2 lift both judges to the bar without new edits
+  - **Measurement**: `bash tests/repo/job-compare-rules.sh`, then the `Score:` line of each judge
+  - **Success**: the rules test passes and both judges score 8 or more on the first read
+  - **Pivot**: if either scores under 8, add its finding as a rule and a pinned test, not as a one-off
+    edit of the answer
+  - **Anchor**: `skills/run-goal/references/goal-judges.md` in agentbrew ("When the rounds run out")
+
 ## P3
 
 - [ ] Let the action catalog hold web-only actions, and retire 3 CLI verbs that only mirror web views
