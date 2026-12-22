@@ -588,8 +588,8 @@ fn a_transfer_gap_that_is_no_fee_stays_and_names_its_reason() {
     let (s, _, _) = run("pair-gap", &[("moves.csv", csv)], "");
     let (count, detail) = pair_check(&s);
     assert_eq!(count, 2, "{detail}");
-    assert!(detail.contains("amounts differ"), "{detail}");
-    assert!(detail.contains("one side only"), "{detail}");
+    assert!(detail.contains("amounts differ by 50.00"), "{detail}");
+    assert!(detail.contains("no other half in any account"), "{detail}");
     assert!(
         !s.spending_cents
             .contains_key("Transfer fees and exchange spread")

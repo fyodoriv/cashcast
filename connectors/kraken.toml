@@ -23,9 +23,9 @@ available = true
 docs = "https://docs.kraken.com/api/docs/rest-api/get-ledgers"
 auth = "api_key"
 base_url = "https://api.kraken.com"
-read = ["balance", "ledgers", "query_ledgers", "export_report", "public_ticker"]
+read = ["balance", "ledgers", "query_ledgers", "export_report", "public_ticker", "open_orders"]
 write = []
-notes = "Create a key with Query Funds, Query Ledger Entries and Export Data only; `api download kraken` uses the export endpoints. Never enable Trade, Deposit or Withdraw Funds. Set a key expiration. Store as CASHCAST_KRAKEN_KEY and CASHCAST_KRAKEN_SECRET. `api balances kraken` also reads the public ticker (no key sent) to price each asset in CAD."
+notes = "Create a key with Query Funds, Query Open Orders & Trades, Query Ledger Entries and Export Data only; `api download kraken` uses the export endpoints and `api balances kraken` counts open orders. Never enable Trade, Deposit or Withdraw Funds. Set a key expiration. Store as CASHCAST_KRAKEN_KEY and CASHCAST_KRAKEN_SECRET. `api balances kraken` also reads the public ticker (no key sent) to price each asset in CAD."
 
 [browser]
 login_url = "https://www.kraken.com/sign-in"

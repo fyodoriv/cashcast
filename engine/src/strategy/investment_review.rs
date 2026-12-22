@@ -841,6 +841,15 @@ pub fn guided_refresh(user: &UserHome, ctx: &Ctx) -> Result<Option<Review>, AppE
     Ok(review)
 }
 
+/// The policy with the Kraken orders date from the API, when there is one.
+fn with_kraken_orders(user: &UserHome, policy: &Json) -> Option<Json> {
+    let mut v = serde_json::from_str(&pyjson::dumps(policy, None, false)).ok()?;
+    if !crate::kraken_orders::join(user, &mut v) {
+        return None;
+    }
+    pyjson::loads(&v.to_string())
+}
+
 pub fn refresh(
     user: &UserHome,
     ctx: &Ctx,
@@ -851,6 +860,8 @@ pub fn refresh(
     if !policy.get("enabled").is_some_and(Json::truthy) {
         return Ok(None);
     }
+    let joined = with_kraken_orders(user, policy);
+    let policy = joined.as_ref().unwrap_or(policy);
     let cfg = crate::config::parse(&std::fs::read_to_string(user.config()).map_err(AppError::io)?)
         .map_err(AppError::io_text)?;
     let day = ctx.sit.today;

@@ -1239,3 +1239,27 @@ fn a_savings_sweep_is_a_transfer_row_with_its_yearly_gain_in_the_reason() {
     assert_eq!(mv["from"], "hub-acct");
     assert!(mv["why"].as_str().unwrap().contains("a year"), "{mv}");
 }
+
+#[test]
+fn the_statistics_check_names_its_open_pairs_and_months() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("summary.json"),
+        r#"{"checks":[{"name":"own-account transfer pairs that do not net to zero","count":1,"detail":"total gap 50.00 (Bank A / Card B: gap 50.00, 2 rows, 2026-03, amounts differ by 50.00)"}]}"#,
+    )
+    .unwrap();
+    let s = status::build(&u, today());
+    let c = find(&s, "data-check-items");
+    assert_eq!(c["value"], "1", "{c}");
+    assert!(
+        c["why"].as_str().unwrap().contains("Bank A / Card B"),
+        "{c}"
+    );
+    let items = c["items"].as_array().unwrap();
+    assert!(
+        items[0]["detail"].as_str().unwrap().contains("2026-03"),
+        "{c}"
+    );
+}
