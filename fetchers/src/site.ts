@@ -506,17 +506,27 @@ export class Session {
 
   /** Collects every download `trigger` starts until `names.length` arrived.
    * A failed or cancelled download stops the step; the listener is removed. */
-  async downloads(names: string[], kind: FileKind, trigger: () => Promise<void>) {
+  async downloads(names: string[], kind: FileKind, trigger: () => Promise<void>, settle?: { settleMs: number }): Promise<number> {
     const got: Buffer[] = [];
     let stop: (() => void) | undefined;
     let timer: NodeJS.Timeout | undefined;
+    let quiet: NodeJS.Timeout | undefined;
     const done = new Promise<void>((resolve, reject) => {
-      timer = setTimeout(() => reject(Object.assign(new Error("downloads"), { name: "TimeoutError" })), this.opts.stepMs);
+      timer = setTimeout(() => {
+        if (settle && got.length) resolve();
+        else reject(Object.assign(new Error("downloads"), { name: "TimeoutError" }));
+      }, this.opts.stepMs);
       stop = this.fileSource.on((file) => {
         file
           .then((bytes) => {
             got.push(bytes);
             if (got.length === names.length) resolve();
+            // `settle`: the page's own count can differ from the files it gives. Done
+            // when no new file came for `settleMs`; the caller names a shortfall.
+            else if (settle) {
+              clearTimeout(quiet);
+              quiet = setTimeout(resolve, settle.settleMs);
+            }
           })
           .catch(() => reject(new Stop("blocked", this.current)));
       });
@@ -527,9 +537,11 @@ export class Session {
       await done;
     } finally {
       clearTimeout(timer);
+      clearTimeout(quiet);
       stop?.();
     }
     for (const [i, bytes] of got.entries()) await this.save(names[i], kind, bytes);
+    return got.length;
   }
 
   /** A request through the browser's own signed-in session (same cookies).
