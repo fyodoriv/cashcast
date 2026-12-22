@@ -106,7 +106,11 @@ pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
             .starts_with("cashcast-fetch: ")
             .then(|| line.to_string());
     }
-    const FIXED: [&str; 3] = [
+    const FIXED: [&str; 7] = [
+        "cashcast-fetch: owner-chrome: Click Allow in Chrome.",
+        "cashcast-fetch: owner-chrome: Chrome is not accepting a connection. Turn on remote debugging in chrome://inspect/#remote-debugging, then run again.",
+        "cashcast-fetch: owner-chrome: Chrome did not allow the connection in time. Click Allow in Chrome, then run again.",
+        "cashcast-fetch: batch: Finish signing in directly in each new Chrome tab cashcast opened.",
         "cashcast-fetch: batch: Finish signing in directly in each Cashcast browser window.",
         "cashcast-fetch: batch: Finish signing in on each tab of the Cashcast browser window.",
         "cashcast-fetch: batch: No password manager in this window yet: install 1Password in it once (Chrome Web Store), sign in to it, then rerun.",
@@ -197,8 +201,11 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
         Some(Json::Int(n)) if *n >= 0 && *n < 1000 => *n,
         _ => return Err("balances is not a count".into()),
     };
-    if status != "ok" && (!files.is_empty() || balances != 0) {
-        return Err("a run that did not finish reports files".into());
+    // A stopped run still reports the files it saved. Balances count only when the
+    // run finished, or skipped a step and went on ("drift").
+    let gap = status == "stopped" && reason.as_deref() == Some("drift");
+    if balances != 0 && status != "ok" && !gap {
+        return Err("a run that did not finish reports balances".into());
     }
     Ok(Line {
         service: got,
@@ -671,7 +678,18 @@ fn launch(
     let mut collect = || {
         for raw in rx.try_iter() {
             let Some(line) = services.iter().find_map(|s| parse_line(&raw, s).ok()) else {
-                invalid = true;
+                // A bad line that names a bank drops that bank only; anything
+                // else cannot be trusted at all.
+                let named = pyjson::loads(&raw).and_then(|v| match v.get("service") {
+                    Some(Json::Str(s)) if services.contains(s) => Some(s.clone()),
+                    _ => None,
+                });
+                match named {
+                    Some(s) => {
+                        lines.insert(s, None);
+                    }
+                    None => invalid = true,
+                }
                 continue;
             };
             if batch {
@@ -756,7 +774,8 @@ fn settle(
         .join(format!("{}-balances.json", line.service));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|_| "[]".into());
     let _ = std::fs::remove_file(&path);
-    if line.status != "ok" {
+    let gap = line.status == "stopped" && line.reason.as_deref() == Some("drift");
+    if line.status != "ok" && !(gap && line.balances > 0) {
         return Ok(out);
     }
     let site = match read_balances(&text) {
@@ -911,7 +930,11 @@ pub fn render(outcomes: &[Outcome]) -> String {
                 ));
             }
         } else {
-            s.push_str(&format!("- {}: {} — {}.\n", o.service, o.status, advice(o)));
+            s.push_str(&format!("- {}: {} — {}.", o.service, o.status, advice(o)));
+            if !o.files.is_empty() {
+                s.push_str(&format!(" {} in the inbox.", plural(o.files.len(), "file")));
+            }
+            s.push('\n');
         }
     }
     let done = outcomes.iter().filter(|o| o.status == "ok").count();
