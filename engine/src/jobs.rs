@@ -210,7 +210,8 @@ impl Pay {
         })
     }
 
-    /// The person's own job: `[job]` with the pay in `income.employment`.
+    /// The person's own job: `[job]`. Pay is `job.pay` when the take-home pay
+    /// counts stock, else the salary in `income.employment`.
     fn own_job(profile: &Json) -> Result<Option<Pay>, String> {
         let Some(job) = profile.get("job").filter(|j| j.truthy()) else {
             return Ok(None);
@@ -219,8 +220,9 @@ impl Pay {
         if city.is_empty() {
             return Err("[job] in profile.toml needs `city`, for example \"toronto\".".into());
         }
-        let pay = py::num(obj(profile, "income").get("employment"))
-            .filter(|p| *p > 0.0)
+        let above_zero = |v: Option<&Json>| py::num(v).filter(|p| *p > 0.0);
+        let pay = above_zero(job.get("pay"))
+            .or_else(|| above_zero(obj(profile, "income").get("employment")))
             .ok_or("[job] is set, so set income.employment in profile.toml to your yearly pay before tax.")?;
         Ok(Some(Pay {
             id: "job".into(),
@@ -1145,7 +1147,9 @@ pub fn compare(
 /// that can name an employer, so the report only says that it exists.
 fn fact_line(r: &Json) -> String {
     if r.get("private").is_some_and(Json::truthy) {
-        return "- You have a permit note of your own in careerbrew's `jobs/market.yaml`.".into();
+        return "- You have a permit note of your own in careerbrew's `jobs/market.yaml`. \
+                It replaces a public fact with the same id."
+            .into();
     }
     format!(
         "- {} ({}: {})",

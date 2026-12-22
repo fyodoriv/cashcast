@@ -380,6 +380,25 @@ fn your_job_from_the_profile_replaces_the_tax_model() {
     );
 }
 
+// Take-home pay that counts stock needs total pay, not the salary:
+// tax = 250000 - 130000 - 20000.
+#[test]
+fn your_job_can_give_total_pay_with_stock() {
+    let profile = py::table(
+        &"[income]\nemployment = 200000\n[job]\ncity = \"toronto\"\nrole = \"web\"\nlevel = \"senior\"\n\
+          pay = 250000\ncash_after_tax = 130000\nretirement = 20000\n[rent]\nmonthly = 3000\n\
+          [goals]\nmonthly_spending = 9000\n"
+            .parse()
+            .unwrap(),
+    );
+    let text = report(&facts(), &profile, &options()).unwrap();
+    let mine = line(&text, "| web senior, Toronto (your pay)");
+    assert!(
+        mine.contains("| CA$250k | CA$100k |") && mine.contains("CA$42k"),
+        "{mine}"
+    );
+}
+
 #[test]
 fn a_job_without_pay_in_the_profile_says_which_key_to_set() {
     let profile = py::table(
@@ -483,6 +502,10 @@ fn a_private_permit_note_or_currency_never_shows_its_text() {
     let data = py::table(&format!("{FACTS}{note}").parse().unwrap());
     let text = report(&data, &profile(), &options()).unwrap();
     assert!(text.contains("a permit note of your own"), "{text}");
+    assert!(
+        text.contains("replaces a public fact with the same id"),
+        "{text}"
+    );
     assert!(!text.contains("acme"), "{text}");
 
     let row = "[[pay]]\nid = \"mine-sf\"\ncity = \"san-francisco\"\nrole = \"web\"\nlevel = \"senior\"\n\
