@@ -6002,6 +6002,9 @@ fn leftover_lines(
         &s.left_over,
         &moneywiz::transfer_links(db, &store).unwrap_or_default(),
         &[],
+        cfg.moneywiz
+            .as_ref()
+            .map_or(&[][..], |m| &m.join_drops_categories),
         &|n| n == "Visa Copy",
     );
     (s, lines)
@@ -6469,7 +6472,7 @@ fn a_leg_with_no_equal_plain_row_and_no_equal_bank_row_says_so() {
     let (_, lines) = leftover_lines(&db, &home, &cfg);
     let join = proposal(&lines);
     assert!(
-        join.contains("1 row not certain, no equal plain row in the partner account (2026-09)"),
+        join.contains("1 row not certain, no equal plain row in the partner account, export covers the date, holds no equal bank row (2026-09)"),
         "{join}"
     );
     let _ = std::fs::remove_dir_all(home);
@@ -6644,5 +6647,190 @@ fn the_join_ops_keep_both_balances_and_a_second_run_proposes_nothing() {
         lines.iter().all(|l| !l.starts_with("Join proposal")),
         "a second run proposes nothing: {lines:?}"
     );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+// --- Wrong links, empty links with a transfer leg, a join that drops a category ---
+
+fn relink_line(lines: &[String]) -> &str {
+    lines
+        .iter()
+        .find(|l| l.starts_with("Relink proposal Cash / Chequing"))
+        .unwrap_or_else(|| panic!("no relink proposal:\n{lines:?}"))
+}
+
+/// Two bank rows (80 and 50) in Chequing, both with a category from the file.
+fn two_bank_rows(home: &Path) {
+    std::fs::write(
+        home.join("inbox").join("bank.csv"),
+        "Date,Account,Description,Amount,Transfer,Currency,Category\n\
+         2026-09-05,Chequing,ZQ CANARYR1,80.00,,CAD,Misc\n\
+         2026-09-05,Chequing,ZQ CANARYR2,50.00,,CAD,Misc\n",
+    )
+    .unwrap();
+}
+
+#[test]
+fn two_crossed_links_are_one_relink_proposal() {
+    // Cash 800 (-80) and 802 (-50); Chequing 801 (+80) and 803 (+50).
+    // 800 is linked to 803 and 802 to 801: one swap makes both pairs equal.
+    let (home, db, cfg) = link_world(
+        "relink-cross",
+        &[
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZSENDERTRANSACTION) VALUES (801,45,'g801',1,3,1,80.0,{TS},802);",
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZRECIPIENTTRANSACTION) VALUES (802,46,'g802',3,3,1,-50.0,{TS},801);",
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZSENDERTRANSACTION) VALUES (803,45,'g803',1,3,1,50.0,{TS},800);",
+            "UPDATE ZSYNCOBJECT SET ZRECIPIENTTRANSACTION = 803 WHERE Z_PK = 800;",
+        ],
+    );
+    two_bank_rows(&home);
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let text = lines.join("\n");
+    let line = relink_line(&lines);
+    assert!(line.contains("2 rows would relink (2026-09)"), "{line}");
+    assert!(
+        line.contains("writer op: relink two transfer legs, does not exist today"),
+        "{line}"
+    );
+    assert!(
+        !text.contains("CANARY") && !text.contains("80") && !text.contains("50.0"),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_wrong_link_whose_equal_row_is_a_leg_linked_elsewhere_says_so() {
+    // 800 (-80) is linked to 801 (+75). The equal row 803 (+80) is linked to
+    // 804 (-80), a pair that already agrees.
+    let (home, db, cfg) = link_world(
+        "relink-elsewhere",
+        &[
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZSENDERTRANSACTION) VALUES (801,45,'g801',1,3,1,75.0,{TS},800);",
+            "UPDATE ZSYNCOBJECT SET ZRECIPIENTTRANSACTION = 801 WHERE Z_PK = 800;",
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZSENDERTRANSACTION) VALUES (803,45,'g803',1,3,1,80.0,{TS},804);",
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZRECIPIENTTRANSACTION) VALUES (804,46,'g804',3,3,1,-80.0,{TS},803);",
+        ],
+    );
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let line = relink_line(&lines);
+    assert!(
+        line.contains("not certain, the equal row is a leg linked elsewhere"),
+        "{line}"
+    );
+    assert!(!line.contains("would relink"), "{line}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_wrong_link_whose_equal_row_is_plain_says_so() {
+    let (home, db, cfg) = link_world(
+        "relink-plain",
+        &[
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZSENDERTRANSACTION) VALUES (801,45,'g801',1,3,1,75.0,{TS},800);",
+            "UPDATE ZSYNCOBJECT SET ZRECIPIENTTRANSACTION = 801 WHERE Z_PK = 800;",
+        ],
+    );
+    plain_row(&db, 810, 1, 80.0, "2026-09-05", "ZQ CANARYMR1");
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let line = relink_line(&lines);
+    assert!(
+        line.contains("not certain, the equal row is plain"),
+        "{line}"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_wrong_link_with_no_equal_row_says_so() {
+    let (home, db, cfg) = link_world(
+        "relink-none",
+        &[
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZSENDERTRANSACTION) VALUES (801,45,'g801',1,3,1,75.0,{TS},800);",
+            "UPDATE ZSYNCOBJECT SET ZRECIPIENTTRANSACTION = 801 WHERE Z_PK = 800;",
+        ],
+    );
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let line = relink_line(&lines);
+    assert!(line.contains("not certain, no equal row"), "{line}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn two_equal_and_opposite_empty_link_legs_are_a_join() {
+    let (home, db, cfg) = link_world(
+        "leg-leg",
+        &["INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1) VALUES (801,45,'g801',1,3,1,80.0,{TS});"],
+    );
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let join = proposal(&lines);
+    assert!(
+        join.contains("1 row would join two empty-link legs (2026-09)"),
+        "{join}"
+    );
+    assert!(
+        join.contains("writer op: link two transfer legs, does not exist today"),
+        "{join}"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn an_equal_leg_with_a_link_of_its_own_is_named() {
+    let (home, db, cfg) = link_world(
+        "leg-linked",
+        &["INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZSENDERTRANSACTION) VALUES (801,45,'g801',1,3,1,80.0,{TS},999);"],
+    );
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let join = proposal(&lines);
+    assert!(
+        join.contains("not certain, the equal row is a transfer leg linked to another row"),
+        "{join}"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_plain_row_with_a_category_is_a_held_join_group_naming_the_category() {
+    let (home, db, cfg) = link_world("cat-held", &[]);
+    plain_row(&db, 810, 1, 80.0, "2026-09-05", "ZQ CANARYMR1");
+    Connection::open(&db)
+        .unwrap()
+        .execute("INSERT INTO ZCATEGORYASSIGMENT VALUES (50,810,5,80.0)", [])
+        .unwrap();
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let join = proposal(&lines);
+    assert!(
+        join.contains("1 row held: join drops category Food > Groceries (2026-09)"),
+        "{join}"
+    );
+    assert!(
+        join.contains("held until [moneywiz] join_drops_categories names it"),
+        "{join}"
+    );
+    assert!(!join.contains("would join"), "{join}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_setting_that_names_the_category_releases_the_group() {
+    let (home, db, _) = link_world("cat-allowed", &[]);
+    plain_row(&db, 810, 1, 80.0, "2026-09-05", "ZQ CANARYMR1");
+    Connection::open(&db)
+        .unwrap()
+        .execute("INSERT INTO ZCATEGORYASSIGMENT VALUES (50,810,5,80.0)", [])
+        .unwrap();
+    let cfg = config::parse(&format!(
+        "[window]\nfirst_month = \"2026-01\"\nlast_month = \"2026-12\"\n[moneywiz]\ndb = \"{}\"\njoin_drops_categories = [\"Food > Groceries\"]\n",
+        db.display()
+    ))
+    .unwrap();
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let join = proposal(&lines);
+    assert!(
+        join.contains("1 row would join, drops category Food > Groceries (2026-09)"),
+        "{join}"
+    );
+    assert!(!join.contains("held"), "{join}");
     let _ = std::fs::remove_dir_all(home);
 }
