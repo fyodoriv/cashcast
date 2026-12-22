@@ -28,6 +28,12 @@ a job change in 2027.
   investing gate, the forecast's opening cash (`cash::apply_opening`, used by
   `bin/cashcast forecast` and the strategy) and the web headline
   (`headline.cash`) show the same number on the same day.
+- One function decides each account's balance (`accounts::balance`). The
+  newest dated reading wins: a `[balances]` value typed as
+  `"AMOUNT@YYYY-MM-DD"`, or the bank file's balance. A plain typed number has
+  no date. It applies, the report names the account, and the cash line says
+  "date unknown". A bank value is current to its last row. A typed date that
+  is in the future or cannot be read loses to the bank file, with a warning.
 - Each view that shows cash also shows the day of its oldest balance. A stale
   wallet makes that date old on purpose: the reading is only as fresh as its
   oldest line.
@@ -39,11 +45,27 @@ a job change in 2027.
   "invest above" line, the investing gate and the Net total's cash boundary
   all read the same amount. The old formula (months of spending plus a month
   of float) is the fallback only when no floor is set.
+- **One investing gate.** The floor alone does not allow investing. The gate
+  is the floor, or `[boundaries] min_cash` when that is higher, plus the
+  `[boundaries] margin`
+  (default 5 %). `net_total::gate` computes it. The reserve section, the
+  forecast's "To invest", the investment plan, the weekly review, the web
+  headline and the Net total's cash boundary all use it.
 - **No food budgets.** Budget proposals (the strategy `budget` section and
   `moneywiz budgets`) leave out any top-level category that names food,
   dining, groceries, restaurants or eating out
   (`budget_rules::FOOD_BUDGET_WORDS`). Spending reports still show food
   spending.
+- **Two investing facts, two labels.** "Can invest today" is the cash above
+  the gate now, never more than the forecast allows this month. "Forecast to
+  invest by MONTH" is the total over the forecast and depends on the income
+  arriving. The forecast, the invest plan, Home, Plan ahead and the weekly
+  report use these labels. Charts draw and name one line: the floor plus
+  margin.
+- **A bank tier that counts all assets is not a chequing minimum.** The
+  catalog marks it `waive_counts = "assets"`; only the owner's `keep` stays in
+  chequing, and the rule shows as a note.
+- An overdraft on a `never` account does not raise what can be invested.
 
 ## Consequences
 

@@ -809,19 +809,79 @@ fn run() -> Result<(), String> {
                     let sync_plan;
                     let fixes = if args.iter().any(|a| a == "--fixes") {
                         exports = inbox::load_exports(&inbox_dir, &cfg)?;
-                        let mut plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref())?;
+                        let mut plan =
+                            moneywiz::plan_unchecked(&store, &exports, cfg.moneywiz.as_ref())?;
                         moneywiz::add_pending_trades(&mut plan, &store, &exports, &cfg, &home);
                         // Held accounts (the sync gate) get no edits either.
                         let mode = moneywiz::mode(cfg.moneywiz.as_ref())?;
-                        let amounts = moneywiz::corrected_amounts(&store);
-                        plan.accounts.retain(|ap| {
-                            let reason =
-                                moneywiz_ledger::hold_reason(&store, &exports, ap, &amounts, mode);
-                            if let Some(r) = &reason {
-                                eprintln!("Held, no edits: {}: {r}", ap.export_account);
+                        let held = moneywiz::drop_held(&mut plan, &store, &exports, mode);
+                        // One line per marked pair that gets no repair, with the
+                        // gate that stopped it (counts and names only). The plan
+                        // is built again: `drop_held` already took the held
+                        // accounts out of the first one.
+                        if let Ok(full) =
+                            moneywiz::plan_unchecked(&store, &exports, cfg.moneywiz.as_ref())
+                        {
+                            let names: Vec<String> = held.iter().map(|h| h.0.clone()).collect();
+                            // Excluded by the config's `[accounts]` (an exact name,
+                            // or the longest `prefix*` that fits).
+                            let excluded = |name: &str| {
+                                cfg.accounts
+                                    .get(name)
+                                    .or_else(|| {
+                                        cfg.accounts
+                                            .iter()
+                                            .filter_map(|(k, v)| Some((k.strip_suffix('*')?, v)))
+                                            .filter(|(p, _)| name.starts_with(p))
+                                            .max_by_key(|(p, _)| p.len())
+                                            .map(|(_, v)| v)
+                                    })
+                                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("excluded"))
+                            };
+                            for line in moneywiz::pair_gates(
+                                &store,
+                                &exports.txns,
+                                &full,
+                                &names,
+                                &excluded,
+                            ) {
+                                println!("{line}");
                             }
-                            reason.is_none()
-                        });
+                            // The rows the statistics check leaves open, each in
+                            // one bucket (read-only; counts and names only).
+                            if let Ok(dir) = inbox::load_dir(&inbox_dir, &cfg)
+                                && let Ok(s) = summarize::summarize(&dir, &cfg, today)
+                            {
+                                for line in moneywiz::leftover_report(
+                                    &store,
+                                    &dir.txns,
+                                    &exports.txns,
+                                    &full,
+                                    &s.left_over,
+                                    &moneywiz::transfer_links(&db, &store).unwrap_or_default(),
+                                    &names,
+                                    &excluded,
+                                ) {
+                                    println!("{line}");
+                                }
+                            }
+                        }
+                        for (account, reason) in held {
+                            eprintln!("Held, no edits: {account}: {reason}");
+                        }
+                        // A pair is deleted only when the next sync adds that
+                        // exact pair back as one transfer.
+                        let skipped = moneywiz::drop_unsafe_pairs(
+                            &mut plan,
+                            &store,
+                            &exports,
+                            cfg.moneywiz.as_ref(),
+                        );
+                        if skipped > 0 {
+                            println!(
+                                "{skipped} transfer pairs left alone: the next sync would not add them back as one transfer."
+                            );
+                        }
                         sync_plan = plan;
                         Some((exports.txns.as_slice(), &sync_plan))
                     } else {

@@ -47,6 +47,18 @@ function NetTotalHero({ nt, go }: { nt: NetTotal; go: (view: string) => void }) 
               </span>
             ))}
       </p>
+      {nt.warning && (
+        <p className="neg" role="alert">
+          {nt.warning}
+        </p>
+      )}
+      {nt.moved && (
+        <ul className="muted" aria-label="What moved in 30 days">
+          {nt.moved.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
       <ul className="net-parts" aria-label="Parts of the net total">
         {PARTS.filter(([k]) => nt.byKind[k] !== undefined).map(([k, label]) => (
           <li key={k}>
@@ -88,14 +100,18 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
   const dips = (h.lowestMonthEnd ?? 0) < 0;
   const firstNeg = rows.find((r) => r.end < 0)?.month ?? h.lowestMonth;
   const noPay = rows.length > 0 && rows.every((r) => r.income === 0);
+  const by = rows.length > 0 ? monthLabel(rows[rows.length - 1].month) : null;
+  const later = by ? `Forecast to invest by ${by}: ${h.investNote ? "unknown" : money(h.canInvest)}` : null;
   const invest: Tile = {
-    label: `Can invest over ${rows.length} months`,
-    value: h.investNote ? "unknown" : money(h.canInvest),
+    label: "Can invest today",
+    value: h.investNote ? "unknown" : money(h.investToday),
     sub: h.investNote
       ? h.investNote
       : dips && firstNeg
-        ? `only once cash covers ${monthLabel(firstNeg)}; invest nothing before that`
-        : "above your cash floor",
+        ? `${later}, only once cash covers ${monthLabel(firstNeg)}`
+        : later
+          ? `${later}, if the income arrives`
+          : undefined,
     view: "plan",
   };
   const low: Tile = {

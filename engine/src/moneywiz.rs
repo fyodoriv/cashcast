@@ -1500,6 +1500,9 @@ pub struct Plan {
     /// into or out of a `[moneywiz.gift_accounts]` account, with the gift
     /// category path they get (an expense or an income, never a transfer).
     pub gift: HashMap<usize, Vec<String>>,
+    /// Bank rows `find_moves` leaves out: the sync would not add their pair
+    /// back as one transfer (`drop_unsafe_pairs`).
+    pub skip_repair: HashSet<usize>,
 }
 
 /// The category path a `[moneywiz.gift_accounts]` value names; empty means
@@ -1745,7 +1748,40 @@ fn drop_card_checks(store: &Store, amounts: &HashMap<i64, i64>, pks: &mut Vec<i6
     });
 }
 
+/// The plan the sync and every report use: `plan_unchecked`, with the pairs
+/// the next sync would not add back as one transfer left out
+/// (`drop_unsafe_pairs`), so a bank row waits only for a repair
+/// `edit --fixes` really proposes. `edit --fixes` reads `plan_unchecked`,
+/// drops the held accounts, then calls `drop_unsafe_pairs` itself.
 pub fn plan(store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) -> Result<Plan, String> {
+    let mut p = plan_unchecked(store, inbox, cfg)?;
+    // `edit --fixes` leaves the held accounts out (`drop_held`), so a pair
+    // with a side in one is no repair: nothing waits for it.
+    if let Ok(mode) = mode(cfg) {
+        let mut probe = plan_unchecked(store, inbox, cfg)?;
+        let held: HashSet<String> = drop_held(&mut probe, store, inbox, mode)
+            .into_iter()
+            .map(|(account, _)| account)
+            .collect();
+        if !held.is_empty() {
+            for (a, b) in find_moves(store, &inbox.txns, &p, None).pairs {
+                let (i, j) = (a.bank(), b.bank());
+                if held.contains(&inbox.txns[i].account) || held.contains(&inbox.txns[j].account) {
+                    p.skip_repair.insert(i);
+                    p.skip_repair.insert(j);
+                }
+            }
+        }
+    }
+    drop_unsafe_pairs(&mut p, store, inbox, cfg);
+    Ok(p)
+}
+
+pub fn plan_unchecked(
+    store: &Store,
+    inbox: &Inbox,
+    cfg: Option<&MoneyWiz>,
+) -> Result<Plan, String> {
     let since = match cfg.and_then(|c| c.since.as_deref()) {
         Some(s) => Some(
             NaiveDate::parse_from_str(s, "%Y-%m-%d")
@@ -1798,6 +1834,7 @@ pub fn plan(store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) -> Result<Plan
         unlinked_exports: Vec::new(),
         file_named: Vec::new(),
         gift: gift_rows(inbox, cfg),
+        skip_repair: HashSet::new(),
     };
     let stems: HashSet<&str> = inbox
         .files
@@ -2474,6 +2511,10 @@ struct MoveSide {
     cur: String,
     like: bool,
     only: bool,
+    /// The account the bank row says the money moved to or from.
+    mark: String,
+    /// The names this side's account goes by (export and MoneyWiz).
+    names: Vec<String>,
 }
 
 /// Moves between two accounts of the owner that MoneyWiz holds, or would
@@ -2497,20 +2538,22 @@ pub fn find_moves(
     rates: Option<&crate::fx_rates::Rates>,
 ) -> Moves {
     let by_pk: HashMap<i64, &MwTxn> = store.txns.iter().map(|t| (t.pk, t)).collect();
-    let plain = |t: &MwTxn| {
-        matches!(
-            t.entity.as_str(),
-            "WithdrawTransaction" | "DepositTransaction"
-        ) && !t.gid.is_empty()
-            && !t.is_correction()
-            && t.holding.is_none()
-            && t.cents != 0
-    };
+    let plain = plain_mw_row;
     let cur_of = |mw: i64| {
         store
             .account(mw)
             .map(|a| a.currency.trim().to_uppercase())
             .unwrap_or_default()
+    };
+    // A side reads like a transfer by its text. A bank mark counts only when
+    // it names the partner's own account (`names_partner`, in the pair loop).
+    let names_of = |mw: i64, export: &str| -> Vec<String> {
+        let mut v = vec![export.trim().to_lowercase()];
+        if let Some(a) = store.account(mw) {
+            v.push(a.name.trim().to_lowercase());
+        }
+        v.retain(|n| !n.is_empty());
+        v
     };
     let like = |i: usize, pk: Option<i64>| {
         crate::text::transfer_like(&bank[i].text)
@@ -2520,7 +2563,11 @@ pub fn find_moves(
     for ap in plan.accounts.iter().filter(|ap| !ap.stock_plan) {
         for &(pk, i) in &ap.pairs {
             let Some(t) = by_pk.get(&pk) else { continue };
-            if plain(t) && t.cents == bank[i].cents && !plan.gift.contains_key(&i) {
+            if plain(t)
+                && t.cents == bank[i].cents
+                && !plan.gift.contains_key(&i)
+                && !plan.skip_repair.contains(&i)
+            {
                 sides.push(MoveSide {
                     side: Side {
                         account: ap.mw,
@@ -2532,14 +2579,14 @@ pub fn find_moves(
                     cur: cur_of(ap.mw),
                     like: like(i, Some(pk)),
                     only: false,
+                    mark: bank[i].transfer.clone(),
+                    names: names_of(ap.mw, &ap.export_account),
                 });
             }
         }
-        for &i in ap
-            .add
-            .iter()
-            .filter(|&&i| bank[i].cents != 0 && !plan.gift.contains_key(&i))
-        {
+        for &i in ap.add.iter().filter(|&&i| {
+            bank[i].cents != 0 && !plan.gift.contains_key(&i) && !plan.skip_repair.contains(&i)
+        }) {
             sides.push(MoveSide {
                 side: Side {
                     account: ap.mw,
@@ -2551,6 +2598,8 @@ pub fn find_moves(
                 cur: cur_of(ap.mw),
                 like: like(i, None),
                 only: false,
+                mark: bank[i].transfer.clone(),
+                names: names_of(ap.mw, &ap.export_account),
             });
         }
     }
@@ -2571,6 +2620,8 @@ pub fn find_moves(
             cur: cur_of(t.account),
             like: crate::text::transfer_like(&t.text),
             only: true,
+            mark: String::new(),
+            names: names_of(t.account, ""),
         });
     }
     let mut order: Vec<usize> = (0..sides.len()).collect();
@@ -2590,8 +2641,13 @@ pub fn find_moves(
                 continue;
             }
             let (out, inn) = (-xs.cents, ys.cents);
+            let names_partner = |a: &MoveSide, b: &MoveSide| {
+                let m = a.mark.trim().to_lowercase();
+                !m.is_empty() && b.names.contains(&m)
+            };
+            let evidence = xs.like || ys.like || names_partner(xs, ys) || names_partner(ys, xs);
             let kind = if xs.cur == ys.cur {
-                if gap > move_days(out.max(inn)) || !(xs.like || ys.like) {
+                if gap > move_days(out.max(inn)) || !evidence {
                     continue;
                 }
                 if out == inn {
@@ -2607,7 +2663,7 @@ pub fn find_moves(
                 if xs.cur.is_empty()
                     || ys.cur.is_empty()
                     || gap > move_days(out.max(inn))
-                    || !(xs.like || ys.like)
+                    || !evidence
                 {
                     continue;
                 }
@@ -2622,7 +2678,7 @@ pub fn find_moves(
                             continue;
                         }
                     }
-                    _ if xs.like && ys.like && gap <= MOVE_DAYS => Err(Why::NoRate),
+                    _ if evidence && gap <= MOVE_DAYS => Err(Why::NoRate),
                     _ => continue,
                 }
             };
@@ -2681,6 +2737,30 @@ pub fn find_moves(
     moves
 }
 
+/// Takes the accounts the sync gate holds out of `plan`, so `edit --fixes`
+/// edits nothing there. Returns each held export account with its reason.
+/// Only the held account leaves the plan: a pair with a plain row in it
+/// becomes a MoneyWiz-only side (by hand), and no other pair changes.
+pub fn drop_held(
+    plan: &mut Plan,
+    store: &Store,
+    inbox: &Inbox,
+    mode: &str,
+) -> Vec<(String, String)> {
+    let amounts = corrected_amounts(store);
+    let mut held = Vec::new();
+    plan.accounts.retain(|ap| {
+        let reason = crate::moneywiz_ledger::hold_reason(store, inbox, ap, &amounts, mode);
+        if let Some(r) = reason {
+            held.push((ap.export_account.clone(), r));
+            false
+        } else {
+            true
+        }
+    });
+    held
+}
+
 /// Transfers between two linked accounts that MoneyWiz holds, or would get,
 /// as a plain expense plus a plain income (`find_moves`, the pairs the sync
 /// finishes itself). At least one side is a plain MoneyWiz row: two missing
@@ -2689,6 +2769,1021 @@ pub fn find_moves(
 /// (money out, money in).
 pub fn split_transfers(store: &Store, bank: &[Txn], plan: &Plan) -> Vec<(Leg, Leg)> {
     find_moves(store, bank, plan, None).pairs
+}
+
+/// Before `edit --fixes` deletes the plain rows of a pair, checks that the
+/// next sync adds that exact pair back as one transfer: with those rows gone
+/// (a copy of the store without them), `add_links` must give one transfer
+/// link for exactly the two bank rows. A pair it would not re-add (two
+/// possible partners once the rows are missing, an account the plan lacks)
+/// is left out (`Plan::skip_repair`) and nothing of it is deleted. Returns
+/// how many pairs were skipped. A missed repair is fine; a wrong one is not.
+pub fn drop_unsafe_pairs(
+    plan: &mut Plan,
+    store: &Store,
+    inbox: &Inbox,
+    cfg: Option<&MoneyWiz>,
+) -> usize {
+    let bank_row = |l: Leg| match l {
+        Leg::Plain(_, i) | Leg::Missing(i) => i,
+    };
+    let mut skipped = 0;
+    // Skipping a pair can change what its neighbours see: look again.
+    for _ in 0..3 {
+        let pairs = find_moves(store, &inbox.txns, plan, None).pairs;
+        let gone: HashSet<i64> = pairs
+            .iter()
+            .flat_map(|&(a, b)| [a, b])
+            .filter_map(|l| match l {
+                Leg::Plain(pk, _) => Some(pk),
+                Leg::Missing(_) => None,
+            })
+            .collect();
+        if gone.is_empty() {
+            break;
+        }
+        let mut after = store.clone();
+        after.txns.retain(|t| !gone.contains(&t.pk));
+        let readded: HashSet<(usize, usize)> = match plan_unchecked(&after, inbox, cfg) {
+            Ok(p) => add_links(&after, inbox, &p)
+                .into_iter()
+                .filter(|l| l.kind == "transfer" && l.rows.len() == 2)
+                .map(|l| (l.rows[0].min(l.rows[1]), l.rows[0].max(l.rows[1])))
+                .collect(),
+            Err(_) => HashSet::new(),
+        };
+        let bad: Vec<(usize, usize)> = pairs
+            .iter()
+            .map(|&(a, b)| (bank_row(a), bank_row(b)))
+            .filter(|&(i, j)| !readded.contains(&(i.min(j), i.max(j))))
+            .collect();
+        if bad.is_empty() {
+            break;
+        }
+        skipped += bad.len();
+        for (i, j) in bad {
+            plan.skip_repair.insert(i);
+            plan.skip_repair.insert(j);
+        }
+    }
+    skipped
+}
+
+/// What the gate checks need: the plan's accounts by name, the bank rows a
+/// plan keeps, the held accounts and the excluded ones.
+struct GateCx<'a> {
+    store: &'a Store,
+    bank: &'a [Txn],
+    by_name: HashMap<String, &'a AccountPlan>,
+    backed: HashSet<usize>,
+    held: &'a [String],
+    excluded: &'a dyn Fn(&str) -> bool,
+}
+
+fn low(s: &str) -> String {
+    s.trim().to_lowercase()
+}
+
+impl<'a> GateCx<'a> {
+    fn new(
+        store: &'a Store,
+        bank: &'a [Txn],
+        full: &'a Plan,
+        held: &'a [String],
+        excluded: &'a dyn Fn(&str) -> bool,
+    ) -> Self {
+        // Export or MoneyWiz account name (lowercase) -> its plan account.
+        let mut by_name: HashMap<String, &AccountPlan> = HashMap::new();
+        for ap in full.accounts.iter().filter(|ap| !ap.stock_plan) {
+            by_name.insert(low(&ap.export_account), ap);
+            if let Some(a) = store.account(ap.mw) {
+                by_name.entry(low(&a.name)).or_insert(ap);
+            }
+        }
+        let backed: HashSet<usize> = full
+            .accounts
+            .iter()
+            .flat_map(|ap| {
+                ap.add
+                    .iter()
+                    .copied()
+                    .chain(ap.pairs.iter().map(|p| p.1))
+                    .chain(ap.fix.iter().map(|p| p.1))
+            })
+            .collect();
+        GateCx {
+            store,
+            bank,
+            by_name,
+            backed,
+            held,
+            excluded,
+        }
+    }
+
+    fn is_held(&self, name: &str) -> bool {
+        self.held.iter().any(|h| low(h) == low(name))
+    }
+
+    /// The first gate (an index into `GATES`) that stops a repair of the
+    /// marked bank row `i`, or None when no gate stops it.
+    fn gate(&self, i: usize) -> Option<usize> {
+        let (bank, store) = (self.bank, self.store);
+        let t = &bank[i];
+        let a = self.by_name.get(&low(&t.account)).copied()?;
+        let b = self.by_name.get(&low(&t.transfer)).copied();
+        if !self.backed.contains(&i) {
+            return Some(0);
+        }
+        if b.is_none() && !(self.excluded)(t.transfer.trim()) {
+            return Some(1);
+        }
+        let days = move_days(t.cents);
+        let near = |j: usize| (bank[j].date - t.date).num_days().abs() <= days;
+        let in_b = |j: usize| b.is_some_and(|b| low(&bank[j].account) == low(&b.export_account));
+        let in_excluded = |j: usize| (self.excluded)(bank[j].account.trim());
+        let pool: Vec<usize> = (0..bank.len())
+            .filter(|&j| j != i && bank[j].cents == -t.cents)
+            .collect();
+        let hits: Vec<usize> = pool
+            .iter()
+            .copied()
+            .filter(|&j| in_b(j) && near(j))
+            .collect();
+        if hits.len() > 1 {
+            return Some(2);
+        }
+        if hits.is_empty() {
+            if pool.iter().any(|&j| in_excluded(j) && near(j)) {
+                return Some(5);
+            }
+            if pool.iter().any(|&j| in_b(j)) {
+                return Some(4);
+            }
+            if b.is_none() {
+                // The mark names an excluded account, and no equal row is near it.
+                return Some(5);
+            }
+            return Some(3);
+        }
+        let written = store.txns.iter().any(|m| {
+            m.entity.starts_with("Transfer")
+                && m.cents.abs() == t.cents.abs()
+                && (m.date - t.date).num_days().abs() <= MOVE_DAYS
+                && (m.account == a.mw || b.is_some_and(|b| m.account == b.mw))
+        });
+        if written {
+            return Some(6);
+        }
+        if self.is_held(&a.export_account) || b.is_some_and(|b| self.is_held(&b.export_account)) {
+            return Some(7);
+        }
+        None
+    }
+}
+
+/// Names of the gates a marked bank row can stop at, in order.
+const GATES: [&str; 8] = [
+    "not bank-backed",
+    "no transfer evidence",
+    "more than one partner",
+    "amount differs",
+    "date too far apart",
+    "other half in an excluded account",
+    "already written once",
+    "account on hold",
+];
+
+/// One line per leftover pair that `edit --fixes` did not repair: the pair,
+/// its months and how many rows stopped at each gate (`GATES`, in order).
+/// Only bank rows that carry a transfer mark take part. Counts, months and
+/// account names only: never an amount, a payee or a row's text.
+///
+/// `full` is the plan before `drop_held`, `held` the export accounts the
+/// sync gate holds, `excluded` tells whether an export account is left out
+/// of the plan on purpose.
+pub fn pair_gates(
+    store: &Store,
+    bank: &[Txn],
+    full: &Plan,
+    held: &[String],
+    excluded: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let cx = GateCx::new(store, bank, full, held, excluded);
+    // pair -> (months, rows per gate, rows).
+    let mut lines: BTreeMap<String, (BTreeSet<String>, [usize; 8], usize)> = BTreeMap::new();
+    for (i, t) in bank.iter().enumerate() {
+        if t.transfer.trim().is_empty() || t.cents == 0 {
+            continue;
+        }
+        let Some(g) = cx.gate(i) else { continue };
+        let (x, y) = (t.account.trim().to_string(), t.transfer.trim().to_string());
+        let key = if x <= y {
+            format!("{x} / {y}")
+        } else {
+            format!("{y} / {x}")
+        };
+        let e = lines.entry(key).or_default();
+        e.0.insert(t.date.format("%Y-%m").to_string());
+        e.1[g] += 1;
+        e.2 += 1;
+    }
+    lines
+        .into_iter()
+        .map(|(pair, (months, counts, rows))| {
+            let stops: Vec<String> = GATES
+                .iter()
+                .zip(counts)
+                .map(|(n, c)| format!("{n} {c}"))
+                .collect();
+            format!(
+                "No repair for {pair} ({}), {rows} row{}: {}",
+                months.into_iter().collect::<Vec<_>>().join(", "),
+                if rows == 1 { "" } else { "s" },
+                stops.join(", ")
+            )
+        })
+        .collect()
+}
+
+/// The buckets of `leftover_report`, in order. The first seven are rows with
+/// a MoneyWiz transfer or no MoneyWiz row at all; then the eight `GATES` for
+/// a row MoneyWiz holds as a plain row; the last is a row no gate stops.
+const BUCKETS: [&str; 26] = [
+    "not in MoneyWiz yet",
+    "linked, partner untracked or excluded",
+    "linked to another account than the mark",
+    "linked, other half has another amount",
+    "linked, other half has another date",
+    "linked, other half present but not settled",
+    "linked, other half not in the bank rows",
+    "not bank-backed",
+    "no transfer evidence",
+    "more than one partner",
+    "amount differs",
+    "date too far apart",
+    "other half in an excluded account",
+    "already written once",
+    "account on hold",
+    "no gate stops it",
+    "MoneyWiz holds both legs, the partner bank row is equal but plain",
+    "MoneyWiz holds both legs, partner bank rows near the date but none equal",
+    "MoneyWiz holds both legs, the partner bank row has another date",
+    "MoneyWiz holds both legs, no partner bank row",
+    "MoneyWiz leg with an empty link",
+    "MoneyWiz row, partner account has no export",
+    "bank row not found in the plan's rows",
+    "MoneyWiz leg whose link points to a row that no longer exists",
+    "MoneyWiz leg whose link points to a row the reader skips",
+    "MoneyWiz leg, link not readable",
+];
+
+/// A pair the sync reads as a transfer: days either side to look for a half.
+const LEFT_DAYS: i64 = 45;
+
+/// What a MoneyWiz transfer row's link to its other leg points at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkState {
+    /// The link field is empty.
+    Empty,
+    /// It points to a row that is not in the database.
+    Missing,
+    /// It points to a row the reader leaves out (no account, amount or date).
+    Skipped,
+    /// It points to this row of the store.
+    To(i64),
+}
+
+/// Each transfer row's link to its other leg, by row pk (MoneyWiz keeps
+/// `recipientTransaction` on a withdraw leg and `senderTransaction` on a
+/// deposit leg). Read-only, on a copy. Empty when the database has no link
+/// column this reader knows.
+pub fn transfer_links(db: &Path, store: &Store) -> Result<HashMap<i64, LinkState>, String> {
+    let (dir, copy) = snapshot(db)?;
+    let result = Connection::open_with_flags(&copy, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| format!("cannot open the MoneyWiz database: {e}"))
+        .and_then(|conn| links_of(&conn, store));
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+fn links_of(conn: &Connection, store: &Store) -> Result<HashMap<i64, LinkState>, String> {
+    let schema = schema_of(conn)?;
+    let mut out = HashMap::new();
+    let read: HashSet<i64> = store.txns.iter().map(|t| t.pk).collect();
+    for (entity, prefer, prefix) in [
+        (
+            "TransferWithdrawTransaction",
+            ["ZRECIPIENTTRANSACTION", "ZRECIPIENTTRANSACTION1"],
+            "ZRECIPIENTTRANSACTION",
+        ),
+        (
+            "TransferDepositTransaction",
+            ["ZSENDERTRANSACTION", "ZSENDERTRANSACTION1"],
+            "ZSENDERTRANSACTION",
+        ),
+    ] {
+        let ids = schema.ids(|n| n == entity);
+        // The column may hold no value at all (every link empty): it only
+        // has to exist.
+        let Some(col) = prefer
+            .iter()
+            .find(|c| schema.columns.iter().any(|k| k == *c))
+            .map(|c| c.to_string())
+            .or_else(|| {
+                schema
+                    .columns
+                    .iter()
+                    .find(|c| {
+                        c.strip_prefix(prefix)
+                            .is_some_and(|r| r.chars().all(|d| d.is_ascii_digit()))
+                    })
+                    .cloned()
+            })
+        else {
+            continue;
+        };
+        let sql = format!(
+            "SELECT Z_PK, {col}, (SELECT COUNT(*) FROM ZSYNCOBJECT o WHERE o.Z_PK = t.{col}) FROM ZSYNCOBJECT t WHERE Z_ENT IN ({})",
+            join_ids(&ids)
+        );
+        let mut stmt = conn.prepare(&sql).map_err(sql_err)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Option<i64>>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(sql_err)?;
+        for row in rows {
+            let (pk, link, exists) = row.map_err(sql_err)?;
+            let state = match link {
+                None | Some(0) => LinkState::Empty,
+                Some(q) if read.contains(&q) => LinkState::To(q),
+                Some(_) if exists > 0 => LinkState::Skipped,
+                Some(_) => LinkState::Missing,
+            };
+            out.insert(pk, state);
+        }
+    }
+    Ok(out)
+}
+
+/// A plain expense or income row `find_moves` may pair: not a correction, a
+/// split or an investment row, and with an id to edit it by.
+fn plain_mw_row(t: &MwTxn) -> bool {
+    matches!(
+        t.entity.as_str(),
+        "WithdrawTransaction" | "DepositTransaction"
+    ) && !t.gid.is_empty()
+        && !t.is_correction()
+        && !t.split
+        && t.holding.is_none()
+        && t.cents != 0
+}
+
+/// Read-only: one line per own-account pair the statistics check leaves
+/// open. `left` holds the rows it counts, per pair, as indexes into `dir`:
+/// the inbox `import` reads (bank files plus the MoneyWiz database).
+/// `exports` is the bank files alone, the rows `full` (the plan) indexes.
+/// A row from the MoneyWiz database is joined to the store by the identity
+/// the import gave it; a bank-file row is joined to the plan through its
+/// bank row. Every row lands in exactly one of `BUCKETS`, so the rows of a
+/// line add up to the row count of the check. The line also counts the
+/// MoneyWiz entity types of the rows. Counts, months, entity and account
+/// names only. It decides nothing about the cause and writes nothing.
+pub fn leftover_report(
+    store: &Store,
+    dir: &[Txn],
+    exports: &[Txn],
+    full: &Plan,
+    left: &[((String, String), Vec<usize>)],
+    links: &HashMap<i64, LinkState>,
+    held: &[String],
+    excluded: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let cx = GateCx::new(store, exports, full, held, excluded);
+    // Bank row -> its MoneyWiz row, from the plan's pairs and fixes.
+    let mut mw_of: HashMap<usize, i64> = HashMap::new();
+    for ap in &full.accounts {
+        for &(pk, i) in ap.pairs.iter().chain(ap.fix.iter()) {
+            mw_of.insert(i, pk);
+        }
+    }
+    let by_pk: HashMap<i64, &MwTxn> = store.txns.iter().map(|t| (t.pk, t)).collect();
+    // The identity of a row the import made from the MoneyWiz database.
+    let from_mw: HashMap<u64, i64> = store
+        .txns
+        .iter()
+        .map(|t| (mw_fingerprint(t.pk), t.pk))
+        .collect();
+    // A bank-file row of `dir` -> the same row of `exports`: by fingerprint,
+    // the nth repeat of a fingerprint to the nth repeat.
+    let mut in_exports: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (j, t) in exports.iter().enumerate() {
+        in_exports.entry(t.fingerprint).or_default().push(j);
+    }
+    let mut seen: HashMap<u64, usize> = HashMap::new();
+    let export_row: Vec<Option<usize>> = dir
+        .iter()
+        .map(|t| {
+            let n = seen.entry(t.fingerprint).or_default();
+            let j = in_exports
+                .get(&t.fingerprint)
+                .and_then(|v| v.get(*n))
+                .copied();
+            *n += 1;
+            j
+        })
+        .collect();
+    let mut out = Vec::new();
+    for ((x, y), rows) in left {
+        if rows.is_empty() {
+            continue;
+        }
+        let mut counts = [0usize; 26];
+        let mut entities: BTreeMap<String, usize> = BTreeMap::new();
+        let mut months: BTreeSet<String> = BTreeSet::new();
+        // One-sided MoneyWiz legs of this pair, for the join proposals.
+        let mut one_sided: Vec<&MwTxn> = Vec::new();
+        // Legs whose other leg MoneyWiz holds, with that other leg.
+        let mut both: Vec<(&MwTxn, &MwTxn)> = Vec::new();
+        for &i in rows {
+            months.insert(dir[i].date.format("%Y-%m").to_string());
+            let (mw, bucket) = if let Some(m) = from_mw
+                .get(&dir[i].fingerprint)
+                .and_then(|pk| by_pk.get(pk))
+                .copied()
+            {
+                let b = cx.mw_row_bucket(m, links);
+                if matches!(b, 20 | 23..=25) {
+                    one_sided.push(m);
+                }
+                if let Some(LinkState::To(q)) = links.get(&m.pk)
+                    && let Some(q) = by_pk.get(q)
+                    && matches!(b, 16..=19)
+                {
+                    both.push((m, q));
+                }
+                (Some(m), b)
+            } else if let Some(j) = export_row[i] {
+                let mw = mw_of.get(&j).and_then(|pk| by_pk.get(pk)).copied();
+                let bucket = match mw {
+                    None => 0,
+                    Some(m) if m.other_account.is_some() => cx.linked_bucket(j, m),
+                    Some(_) => cx.gate(j).map_or(15, |g| 7 + g),
+                };
+                (mw, bucket)
+            } else {
+                (None, 22)
+            };
+            let entity = mw.map_or("none".to_string(), |m| {
+                m.entity.trim_end_matches("Transaction").to_string()
+            });
+            *entities.entry(entity).or_default() += 1;
+            counts[bucket] += 1;
+        }
+        let n = rows.len();
+        let ents: Vec<String> = entities.iter().map(|(k, v)| format!("{k} {v}")).collect();
+        // Only the buckets above 0, each as "name count", with ";" between.
+        let stops: Vec<String> = BUCKETS
+            .iter()
+            .zip(counts)
+            .filter(|(_, c)| *c > 0)
+            .map(|(b, c)| format!("{b} {c}"))
+            .collect();
+        out.push(format!(
+            "Left over {x} / {y} ({}), {n} row{}; MoneyWiz rows {}; {}",
+            months.into_iter().collect::<Vec<_>>().join(", "),
+            if n == 1 { "" } else { "s" },
+            ents.join(", "),
+            stops.join("; ")
+        ));
+        if !both.is_empty() {
+            out.push(cx.both_legs_detail(x, y, &both, full));
+        }
+        if let Some(line) = cx.relink_proposals(x, y, &both, links) {
+            out.push(line);
+        }
+        if let Some(line) = cx.join_proposals(x, y, &one_sided, full, links) {
+            out.push(line);
+        }
+    }
+    out
+}
+
+impl GateCx<'_> {
+    /// The bucket of a left-over row that came from the MoneyWiz database:
+    /// a transfer row of an account no bank file follows. Why the check
+    /// still counts it: the state of its link to the other leg, or where
+    /// its other half is.
+    fn mw_row_bucket(&self, m: &MwTxn, links: &HashMap<i64, LinkState>) -> usize {
+        let Some(other) = m.other_account else {
+            return 25;
+        };
+        let Some(b) = self.by_name.values().find(|ap| ap.mw == other) else {
+            return 21;
+        };
+        match links.get(&m.pk) {
+            Some(LinkState::Empty) => 20,
+            Some(LinkState::Missing) => 23,
+            Some(LinkState::Skipped) => 24,
+            Some(LinkState::To(_)) => self.both_legs_bucket(m, b),
+            None => {
+                // No link column to read: look for a leg that matches.
+                let leg = self.store.txns.iter().any(|p| {
+                    p.entity.starts_with("Transfer")
+                        && p.account == other
+                        && p.other_account == Some(m.account)
+                        && p.cents == -m.cents
+                        && (p.date - m.date).num_days().abs() <= MOVE_DAYS
+                });
+                if leg { self.both_legs_bucket(m, b) } else { 25 }
+            }
+        }
+    }
+
+    /// MoneyWiz holds both legs: where the partner account's bank row is.
+    fn both_legs_bucket(&self, m: &MwTxn, b: &AccountPlan) -> usize {
+        let rows_b: Vec<usize> = (0..self.bank.len())
+            .filter(|&j| low(&self.bank[j].account) == low(&b.export_account))
+            .collect();
+        let within = |j: usize, d: i64| (self.bank[j].date - m.date).num_days().abs() <= d;
+        if rows_b
+            .iter()
+            .any(|&j| self.bank[j].cents == -m.cents && within(j, 7))
+        {
+            16
+        } else if rows_b.iter().any(|&j| within(j, 7)) {
+            17
+        } else if rows_b
+            .iter()
+            .any(|&j| self.bank[j].cents == -m.cents && within(j, LEFT_DAYS))
+        {
+            18
+        } else {
+            19
+        }
+    }
+
+    /// Dry run only: for each one-sided leg, what would settle it, or why
+    /// that is not certain. Joined with the equal plain row in the partner
+    /// account when that row is the only candidate, a bank row backs it, and
+    /// the join drops nothing the owner typed; the partner half added when
+    /// the partner's bank row is the only one and MoneyWiz lacks it; two
+    /// equal and opposite empty-link legs joined to each other; otherwise
+    /// not certain, with one reason and the months. A plain row with a
+    /// category is its own group: a transfer has no category, so the join
+    /// drops it, so the group is held (never joined by default). Each proposal names its writer op and whether it exists today. A
+    /// join keeps both accounts at the bank's balance: the rows are equal
+    /// and opposite. Counts, months, day gaps and a category name only.
+    fn join_proposals(
+        &self,
+        x: &str,
+        y: &str,
+        legs: &[&MwTxn],
+        full: &Plan,
+        links: &HashMap<i64, LinkState>,
+    ) -> Option<String> {
+        if legs.is_empty() {
+            return None;
+        }
+        let in_partner = |m: &MwTxn| -> Vec<&MwTxn> {
+            let Some(other) = m.other_account else {
+                return Vec::new();
+            };
+            self.store
+                .txns
+                .iter()
+                .filter(|p| plain_mw_row(p) && p.account == other && p.cents == -m.cents)
+                .collect()
+        };
+        let candidates = |m: &MwTxn| -> Vec<&MwTxn> {
+            in_partner(m)
+                .into_iter()
+                .filter(|p| (p.date - m.date).num_days().abs() <= move_days(m.cents))
+                .collect()
+        };
+        // An equal and opposite transfer leg of the partner account that
+        // names this leg's account.
+        let equal_legs = |m: &MwTxn| -> Vec<&MwTxn> {
+            let Some(other) = m.other_account else {
+                return Vec::new();
+            };
+            self.store
+                .txns
+                .iter()
+                .filter(|p| {
+                    p.entity.starts_with("Transfer")
+                        && p.pk != m.pk
+                        && p.account == other
+                        && p.other_account == Some(m.account)
+                        && p.cents == -m.cents
+                        && (p.date - m.date).num_days().abs() <= move_days(m.cents)
+                })
+                .collect()
+        };
+        // A plain row two legs both want is not certain for either.
+        let mut wanted: HashMap<i64, usize> = HashMap::new();
+        for m in legs {
+            for p in candidates(m) {
+                *wanted.entry(p.pk).or_default() += 1;
+            }
+        }
+        enum Verdict {
+            Join(bool),
+            Category(String),
+            LegLeg,
+            Add,
+            Unsure(String),
+        }
+        let (mut join, mut add, mut legleg) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        let (mut nj, mut na, mut nl, mut memo_kept) = (0, 0, 0, 0);
+        let mut unsure: BTreeMap<String, (usize, BTreeSet<String>)> = BTreeMap::new();
+        // Category groups: name -> (rows, months).
+        let mut cats: BTreeMap<String, (usize, BTreeSet<String>)> = BTreeMap::new();
+        for m in legs {
+            let month = m.date.format("%Y-%m").to_string();
+            let cands = candidates(m);
+            let ap_b = m
+                .other_account
+                .and_then(|o| full.accounts.iter().find(|ap| ap.mw == o));
+            let backed = |pk: i64| ap_b.is_some_and(|ap| ap.pairs.iter().any(|p| p.0 == pk));
+            let verdict: Verdict = match cands.as_slice() {
+                [p] if wanted[&p.pk] == 1 && backed(p.pk) => {
+                    // What a join would drop: the leg's memo, any category, any tag.
+                    let name = p.category.join(" > ");
+                    if !p.category.is_empty() && p.cents > 0 && m.category.is_empty() {
+                        let ok = m.memo.is_empty() || m.memo == p.memo;
+                        if ok {
+                            Verdict::Category(name)
+                        } else {
+                            Verdict::Unsure("the leg has a memo the join would drop".into())
+                        }
+                    } else if p.cents < 0 {
+                        Verdict::Unsure("the join needs the plain row to be a deposit".into())
+                    } else if !p.category.is_empty() {
+                        Verdict::Unsure("the leg has a category the join would drop".into())
+                    } else if !m.category.is_empty() {
+                        Verdict::Unsure("the leg has a category the join would drop".into())
+                    } else if !m.memo.is_empty() && m.memo != p.memo {
+                        Verdict::Unsure("the leg has a memo the join would drop".into())
+                    } else {
+                        Verdict::Join(!p.memo.is_empty() && m.memo.is_empty())
+                    }
+                }
+                [p] if wanted[&p.pk] == 1 => {
+                    Verdict::Unsure("an equal row exists but is not bank-backed".into())
+                }
+                [] => {
+                    let legs_eq = equal_legs(m);
+                    let near = in_partner(m)
+                        .iter()
+                        .map(|p| (p.date - m.date).num_days().abs())
+                        .min();
+                    let rows: Vec<usize> = ap_b
+                        .map(|ap| {
+                            (0..self.bank.len())
+                                .filter(|&j| {
+                                    low(&self.bank[j].account) == low(&ap.export_account)
+                                        && self.bank[j].cents == -m.cents
+                                        && (self.bank[j].date - m.date).num_days().abs()
+                                            <= move_days(m.cents)
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let covers = ap_b.is_some_and(|ap| self.covers(&ap.export_account, m.date));
+                    let empty = |p: &MwTxn| matches!(links.get(&p.pk), Some(LinkState::Empty));
+                    if let [l] = legs_eq.as_slice() {
+                        if empty(l) && empty(m) {
+                            Verdict::LegLeg
+                        } else {
+                            Verdict::Unsure(
+                                "the equal row is a transfer leg linked to another row".into(),
+                            )
+                        }
+                    } else if legs_eq.len() > 1 {
+                        Verdict::Unsure("two or more candidates".into())
+                    } else if let Some(g) = near {
+                        // An equal plain row sits further off: adding the
+                        // half could duplicate it.
+                        Verdict::Unsure(format!(
+                            "an equal row is outside the day window ({g} days at the nearest)"
+                        ))
+                    } else {
+                        match (rows.as_slice(), ap_b) {
+                            ([j], Some(ap)) if ap.add.contains(j) => Verdict::Add,
+                            ([_], _) => Verdict::Unsure(
+                                "the equal bank row is already matched to another MoneyWiz row"
+                                    .into(),
+                            ),
+                            ([_, ..], _) => Verdict::Unsure("two or more candidates".into()),
+                            ([], _) if !covers => Verdict::Unsure(
+                                "the partner bank export does not cover the date".into(),
+                            ),
+                            ([], _) => {
+                                // The export covers the date and holds no
+                                // equal row (an equal one would be above).
+                                Verdict::Unsure(
+                                    "no equal plain row in the partner account, export covers the date, holds no equal bank row"
+                                        .into(),
+                                )
+                            }
+                        }
+                    }
+                }
+                _ => Verdict::Unsure("two or more candidates".into()),
+            };
+            match verdict {
+                Verdict::Join(kept) => {
+                    nj += 1;
+                    memo_kept += usize::from(kept);
+                    join.insert(month);
+                }
+                Verdict::Category(name) => {
+                    let e = cats.entry(name).or_insert((0, BTreeSet::new()));
+                    e.0 += 1;
+                    e.1.insert(month);
+                }
+                Verdict::LegLeg => {
+                    nl += 1;
+                    legleg.insert(month);
+                }
+                Verdict::Add => {
+                    na += 1;
+                    add.insert(month);
+                }
+                Verdict::Unsure(reason) => {
+                    let e = unsure.entry(reason).or_default();
+                    e.0 += 1;
+                    e.1.insert(month);
+                }
+            }
+        }
+        let list = |s: &BTreeSet<String>| s.iter().cloned().collect::<Vec<_>>().join(", ");
+        let row = |n: usize| format!("{n} row{}", if n == 1 { "" } else { "s" });
+        let mut parts = Vec::new();
+        if nj > 0 {
+            let mut p = format!(
+                "{} would join an equal plain row ({}); writer ops exist today: delete the leg, then turn the plain deposit into a transfer from the leg's account",
+                row(nj),
+                list(&join)
+            );
+            if memo_kept > 0 {
+                p.push_str(&format!("; the plain row's memo kept {memo_kept}"));
+            }
+            p.push_str("; tags are not read");
+            parts.push(p);
+        }
+        for (name, (n, months)) in &cats {
+            parts.push(format!(
+                "{} held: join drops category {name} ({}); writer ops exist today and drop the category",
+                row(*n),
+                list(months)
+            ));
+        }
+        if nl > 0 {
+            parts.push(format!(
+                "{} would join two empty-link legs ({}); writer op: link two transfer legs, does not exist today",
+                row(nl),
+                list(&legleg)
+            ));
+        }
+        if na > 0 {
+            parts.push(format!(
+                "{} would add the partner half ({}); writer op exists today: the sync adds the half",
+                row(na),
+                list(&add)
+            ));
+        }
+        for (reason, (n, months)) in &unsure {
+            parts.push(format!(
+                "{} not certain, {reason} ({})",
+                row(*n),
+                list(months)
+            ));
+        }
+        Some(format!("Join proposal {x} / {y}: {}", parts.join("; ")))
+    }
+
+    /// Wrong links: two legs of the same pair differ from each other, while
+    /// each equals a leg of the other side. A leg is bad when the leg it is
+    /// linked to is not its equal and opposite (or no leg is readable). A bad
+    /// leg and a bad leg of the partner account that are each other's only
+    /// equal candidate would relink to each other: this holds for a swap
+    /// (A1-B2 and A2-B1) and for a longer chain. Searches every transfer leg,
+    /// not only this pair. Counts and months only.
+    fn relink_proposals(
+        &self,
+        x: &str,
+        y: &str,
+        legs: &[(&MwTxn, &MwTxn)],
+        links: &HashMap<i64, LinkState>,
+    ) -> Option<String> {
+        let by_pk: HashMap<i64, &MwTxn> = self.store.txns.iter().map(|t| (t.pk, t)).collect();
+        let bad = |t: &MwTxn| match links.get(&t.pk) {
+            Some(LinkState::To(q)) => by_pk.get(q).is_none_or(|q| q.cents != -t.cents),
+            Some(_) => true,
+            None => false,
+        };
+        let equal = |m: &MwTxn| -> Vec<&MwTxn> {
+            let Some(other) = m.other_account else {
+                return Vec::new();
+            };
+            self.store
+                .txns
+                .iter()
+                .filter(|p| {
+                    p.entity.starts_with("Transfer")
+                        && p.entity != m.entity
+                        && p.account == other
+                        && p.other_account == Some(m.account)
+                        && p.cents == -m.cents
+                        && (p.date - m.date).num_days().abs() <= move_days(m.cents)
+                })
+                .collect()
+        };
+        let mut relink: (usize, BTreeSet<String>) = (0, BTreeSet::new());
+        let mut unsure: BTreeMap<&str, (usize, BTreeSet<String>)> = BTreeMap::new();
+        for (m, _) in legs.iter().filter(|(m, _)| bad(m)) {
+            let month = m.date.format("%Y-%m").to_string();
+            let cands = equal(m);
+            let bad_c: Vec<&&MwTxn> = cands.iter().filter(|c| bad(c)).collect();
+            let reason = match bad_c.as_slice() {
+                [c] => {
+                    let back: Vec<&MwTxn> = equal(c).into_iter().filter(|b| bad(b)).collect();
+                    if back.len() == 1 && back[0].pk == m.pk {
+                        relink.0 += 1;
+                        relink.1.insert(month);
+                        continue;
+                    }
+                    "several"
+                }
+                [] if !cands.is_empty() => "the equal row is a leg linked elsewhere",
+                [] => {
+                    let plain = self.store.txns.iter().any(|p| {
+                        plain_mw_row(p)
+                            && Some(p.account) == m.other_account
+                            && p.cents == -m.cents
+                            && (p.date - m.date).num_days().abs() <= move_days(m.cents)
+                    });
+                    if plain {
+                        "the equal row is plain"
+                    } else {
+                        "no equal row"
+                    }
+                }
+                _ => "several",
+            };
+            let e = unsure.entry(reason).or_default();
+            e.0 += 1;
+            e.1.insert(month);
+        }
+        if relink.0 == 0 && unsure.is_empty() {
+            return None;
+        }
+        let list = |s: &BTreeSet<String>| s.iter().cloned().collect::<Vec<_>>().join(", ");
+        let row = |n: usize| format!("{n} row{}", if n == 1 { "" } else { "s" });
+        let mut parts = Vec::new();
+        if relink.0 > 0 {
+            parts.push(format!(
+                "{} would relink ({}); writer op: relink two transfer legs, does not exist today",
+                row(relink.0),
+                list(&relink.1)
+            ));
+        }
+        for (reason, (n, months)) in &unsure {
+            parts.push(format!(
+                "{} not certain, {reason} ({})",
+                row(*n),
+                list(months)
+            ));
+        }
+        Some(format!("Relink proposal {x} / {y}: {}", parts.join("; ")))
+    }
+
+    /// The partner export has rows on both sides of `day`.
+    fn covers(&self, export_account: &str, day: NaiveDate) -> bool {
+        let mut dates = self
+            .bank
+            .iter()
+            .filter(|t| low(&t.account) == low(export_account))
+            .map(|t| t.date);
+        let Some(first) = dates.next() else {
+            return false;
+        };
+        let (lo, hi) = dates.fold((first, first), |(lo, hi), d| (lo.min(d), hi.max(d)));
+        lo <= day && day <= hi
+    }
+
+    /// For a leg whose other leg MoneyWiz holds: whether the bank rows prove
+    /// the pairing. "Another amount" alone proves nothing: it says only that
+    /// some other bank row sits near the date. Per leg: do the two legs equal
+    /// each other, does each equal a row of its own bank export (and which
+    /// side differs), does the export cover the date. Counts, months and
+    /// account names only.
+    fn both_legs_detail(&self, x: &str, y: &str, legs: &[(&MwTxn, &MwTxn)], full: &Plan) -> String {
+        let name = |pk: i64| {
+            self.store
+                .account(pk)
+                .map_or("?".to_string(), |a| a.name.clone())
+        };
+        let side = |account: i64, cents: i64, date: NaiveDate| -> &'static str {
+            let Some(ap) = full.accounts.iter().find(|ap| ap.mw == account) else {
+                return "no export";
+            };
+            let near: Vec<&Txn> = self
+                .bank
+                .iter()
+                .filter(|t| {
+                    low(&t.account) == low(&ap.export_account)
+                        && (t.date - date).num_days().abs() <= 7
+                })
+                .collect();
+            if near.iter().any(|t| t.cents == cents) {
+                "equal to its bank row"
+            } else if near.is_empty() {
+                "no bank row near"
+            } else {
+                "differs from its bank rows"
+            }
+        };
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut months = BTreeSet::new();
+        for (m, q) in legs {
+            months.insert(m.date.format("%Y-%m").to_string());
+            let equal = if q.cents == -m.cents {
+                "legs equal each other"
+            } else {
+                "legs differ"
+            };
+            *counts.entry(equal.to_string()).or_default() += 1;
+            for (leg, other) in [(m, m.account), (q, q.account)] {
+                let key = format!("{} leg: {}", name(other), side(other, leg.cents, leg.date));
+                *counts.entry(key).or_default() += 1;
+            }
+            let partner = full.accounts.iter().find(|ap| ap.mw == q.account);
+            let covered = partner.is_some_and(|ap| self.covers(&ap.export_account, m.date));
+            let key = format!(
+                "{} export {} the date",
+                name(q.account),
+                if covered { "covers" } else { "does not cover" }
+            );
+            *counts.entry(key).or_default() += 1;
+        }
+        let n = legs.len();
+        let body: Vec<String> = counts.iter().map(|(k, v)| format!("{k} {v}")).collect();
+        format!(
+            "Both legs {x} / {y} ({}), {n} row{}; {}",
+            months.into_iter().collect::<Vec<_>>().join(", "),
+            if n == 1 { "" } else { "s" },
+            body.join("; ")
+        )
+    }
+
+    /// The bucket (0-6) of a left-over bank row whose MoneyWiz row `m` is a
+    /// transfer: why the statistics check did not see its other half.
+    fn linked_bucket(&self, i: usize, m: &MwTxn) -> usize {
+        let t = &self.bank[i];
+        let Some(other) = m.other_account else {
+            return 6;
+        };
+        // The partner account must be one the plan tracks.
+        if !self.by_name.values().any(|ap| ap.mw == other) {
+            return 1;
+        }
+        // The mark names another account than the link does.
+        if let Some(b) = self.by_name.get(&low(&t.transfer))
+            && b.mw != other
+        {
+            return 2;
+        }
+        let Some(b) = self.by_name.values().find(|ap| ap.mw == other) else {
+            return 1;
+        };
+        let rows_b: Vec<usize> = (0..self.bank.len())
+            .filter(|&j| j != i && low(&self.bank[j].account) == low(&b.export_account))
+            .collect();
+        let within = |j: usize, d: i64| (self.bank[j].date - t.date).num_days().abs() <= d;
+        if rows_b
+            .iter()
+            .any(|&j| self.bank[j].cents == -t.cents && within(j, LEFT_DAYS))
+        {
+            // An equal half sits in the bank rows: the check could pair it
+            // but did not settle it.
+            let near = rows_b
+                .iter()
+                .any(|&j| self.bank[j].cents == -t.cents && within(j, 7));
+            return if near { 5 } else { 4 };
+        }
+        if rows_b.iter().any(|&j| within(j, 7)) {
+            return 3;
+        }
+        6
+    }
 }
 
 /// "Own moves still plain": how many moves between the owner's accounts are
@@ -2749,6 +3844,33 @@ pub fn own_moves_report(store: &Store, moves: &Moves) -> String {
         out.push_str(&format!(
             "| {year} | {pair} | {} | {} | {} |\n",
             n[0], n[1], n[2]
+        ));
+    }
+    let mut look: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for c in moves.candidates.iter().filter(|c| c.why == Why::Ambiguous) {
+        let (p, q) = (name(c.a.account), name(c.b.account));
+        let pair = if p <= q {
+            format!("{p} / {q}")
+        } else {
+            format!("{q} / {p}")
+        };
+        let months = look.entry(pair).or_default();
+        months.insert(c.a.date.format("%Y-%m").to_string());
+        months.insert(c.b.date.format("%Y-%m").to_string());
+    }
+    if !look.is_empty() {
+        let list: Vec<String> = look
+            .iter()
+            .map(|(pair, m)| {
+                format!(
+                    "{pair} in {}",
+                    m.iter().cloned().collect::<Vec<_>>().join(", ")
+                )
+            })
+            .collect();
+        out.push_str(&format!(
+            "\nTwo possible partners: look at {}.\n",
+            list.join("; ")
         ));
     }
     out.push_str(&format!(
@@ -4385,6 +5507,14 @@ fn fresher_than_csv(cfg: &Config, mw: &MoneyWiz, files: &mut Vec<Export>) -> Opt
     Some(to_export(&store, |a| accounts.contains(&a.name)))
 }
 
+/// The fingerprint of the inbox row `to_export` makes from a MoneyWiz row:
+/// the row's identity in the import (`leftover_report` joins on it).
+fn mw_fingerprint(pk: i64) -> u64 {
+    let mut h = DefaultHasher::new();
+    ("moneywiz", pk).hash(&mut h);
+    h.finish()
+}
+
 fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
     let mut export = Export::empty("MoneyWiz database", "MoneyWiz database");
     let keep: HashMap<i64, &Account> = store
@@ -4398,8 +5528,6 @@ fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
             continue;
         };
         let derived = text::derive(&t.text, t.cents);
-        let mut h = DefaultHasher::new();
-        ("moneywiz", t.pk).hash(&mut h);
         let transfer = t
             .other_account
             .and_then(|o| store.account(o))
@@ -4423,7 +5551,7 @@ fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
             date: t.date,
             cents: t.cents,
             currency: a.currency.clone(),
-            fingerprint: h.finish(),
+            fingerprint: mw_fingerprint(t.pk),
             text: t.text.clone(),
         });
     }
@@ -4632,6 +5760,7 @@ mod tests {
             unlinked_exports: Vec::new(),
             file_named: Vec::new(),
             gift: HashMap::new(),
+            skip_repair: HashSet::new(),
         };
         let pks: Vec<i64> = uncategorized(&store, &plan)
             .iter()

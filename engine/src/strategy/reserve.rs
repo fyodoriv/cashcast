@@ -70,10 +70,32 @@ fn configured_floor(sit: &Situation) -> Option<(f64, f64)> {
     (total > 0.0).then_some((total, if emergency > 0.0 { emergency } else { total }))
 }
 
+/// What can be invested starts above this (`net_total::gate`). The floor is
+/// the configured one, else the spending formula, else `fallback`.
+pub fn invest_gate(sit: &Situation, fallback: Option<f64>) -> Result<Option<f64>, Unported> {
+    let spend = sit.monthly_spending();
+    let floor = match configured_floor(sit) {
+        Some((total, _)) => Some(total),
+        None if spend > 0.0 => {
+            let months = py::num(sit.goal("emergency_months")).unwrap_or(3.0);
+            Some(spend * months + spend)
+        }
+        None => fallback,
+    };
+    let profile = std::fs::read_to_string(sit.home.join("profile.toml")).unwrap_or_default();
+    // Bad boundaries: the Net total section names them. The gate then keeps
+    // the default margin.
+    crate::net_total::gate(&profile, floor)
+        .or_else(|_| crate::net_total::gate("", floor))
+        .map_err(Unported)
+}
+
 #[derive(Debug)]
 pub struct ReserveData {
     pub emergency: f64,
     pub threshold: f64,
+    /// `threshold` plus the margin: the investing gate.
+    pub gate: f64,
     /// Yearly interest gained by moving savings to the best sweep account (0 when none).
     pub savings_gain: f64,
     pub savings_best: String,
@@ -107,13 +129,15 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         "- Monthly float: {} so card payments never bounce.",
         money(float_)
     ));
+    let gate = invest_gate(sit, Some(threshold))?.unwrap_or(threshold);
     sec.line(format!(
-        "- Invest anything above **{}** of total cash.",
+        "- Invest anything above **{}** of total cash: your floor of {} plus the margin.",
+        money(gate),
         money(threshold)
     ));
     if configured.is_some() {
         sec.line(
-            "- That is your cash floor from `cashcast.toml`: the forecast keeps the same amount.",
+            "- That floor is your cash floor from `cashcast.toml`: the forecast keeps the same amount.",
         );
     }
     if let Some(position) = super::cash::position(sit)? {
@@ -125,7 +149,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
             .as_of
             .map_or(String::new(), |d| format!(" (oldest balance read {d})"));
         let unmatched = savings::unmatched_never(sit)?;
-        let extra = cash - apart - threshold;
+        let extra = cash - apart - gate;
         let kept = if apart > 0.0 {
             format!(
                 ", of which {} is savings you keep apart (counted as cash, never invested)",
@@ -157,10 +181,13 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
             );
         } else {
             sec.line(format!(
-                "- Cash now: {}{kept}{read}, {} below reserve + float: keep building cash first.",
+                "- Cash now: {}{kept}{read}, {} below that line: keep building cash first.",
                 money(cash),
                 money(-extra)
             ));
+        }
+        for note in crate::accounts::notes(obj(&sit.config, "balances"), sit.today) {
+            sec.line(format!("  - {note}"));
         }
         for row in sit.rows_of("cash")? {
             let name = format!("{} {}", title(&row.service), row.currency);
@@ -215,6 +242,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     sec.data = Data::Reserve(ReserveData {
         emergency,
         threshold,
+        gate,
         savings_gain: rep.gain,
         savings_best: rep.best,
     });

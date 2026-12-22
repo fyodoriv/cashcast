@@ -94,7 +94,13 @@ fn group(int: &str) -> String {
 pub fn commas(x: f64, dp: usize) -> String {
     let s = format!("{:.dp$}", x.abs());
     let (int, frac) = s.split_once('.').map_or((s.as_str(), ""), |(a, b)| (a, b));
-    let sign = if x.is_sign_negative() { "-" } else { "" };
+    // A value that rounds to nothing carries no sign.
+    let zero = s.bytes().all(|b| matches!(b, b'0' | b'.'));
+    let sign = if x.is_sign_negative() && !zero {
+        "-"
+    } else {
+        ""
+    };
     if dp > 0 {
         format!("{sign}{}.{frac}", group(int))
     } else {
@@ -104,10 +110,10 @@ pub fn commas(x: f64, dp: usize) -> String {
 
 /// `strategy.money`: "$1,234.50" or "-$1,234.50".
 pub fn money(x: f64) -> String {
-    if x >= 0.0 {
-        format!("${}", commas(x, 2))
-    } else {
-        format!("-${}", commas(-x, 2))
+    let s = commas(x, 2);
+    match s.strip_prefix('-') {
+        Some(rest) => format!("-${rest}"),
+        None => format!("${s}"),
     }
 }
 
@@ -256,7 +262,7 @@ mod tests {
     #[test]
     fn formats_like_python() {
         assert_eq!(money(1234.5), "$1,234.50");
-        assert_eq!(money(-0.004), "-$0.00");
+        assert_eq!(money(-0.004), "$0.00");
         assert_eq!(pct(0.03), "3%");
         assert_eq!(pct(0.0125), "1.25%");
         assert_eq!(round(2.675, 2), 2.67); // the float is below 2.675

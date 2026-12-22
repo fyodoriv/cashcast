@@ -480,10 +480,11 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
     }
     say!(
         o,
-        "\nTotals: income {}; expenses {}; taxes {}; to invest {}.",
+        "\nTotals: income {}; expenses {}; taxes {}; forecast to invest by {} {}.",
         money(base.income),
         money(base.expenses),
         money(base.taxes),
+        base.rows.last().map_or_else(String::new, |r| model::month_label(r.month)),
         if inputs.invest_unknown.is_some() {
             "unknown".to_string()
         } else {

@@ -39,7 +39,7 @@ export function ForecastFan({ rows, floor }: { rows: ForecastRow[]; floor?: numb
               Array.isArray(v) ? [`${money(v[0])} to ${money(v[1])}`, "80 % range"] : [money(v), name]
             }
           />
-          <Bar dataKey="invest" fill="var(--invest)" name="To invest" barSize={18} isAnimationActive={false} />
+          <Bar dataKey="invest" fill="var(--invest)" name="Forecast to invest" barSize={18} isAnimationActive={false} />
           <Area
             dataKey="range"
             stroke="none"

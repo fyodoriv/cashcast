@@ -36,6 +36,8 @@ pub struct Left {
 /// What is left of a pair after the certain matches.
 pub struct PairLeft {
     pub rows: usize,
+    /// Inbox row indexes of the rows left over.
+    pub idx: Vec<usize>,
     pub months: Vec<String>,
     pub reason: String,
 }
@@ -171,6 +173,7 @@ pub fn explain_pair(
     }
     PairLeft {
         rows: left.len(),
+        idx: left.iter().map(|r| r.idx).collect(),
         months: months_of(left.iter().map(|r| &r.date)),
         reason: reasons.join(" and "),
     }
