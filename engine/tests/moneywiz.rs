@@ -5501,7 +5501,10 @@ fn two_possible_partners_are_chosen_by_a_shared_bank_reference_when_one_fits() {
     assert!(moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty());
     assert_eq!(moves.candidates.len(), 2);
     let text = moneywiz::own_moves_report(&store, &moves);
-    assert!(text.contains("2026-11"), "names the month to look at: {text}");
+    assert!(
+        text.contains("2026-11"),
+        "names the month to look at: {text}"
+    );
     assert!(!text.contains("CANARY") && !text.contains("600"), "{text}");
     let _ = std::fs::remove_dir_all(home);
 }
@@ -5514,7 +5517,11 @@ fn a_held_account_holds_back_only_its_own_pairs() {
                2026-11-04,Chequing,ZQ CANARYR3,-80.00,Cash\n\
                2026-11-04,Cash,ZQ CANARYR4,80.00,\n\
                2026-11-05,Cash,ZQ CANARYR5,6000.00,\n";
-    let (home, db, cfg) = repair_world("repair-held", csv, "");
+    let (home, db, cfg) = repair_world(
+        "repair-held",
+        csv,
+        "\n[moneywiz.accounts]\n\"Cash\" = \"Cash\"\n",
+    );
     plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
     plain_row(&db, 701, 2, 310.0, "2026-11-03", "ZQ CANARYMR2");
     plain_row(&db, 702, 1, -80.0, "2026-11-04", "ZQ CANARYMR3");

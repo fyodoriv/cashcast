@@ -2474,6 +2474,8 @@ struct MoveSide {
     cur: String,
     like: bool,
     only: bool,
+    /// The bank row's text, to find a reference both sides carry.
+    text: String,
 }
 
 /// Moves between two accounts of the owner that MoneyWiz holds, or would
@@ -2512,8 +2514,11 @@ pub fn find_moves(
             .map(|a| a.currency.trim().to_uppercase())
             .unwrap_or_default()
     };
+    // A side reads like a transfer by its text, or because the bank file
+    // marks it as a move to another account of the owner.
     let like = |i: usize, pk: Option<i64>| {
-        crate::text::transfer_like(&bank[i].text)
+        !bank[i].transfer.is_empty()
+            || crate::text::transfer_like(&bank[i].text)
             || pk.is_some_and(|pk| crate::text::transfer_like(&by_pk[&pk].text))
     };
     let mut sides: Vec<MoveSide> = Vec::new();
@@ -2532,6 +2537,7 @@ pub fn find_moves(
                     cur: cur_of(ap.mw),
                     like: like(i, Some(pk)),
                     only: false,
+                    text: bank[i].text.clone(),
                 });
             }
         }
@@ -2551,6 +2557,7 @@ pub fn find_moves(
                 cur: cur_of(ap.mw),
                 like: like(i, None),
                 only: false,
+                text: bank[i].text.clone(),
             });
         }
     }
@@ -2571,6 +2578,7 @@ pub fn find_moves(
             cur: cur_of(t.account),
             like: crate::text::transfer_like(&t.text),
             only: true,
+            text: String::new(),
         });
     }
     let mut order: Vec<usize> = (0..sides.len()).collect();
@@ -2639,6 +2647,36 @@ pub fn find_moves(
     edges.retain(|(_, x, y, k)| match k {
         Ok(MoveKind::Exact) | Err(_) => true,
         Ok(_) => !has_exact.contains(x) && !has_exact.contains(y),
+    });
+    // Two possible partners: a reference both bank texts carry (a long token
+    // with a digit) picks the partner, only when each side has exactly one
+    // such edge. Anything else stays doubtful.
+    let refs = |s: &MoveSide| -> HashSet<String> {
+        s.text
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() >= 6 && w.chars().any(|c| c.is_ascii_digit()))
+            .map(str::to_uppercase)
+            .collect()
+    };
+    let shares = |x: usize, y: usize| !refs(&sides[x]).is_disjoint(&refs(&sides[y]));
+    let mut ref_degree: HashMap<usize, usize> = HashMap::new();
+    for (_, x, y, k) in &edges {
+        if k.is_ok() && shares(*x, *y) {
+            *ref_degree.entry(*x).or_default() += 1;
+            *ref_degree.entry(*y).or_default() += 1;
+        }
+    }
+    let chosen: HashSet<usize> = edges
+        .iter()
+        .filter(|(_, x, y, k)| {
+            k.is_ok() && shares(*x, *y) && ref_degree[x] == 1 && ref_degree[y] == 1
+        })
+        .flat_map(|(_, x, y, _)| [*x, *y])
+        .collect();
+    edges.retain(|(_, x, y, k)| {
+        k.is_err()
+            || !(chosen.contains(x) || chosen.contains(y))
+            || (shares(*x, *y) && ref_degree[x] == 1 && ref_degree[y] == 1)
     });
     let mut degree: HashMap<usize, usize> = HashMap::new();
     for (_, x, y, k) in &edges {
@@ -2773,6 +2811,33 @@ pub fn own_moves_report(store: &Store, moves: &Moves) -> String {
         out.push_str(&format!(
             "| {year} | {pair} | {} | {} | {} |\n",
             n[0], n[1], n[2]
+        ));
+    }
+    let mut look: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for c in moves.candidates.iter().filter(|c| c.why == Why::Ambiguous) {
+        let (p, q) = (name(c.a.account), name(c.b.account));
+        let pair = if p <= q {
+            format!("{p} / {q}")
+        } else {
+            format!("{q} / {p}")
+        };
+        let months = look.entry(pair).or_default();
+        months.insert(c.a.date.format("%Y-%m").to_string());
+        months.insert(c.b.date.format("%Y-%m").to_string());
+    }
+    if !look.is_empty() {
+        let list: Vec<String> = look
+            .iter()
+            .map(|(pair, m)| {
+                format!(
+                    "{pair} in {}",
+                    m.iter().cloned().collect::<Vec<_>>().join(", ")
+                )
+            })
+            .collect();
+        out.push_str(&format!(
+            "\nTwo possible partners: look at {}. A reference both bank rows carry would choose one.\n",
+            list.join("; ")
         ));
     }
     out.push_str(&format!(

@@ -588,7 +588,9 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         match kind {
             Kind::Salary => deposits.push((t, cents)),
             Kind::Income { kind, source } => {
-                if kind == SALARY_OTHER {
+                // Decision 0020: wallets and foreign balances (class other) are
+                // cash, so pay into them is no problem. It stays an income line.
+                if kind == SALARY_OTHER && class != Class::Other {
                     salary_rows
                         .entry(t.account.clone())
                         .or_default()
