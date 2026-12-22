@@ -7,6 +7,29 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] The Weekly page opens fast: one shared read and the last report shown at once
+  - **ID**: weekly-opens-fast
+  - **Tags**: weekly, web, engine, speed
+  - **Details**: Owner, 2026-12-22: "improve speed of loading that page". On real data `weekly --status`
+    took 16.8 s; `moneywiz coverage` took 7.7 s and `moneywiz history --check` 7.4 s of it, each reading
+    the whole MoneyWiz database and the export ledger again. Plan: one MoneyWiz snapshot and one parsed
+    ledger per request; the last good weekly report kept on disk per user and week (mode 0600, written
+    atomically) and shown at once, labelled with its time, while a fresh read replaces it.
+  - **Files**: `engine/src/web_reports/cache.rs`, `engine/src/web_reports/status.rs`,
+    `engine/src/web_reports.rs`, `engine/src/shared_reads.rs`, `web/src/views/Weekly.tsx`,
+    `scripts/weekly-speed.sh`
+  - **Acceptance**: a kept report shows at once with its time and "refreshing"; a changed input labels it
+    "older data"; another user's report is never served; fresh numbers are byte-equal to today's
+  - **Hypothesis**: nearly all the wait is repeated reads; one shared read plus a kept last report
+    removes it
+  - **Measurement**: `scripts/weekly-speed.sh` on a synthetic home of real size (about 25,000 MoneyWiz
+    rows, 20 export files): time to first useful content and to the full report, cold (new process)
+    and warm. The lead runs real data.
+  - **Success**: something useful within 0.5 s cold; the full fresh report in at most half of today's
+    time
+  - **Pivot**: if one shared read saves under 25 %, profile first and fix the top function instead
+  - **Anchor**: RFC 5861 (stale-while-revalidate); Nielsen's 0.1 / 1 / 10 second limits
+
 - [ ] `moneywiz edit --fixes` settles the card payments the bank proves
   - **ID**: auto-settle-card-payments
   - **Tags**: moneywiz, engine, tests, auto-settle
