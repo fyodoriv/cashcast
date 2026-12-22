@@ -415,7 +415,8 @@ fn the_status_line_is_read_strictly() {
         ok.replace("\"balances\":2", "\"balances\":-1"),
         ok.replace("\"step\":\"done\"", "\"step\":\"Done!\""),
         ok.replace("\"status\":\"ok\"", "\"status\":\"ok\",\"reason\":\"drift\""),
-        r#"{"service":"td","status":"stopped","step":"x","reason":"drift","files":[{"name":"td-a-2026-12-06.qfx","kind":"qfx"}],"balances":0}"#.to_string(),
+        r#"{"service":"td","status":"waiting","step":"sign in","reason":"session","files":[],"balances":1}"#.to_string(),
+        r#"{"service":"td","status":"stopped","step":"x","reason":"blocked","files":[],"balances":1}"#.to_string(),
         format!("{ok}\n{ok}"),
     ] {
         assert!(parse_line(&bad, "td").is_err(), "accepted: {bad}");
@@ -719,7 +720,10 @@ fn owner_browser_runs_one_bank_as_a_batch_in_the_owners_chrome() {
     // The default keeps the cashcast window: one service, its own profile.
     let _ = run(&["td"]);
     let own = read(&dir.join("calls"));
-    assert!(own.starts_with("run td") && own.contains("--profile"), "{own}");
+    assert!(
+        own.starts_with("run td") && own.contains("--profile"),
+        "{own}"
+    );
     assert!(!own.contains("--owner-chrome"), "{own}");
     std::fs::remove_file(dir.join("calls")).unwrap();
     let (code, _, err) = cli(&["config", "set", "fetch.browser", "owner"]);
@@ -727,11 +731,99 @@ fn owner_browser_runs_one_bank_as_a_batch_in_the_owners_chrome() {
     let _ = run(&["td"]);
     let owner = read(&dir.join("calls"));
     assert!(owner.starts_with("batch td"), "{owner}");
-    assert!(owner.contains("--owner-chrome") && owner.contains("--headed"), "{owner}");
+    assert!(
+        owner.contains("--owner-chrome") && owner.contains("--headed"),
+        "{owner}"
+    );
     assert!(!owner.contains("--profile"), "{owner}");
     cli(&["config", "set", "fetch.browser", "sideways"]);
     let (code, out, err) = run(&["td"]);
     assert_ne!(code, 0);
     assert!(format!("{out}{err}").contains("fetch.browser must be own or owner"));
     unset("CASHCAST_FETCHER");
+}
+
+// A skipped account keeps what the run did save: the line must be accepted.
+#[test]
+fn every_line_a_stopped_script_can_print_is_read() {
+    let file = r#"[{"name":"td-all-accounts-2026-12-06.qfx","kind":"qfx"}]"#;
+    for reason in fetch_run::REASONS {
+        for step in [
+            "download activity 3",
+            "site not reachable",
+            "bank error page",
+        ] {
+            let line = format!(
+                r#"{{"service":"td","status":"stopped","step":"{step}","reason":"{reason}","files":{file},"balances":0}}"#
+            );
+            assert!(parse_line(&line, "td").is_ok(), "refused: {line}");
+        }
+    }
+}
+
+const GAP_LINE: &str = r#"{"service":"SVC","status":"stopped","step":"download activity 3","reason":"drift","files":[{"name":"SVC-all-accounts-DAY.qfx","kind":"qfx"}],"balances":1}"#;
+
+#[test]
+fn a_skipped_account_keeps_the_checked_balances_and_counts_the_files() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td");
+    std::fs::write(
+        dir.join("file.qfx"),
+        qfx(&[("STMTRS", "xxxx8901", "2000.00")]),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("balances.json"),
+        r#"[{"key":"8901","kind":"bank","amount":200000}]"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("line.json"), GAP_LINE).unwrap();
+    let (code, out, err) = run(&["td"]);
+    unset("CASHCAST_FETCHER");
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(out.contains("1 file in the inbox"), "{out}");
+    no_canary(&format!("{out}{err}"));
+    let today = chrono::NaiveDate::parse_from_str(DAY, "%Y-%m-%d").unwrap();
+    assert_eq!(fetch_run::verified_for(&u, today).len(), 1);
+}
+
+#[test]
+fn one_banks_bad_line_does_not_drop_the_others() {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "td,cibc");
+    let ok = OK_LINE
+        .replace("SVC", "td")
+        .replace("DAY", DAY)
+        .replace(":3}", ":0}");
+    let bad = r#"{"service":"cibc","status":"stopped","step":"CANARY-PAGE!","reason":"drift","files":[],"balances":0}"#;
+    std::fs::write(dir.join("line.json"), format!("{bad}\n{ok}\n")).unwrap();
+    let (code, out, err) = run(&["td,cibc", "--headed"]);
+    unset("CASHCAST_FETCHER");
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(out.contains("1 of 2 done"), "{out}");
+    no_canary(&format!("{out}{err}"));
+}
+
+#[test]
+fn a_batch_passes_on_every_fixed_line_the_person_must_act_on() {
+    let ids = vec!["td".to_string()];
+    for line in [
+        "cashcast-fetch: owner-chrome: Click Allow in Chrome.",
+        "cashcast-fetch: owner-chrome: Chrome is not accepting a connection. Turn on remote debugging in chrome://inspect/#remote-debugging, then run again.",
+        "cashcast-fetch: owner-chrome: Chrome did not allow the connection in time. Click Allow in Chrome, then run again.",
+        "cashcast-fetch: batch: Finish signing in directly in each new Chrome tab cashcast opened.",
+    ] {
+        assert_eq!(
+            fetch_run::relay_line(line, true, &ids).as_deref(),
+            Some(line)
+        );
+    }
+    assert_eq!(
+        fetch_run::relay_line("cashcast-fetch: td: CANARY-PAGE", true, &ids),
+        None
+    );
+    assert_eq!(
+        fetch_run::relay_line("Error: CANARY-PAGE", false, &ids),
+        None
+    );
 }

@@ -98,6 +98,38 @@ fn file_name_ok(service: &str, name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+/// What of a script's stderr line is shown to the person: only fixed messages
+/// ("finish signing in"), never a stack trace, which could quote a page.
+pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
+    if !batch {
+        return line
+            .starts_with("cashcast-fetch: ")
+            .then(|| line.to_string());
+    }
+    const FIXED: [&str; 3] = [
+        "cashcast-fetch: batch: Finish signing in directly in each Cashcast browser window.",
+        "cashcast-fetch: batch: Finish signing in on each tab of the Cashcast browser window.",
+        "cashcast-fetch: batch: No password manager in this window yet: install 1Password in it once (Chrome Web Store), sign in to it, then rerun.",
+    ];
+    if FIXED.contains(&line) {
+        return Some(line.to_string());
+    }
+    let (id, msg) = line.strip_prefix("cashcast-fetch: ")?.split_once(": ")?;
+    if !ids.iter().any(|s| s == id) {
+        return None;
+    }
+    let phase = if msg.starts_with("finish signing in") {
+        "waiting for sign-in"
+    } else if msg.starts_with("starting open sign-in") {
+        "opening window"
+    } else if msg.starts_with("stopped at ") {
+        "stopped"
+    } else {
+        return None;
+    };
+    Some(format!("cashcast-fetch: {id}: {phase}"))
+}
+
 /// Reads the one JSON line a script printed. Anything unexpected (another
 /// key, a reason not in `REASONS`, page text in a step name, a file name
 /// that is not the script's own pattern) is refused.
@@ -542,7 +574,11 @@ fn launch(
                     .join(".local/state/cashcast/browser")
             })
             .join(&user.name)
-            .join(if opts.headed { "shared" } else { service.as_str() });
+            .join(if opts.headed {
+                "shared"
+            } else {
+                service.as_str()
+            });
         args.extend(["--profile".into(), profile.to_string_lossy().to_string()]);
     }
     if opts.headed || owner {
@@ -614,34 +650,8 @@ fn launch(
     let relay = std::thread::spawn(move || {
         if let Some(s) = stderr {
             for line in BufReader::new(s).lines().map_while(Result::ok) {
-                if batch {
-                    if line
-                        == "cashcast-fetch: batch: Finish signing in directly in each Cashcast browser window."
-                        || line
-                            == "cashcast-fetch: batch: Finish signing in on each tab of the Cashcast browser window."
-                        || line
-                            == "cashcast-fetch: batch: No password manager in this window yet: install 1Password in it once (Chrome Web Store), sign in to it, then rerun."
-                    {
-                        eprintln!("{line}");
-                    }
-                    if let Some((id, msg)) = line
-                        .strip_prefix("cashcast-fetch: ")
-                        .and_then(|v| v.split_once(": "))
-                        && ids.iter().any(|s| s == id)
-                    {
-                        let phase = if msg.starts_with("finish signing in") {
-                            "waiting for sign-in"
-                        } else if msg.starts_with("starting open sign-in") {
-                            "opening window"
-                        } else if msg.starts_with("stopped at ") {
-                            "stopped"
-                        } else {
-                            continue;
-                        };
-                        eprintln!("cashcast-fetch: {id}: {phase}");
-                    }
-                } else if line.starts_with("cashcast-fetch: ") {
-                    eprintln!("{line}");
+                if let Some(shown) = relay_line(&line, batch, &ids) {
+                    eprintln!("{shown}");
                 }
             }
         }
