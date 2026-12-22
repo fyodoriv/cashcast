@@ -185,7 +185,14 @@ pub struct RowSpec {
     /// `set_*` with it, and never a transfer (its other side would stay).
     #[serde(default)]
     pub delete: bool,
+    /// Join this row with its equal and opposite plain row in the named
+    /// account (at most `LINK_DAYS` apart) into one real transfer. Alone: no
+    /// `set_*` or `delete` with it. No such row: the edit is refused.
+    pub transfer_with: Option<String>,
 }
+
+/// The most days apart two plain rows may be and still be one move.
+pub const LINK_DAYS: i64 = 4;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -720,6 +727,24 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
     let mut by_gid: HashMap<String, usize> = HashMap::new();
     for (n, spec) in file.row.iter().enumerate() {
         let n = n + 1;
+        if spec.transfer_with.is_some() {
+            match transfer_join(store, spec) {
+                Ok((to, gone)) => {
+                    if by_gid.contains_key(&to.gid) || by_gid.contains_key(&gone.gid) {
+                        problems.push(format!(
+                            "row #{n}: the other row is already used by another edit"
+                        ));
+                    } else {
+                        by_gid.insert(to.gid.clone(), plan.rows.len());
+                        by_gid.insert(gone.gid.clone(), plan.rows.len());
+                        plan.to_transfers.push(to);
+                        plan.rows.push(gone);
+                    }
+                }
+                Err(e) => problems.push(format!("row #{n}: {e}")),
+            }
+            continue;
+        }
         match row_edit(store, spec, &paths) {
             Ok(None) => rows_already += 1,
             Ok(Some(edit)) => {
@@ -1252,6 +1277,120 @@ fn gift_edits(
 }
 
 /// `None` when MoneyWiz already shows every change the spec asks for.
+/// A transfer pick: the plain row and its equal and opposite plain row in
+/// `transfer_with` become one real transfer. The deposit side turns into a
+/// transfer from the withdrawal's account (the writer's `plainToTransfer`),
+/// and the plain withdrawal goes, so each balance changes once. Nothing is
+/// planned when no such row exists: the owner's row stays open.
+fn transfer_join(store: &Store, spec: &RowSpec) -> Result<(ToTransfer, RowEdit), String> {
+    if spec.delete
+        || spec.set_amount.is_some()
+        || spec.set_category.is_some()
+        || spec.set_category_path.is_some()
+        || spec.set_category_kind.is_some()
+        || spec.set_payee.is_some()
+        || spec.set_memo.is_some()
+        || spec.set_date.is_some()
+    {
+        return Err("transfer_with goes alone: remove the set_* and delete lines".into());
+    }
+    let named = |name: &str| {
+        let mut found = store.accounts.iter().filter(|a| a.name == name.trim());
+        match (found.next(), found.next()) {
+            (Some(a), None) => Ok(a),
+            (None, _) => Err(format!("no MoneyWiz account named {}", name.trim())),
+            _ => Err(format!("{} names several accounts", name.trim())),
+        }
+    };
+    let (mine, other) = (
+        named(&spec.account)?,
+        named(spec.transfer_with.as_deref().unwrap_or_default())?,
+    );
+    let date = NaiveDate::parse_from_str(spec.date.trim(), "%Y-%m-%d")
+        .map_err(|_| "date must be YYYY-MM-DD".to_string())?;
+    let want = cents(spec.amount);
+    let text = spec.text.as_deref().map(str::to_lowercase);
+    let found: Vec<&MwTxn> = store
+        .txns
+        .iter()
+        .filter(|t| t.account == mine.pk && t.date == date && t.cents == want)
+        .filter(|t| text.as_ref().is_none_or(|w| t.text.to_lowercase().contains(w.as_str())))
+        .collect();
+    let [t] = found.as_slice() else {
+        return Err(format!(
+            "{} MoneyWiz rows in {} match that day, amount and text",
+            found.len(),
+            mine.name
+        ));
+    };
+    let plain = |x: &MwTxn| {
+        matches!(x.entity.as_str(), "DepositTransaction" | "WithdrawTransaction")
+            && !x.split
+            && !x.gid.is_empty()
+    };
+    if !plain(t) {
+        return Err("this row is split or already a transfer".into());
+    }
+    if mine.currency != other.currency {
+        return Err("a transfer is made only between accounts of one currency".into());
+    }
+    let mut closest: Vec<&MwTxn> = store
+        .txns
+        .iter()
+        .filter(|o| {
+            o.account == other.pk
+                && plain(o)
+                && o.cents == -t.cents
+                && (o.date - t.date).num_days().abs() <= LINK_DAYS
+        })
+        .collect();
+    closest.sort_by_key(|o| ((o.date - t.date).num_days().abs(), o.pk));
+    let Some(o) = closest.first() else {
+        return Err(format!(
+            "no equal and opposite row in {} within {LINK_DAYS} days yet: the row stays open",
+            other.name
+        ));
+    };
+    if closest
+        .get(1)
+        .is_some_and(|n| (n.date - t.date).num_days().abs() == (o.date - t.date).num_days().abs())
+    {
+        return Err(format!(
+            "several equal and opposite rows in {}: the row stays open",
+            other.name
+        ));
+    }
+    let (dep, wd, dep_account, wd_account) = if t.cents > 0 {
+        (*t, *o, &mine.name, &other.name)
+    } else {
+        (*o, *t, &other.name, &mine.name)
+    };
+    Ok((
+        ToTransfer {
+            gid: dep.gid.clone(),
+            expect_amount: dollars(dep.cents),
+            expect_date: dep.date.to_string(),
+            from_name: wd_account.clone(),
+            account_name: dep_account.clone(),
+        },
+        RowEdit {
+            entity: wd.entity.clone(),
+            gid: wd.gid.clone(),
+            expect_amount: dollars(wd.cents),
+            expect_date: wd.date.to_string(),
+            amount: None,
+            category: None,
+            category_kind: None,
+            payee: None,
+            memo: None,
+            date: None,
+            delete: true,
+            account: None,
+            unlink: false,
+        },
+    ))
+}
+
 fn row_edit(
     store: &Store,
     spec: &RowSpec,

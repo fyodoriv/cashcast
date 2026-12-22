@@ -365,3 +365,43 @@ fn a_remembered_account_is_listed_back_and_hidden_from_the_account_list() {
     assert_eq!(out["groups"][0]["count"], 5);
     assert_eq!(out["decisions"], 6);
 }
+
+fn transfer_pick(gid: &str, with: &str) -> Value {
+    json!({
+        "gid": gid, "account": format!("Acct {CANARY}"), "day": "2026-03-04",
+        "cents": 1234, "text": format!("Move {CANARY}"), "transfer_with": with,
+    })
+}
+
+#[test]
+fn a_transfer_pick_is_staged_as_a_real_link_and_never_remembered_as_accepted() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let b = body(vec![transfer_pick("g1", &format!("Other {CANARY}"))], vec![]);
+    let r = web_fix::stage(&u, &b, today()).unwrap();
+    assert_eq!(r["edits"], 1);
+    assert_eq!(r["remembered"], 0, "a link is applied, not remembered");
+    let file = moneywiz_edit::load(&u.inbox().join(moneywiz_edit::EDITS_FILE)).unwrap();
+    assert_eq!(file.row.len(), 1);
+    let row = &file.row[0];
+    assert_eq!(
+        row.transfer_with.as_deref(),
+        Some(format!("Other {CANARY}").as_str())
+    );
+    assert!(row.set_category.is_none());
+    let config = std::fs::read_to_string(u.config()).unwrap_or_default();
+    assert!(!config.contains("accepted_rows"), "{config}");
+}
+
+#[test]
+fn a_transfer_pick_survives_a_later_stage_and_a_pick_needs_a_category_or_a_link() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    web_fix::stage(&u, &body(vec![transfer_pick("g1", "Other")], vec![]), today()).unwrap();
+    let r = web_fix::stage(&u, &body(vec![pick("g2", "Work")], vec![]), today()).unwrap();
+    assert_eq!(r["edits"], 2, "the earlier link stays");
+    let file = moneywiz_edit::load(&u.inbox().join(moneywiz_edit::EDITS_FILE)).unwrap();
+    assert!(file.row.iter().any(|r| r.transfer_with.as_deref() == Some("Other")));
+    let none = json!({"gid": "g3", "account": "A", "day": "2026-03-04", "cents": 5, "text": "t"});
+    assert!(web_fix::stage(&u, &body(vec![none], vec![]), today()).is_err());
+}

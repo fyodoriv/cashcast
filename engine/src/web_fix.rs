@@ -32,7 +32,13 @@ pub struct EditPick {
     pub day: String,
     pub cents: i64,
     pub text: String,
+    /// Empty when the pick is a link (`transfer_with`).
+    #[serde(default)]
     pub category: String,
+    /// The other account of a real transfer: `moneywiz edit` joins this row
+    /// with its equal and opposite row there, or refuses and leaves it open.
+    #[serde(default)]
+    pub transfer_with: Option<String>,
 }
 
 /// One row the owner decided to leave as it is.
@@ -84,7 +90,10 @@ pub fn edits_toml(picks: &[EditPick]) -> String {
             t.insert("date".into(), p.day.clone().into());
             t.insert("amount".into(), (p.cents as f64 / 100.0).into());
             t.insert("text".into(), p.text.clone().into());
-            t.insert("set_category".into(), p.category.trim().to_string().into());
+            match &p.transfer_with {
+                Some(other) => t.insert("transfer_with".into(), other.trim().to_string().into()),
+                None => t.insert("set_category".into(), p.category.trim().to_string().into()),
+            };
             toml::Value::Table(t)
         })
         .collect();
@@ -264,8 +273,10 @@ fn earlier_picks(path: &std::path::Path) -> Vec<EditPick> {
                 day: str_of(r, "date")?,
                 cents: (r.get("amount")?.as_float()? * 100.0).round() as i64,
                 text: str_of(r, "text")?,
-                category: str_of(r, "set_category")?,
+                category: str_of(r, "set_category").unwrap_or_default(),
+                transfer_with: str_of(r, "transfer_with"),
             })
+            .filter(|p| !p.category.is_empty() || p.transfer_with.is_some())
         })
         .collect()
 }
@@ -276,8 +287,9 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
     let req: Stage =
         serde_json::from_str(body).map_err(|_| "the request is not a valid batch".to_string())?;
     for p in &req.edits {
-        if p.category.trim().is_empty() {
-            return Err("every pick needs a category".into());
+        let link = p.transfer_with.as_deref().is_some_and(|a| !a.trim().is_empty());
+        if p.category.trim().is_empty() && !link {
+            return Err("every pick needs a category or an account to link with".into());
         }
         if NaiveDate::parse_from_str(&p.day, "%Y-%m-%d").is_err() {
             return Err("every pick needs a day as YYYY-MM-DD".into());
