@@ -479,7 +479,7 @@ fn draw(
 /// yearly gain reaches `min_sweep_gain`. `idle` is whole dollars.
 fn sweep(p: &Profile, chequing: &str, idle: u32) -> Option<Move> {
     let from = p.accounts.iter().find(|a| a.id == chequing)?;
-    let to = p
+    let open: Vec<&Account> = p
         .accounts
         .iter()
         .filter(|s| {
@@ -491,7 +491,9 @@ fn sweep(p: &Profile, chequing: &str, idle: u32) -> Option<Move> {
                 && s.transfer_days <= 1
                 && s.withdraw_fee == 0
         })
-        .min_by(|a, b| b.rate.total_cmp(&a.rate).then_with(|| a.id.cmp(&b.id)))?;
+        .collect();
+    let id = crate::accounts::pick_sweep(open.iter().map(|s| (s.id.as_str(), s.rate)))?;
+    let to = open.into_iter().find(|s| s.id == id)?;
     let more = to.rate - from.rate;
     let dollars = easy_down(idle);
     if more <= 0.0 || dollars < p.min_move {

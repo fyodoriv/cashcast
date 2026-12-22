@@ -53,6 +53,15 @@ const NUMBER: &[&str] = &[
     "promo_rate",
 ];
 const WHOLE: &[&str] = &["transfer_days"];
+/// Keys that only a savings account has. `rate` and `limits` are not among them.
+const SAVINGS_ONLY: &[&str] = &[
+    "link",
+    "transfer_days",
+    "withdraw_fee",
+    "product",
+    "use",
+    "status",
+];
 /// Known keys whose type no code depends on.
 const FREE: &[&str] = &[
     "limits",
@@ -130,9 +139,20 @@ pub fn read(list: &[Json]) -> Result<Vec<Entry>, String> {
                 return Err(format!("{at}: kind = \"{other}\": use chequing or savings"));
             }
         };
-        if !savings && let Some(k) = ["use", "status"].iter().find(|k| raw.get(k).is_some()) {
+        // A left-out `kind` must not turn a savings account into a chequing one
+        // whose money the plan moves.
+        if !savings && let Some(k) = SAVINGS_ONLY.iter().find(|k| raw.get(k).is_some()) {
             return Err(format!(
                 "{at}: {k} is for a savings account: add kind = \"savings\" or remove {k}"
+            ));
+        }
+        if raw.get("kind").is_none()
+            && let Some(k) = ["id", "name", "bank", "moneywiz"]
+                .into_iter()
+                .find(|k| text(k).is_some_and(|v| v.to_lowercase().contains("saving")))
+        {
+            return Err(format!(
+                "{at}: {k} says savings but there is no kind: add kind = \"savings\", or kind = \"chequing\" if it is one"
             ));
         }
         let planned = match text("status") {
@@ -192,6 +212,15 @@ pub fn read(list: &[Json]) -> Result<Vec<Entry>, String> {
         }
     }
     Ok(out)
+}
+
+/// Which savings account takes idle cash: the highest rate, ties to the first
+/// id. The plan and the savings report both ask here. `candidates` are (id,
+/// rate) of accounts that may take it.
+pub fn pick_sweep<'a>(candidates: impl Iterator<Item = (&'a str, f64)>) -> Option<&'a str> {
+    candidates
+        .min_by(|(a, x), (b, y)| y.total_cmp(x).then_with(|| a.cmp(b)))
+        .map(|(id, _)| id)
 }
 
 /// Which quick savings account funds a chequing account that needs `need`

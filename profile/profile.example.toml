@@ -89,7 +89,7 @@ simplicity_threshold = 50      # ignore changes worth less than this per year
 # A savings account (counts as cash, in the reserve and the net total).
 # [[banking.accounts]]
 # id = "td-savings"
-# kind = "savings"
+# kind = "savings"              # required: without it, savings-only keys or the word saving stop the plan
 # link = "td-all-inclusive"    # its chequing account at the same bank (default: the id's first word)
 # product = "wealthsimple-savings-premium"  # optional: rate, fee and wait from knowledge/data/savings.toml
 # rate = 0.03                  # yearly, as a decimal; beats the catalog

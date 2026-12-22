@@ -212,28 +212,55 @@ pub fn never_total(sit: &Situation) -> Result<f64, Unported> {
 /// Open `never` accounts whose money cannot be found in the cash lines. Their cash may
 /// be counted under another name, so the investable amount is unknown while one exists.
 /// An account in `[moneywiz.not_tracked]` adds no cash, so it is not in doubt.
-pub fn unmatched_never(sit: &Situation) -> Result<Vec<String>, Unported> {
+/// The flag says that more than one balance carries the name, so which one is kept
+/// apart cannot be told.
+pub fn unmatched_never(sit: &Situation) -> Result<Vec<(String, bool)>, Unported> {
     let Some(position) = super::cash::position(sit)? else {
         return Ok(Vec::new());
     };
     Ok(held(sit)?
         .iter()
         .filter(|h| h.use_ == "never" && !h.planned)
-        .filter(|h| {
-            h.moneywiz.is_empty()
-                || !(sit.is_not_tracked(&h.moneywiz)
-                    || position.lines.iter().any(|l| l.name == h.moneywiz))
+        .filter_map(|h| {
+            if h.moneywiz.is_empty() {
+                return Some((h.label.clone(), false));
+            }
+            if sit.is_not_tracked(&h.moneywiz) {
+                return None;
+            }
+            let found = position
+                .lines
+                .iter()
+                .filter(|l| l.name == h.moneywiz)
+                .count();
+            (found != 1).then(|| (h.label.clone(), found > 1))
         })
-        .map(|h| h.label.clone())
         .collect())
 }
 
 /// Why nothing can be said about investing, when a `never` account is not matched.
-pub fn unmatched_note(labels: &[String]) -> String {
-    format!(
-        "{} is kept apart (`use = \"never\"`) and no balance matches it, so what can be invested is unknown. Set its `moneywiz` to the account's name.",
-        labels.join(", ")
-    )
+pub fn unmatched_note(found: &[(String, bool)]) -> String {
+    let named = |twice: bool| {
+        found
+            .iter()
+            .filter(|(_, t)| *t == twice)
+            .map(|(label, _)| label.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut notes = Vec::new();
+    let (none, two) = (named(false), named(true));
+    if !none.is_empty() {
+        notes.push(format!(
+            "{none} is kept apart (`use = \"never\"`) and no balance matches it, so what can be invested is unknown. Set its `moneywiz` to the account's name."
+        ));
+    }
+    if !two.is_empty() {
+        notes.push(format!(
+            "{two} is kept apart (`use = \"never\"`) and more than one balance carries its `moneywiz` name, so what can be invested is unknown. Give that account a name of its own."
+        ));
+    }
+    notes.join(" ")
 }
 
 /// Cash in CAD that may be invested: the cash position minus `never` savings.
@@ -252,7 +279,9 @@ pub fn investable_cash(sit: &Situation) -> Result<Option<f64>, Unported> {
 }
 
 fn min_gain(sit: &Situation) -> f64 {
-    num(obj(&sit.profile, "transfers").get("min_sweep_gain")).unwrap_or(DEFAULT_MIN_GAIN)
+    num(obj(&sit.profile, "transfers").get("min_sweep_gain"))
+        .unwrap_or(DEFAULT_MIN_GAIN)
+        .max(0.01)
 }
 
 /// The savings part of the reserve section: the accounts, where the reserve
@@ -338,9 +367,12 @@ pub fn report(sit: &Situation, floor: f64) -> Result<Report, Unported> {
                 .push(format!("  - {}: rate from {}.", h.label, h.rate_note));
         }
     }
-    let best = ranked
+    let takes: Vec<&&Held> = ranked
         .iter()
-        .find(|h| h.use_ == "sweep" && h.balance.is_some() && h.quick() && h.rate_known);
+        .filter(|h| h.use_ == "sweep" && h.quick() && h.rate_known)
+        .collect();
+    let best_id = crate::accounts::pick_sweep(takes.iter().map(|h| (h.id.as_str(), h.rate)));
+    let best = takes.into_iter().find(|h| Some(h.id.as_str()) == best_id);
     let Some(best) = best else {
         rep.lines.push(
             "- No open savings account is flagged `use = \"sweep\"` with a known wait of a day or less and no fee: nothing to rank for new money."
@@ -472,16 +504,11 @@ fn capacity(
                 })
         });
         // Money moves only into an account flagged `sweep`; a `reserve` one holds what it has.
-        let target = all
-            .iter()
-            .filter(usable)
-            .filter(|h| h.link == id && h.use_ == "sweep" && h.rate_known)
-            .max_by(|x, y| {
-                x.net_rate()
-                    .partial_cmp(&y.net_rate())
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| y.id.cmp(&x.id))
-            });
+        let takes = |h: &&Held| usable(h) && h.link == id && h.use_ == "sweep" && h.rate_known;
+        let target_id = crate::accounts::pick_sweep(
+            all.iter().filter(takes).map(|h| (h.id.as_str(), h.rate)),
+        );
+        let target = all.iter().find(|h| Some(h.id.as_str()) == target_id);
         let (how, rate_gain) = match target.or(source) {
             Some(h) => {
                 let days = match h.transfer_days {
@@ -604,6 +631,13 @@ fn plan_new_account(sit: &Situation, all: &[Held], idle: &[(f64, f64)], rep: &mu
         .map(Held::net_rate)
         .fold(0.0_f64, f64::max);
     for p in all.iter().filter(|h| h.planned && h.use_ != "never") {
+        if !p.rate_known {
+            rep.lines.push(format!(
+                "- Planned, not open yet: **{}**. Its rate is unknown, so it is not compared: set `rate` in your profile.",
+                p.label
+            ));
+            continue;
+        }
         let gain: f64 = idle
             .iter()
             .map(|(cash, base)| cash * (p.net_rate() - base.max(0.0)).max(0.0))
