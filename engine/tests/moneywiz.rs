@@ -5553,3 +5553,179 @@ fn a_hand_entered_wallet_amount_that_differs_stays_the_owners_decision() {
     assert!(moves.manual.is_empty() && moves.auto.is_empty());
     let _ = std::fs::remove_dir_all(home);
 }
+
+// --- Why no repair was planned: one line per leftover pair ---------------
+
+fn gate_lines(
+    db: &Path,
+    home: &Path,
+    cfg: &config::Config,
+    held: &[String],
+) -> Vec<String> {
+    let store = moneywiz::open(db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    moneywiz::pair_gates(&store, &exports.txns, &plan, held, &|n| n == "Visa Copy")
+}
+
+fn one_line(lines: &[String]) -> &str {
+    assert_eq!(lines.len(), 1, "one line per pair: {lines:?}");
+    &lines[0]
+}
+
+#[test]
+fn a_pair_whose_amounts_differ_says_amount_differs() {
+    let (home, db, cfg) = repair_world(
+        "gate-amount",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa\n\
+         2026-11-03,Visa,ZQ CANARYR2,300.00,\n",
+        "",
+    );
+    let lines = gate_lines(&db, &home, &cfg, &[]);
+    let line = one_line(&lines);
+    assert!(line.contains("Chequing / Visa"), "{line}");
+    assert!(line.contains("2026-11"), "{line}");
+    assert!(line.contains("1 row"), "{line}");
+    assert!(line.contains("amount differs 1"), "{line}");
+    assert!(line.contains("no transfer evidence 0"), "{line}");
+    for secret in ["CANARY", "310", "300"] {
+        assert!(!line.contains(secret), "no row text or amount: {line}");
+    }
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn gates_are_named_in_order_with_counts() {
+    let (home, db, cfg) = repair_world(
+        "gate-order",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa\n\
+         2026-11-03,Visa,ZQ CANARYR2,300.00,\n",
+        "",
+    );
+    let lines = gate_lines(&db, &home, &cfg, &[]);
+    let line = one_line(&lines);
+    let names = [
+        "not bank-backed",
+        "no transfer evidence",
+        "more than one partner",
+        "amount differs",
+        "date too far apart",
+        "other half in an excluded account",
+        "already written once",
+        "account on hold",
+    ];
+    let at: Vec<usize> = names.iter().map(|n| line.find(n).expect(n)).collect();
+    assert!(at.windows(2).all(|w| w[0] < w[1]), "in order: {line}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_partner_too_many_days_away_says_date_too_far_apart() {
+    let (home, db, cfg) = repair_world(
+        "gate-date",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa\n\
+         2026-11-20,Visa,ZQ CANARYR2,310.00,\n",
+        "",
+    );
+    let lines = gate_lines(&db, &home, &cfg, &[]);
+    assert!(one_line(&lines).contains("date too far apart 1"), "{lines:?}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn two_equal_partners_say_more_than_one_partner() {
+    let (home, db, cfg) = repair_world(
+        "gate-two",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa\n\
+         2026-11-03,Visa,ZQ CANARYR2,310.00,\n\
+         2026-11-04,Visa,ZQ CANARYR3,310.00,\n",
+        "",
+    );
+    let lines = gate_lines(&db, &home, &cfg, &[]);
+    assert!(
+        one_line(&lines).contains("more than one partner 1"),
+        "{lines:?}"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_partner_only_in_an_excluded_account_says_so() {
+    let (home, db, cfg) = repair_world(
+        "gate-excluded",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa\n\
+         2026-11-03,Visa Copy,ZQ CANARYR2,310.00,\n",
+        "",
+    );
+    let lines = gate_lines(&db, &home, &cfg, &[]);
+    assert!(
+        one_line(&lines).contains("other half in an excluded account 1"),
+        "{lines:?}"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_transfer_naming_no_known_account_says_no_transfer_evidence() {
+    let (home, db, cfg) = repair_world(
+        "gate-evidence",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Elsewhere\n",
+        "",
+    );
+    let lines = gate_lines(&db, &home, &cfg, &[]);
+    let line = one_line(&lines);
+    assert!(line.contains("Chequing / Elsewhere"), "{line}");
+    assert!(line.contains("no transfer evidence 1"), "{line}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_held_account_says_account_on_hold() {
+    let (home, db, cfg) = repair_world(
+        "gate-held",
+        "2026-11-04,Chequing,ZQ CANARYR3,-80.00,Cash\n\
+         2026-11-04,Cash,ZQ CANARYR4,80.00,\n",
+        "\n[moneywiz.accounts]\n\"Cash\" = \"Cash\"\n",
+    );
+    let lines = gate_lines(&db, &home, &cfg, &["Cash".to_string()]);
+    assert!(one_line(&lines).contains("account on hold"), "{lines:?}");
+    assert!(one_line(&lines).contains("account on hold 1"), "{lines:?}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_pair_that_would_be_repaired_prints_no_line() {
+    let (home, db, cfg) = repair_world(
+        "gate-ok",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa\n\
+         2026-11-03,Visa,ZQ CANARYR2,310.00,\n",
+        "",
+    );
+    plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
+    plain_row(&db, 701, 2, 310.0, "2026-11-03", "ZQ CANARYMR2");
+    assert!(gate_lines(&db, &home, &cfg, &[]).is_empty());
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_move_moneywiz_already_holds_as_a_transfer_says_already_written_once() {
+    let (home, db, cfg) = repair_world(
+        "gate-written",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa\n\
+         2026-11-03,Visa,ZQ CANARYR2,310.00,\n",
+        "",
+    );
+    Connection::open(&db)
+        .unwrap()
+        .execute(
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (730,46,'g730',1,1,2,-310.0,?1,'ZQ CANARYMR1')",
+            rusqlite::params![ts("2026-11-03")],
+        )
+        .unwrap();
+    let lines = gate_lines(&db, &home, &cfg, &[]);
+    assert!(
+        one_line(&lines).contains("already written once 1"),
+        "{lines:?}"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}

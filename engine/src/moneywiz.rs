@@ -2753,6 +2753,18 @@ pub fn split_transfers(store: &Store, bank: &[Txn], plan: &Plan) -> Vec<(Leg, Le
     find_moves(store, bank, plan, None).pairs
 }
 
+/// One line per leftover pair that `edit --fixes` did not repair: the
+/// pair, its months and how many rows stopped at each gate.
+pub fn pair_gates(
+    _store: &Store,
+    _bank: &[Txn],
+    _full: &Plan,
+    _held: &[String],
+    _excluded: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    Vec::new()
+}
+
 /// "Own moves still plain": how many moves between the owner's accounts are
 /// plain rows, per year and account pair, and what the rules did not pair.
 /// Counts, years and account names only: never an amount or a row's text.
