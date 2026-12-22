@@ -343,3 +343,47 @@ fn pay_into_a_cash_wallet_or_foreign_balance_is_not_outside_cash() {
     let line = s.income_cents.get("salary_other_accounts").expect("income line");
     assert_eq!(line.iter().sum::<i64>(), 20_000);
 }
+
+#[test]
+fn an_unmarked_row_that_is_the_only_equal_half_of_a_marked_row_pairs_with_it() {
+    // The marked side names the partner account; the partner row carries no
+    // mark and no category from the file: it is the other half.
+    let (s, _) = run(
+        "unmarked-half",
+        &[
+            ("Bank A", "2026-03-01", "200.00", "Card B", ""),
+            ("Card B", "2026-03-03", "-200.00", "", ""),
+        ],
+        "",
+    );
+    let open = check(&s, PAIRS).map_or(0, |c| c.count);
+    assert_eq!(open, 0, "{:?}", check(&s, PAIRS).map(|c| &c.detail));
+}
+
+#[test]
+fn two_unmarked_rows_that_could_be_the_half_keep_the_pair_open() {
+    let (s, _) = run(
+        "unmarked-two",
+        &[
+            ("Bank A", "2026-03-01", "200.00", "Card B", ""),
+            ("Card B", "2026-03-02", "-200.00", "", ""),
+            ("Card B", "2026-03-03", "-200.00", "", ""),
+        ],
+        "",
+    );
+    assert_eq!(check(&s, PAIRS).map_or(0, |c| c.count), 1);
+}
+
+#[test]
+fn an_unmarked_row_in_another_account_than_the_mark_names_does_not_pair() {
+    let (s, _) = run(
+        "unmarked-other",
+        &[
+            ("Bank A", "2026-03-01", "200.00", "Card B", ""),
+            ("Card C", "2026-03-03", "-200.00", "", ""),
+            ("Card B", "2026-03-20", "-5.00", "", "Food > Snacks"),
+        ],
+        "",
+    );
+    assert_eq!(check(&s, PAIRS).map_or(0, |c| c.count), 1);
+}
