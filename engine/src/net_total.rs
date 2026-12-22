@@ -93,6 +93,9 @@ pub struct Input {
     /// Sources with no value yet, by name only.
     #[serde(default)]
     pub missing: Vec<String>,
+    /// Lines the owner should know about the values.
+    #[serde(default)]
+    pub notes: Vec<String>,
     #[serde(default)]
     pub options: Vec<Opt>,
     /// The strategy's reserve (emergency fund + float): the cash floor when
@@ -168,6 +171,8 @@ pub struct Report {
     pub items: Vec<Item>,
     pub stale: Vec<String>,
     pub missing: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     pub history: Vec<Point>,
     pub changes: Vec<Change>,
     /// What moved in the last 30 days, biggest first.
@@ -637,6 +642,7 @@ pub fn compute(input: &Input, profile: &str, mut history: Vec<Point>) -> Result<
         items,
         stale,
         missing: input.missing.clone(),
+        notes: input.notes.clone(),
         history,
         boundaries: b,
         ranked,
@@ -760,6 +766,9 @@ pub fn render(r: &Report) -> String {
     }
     for m in &r.missing {
         o += &format!("- Not counted yet: {m}.\n");
+    }
+    for n in &r.notes {
+        o += &format!("- {n}\n");
     }
     let b = &r.boundaries;
     o += "\n### Your boundaries\n\n";

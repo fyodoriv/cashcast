@@ -8,6 +8,7 @@
 //! with `product = "<id>"`, from `knowledge/data/savings.toml`.
 //! Nothing here moves money: every suggestion is a task for the owner.
 
+use crate::accounts::Balance;
 use super::Task;
 use super::py::{getf, gets, list, money, num, obj, pct};
 use super::situation::{Situation, Unported};
@@ -101,26 +102,22 @@ fn rate_of(entry: &Json, catalog: Option<&Json>, today: chrono::NaiveDate) -> (f
     }
 }
 
-/// The balance of a summary account, in CAD: a balance the owner gave
-/// (`[balances]`) beats the summary row.
+/// The balance of an account, in CAD (`accounts::balance` decides which one).
 fn balance_of(sit: &Situation, name: &str) -> Result<Option<f64>, Unported> {
-    if let Some(v) = obj(&sit.config, "balances").get(name) {
-        return Ok(num(Some(v)));
-    }
-    let Some(summary) = sit.summary.as_ref() else {
-        return Ok(None);
-    };
-    for a in list(summary, "accounts") {
-        if gets(a, "name", "") != name {
-            continue;
+    let account = sit.summary.as_ref().and_then(|summary| {
+        list(summary, "accounts")
+            .iter()
+            .find(|a| gets(a, "name", "") == name)
+    });
+    let typed = obj(&sit.config, "balances");
+    match crate::accounts::balance(typed, name, account).map_err(Unported)? {
+        Some(Balance::Typed(v)) => Ok(Some(v.value)),
+        Some(Balance::Bank(c)) => {
+            let cur = account.map_or_else(|| "CAD".to_string(), |a| gets(a, "currency", "CAD"));
+            sit.to_cad(c / 100.0, &cur)
         }
-        let Some(c) = a.get("balance_cents").and_then(|v| num(Some(v))) else {
-            return Ok(None);
-        };
-        let cur = gets(a, "currency", "CAD");
-        return sit.to_cad(c / 100.0, &cur);
+        None => Ok(None),
     }
-    Ok(None)
 }
 
 /// Every savings account in the profile, with its rate and balance.

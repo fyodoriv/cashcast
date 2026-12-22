@@ -28,6 +28,10 @@ a job change in 2027.
   investing gate, the forecast's opening cash (`cash::apply_opening`, used by
   `bin/cashcast forecast` and the strategy) and the web headline
   (`headline.cash`) show the same number on the same day.
+- One function decides each account's balance (`accounts::balance`). The
+  newest dated reading wins: a `[balances]` value typed as
+  `"AMOUNT@YYYY-MM-DD"`, or the bank file's balance. A plain typed number has
+  no date. It applies, and the report names the account.
 - Each view that shows cash also shows the day of its oldest balance. A stale
   wallet makes that date old on purpose: the reading is only as fresh as its
   oldest line.

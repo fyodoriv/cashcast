@@ -207,6 +207,26 @@ fn google_sheets_download_reads_as_generic_csv() {
     assert_eq!(e.txns[2].category, ["Dining"]);
 }
 
+/// The day of a bank balance, so a typed one can be compared with it.
+#[test]
+fn the_summary_keeps_the_day_of_a_bank_balance() {
+    let dir = std::env::temp_dir().join(format!("cashcast-formats-{}-dated", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in FORMATS {
+        std::fs::copy(fixture(name), dir.join(name)).unwrap();
+    }
+    let cfg = config::parse(
+        "[window]\nfirst_month = \"2026-01\"\nlast_month = \"2026-09\"\n[currencies]\nbase = \"CAD\"\nrates = { USD = 1.4 }\n",
+    )
+    .unwrap();
+    let inbox = inbox::load_dir(&dir, &cfg).unwrap();
+    let s =
+        summarize::summarize(&inbox, &cfg, NaiveDate::from_ymd_opt(2026, 10, 2).unwrap()).unwrap();
+    let json = serde_json::to_string(&s).unwrap();
+    assert!(json.contains("\"balance_as_of\":\"20"), "no dated balance");
+}
+
 #[test]
 fn no_canary_from_any_format_reaches_reports() {
     let dir = std::env::temp_dir().join(format!("cashcast-formats-{}-leak", std::process::id()));
@@ -225,8 +245,6 @@ fn no_canary_from_any_format_reaches_reports() {
     let s =
         summarize::summarize(&inbox, &cfg, NaiveDate::from_ymd_opt(2026, 10, 2).unwrap()).unwrap();
     let json = serde_json::to_string(&s).unwrap();
-    // The day of a bank balance, so a typed one can be compared with it.
-    assert!(json.contains("\"balance_as_of\":\"20"), "no dated balance");
     let text = summarize::render(&s);
     let totals = inspect::render_totals(&inspect::totals(&inbox));
     for out in [&json, &text, &totals] {

@@ -727,7 +727,63 @@ exit 0
       "cash": 73447.28,
       "crypto": 1578.25,
       "investment": 2526.76
-    }
+    },
+    "parts": [
+      {
+        "label": "Bank accounts",
+        "kind": "cash",
+        "cad": 71600.0,
+        "as_of": "2026-10-02"
+      },
+      {
+        "label": "Etrade TFSA",
+        "kind": "investment",
+        "cad": 5.0,
+        "as_of": "<NOW>"
+      },
+      {
+        "label": "Kraken BTC",
+        "kind": "crypto",
+        "cad": 1578.25,
+        "as_of": "2026-10-16"
+      },
+      {
+        "label": "Kraken CAD",
+        "kind": "cash",
+        "cad": 12.0,
+        "as_of": "2026-10-16"
+      },
+      {
+        "label": "Wealthsimple Non-registered",
+        "kind": "investment",
+        "cad": 14.26,
+        "as_of": "<NOW>"
+      },
+      {
+        "label": "Wealthsimple RRSP",
+        "kind": "investment",
+        "cad": 2500.5,
+        "as_of": "<NOW>"
+      },
+      {
+        "label": "Wealthsimple TFSA",
+        "kind": "investment",
+        "cad": 7.0,
+        "as_of": "<NOW>"
+      },
+      {
+        "label": "Wise CAD",
+        "kind": "cash",
+        "cad": 75.25,
+        "as_of": "2026-10-17"
+      },
+      {
+        "label": "Wise USD",
+        "kind": "cash",
+        "cad": 1760.03,
+        "as_of": "2026-10-17"
+      }
+    ]
   }
 ]
 == users/alex/data/net-total-input.json
@@ -908,6 +964,7 @@ deposit groups and recurring payments apart. It stays in private/ and the app ne
       "last_date": "2026-10-02",
       "balance_cents": 7160000,
       "balance_source": "running balance",
+      "balance_as_of": "2026-10-02",
       "sum_balance_cents": 5160000
     }
   ],

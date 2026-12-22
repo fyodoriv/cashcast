@@ -2,6 +2,7 @@
 //! aggregates into `data/net-total-input.json`; `crate::net_total` adds the
 //! owner's own items, saves the trend and ranks the options. It runs last.
 
+use crate::accounts::Balance;
 use super::banking::title;
 use super::cashback::{optimize, rent_service, wallet};
 use super::interest::places;
@@ -150,33 +151,36 @@ pub(super) fn items_and_cash(
                 continue;
             }
         }
-        let cad = if let Some(v) = given.get(&name) {
-            py::num(Some(v)).unwrap_or(0.0)
-        } else if let Some(c) = a.get("balance_cents").filter(|c| !matches!(c, Json::Null)) {
-            let currency = a
-                .get("currency")
-                .filter(|c| c.truthy())
-                .map_or("CAD".to_string(), Json::py_str);
-            match sit.to_cad(py::num(Some(c)).unwrap_or(0.0) / 100.0, &currency)? {
-                Some(v) => v,
-                None => {
+        let chosen = crate::accounts::balance(given, &name, Some(a)).map_err(Unported)?;
+        // The day of the value used.
+        let (cad, as_of) = match chosen {
+            Some(Balance::Typed(v)) => (v.value, v.date.map(|d| d.to_string())),
+            Some(Balance::Bank(c)) => {
+                let currency = a
+                    .get("currency")
+                    .filter(|c| c.truthy())
+                    .map_or("CAD".to_string(), Json::py_str);
+                let Some(v) = sit.to_cad(c / 100.0, &currency)? else {
                     let cur = a.get("currency").map_or("None".into(), Json::py_str);
                     missing.push(format!("a bank or card account in {cur}: no CAD rate"));
                     continue;
+                };
+                let day = a.get("last_date").filter(|d| !matches!(d, Json::Null));
+                (v, day.map(Json::py_str))
+            }
+            None => {
+                // A wallet with no balance in any file is usually an old one.
+                if !other {
+                    missing.push("a bank or card account: no balance in the export".into());
                 }
+                continue;
             }
-        } else {
-            // A wallet with no balance in any file is usually an old one.
-            if !other {
-                missing.push("a bank or card account: no balance in the export".into());
-            }
-            continue;
         };
         if kind_of(&cls) == "cash" {
             cash.push(super::cash::CashLine {
                 name: name.clone(),
                 cad: py::round(cad, 2),
-                as_of: a.get("last_date").map(Json::py_str),
+                as_of: as_of.clone(),
             });
         }
         let (label, kind) = match cls.as_str() {
@@ -188,16 +192,17 @@ pub(super) fn items_and_cash(
             ("label".into(), s(label)),
             ("kind".into(), s(kind)),
             ("cad".into(), Json::Float(py::round(cad, 2))),
-            (
-                "as_of".into(),
-                a.get("last_date").cloned().unwrap_or(Json::Null),
-            ),
+            ("as_of".into(), as_of.map_or(Json::Null, Json::Str)),
             (
                 "source".into(),
-                a.get("balance_source")
-                    .filter(|v| v.truthy())
-                    .cloned()
-                    .unwrap_or(s("summary")),
+                match chosen {
+                    Some(Balance::Typed(_)) => s("typed"),
+                    _ => a
+                        .get("balance_source")
+                        .filter(|v| v.truthy())
+                        .cloned()
+                        .unwrap_or(s("summary")),
+                },
             ),
         ]));
     }
@@ -459,7 +464,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         Some(Data::Reserve(r)) => Some(r.threshold),
         _ => None,
     };
-    let input = Json::Obj(vec![
+    let mut fields = vec![
         ("today".into(), Json::Str(sit.today.to_string())),
         ("items".into(), Json::List(rows)),
         (
@@ -472,7 +477,14 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
             "risk".into(),
             Json::Str(sit.goal("risk").map_or("growth".to_string(), Json::py_str)),
         ),
-    ]);
+    ];
+    // Only when there is something to say.
+    let notes = crate::accounts::undated(obj(&sit.config, "balances"));
+    if !notes.is_empty() {
+        let notes = notes.into_iter().map(Json::Str).collect();
+        fields.push(("notes".into(), Json::List(notes)));
+    }
+    let input = Json::Obj(fields);
     let text = pyjson::dumps(&input, Some(1), false);
     let data = sit.home.join("data");
     let path = data.join("net-total-input.json");

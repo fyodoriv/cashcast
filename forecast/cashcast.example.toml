@@ -20,6 +20,8 @@
 # "chequing-activities*" = "excluded"  # a key ending in * covers every dated download; an exact key wins
 
 [balances]
+# Add the day you read a balance: "Name" = "1234.56@YYYY-MM-DD". A newer bank
+# file then replaces it. A plain number has no date and always applies.
 # Current balance of each cash account, when the export has none.
 # "Everyday Chequing" = 2500.00
 

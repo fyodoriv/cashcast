@@ -251,3 +251,82 @@ pub fn pick_quick<'a>(
         })
         .map(|(id, _, _)| id)
 }
+
+/// A `[balances]` value: a plain number (read on an unknown day) or
+/// "AMOUNT@YYYY-MM-DD".
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Typed {
+    pub value: f64,
+    pub date: Option<chrono::NaiveDate>,
+}
+
+/// The one balance of an account.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Balance {
+    Typed(Typed),
+    /// From a bank file: cents in the account's own currency.
+    Bank(f64),
+}
+
+pub fn typed_balance(name: &str, value: &Json) -> Result<Typed, String> {
+    let number = |s: &str| s.trim().replace(',', "").parse::<f64>().ok();
+    let typed = match value {
+        Json::Int(i) => Some((*i as f64, None)),
+        Json::Float(f) => Some((*f, None)),
+        Json::Str(s) => match s.split_once('@') {
+            None => number(s).map(|v| (v, None)),
+            Some((amount, day)) => chrono::NaiveDate::parse_from_str(day.trim(), "%Y-%m-%d")
+                .ok()
+                .and_then(|d| number(amount).map(|v| (v, Some(d)))),
+        },
+        _ => None,
+    };
+    typed
+        .map(|(value, date)| Typed { value, date })
+        .ok_or_else(|| {
+            format!("[balances] \"{name}\": use a number or \"AMOUNT@YYYY-MM-DD\"")
+        })
+}
+
+/// Which balance an account has: the only place that decides it. The newest
+/// dated reading wins. A typed value with no date applies, because nothing
+/// proves that the bank file is newer.
+pub fn balance(
+    typed: &Json,
+    name: &str,
+    account: Option<&Json>,
+) -> Result<Option<Balance>, String> {
+    let typed = typed.get(name).map(|v| typed_balance(name, v)).transpose()?;
+    let bank = account.and_then(|a| match a.get("balance_cents")? {
+        Json::Int(i) => Some(*i as f64),
+        Json::Float(f) => Some(*f),
+        _ => None,
+    });
+    let bank_day = account
+        .and_then(|a| a.get("balance_as_of"))
+        .filter(|v| !matches!(v, Json::Null))
+        .and_then(|v| chrono::NaiveDate::parse_from_str(&v.py_str(), "%Y-%m-%d").ok());
+    Ok(match (typed, bank) {
+        (Some(t), Some(cents)) if t.date.zip(bank_day).is_some_and(|(t, b)| b > t) => {
+            Some(Balance::Bank(cents))
+        }
+        (Some(t), _) => Some(Balance::Typed(t)),
+        (None, bank) => bank.map(Balance::Bank),
+    })
+}
+
+/// What a report says about each typed balance that has no date.
+pub fn undated(typed: &Json) -> Vec<String> {
+    let Json::Obj(items) = typed else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter(|(name, v)| typed_balance(name, v).is_ok_and(|t| t.date.is_none()))
+        .map(|(name, _)| {
+            format!(
+                "{name}: typed balance with no date. Write it as \"AMOUNT@YYYY-MM-DD\", so a newer bank file can replace it."
+            )
+        })
+        .collect()
+}

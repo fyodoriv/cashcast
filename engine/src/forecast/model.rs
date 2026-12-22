@@ -10,6 +10,8 @@
 //!
 //! Numbers are decimals, as in the Python model (decision 0010 parity).
 
+use crate::accounts::Balance;
+use rust_decimal::prelude::FromPrimitive;
 use crate::core::pyjson::{Json, float_repr};
 use chrono::{Datelike, Duration, NaiveDate};
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -365,10 +367,17 @@ pub fn inputs_from(
         Some(Json::List(a)) => a.iter().collect(),
         _ => Vec::new(),
     };
+    let typed = table(cfg, "balances").map_or(Json::Obj(Vec::new()), crate::strategy::py::table);
+    let amount = |v: f64| Decimal::from_f64(v).map(|d| d.round_dp(2));
     let mut given: Vec<(String, Decimal)> = Vec::new();
     if let Some(b) = table(cfg, "balances") {
-        for (k, v) in b {
-            given.push((k.clone(), dec(v).ok_or_else(|| bad("balances"))?));
+        for k in b.keys() {
+            let v = typed
+                .get(k)
+                .and_then(|v| crate::accounts::typed_balance(k, v).ok())
+                .and_then(|v| amount(v.value))
+                .ok_or_else(|| bad("balances"))?;
+            given.push((k.clone(), v));
         }
     }
     let lookup =
@@ -386,7 +395,10 @@ pub fn inputs_from(
             continue;
         }
         let name = str_of(a.get("name")).unwrap_or_default();
-        if let Some(v) = lookup(&given, &name) {
+        let chosen = crate::accounts::balance(&typed, &name, Some(a))
+            .map_err(|_| bad("balances"))?;
+        if let Some(Balance::Typed(v)) = chosen {
+            let v = amount(v.value).ok_or_else(|| bad("balances"))?;
             put(&mut opening, &name, v);
         } else if let Some(c) = json_int(a.get("balance_cents")) {
             put(&mut opening, &name, cents_to_dollars(c));
@@ -401,6 +413,7 @@ pub fn inputs_from(
             problems.push(format!("balance needed: {name}"));
         }
     }
+    notes.extend(crate::accounts::undated(&typed));
     for (name, v) in &given {
         if lookup(&opening, name).is_none() {
             opening.push((name.clone(), *v));
