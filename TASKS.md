@@ -33,6 +33,48 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     each row to the match, or stop and ask the owner for payee aliases
   - **Anchor**: Fellegi and Sunter, "A theory for record linkage" (1969): act on a match only when
     one candidate fits, else send the pair to review
+||||||| 08acdf73
+
+- [ ] `moneywiz edit --fixes` settles the card payments the bank proves
+  - **ID**: auto-settle-card-payments
+  - **Tags**: moneywiz, engine, tests, auto-settle
+  - **Details**: Found 2026-12-22. A one-sided transfer leg and the one plain deposit that is its other
+    half were only proposed ("Join proposal"), and a category on the deposit (the import's own, or a
+    generic Return) held the row. Rule 1 (`engine/src/moneywiz_auto_settle.rs`) joins them when the
+    leg link is empty or gone, each row is the other's only candidate within 3 days, both equal their
+    own bank row, and neither account is a gift or untracked account. A category blocks only when the
+    owner chose it. Rules 2 (two plain halves) and 3 (wrong partner) follow in a second PR.
+  - **Files**: `engine/src/moneywiz_auto_settle.rs`, `engine/src/main.rs`
+  - **Acceptance**: a proven card payment is joined; two candidates, no bank row, a hand-set category,
+    a gift account or another payee hold the row with a named reason; a second run changes nothing
+  - **Hypothesis**: auto-joining proven card payments cuts the owner's open join questions by the rows
+    held only by a generic category
+  - **Measurement**: `bin/cashcast moneywiz edit --fixes --dry-run` prints `Auto-settle, card
+    payments: N joined` and one count per hold reason; compare N with the `join drops category`
+    count before the change
+  - **Success**: every row held only by a generic or cashcast-set category is joined (0 left under
+    `join drops category Return`); 0 joins with a category the owner chose
+  - **Pivot**: if one join is later found wrong on the bank site, hold all category joins and ask
+  - **Anchor**: docs/agent-reference.md Gotchas 2026-12-22 (half-recorded transfers); decision 0007
+
+- [ ] `moneywiz edit --fixes` pairs two plain halves and relinks a wrong partner when the bank proves it
+  - **ID**: auto-settle-pairs-and-relink
+  - **Tags**: moneywiz, engine, tests, auto-settle
+  - **Details**: Rules 2 and 3 after `auto-settle-card-payments`. Rule 2: join two plain rows when both are
+    bank-backed, equal and opposite, in two accounts of the owner, at most 3 days apart, each the
+    other's only candidate, neither account a gift or untracked account (reuse `Evidence`; the
+    sync must re-add the pair as one transfer, as `drop_unsafe_pairs` checks). Rule 3: a transfer leg
+    linked to the wrong account while the true other half is one plain bank-backed row in a third
+    account; relink only with one candidate. Rule 3 needs a writer op that relinks; if that is large,
+    split it into its own task. Same hold-reason counts in the preview as rule 1.
+  - **Files**: `engine/src/moneywiz_auto_settle.rs`, `engine/moneywiz-writer/MoneyWizWriter.swift`
+  - **Acceptance**: each rule has a test where it acts, one per hold case, and a second run changes nothing
+  - **Hypothesis**: both rules settle the pairs the bank proves and leave the rest with a named reason
+  - **Measurement**: `bin/cashcast moneywiz edit --fixes --dry-run` counts under "Auto-settle"; the
+    `Left over` lines of `moneywiz transfers` before and after
+  - **Success**: every pair proven by the rule text settles; 0 pairs with two candidates settle
+  - **Pivot**: if the sync would not re-add a joined pair as one transfer, hold that pair
+  - **Anchor**: PR for `auto-settle-card-payments`; decision 0007
 
 - [ ] Remove the temporary copies that a stopped run leaves behind
   - **ID**: remove-leftover-temp-copies

@@ -6840,3 +6840,147 @@ fn a_plain_row_with_a_category_is_its_own_join_group_naming_the_category() {
     assert!(!join.contains("would join"), "{join}");
     let _ = std::fs::remove_dir_all(home);
 }
+
+// --- Auto-settle rule 1: card payments the bank proves ---
+
+#[test]
+fn a_leg_with_no_bank_row_is_held_by_the_auto_settle_rule_on_a_real_plan() {
+    // The wallet leg has no bank file: only the plain row is bank-backed, so
+    // nothing is joined and the reason is counted.
+    let (home, db, cfg) = link_world("auto-settle-held", &[]);
+    plain_row(&db, 810, 1, 80.0, "2026-09-05", "ZQ CANARYMR1");
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let links = moneywiz::transfer_links(&db, &store).unwrap();
+    let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
+        &store,
+        &exports.txns,
+        &plan,
+        &[],
+        Default::default(),
+    );
+    let settled = cashcast_engine::moneywiz_auto_settle::card_payments(&store, &links, &ev);
+    assert!(settled.joins.is_empty());
+    assert_eq!(settled.held["a row has no equal bank row"], 1);
+    let text = cashcast_engine::moneywiz_auto_settle::report(&settled).join("\n");
+    assert!(text.contains("0 joined") && !text.contains("CANARY"), "{text}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// A card payment: the chequing leg (own day, own text) and the card's plain
+/// deposit `gap` days later (own text), each with its own bank row.
+fn card_payment_world(name: &str, gap: u32, match_days: i64) -> (PathBuf, PathBuf, config::Config) {
+    let (home, db, _) = setup(name);
+    for e in std::fs::read_dir(home.join("inbox")).unwrap() {
+        std::fs::remove_file(e.unwrap().path()).unwrap();
+    }
+    let late = format!("2026-09-{:02}", 5 + gap);
+    std::fs::write(
+        home.join("inbox").join("bank.csv"),
+        format!(
+            "Date,Account,Description,Amount,Transfer,Currency\n\
+             2026-09-05,Chequing,ZQ CANARYTD,-80.00,,CAD\n\
+             {late},Visa,ZQ CANARYTHANKS,80.00,,CAD\n"
+        ),
+    )
+    .unwrap();
+    let cfg = config::parse(&format!(
+        "[window]\nfirst_month = \"2026-01\"\nlast_month = \"2026-12\"\n[moneywiz]\ndb = \"{}\"\nmatch_days = {match_days}\n",
+        db.display()
+    ))
+    .unwrap();
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch("ALTER TABLE ZSYNCOBJECT ADD COLUMN ZRECIPIENTTRANSACTION INTEGER;")
+        .unwrap();
+    c.execute_batch("ALTER TABLE ZSYNCOBJECT ADD COLUMN ZSENDERTRANSACTION INTEGER;")
+        .unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (800,46,'g800',1,1,2,-80.0,?1,'ZQ CANARYTD')",
+        rusqlite::params![ts("2026-09-05")],
+    )
+    .unwrap();
+    drop(c);
+    plain_row(&db, 810, 2, 80.0, &late, "ZQ CANARYTHANKS");
+    (home, db, cfg)
+}
+
+/// What the writer leaves after the join: the leg stays (own day and text)
+/// and is linked to the deposit, which becomes a transfer deposit.
+fn fake_join(db: &Path) {
+    let c = Connection::open(db).unwrap();
+    c.execute_batch(
+        "UPDATE ZSYNCOBJECT SET Z_ENT = 45, ZSENDERACCOUNT = 1, ZSENDERTRANSACTION = 800 WHERE Z_PK = 810;
+         UPDATE ZSYNCOBJECT SET ZRECIPIENTTRANSACTION = 810 WHERE Z_PK = 800;",
+    )
+    .unwrap();
+}
+
+fn settle(db: &Path, home: &Path, cfg: &config::Config) -> usize {
+    let store = moneywiz::open(db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let links = moneywiz::transfer_links(db, &store).unwrap();
+    let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
+        &store,
+        &exports.txns,
+        &plan,
+        &[],
+        Default::default(),
+    );
+    cashcast_engine::moneywiz_auto_settle::card_payments(&store, &links, &ev)
+        .joins
+        .len()
+}
+
+#[test]
+fn a_joined_card_payment_keeps_each_side_and_the_next_sync_adds_nothing() {
+    for (gap, match_days) in [(1, 0), (3, 0), (3, 4), (2, 1)] {
+        let (home, db, cfg) = card_payment_world(&format!("auto-join-{gap}-{match_days}"), gap, match_days);
+        assert_eq!(settle(&db, &home, &cfg), 1, "gap {gap}, match_days {match_days}");
+        fake_join(&db);
+        let store = moneywiz::open(&db).unwrap();
+        let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+        let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+        for ap in &plan.accounts {
+            if ["Chequing", "Visa"].contains(&ap.export_account.as_str()) {
+                let own: Vec<usize> = ap
+                    .add
+                    .iter()
+                    .copied()
+                    .filter(|&i| exports.txns[i].cents.abs() == 8000)
+                    .collect();
+                assert!(own.is_empty(), "{} adds a row again: gap {gap}, match_days {match_days}", ap.export_account);
+            }
+        }
+        // The chequing side keeps its own day and text.
+        let leg = store.txns.iter().find(|t| t.pk == 800).unwrap();
+        assert_eq!(leg.date.to_string(), "2026-09-05");
+        assert!(leg.text.contains("CANARYTD"));
+        // A second run joins nothing.
+        assert_eq!(settle(&db, &home, &cfg), 0);
+        let _ = std::fs::remove_dir_all(home);
+    }
+}
+
+#[test]
+fn a_bank_row_more_than_three_days_from_its_row_is_no_proof() {
+    // The card's bank row is a week after the plain row: equal amount, too far.
+    let (home, db, cfg) = card_payment_world("auto-join-far", 3, 4);
+    let c = Connection::open(&db).unwrap();
+    c.execute(
+        "UPDATE ZSYNCOBJECT SET ZDATE1 = ?1 WHERE Z_PK = 810",
+        rusqlite::params![ts("2026-09-05")],
+    )
+    .unwrap();
+    drop(c);
+    std::fs::write(
+        home.join("inbox").join("bank.csv"),
+        "Date,Account,Description,Amount,Transfer,Currency\n\
+         2026-09-05,Chequing,ZQ CANARYTD,-80.00,,CAD\n\
+         2026-09-12,Visa,ZQ CANARYTHANKS,80.00,,CAD\n",
+    )
+    .unwrap();
+    assert_eq!(settle(&db, &home, &cfg), 0);
+    let _ = std::fs::remove_dir_all(home);
+}
