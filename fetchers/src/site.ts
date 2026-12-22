@@ -15,6 +15,7 @@ import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { chromium, type BrowserContext, type Route, type Locator, type Page } from "playwright-core";
+import { guardRedirects } from "./money-guard.ts";
 import { maskedShape } from "./shape.ts";
 import { unzip } from "./unzip.ts";
 
@@ -742,7 +743,14 @@ export async function runContext(
       // An empty 204 answer leaves the current page on screen.
       return route.fulfill({ status: 204 });
     };
-    if (money) await own.route(money, guard);
+    if (money) {
+      await own.route(money, guard);
+      // Redirect hops never reach `route`. A tab we cannot guard is not used.
+      await guardRedirects(page, money, () => {
+        say(site.id, "blocked a page that moves money", false);
+        if (session) session.moneyBlocked++;
+      });
+    }
     opts.tabs?.add(page);
     // Popups our own page opened: guarded, and closed with the run. A popup's
     // first load can precede the guard in the owner's Chrome, so it is closed.
