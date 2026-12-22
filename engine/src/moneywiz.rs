@@ -3038,6 +3038,36 @@ const BUCKETS: [&str; 26] = [
     "MoneyWiz leg, link not readable",
 ];
 
+/// `BUCKETS` in plain words, for the owner's page. Same order.
+const PLAIN: [&str; 26] = [
+    "MoneyWiz has no row for this yet.",
+    "MoneyWiz links it to an account the check does not follow.",
+    "MoneyWiz links it to another account than the bank file marks.",
+    "MoneyWiz links it to a row with another amount.",
+    "MoneyWiz links it to a row on another date.",
+    "MoneyWiz links it to a matching row, but the check could not settle the two.",
+    "MoneyWiz links it to a row that the bank files do not hold.",
+    "MoneyWiz holds it, but no bank file backs it.",
+    "MoneyWiz holds it as a plain row, with no sign of a transfer.",
+    "More than one row could be the other half.",
+    "The other half has another amount.",
+    "The other half is too many days away.",
+    "The other half is in an account that is left out of the counts.",
+    "A repair for it was already written once.",
+    "Its account is on hold.",
+    "MoneyWiz holds it as a plain row. Nothing blocks a repair.",
+    "MoneyWiz holds both halves. The other bank row is equal but plain.",
+    "MoneyWiz holds both halves. Bank rows near that date have other amounts.",
+    "MoneyWiz holds both halves. The other bank row is on another date.",
+    "MoneyWiz holds both halves. The other bank has no row for it.",
+    "MoneyWiz holds one half, and its link is empty.",
+    "MoneyWiz holds it, but the other account has no bank file.",
+    "The row is not in the bank files the plan reads.",
+    "MoneyWiz links it to a row that no longer exists.",
+    "MoneyWiz links it to a row that the reader skips.",
+    "MoneyWiz holds one half, and its link cannot be read.",
+];
+
 /// A pair the sync reads as a transfer: days either side to look for a half.
 const LEFT_DAYS: i64 = 45;
 
@@ -3322,6 +3352,7 @@ pub struct LinkedRow {
     /// None when the link points at no readable row.
     pub date: Option<NaiveDate>,
     pub cents: Option<i64>,
+    pub currency: String,
     pub text: String,
 }
 
@@ -3329,6 +3360,8 @@ pub struct LinkedRow {
 /// its MoneyWiz transfer links to, if any.
 pub struct RowTrace {
     pub bucket: &'static str,
+    /// The bucket in plain words.
+    pub plain: &'static str,
     pub linked: Option<LinkedRow>,
 }
 
@@ -3357,12 +3390,17 @@ pub fn trace_left_rows(
                     account: name(q.account).unwrap_or_default(),
                     date: Some(q.date),
                     cents: Some(q.cents),
+                    currency: store
+                        .account(q.account)
+                        .map(|a| a.currency.clone())
+                        .unwrap_or_default(),
                     text: q.text.clone(),
                 }),
                 _ => m.other_account.and_then(name).map(|account| LinkedRow {
                     account,
                     date: None,
                     cents: None,
+                    currency: String::new(),
                     text: String::new(),
                 }),
             }
@@ -3371,6 +3409,7 @@ pub fn trace_left_rows(
             i,
             RowTrace {
                 bucket: BUCKETS[bucket],
+                plain: PLAIN[bucket],
                 linked,
             },
         );

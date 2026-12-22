@@ -140,68 +140,88 @@ function Btn(props: {
   );
 }
 
-/** One card per open account pair: why it is open, its rows, and one action. */
+/** What the page knows about the pair list: it is being read, failed, or ready. */
+export type TransferState =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; pairs: TransferPair[] };
+
+/** One card per open account pair: why it is open, its rows, and one action. What a card says comes from the server. */
 export function TransferCards({
-  pairs,
-  saved,
+  state,
   busy,
   onLeave,
   onUndo,
 }: {
-  pairs: TransferPair[];
-  saved: Set<string>;
+  state: TransferState;
   busy: string;
   onLeave: (p: TransferPair) => void;
   onUndo: (p: TransferPair) => void;
 }) {
-  const shown = pairs.filter((p) => p.open || saved.has(p.key));
+  if (state.status === "loading") {
+    return (
+      <output className="fix-loading" aria-label="loading transfers">
+        <span className="fix-spin" aria-hidden="true" />
+        Reading your transfer pairs…
+      </output>
+    );
+  }
+  if (state.status === "error") return <p role="alert">Could not read the transfer pairs: {state.message}</p>;
+  const shown = state.pairs.filter((p) => p.open || p.accepted);
   if (shown.length === 0) return <p className="muted">No transfer pairs are open.</p>;
   return (
     <ul className="transfer-cards" aria-label="Transfers to check">
-      {shown.map((p) => {
-        const done = saved.has(p.key);
-        return (
-          <li key={p.key} className="panel transfer-card">
-            <h4>
-              {p.a} ↔ {p.b}
-            </h4>
-            <p>
-              {done
-                ? "Saved: this pair is left as it is. MoneyWiz did not change."
-                : `Open because ${p.reason || "the bank files cannot settle it"}.`}
-            </p>
-            <p className="muted">
-              {p.rows} {p.rows === 1 ? "row" : "rows"} in {p.months.join(", ")}.
-            </p>
-            <ul className="transfer-rows" aria-label={`Rows of ${p.key}`}>
-              {p.lines.map((l) => (
-                <li key={`${l.day}|${l.account}|${l.cents}|${l.text}`}>
-                  {dateLabel(l.day)} · {l.account} · {money(l.cents, l.currency)} · {l.text}
-                  {l.trace && <span className="muted"> · MoneyWiz: {l.trace}</span>}
-                  {l.linked && (
-                    <span className="muted">
-                      {" "}
-                      · linked to {l.linked.account}
-                      {l.linked.day && ` · ${dateLabel(l.linked.day)}`}
-                      {l.linked.cents !== null && ` · ${money(l.linked.cents, l.currency)}`}
-                      {l.linked.text && ` · ${l.linked.text}`}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {done ? (
-              <Btn onClick={() => onUndo(p)} busy={busy === p.key} label={`Undo: ${p.key}`}>
+      {shown.map((p) => (
+        <li key={p.key} className="panel transfer-card">
+          <h4>
+            {p.a} ↔ {p.b}
+          </h4>
+          <p>
+            {p.open
+              ? `Open because ${p.reason || "the bank files cannot settle it"}.`
+              : p.ours
+                ? "Left as it is. MoneyWiz did not change."
+                : `Left as it is, with your own note: ${p.accepted}`}
+          </p>
+          <p className="muted">
+            {p.rows} {p.rows === 1 ? "row" : "rows"} in {p.months.join(", ")}.
+          </p>
+          <ul className="transfer-rows" aria-label={`Rows of ${p.key}`}>
+            {p.lines.map((l, i) => (
+              // Two identical bank rows are possible, so the position is part of the key.
+              <li key={`${i}|${l.day}|${l.account}|${l.cents}|${l.text}`}>
+                {dateLabel(l.day)} · {l.account} · {money(l.cents, l.currency)} · {l.text}
+                {l.trace && <span className="muted"> · MoneyWiz: {l.trace}</span>}
+                {l.linked && (
+                  <span className="muted">
+                    {" "}
+                    · linked to {l.linked.account}
+                    {l.linked.day && ` · ${dateLabel(l.linked.day)}`}
+                    {l.linked.cents !== null && ` · ${money(l.linked.cents, l.linked.currency || l.currency)}`}
+                    {l.linked.text && ` · ${l.linked.text}`}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          {p.open ? (
+            <Btn
+              onClick={() => onLeave(p)}
+              busy={busy === p.key}
+              disabled={busy !== ""}
+              label={`Leave as it is: ${p.key}`}
+            >
+              Leave as it is
+            </Btn>
+          ) : (
+            p.ours && (
+              <Btn onClick={() => onUndo(p)} busy={busy === p.key} disabled={busy !== ""} label={`Undo: ${p.key}`}>
                 Undo
               </Btn>
-            ) : (
-              <Btn onClick={() => onLeave(p)} busy={busy === p.key} label={`Leave as it is: ${p.key}`}>
-                Leave as it is
-              </Btn>
-            )}
-          </li>
-        );
-      })}
+            )
+          )}
+        </li>
+      ))}
     </ul>
   );
 }
@@ -225,9 +245,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [result, setResult] = useState<ActionResult | null>(null);
   const [accountPicks, setAccountPicks] = useState<Record<string, "count" | "leave">>({});
   const [accountsFile, setAccountsFile] = useState("");
-  const [transfers, setTransfers] = useState<TransferPair[]>([]);
-  const [saved, setSaved] = useState<Set<string>>(new Set());
+  const [transfers, setTransfers] = useState<TransferState>({ status: "loading" });
   const [tBusy, setTBusy] = useState("");
+  const [tError, setTError] = useState("");
   const box = useRef<HTMLFieldSetElement>(null);
 
   const load = useCallback(() => {
@@ -242,12 +262,22 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       .categories(user)
       .then((c) => setCats(c.error ? [] : c.categories.map((x) => x.path)))
       .catch(() => setCats([]));
-    api
-      .transfers(user)
-      .then((t) => setTransfers(t.error ? [] : t.pairs))
-      .catch(() => setTransfers([]));
   }, [user, api]);
   useEffect(() => load(), [load]);
+  const readTransfers = useCallback(
+    () =>
+      api
+        .transfers(user)
+        .then(
+          (t): TransferState => (t.error ? { status: "error", message: t.error } : { status: "ready", pairs: t.pairs }),
+        )
+        .catch((e): TransferState => ({ status: "error", message: e instanceof Error ? e.message : String(e) }))
+        .then(setTransfers),
+    [user, api],
+  );
+  useEffect(() => {
+    readTransfers();
+  }, [readTransfers]);
 
   const rows = data?.rows ?? [];
   const inGroup = useMemo(() => rows.filter((r) => r.group === group), [rows, group]);
@@ -458,15 +488,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       load();
     });
 
-  const reloadTransfers = () =>
-    api
-      .transfers(user)
-      .then((t) => setTransfers(t.error ? [] : t.pairs))
-      .catch(() => undefined);
-  /** Saves or takes back "leave as it is" for one pair, through the same action an agent runs. */
+  /** Saves or takes back "leave as it is" for one pair, through the same action an agent runs. The card then shows what the server says. */
   const settleTransfer = async (p: TransferPair, undo: boolean) => {
     setTBusy(p.key);
-    setError("");
+    setTError("");
     try {
       const r = await api.run(
         user,
@@ -475,21 +500,19 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         true,
       );
       if (r.exit !== 0) throw new Error(r.output.trim() || `exit ${r.exit}`);
-      setSaved((s) => {
-        const next = new Set(s);
-        if (undo) next.delete(p.key);
-        else next.add(p.key);
-        return next;
-      });
-      await reloadTransfers();
+      const fresh = await api.transfers(user);
+      if (fresh.error) throw new Error(fresh.error);
+      setTransfers({ status: "ready", pairs: fresh.pairs });
+      const now = fresh.pairs.find((x) => x.key === p.key);
+      if (!undo && now?.open) throw new Error("The check still counts this pair, so nothing was saved for it.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setTError(e instanceof Error ? e.message : String(e));
     } finally {
       setTBusy("");
     }
   };
 
-  const shownTransfers = transfers.filter((p) => p.open || saved.has(p.key)).length;
+  const shownTransfers = transfers.status === "ready" ? transfers.pairs.filter((p) => p.open || p.accepted).length : 1;
   const ranked = [
     ...data.groups.filter((g) => g.status === "needs-decision"),
     ...(shownTransfers > 0
@@ -497,7 +520,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           {
             word: TRANSFERS,
             title: "Transfers to check",
-            count: transfers.filter((p) => p.open).length,
+            count: transfers.status === "ready" ? transfers.pairs.filter((p) => p.open).length : 0,
             status: "needs-decision" as const,
             note: "The bank files cannot settle these pairs. Read the rows. If they look right, leave the pair as it is. Nothing changes in MoneyWiz.",
           },
@@ -647,9 +670,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       {group === TRANSFERS && (
         <div className="panel cat-panel">
           <h3>Transfers to check</h3>
+          {tError && <p role="alert">{tError}</p>}
           <TransferCards
-            pairs={transfers}
-            saved={saved}
+            state={transfers}
             busy={tBusy}
             onLeave={(p) => settleTransfer(p, false)}
             onUndo={(p) => settleTransfer(p, true)}

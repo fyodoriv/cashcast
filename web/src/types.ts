@@ -475,7 +475,7 @@ export interface TransferLine {
   text: string;
   /** Why the check still counts the row, from the MoneyWiz trace. Null when MoneyWiz is not read. */
   trace: string | null;
-  linked: { account: string; day: string | null; cents: number | null; text: string } | null;
+  linked: { account: string; day: string | null; cents: number | null; currency: string; text: string } | null;
 }
 
 /** One own-account pair the statistics check cannot settle. */
@@ -490,6 +490,8 @@ export interface TransferPair {
   open: boolean;
   /** The saved note when the owner left the pair as it is. */
   accepted: string | null;
+  /** True when the note is the one "Leave as it is" wrote (Undo may remove it). */
+  ours: boolean;
   lines: TransferLine[];
 }
 

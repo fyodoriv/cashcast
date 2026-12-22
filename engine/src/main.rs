@@ -395,10 +395,11 @@ fn run() -> Result<(), String> {
                 }
                 Some("leave-transfer") => {
                     let pair = flag("--pair").ok_or("--pair \"A / B\" is required")?;
+                    let dry = args.iter().any(|a| a == "--dry-run");
                     let line = if args.iter().any(|a| a == "--undo") {
-                        cashcast_engine::open_transfers::undo(&home, &pair)?
+                        cashcast_engine::open_transfers::undo(&home, &pair, dry)?
                     } else {
-                        cashcast_engine::open_transfers::leave(&home, today, &pair)?
+                        cashcast_engine::open_transfers::leave(&home, today, &pair, dry)?
                     };
                     println!("{line}");
                     return Ok(());

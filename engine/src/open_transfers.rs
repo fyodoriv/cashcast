@@ -67,31 +67,75 @@ pub fn report(home: &Path, today: NaiveDate) -> Result<String, String> {
     Ok(out)
 }
 
+/// Why a pair cannot be left as it is, or `Ok` when it can.
+fn leavable(item: &PairItem) -> Result<(), String> {
+    if item.rows == 0 || item.months.is_empty() {
+        return Err(format!(
+            "{} cannot be left yet: no rows are left over to accept (only a small fee gap), so the check would not read an entry.",
+            item.accepted_key()
+        ));
+    }
+    Ok(())
+}
+
+/// True for an entry this command wrote: it ends with the fixed reason.
+fn ours(value: &str) -> bool {
+    value.trim_end().ends_with(WHY)
+}
+
 /// Saves "leave it as it is" for one pair. The entry holds the pair's gap,
 /// row count and months as they are now, so any later change reopens it.
-/// Returns the one line to show.
-pub fn leave(home: &Path, today: NaiveDate, pair: &str) -> Result<String, String> {
+/// With `dry_run` it saves nothing. Returns the one line to show.
+pub fn leave(home: &Path, today: NaiveDate, pair: &str, dry_run: bool) -> Result<String, String> {
     let cfg = load_config(home)?;
     let s = pairs(home, &cfg, today)?;
     let item = find(&s.pair_items, pair)?;
+    leavable(item)?;
+    let key = item.accepted_key();
+    if let Some(old) = cfg.statistics.accepted.get(&key)
+        && !ours(old)
+    {
+        return Err(format!(
+            "{key} already has an entry you wrote in [statistics.accepted]. Edit or remove it by hand."
+        ));
+    }
     let value = item.accepted_value(today, WHY);
-    set_entry(home, &item.accepted_key(), Some(&value))?;
-    Ok(format!(
-        "Left as it is: {} ({}, {}). Nothing changed in MoneyWiz.",
-        item.accepted_key(),
+    let what = format!(
+        "{key} ({}, {})",
         summarize::rows_text(item.rows),
         months_text(&item.months)
+    );
+    if dry_run {
+        return Ok(format!(
+            "Dry run: would leave {what} as it is. Nothing saved, nothing changed in MoneyWiz."
+        ));
+    }
+    set_entry(home, &key, Some(&value))?;
+    Ok(format!(
+        "Left as it is: {what}. Nothing changed in MoneyWiz."
     ))
 }
 
-/// Takes the entry back out, so the pair counts again.
-pub fn undo(home: &Path, pair: &str) -> Result<String, String> {
-    let removed = set_entry(home, pair.trim(), None)?;
-    Ok(if removed {
-        format!("Undone: {} counts again.", pair.trim())
-    } else {
-        format!("Nothing to undo: {} has no saved entry.", pair.trim())
-    })
+/// Takes the entry back out, so the pair counts again. Only an entry this
+/// command wrote for a pair ("A / B", not a salary item) is removed.
+pub fn undo(home: &Path, pair: &str, dry_run: bool) -> Result<String, String> {
+    let key = pair.trim();
+    let cfg = load_config(home)?;
+    let Some(old) = cfg.statistics.accepted.get(key) else {
+        return Ok(format!("Nothing to undo: {key} has no saved entry."));
+    };
+    if !key.contains(" / ") || key.starts_with("salary ") || !ours(old) {
+        return Err(format!(
+            "{key} has an entry this command did not write. Edit or remove it by hand."
+        ));
+    }
+    if dry_run {
+        return Ok(format!(
+            "Dry run: would undo {key}. Nothing saved, nothing changed in MoneyWiz."
+        ));
+    }
+    set_entry(home, key, None)?;
+    Ok(format!("Undone: {key} counts again."))
 }
 
 fn find<'a>(items: &'a [PairItem], pair: &str) -> Result<&'a PairItem, String> {
@@ -117,6 +161,7 @@ fn find<'a>(items: &'a [PairItem], pair: &str) -> Result<&'a PairItem, String> {
 /// whether a line was removed or replaced (for an add: whether it was new).
 fn set_entry(home: &Path, key: &str, value: Option<&str>) -> Result<bool, String> {
     let path = home.join("cashcast.toml");
+    let _lock = Lock::take(&home.join("cashcast.toml.lock"))?;
     let old = std::fs::read_to_string(&path).unwrap_or_default();
     let parsed: toml::Table =
         toml::from_str(&old).map_err(|_| "cashcast.toml is not valid TOML".to_string())?;
@@ -181,8 +226,60 @@ fn set_entry(home: &Path, key: &str, value: Option<&str>) -> Result<bool, String
     if text == old {
         return Ok(false);
     }
-    crate::write_private(&path, &text)?;
+    // A temporary file in the same folder, then a rename: a crash leaves the
+    // old file whole. write_private makes the temporary file mode 600.
+    let tmp = home.join(format!("cashcast.toml.tmp-{}", std::process::id()));
+    crate::write_private(&tmp, &text)?;
+    std::fs::rename(&tmp, &path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("cannot save cashcast.toml: {e}")
+    })?;
     Ok(true)
+}
+
+/// One writer at a time: a lock file made with `create_new`, removed on drop.
+/// A lock older than a minute belongs to a writer that died and is replaced.
+struct Lock(std::path::PathBuf);
+
+impl Lock {
+    fn take(path: &Path) -> Result<Lock, String> {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let mut o = std::fs::OpenOptions::new();
+            o.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                o.mode(0o600);
+            }
+            match o.open(path) {
+                Ok(_) => return Ok(Lock(path.to_path_buf())),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let old = std::fs::metadata(path)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .is_some_and(|age| age > std::time::Duration::from_secs(60));
+                    if old {
+                        let _ = std::fs::remove_file(path);
+                    } else if std::time::Instant::now() > until {
+                        return Err(
+                            "another save of cashcast.toml is still running; try again".into()
+                        );
+                    } else {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                }
+                Err(e) => return Err(format!("cannot make the save lock: {e}")),
+            }
+        }
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// The owner's page: every pair with its rows. Holds bank text and amounts,
@@ -221,11 +318,12 @@ pub fn web_payload(home: &Path, today: NaiveDate) -> Result<Value, String> {
                         "cents": t.cents,
                         "currency": t.currency,
                         "text": t.text,
-                        "trace": trace.map(|r| r.bucket),
+                        "trace": trace.map(|r| r.plain),
                         "linked": trace.and_then(|r| r.linked.as_ref()).map(|l| json!({
                             "account": l.account,
                             "day": l.date.map(|d| d.to_string()),
                             "cents": l.cents,
+                            "currency": l.currency,
                             "text": l.text,
                         })),
                     })
@@ -241,6 +339,7 @@ pub fn web_payload(home: &Path, today: NaiveDate) -> Result<Value, String> {
                 "reason": p.reason,
                 "open": p.open,
                 "accepted": accepted.get(&p.accepted_key()),
+                "ours": accepted.get(&p.accepted_key()).is_some_and(|v| ours(v)),
                 "lines": lines,
             })
         })
@@ -291,4 +390,27 @@ fn trace_rows(
         &held,
         &excluded,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(rows: usize, months: &[&str]) -> PairItem {
+        PairItem {
+            key: ("A".into(), "B".into()),
+            gap_cents: 12,
+            rows,
+            months: months.iter().map(|m| m.to_string()).collect(),
+            reason: String::new(),
+            open: true,
+        }
+    }
+
+    #[test]
+    fn a_pair_with_no_left_rows_cannot_be_left() {
+        let err = leavable(&item(0, &[])).unwrap_err();
+        assert!(err.contains("cannot be left yet"), "{err}");
+        assert!(leavable(&item(1, &["2026-03"])).is_ok());
+    }
 }

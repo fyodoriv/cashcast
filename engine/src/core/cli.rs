@@ -2870,6 +2870,9 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
             if mw.undo {
                 a.push("--undo");
             }
+            if mw.dry_run {
+                a.push("--dry-run");
+            }
             a
         }
         "categorize" => {
