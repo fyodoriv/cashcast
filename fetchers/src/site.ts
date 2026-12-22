@@ -11,7 +11,8 @@
 // the balances list, which is written only when the whole run succeeds.
 
 import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { chromium, type BrowserContext, type Route, type Locator, type Page } from "playwright-core";
@@ -27,6 +28,7 @@ export type Reason =
   | "wrong-file"
   | "blocked"
   | "timeout"
+  | "no-files"
   | "error";
 
 export type Status = "ok" | "waiting" | "stopped";
@@ -682,6 +684,59 @@ export async function allowDownloads(profile: string) {
   await writeFile(file, JSON.stringify(prefs), { mode: 0o600 });
 }
 
+/** Staging folders of this process (module scope). They hold bank files, so
+ * each is removed when its run ends, on a signal and on exit. A killed process
+ * cannot clean up: the next run does (`sweepStages`). */
+const stages = new Set<string>();
+const STAGE = "cashcast-fetch-";
+
+function dropStages() {
+  for (const dir of stages) rmSync(dir, { recursive: true, force: true });
+}
+
+function watchExit() {
+  process.on("exit", dropStages);
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      dropStages();
+      // With no other handler, end as the signal would have.
+      if (!process.listenerCount(signal)) process.kill(process.pid, signal);
+    });
+  }
+}
+
+/** Removes folders whose run is gone. A name without a process id (older
+ * version) goes once it is an hour old. */
+export async function sweepStages(temp = tmpdir()) {
+  for (const name of await readdir(temp).catch(() => [])) {
+    if (!name.startsWith(STAGE)) continue;
+    const dir = join(temp, name);
+    const pid = /^(\d+)-/.exec(name.slice(STAGE.length))?.[1];
+    if (pid) {
+      try {
+        process.kill(Number(pid), 0);
+        continue;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ESRCH") continue;
+      }
+    } else if (Date.now() - ((await stat(dir).catch(() => undefined))?.mtimeMs ?? Date.now()) < 3_600_000) continue;
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+let swept: Promise<void> | undefined;
+
+async function openStage() {
+  if (!swept) {
+    watchExit();
+    swept = sweepStages();
+  }
+  await swept;
+  const dir = await mkdtemp(join(tmpdir(), `${STAGE}${process.pid}-`));
+  stages.add(dir);
+  return dir;
+}
+
 /** Runs one site; never throws. The engine reads the returned line. */
 export async function runSite(site: Site, opts: Options): Promise<Result> {
   return runContext(site, opts, async () => {
@@ -724,7 +779,7 @@ export async function runContext(
   const popups: Page[] = [];
   let stage: string | undefined;
   try {
-    stage = await mkdtemp(join(tmpdir(), "cashcast-fetch-"));
+    stage = await openStage();
     ctx = await open();
     const page = existing ?? (scope === "tab" ? (tab = await (opts.openTab?.() ?? ctx.newPage())) : (ctx.pages()[0] ?? (await ctx.newPage())));
     const own = scope === "tab" ? page : ctx;
@@ -822,6 +877,11 @@ export async function runContext(
       result.status = "stopped";
       result.reason = "drift";
       result.step = s.gaps[0];
+    } else if (!s.files.length) {
+      // "ok" always means a file was saved.
+      result.status = "stopped";
+      result.reason = "no-files";
+      result.step = "nothing to download";
     }
     return result;
   } catch {
@@ -834,6 +894,9 @@ export async function runContext(
       // The window stays open; only this run's own tab is closed in owner mode.
     } else if (scope === "tab") await tab?.close().catch(() => {});
     else await ctx?.close().catch(() => {});
-    if (stage) await rm(stage, { recursive: true, force: true });
+    if (stage) {
+      await rm(stage, { recursive: true, force: true });
+      stages.delete(stage);
+    }
   }
 }

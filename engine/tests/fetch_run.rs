@@ -224,7 +224,9 @@ fn investment_totals_are_recorded_and_crypto_keeps_its_unit() {
     )
     .unwrap();
     let (code, out, _) = run(&["wealthsimple"]);
-    assert_eq!(code, 0, "{out}");
+    // "ok" with no file is never passed on: the report says why, totals are kept.
+    assert_eq!(code, 4, "{out}");
+    assert!(out.contains("nothing new to download"), "{out}");
     assert!(out.contains("2 investment totals recorded"), "{out}");
     let saved: serde_json::Value = serde_json::from_str(&read(&app::balances_path(&u))).unwrap();
     assert_eq!(saved["wealthsimple"]["balances"]["TFSA"], 1001.0);

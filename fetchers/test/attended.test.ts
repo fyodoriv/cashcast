@@ -91,7 +91,7 @@ test("both sites run together in one browser with separate cookies", { timeout: 
       assert.deepEqual(cookies.map(c => c.value), [id]);
       if (id === "alpha") {
         await firstReport;
-        assert.deepEqual(results, ["beta-ok"]);
+        assert.deepEqual(results, ["beta-stopped"]);
       }
     },
   }));
@@ -103,5 +103,5 @@ test("both sites run together in one browser with separate cookies", { timeout: 
     firstDone();
   });
   assert.equal(browsers.size, 1);
-  assert.deepEqual(results, ["beta-ok", "alpha-ok"]);
+  assert.deepEqual(results, ["beta-stopped", "alpha-stopped"]);
 });

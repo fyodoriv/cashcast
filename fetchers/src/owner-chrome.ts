@@ -65,13 +65,14 @@ export async function attachWithRetry<T>(
 
 /** The tabs of one run. A tab is counted the moment Chrome hands it over, and
  * one that arrives after `stop` is closed at once: no signal can leave it open. */
-export function ownTabs(newPage: () => Promise<Page>) {
+export function ownTabs(newPage: () => Promise<Page>, hangMs = 3000) {
   const all = new Set<Page>();
   const opening = new Set<Promise<unknown>>();
   let stopping = false;
   return {
     all,
     open(): Promise<Page> {
+      if (stopping) return Promise.reject(new Error("stopping"));
       const tab = newPage().then(async (page) => {
         all.add(page);
         if (!stopping) return page;
@@ -84,7 +85,10 @@ export function ownTabs(newPage: () => Promise<Page>) {
     },
     async stop() {
       stopping = true;
-      await Promise.all(opening);
+      // A tab Chrome never hands over must not use up the engine's 5 s.
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([Promise.all(opening), new Promise((r) => { timer = setTimeout(r, hangMs); })]);
+      clearTimeout(timer);
       await Promise.all([...all].map((page) => page.close().catch(() => {})));
     },
   };
@@ -128,13 +132,17 @@ export async function runOwnerBatch(sites: Site[], opts: OwnerOptions, emit: (re
   }
   // Ctrl-C or the engine's time limit: close only this run's tabs, then disconnect.
   const tabs = ownTabs(() => ctx.newPage());
+  let stopping = false;
   const stop = (signal: NodeJS.Signals) => {
+    // A second Ctrl-C must not cut the clean-up short: the handler stays on.
+    if (stopping) return;
+    stopping = true;
     void tabs.stop()
       .then(() => browser.close().catch(() => {}))
       .then(() => process.exit(signal === "SIGINT" ? 130 : 143));
   };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
   let notified = false;
   const onWait = () => {
     if (notified) return;

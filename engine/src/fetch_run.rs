@@ -38,13 +38,14 @@ pub const SERVICES: [&str; 8] = [
 ];
 
 /// The only reasons a script may give; any other word is refused.
-pub const REASONS: [&str; 7] = [
+pub const REASONS: [&str; 8] = [
     "drift",
     "unknown-popup",
     "session",
     "wrong-file",
     "blocked",
     "timeout",
+    "no-files",
     "error",
 ];
 
@@ -134,6 +135,11 @@ pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
     Some(format!("cashcast-fetch: {id}: {phase}"))
 }
 
+/// Reasons of a stopped run whose balances were still read to the end.
+fn keeps_balances(reason: Option<&str>) -> bool {
+    matches!(reason, Some("drift" | "no-files"))
+}
+
 /// Reads the one JSON line a script printed. Anything unexpected (another
 /// key, a reason not in `REASONS`, page text in a step name, a file name
 /// that is not the script's own pattern) is refused.
@@ -201,9 +207,20 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
         Some(Json::Int(n)) if *n >= 0 && *n < 1000 => *n,
         _ => return Err("balances is not a count".into()),
     };
+    // "ok" always means a file was saved: an empty one is passed on as stopped.
+    let (status, step, reason) = if status == "ok" && files.is_empty() {
+        let why = Some("no-files".to_string());
+        (
+            "stopped".to_string(),
+            "nothing to download".to_string(),
+            why,
+        )
+    } else {
+        (status, step, reason)
+    };
     // A stopped run still reports the files it saved. Balances count only when the
-    // run finished, or skipped a step and went on ("drift").
-    let gap = status == "stopped" && reason.as_deref() == Some("drift");
+    // run reached its end: it skipped a step ("drift") or had nothing to download.
+    let gap = status == "stopped" && keeps_balances(reason.as_deref());
     if balances != 0 && status != "ok" && !gap {
         return Err("a run that did not finish reports balances".into());
     }
@@ -784,7 +801,7 @@ fn settle(
         .join(format!("{}-balances.json", line.service));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|_| "[]".into());
     let _ = std::fs::remove_file(&path);
-    let gap = line.status == "stopped" && line.reason.as_deref() == Some("drift");
+    let gap = line.status == "stopped" && keeps_balances(line.reason.as_deref());
     if line.status != "ok" && !(gap && line.balances > 0) {
         return Ok(out);
     }
@@ -872,6 +889,9 @@ pub fn advice(o: &Outcome) -> String {
             o.step
         ),
         Some("timeout") => "the run took too long and was stopped".into(),
+        Some("no-files") => format!(
+            "nothing new to download: no file was saved. Check {svc} later, or run again with `--headed` to watch"
+        ),
         _ => format!("the script stopped at step \"{}\"", o.step),
     }
 }
@@ -954,6 +974,12 @@ pub fn render(outcomes: &[Outcome]) -> String {
                     " {} of {} bank and card balances match the download.",
                     o.verified,
                     o.verified + o.refused.len()
+                ));
+            }
+            if o.totals > 0 {
+                s.push_str(&format!(
+                    " {} recorded.",
+                    plural(o.totals, "investment total")
                 ));
             }
             s.push('\n');

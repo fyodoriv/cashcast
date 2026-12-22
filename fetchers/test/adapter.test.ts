@@ -140,7 +140,7 @@ test("a link that ignores synthetic clicks opens with a real click", async () =>
     },
   });
   const r = await run(site, { [`${H}/index.html`]: TRUSTED_ONLY, [`${H}/details.html`]: html("<h1>Account details</h1>") });
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.equal(r.result.reason, "no-files", JSON.stringify(r.result)); // reached the end; this fake saves nothing
 });
 
 test("the same link does not open with a synthetic click (the fixture is real)", async () => {

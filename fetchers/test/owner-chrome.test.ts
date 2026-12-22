@@ -145,6 +145,8 @@ async function attachedRun(t: import("node:test").TestContext, delayed: boolean,
     await Promise.race([started, exited]);
     assert.equal(run.exitCode, null, "the run is still going when the signal is sent");
     run.kill(interrupt);
+    // A second Ctrl-C must not cut the clean-up short.
+    setTimeout(() => run.kill(interrupt), 20);
     await exited;
     assert.deepEqual(await list(), before, "the run's own tab is closed; the others stay");
     return { results: [], ms: 0 };

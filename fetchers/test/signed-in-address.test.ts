@@ -23,7 +23,7 @@ test("a summary page with no Home or Summary heading is signed in by its address
     [`${H}/signin.html`]: html(`<p>redirecting</p>`, `setTimeout(() => location.replace("/myaccount/summary"), 300)`),
     [`${H}/myaccount/summary.html`]: html(`<p>Hi there</p>`),
   }, wait);
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.equal(r.result.reason, "no-files", JSON.stringify(r.result)); // reached the end; this fake saves nothing
 });
 
 test("a sign-in page that carries /myaccount/ in its query is not signed in", async () => {
