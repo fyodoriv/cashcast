@@ -197,7 +197,7 @@ fn a_group_that_does_not_sum_to_zero_is_not_settled() {
     assert!(detail.contains("amounts differ by 10.00"), "{detail}");
 }
 
-const ACCEPT_OK: &str = "[statistics.accepted]\n\"Bank A / Card B\" = \"2026-12-21: gap=50.00 rows=2 the card refunded part\"\n";
+const ACCEPT_OK: &str = "[statistics.accepted]\n\"Bank A / Card B\" = \"2026-12-21: gap=50.00 rows=2 months=2026-03 the card refunded part\"\n";
 
 fn differ_rows() -> Vec<Row> {
     vec![
@@ -228,7 +228,7 @@ fn an_accepted_pair_opens_again_when_its_gap_or_row_count_changes() {
 
 #[test]
 fn an_accepted_key_that_matches_nothing_is_a_warning() {
-    let extra = "[statistics.accepted]\n\"Bank X / Card Y\" = \"2026-12-21: gap=1.00 rows=1 old\"\n\"salary Nowhere\" = \"2026-12-21: rows=1 old\"\n";
+    let extra = "[statistics.accepted]\n\"Bank X / Card Y\" = \"2026-12-21: gap=1.00 rows=1 months=2026-03 old\"\n\"salary Nowhere\" = \"2026-12-21: rows=1 months=2026-03 old\"\n";
     let (s, _) = run("stale", &differ_rows(), extra);
     let c = check(&s, STALE).expect("a warning line");
     assert_eq!(c.count, 2, "{}", c.detail);
@@ -269,7 +269,7 @@ fn salary_rows_outside_cash_name_their_account_and_months() {
 #[test]
 fn accepted_salary_rows_are_not_open_until_their_count_changes() {
     let ok = format!(
-        "{SALARY_CFG}[statistics.accepted]\n\"salary Wallet W\" = \"2026-12-21: rows=2 a side job paid there\"\n"
+        "{SALARY_CFG}[statistics.accepted]\n\"salary Wallet W\" = \"2026-12-21: rows=2 months=2026-03,2026-05 a side job paid there\"\n"
     );
     let (s, _) = run("sal-acc", &salary_rows(), &ok);
     let c = check(&s, SALARY).unwrap();
@@ -279,4 +279,54 @@ fn accepted_salary_rows_are_not_open_until_their_count_changes() {
     let changed = ok.replace("rows=2", "rows=1");
     let (s, _) = run("sal-chg", &salary_rows(), &changed);
     assert_eq!(check(&s, SALARY).unwrap().count, 2);
+}
+
+#[test]
+fn an_accepted_item_opens_again_when_its_months_change() {
+    // Same gap and row count, but the rows moved to another month.
+    let moved = ACCEPT_OK.replace("months=2026-03", "months=2026-08");
+    let (s, _) = run("acc-months", &differ_rows(), &moved);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+    assert!(detail.contains("open again"), "{detail}");
+    let ok = format!(
+        "{SALARY_CFG}[statistics.accepted]\n\"salary Wallet W\" = \"2026-12-21: rows=2 months=2026-03,2026-08 moved\"\n"
+    );
+    let (s, _) = run("sal-months", &salary_rows(), &ok);
+    let c = check(&s, SALARY).unwrap();
+    assert_eq!(c.count, 2, "{}", c.detail);
+    assert!(c.detail.contains("open again"), "{}", c.detail);
+}
+
+const MALFORMED: &str = "statistics.accepted entries that are malformed";
+
+#[test]
+fn a_malformed_accepted_value_warns_by_key_and_leaves_the_item_open() {
+    for (case, value) in [
+        ("bad-date", "no day gap=50.00 rows=2 months=2026-03 x"),
+        ("bad-gap", "2026-12-21: gap=abc rows=2 months=2026-03 x"),
+        ("no-rows", "2026-12-21: gap=50.00 months=2026-03 x"),
+        ("no-months", "2026-12-21: gap=50.00 rows=2 x"),
+    ] {
+        let extra = format!("[statistics.accepted]\n\"Bank A / Card B\" = \"{value}\"\n");
+        let (s, text) = run(case, &differ_rows(), &extra);
+        let (count, detail) = pairs(&s);
+        assert_eq!(count, 1, "{case}: {detail}");
+        assert!(!detail.contains("open again"), "{case}: {detail}");
+        let w = check(&s, MALFORMED).unwrap_or_else(|| panic!("{case}: no warning"));
+        assert_eq!(w.count, 1, "{case}");
+        assert!(w.detail.contains("Bank A / Card B"), "{case}: {}", w.detail);
+        assert!(check(&s, STALE).is_none(), "{case}: matched, so not stale");
+        assert!(text.contains(MALFORMED), "{case}");
+    }
+}
+
+#[test]
+fn a_malformed_salary_value_warns_and_stays_open() {
+    let ok = format!(
+        "{SALARY_CFG}[statistics.accepted]\n\"salary Wallet W\" = \"2026-12-21: months=2026-03,2026-05 x\"\n"
+    );
+    let (s, _) = run("sal-bad", &salary_rows(), &ok);
+    assert_eq!(check(&s, SALARY).unwrap().count, 2);
+    assert!(check(&s, MALFORMED).unwrap().detail.contains("salary Wallet W"));
 }
