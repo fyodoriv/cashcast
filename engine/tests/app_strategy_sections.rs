@@ -2905,3 +2905,94 @@ fn r4_the_report_names_the_savings_account_the_plan_draws_on() {
     assert!(t.contains("B Small rate at"), "{t}");
     assert!(!t.contains("B Big rate at"), "{t}");
 }
+
+// ---------- review round 5 of PR 109 ----------
+
+#[test]
+fn r5_no_task_comes_from_an_unknown_rate_or_a_gain_of_nothing() {
+    // `Env` holds a process-wide lock: drop one before making the next.
+    for (min, planned) in [("0", "product = \"cibc-eadvantage\""), ("-5", "rate = 0.0")] {
+        let env = Env::new();
+        let u = env.person(&[("Chequing", 40000.0), ("High saver", 10000.0)]);
+        append(
+            &u.profile(),
+            &format!(
+                r#"
+[transfers]
+min_sweep_gain = {min}
+
+[[banking.accounts]]
+id = "high-savings"
+kind = "savings"
+link = "test-package"
+bank = "Beta"
+name = "High saver"
+moneywiz = "High saver"
+rate = 0.045
+transfer_days = 0
+use = "sweep"
+
+[[banking.accounts]]
+id = "new-savings"
+kind = "savings"
+link = "test-package"
+bank = "Test Bank"
+name = "New saver"
+{planned}
+use = "sweep"
+status = "planned"
+"#
+            ),
+        );
+        let ctx = run(&u, today());
+        let t = md(&ctx, "reserve");
+        assert!(
+            task(&ctx, "reserve", "open-new-savings").is_none(),
+            "{min} {planned}: {t}"
+        );
+        assert!(
+            task(&ctx, "reserve", "savings-to-high-savings").is_none(),
+            "{min} {planned}: {t}"
+        );
+    }
+}
+
+#[test]
+fn r5_two_balances_with_the_never_name_make_can_invest_unknown() {
+    let env = Env::new();
+    let u = env.person(&[
+        ("Chequing", 40000.0),
+        ("Low saver", 20000.0),
+        ("High saver", 10000.0),
+        ("Kept apart", 5000.0),
+        ("Kept apart", 100.0),
+    ]);
+    append(&u.profile(), SAVINGS_PROFILE);
+    assert_eq!(gate(&u), None);
+    let t = md(&run(&u, today()), "reserve");
+    assert!(
+        t.contains("Kept apart") && t.contains("more than one balance"),
+        "{t}"
+    );
+}
+
+#[test]
+fn r5_the_report_names_the_sweep_account_the_plan_names() {
+    // A tie on the rate, then a better account that has no balance yet.
+    for z_rate in ["0.04", "0.01"] {
+        let env = Env::new();
+        let u = env.person(&[("Chequing", 40000.0), ("Z saver", 20000.0)]);
+        let mut extra = String::new();
+        for (id, name, rate, moneywiz) in [
+            ("z-savings", "Z saver", z_rate, "moneywiz = \"Z saver\"\n"),
+            ("a-savings", "A saver", "0.04", ""),
+        ] {
+            extra += &format!(
+                "\n[[banking.accounts]]\nid = \"{id}\"\nkind = \"savings\"\nlink = \"test-package\"\nbank = \"B\"\nname = \"{name}\"\nrate = {rate}\ntransfer_days = 0\nuse = \"sweep\"\n{moneywiz}"
+            );
+        }
+        append(&u.profile(), &extra);
+        let t = md(&run(&u, today()), "reserve");
+        assert!(t.contains("take idle cash: **B A saver at"), "{z_rate}: {t}");
+    }
+}

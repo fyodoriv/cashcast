@@ -1010,12 +1010,18 @@ fn r4_no_spelling_of_a_never_account_can_move_it() {
         "kind = \"savings\"\nuse = [\"never\"]",
         "kind = [\"savings\"]\nuse = \"never\"",
         "kind = \"savings\"\nuse = \"never\"\n\n[[banking.accounts]]\nid = \"x-never\"\nkind = \"savings\"\nlink = \"alpha-chequing\"\nuse = \"sweep\"\nrate = 0.05\ntransfer_days = 0",
+        // The `kind` line left out, with and without `use`.
+        "",
+        "keep = 6500",
+        "use = \"never\"",
+        "use = \"never\"\nkeep = 6500",
     ];
     for line in lines {
         let Ok(p) = transfers::parse(&one_savings(line)) else {
             continue; // a config error moves nothing
         };
-        for (alpha, held) in [(6000, 9000), (30000, 9000), (100, 50000)] {
+        // The balance far above and far below `keep`.
+        for (alpha, held) in [(6000, 9000), (30000, 9000), (100, 50000), (30000, 100)] {
             let out = transfers::plan(
                 &p,
                 &balances(&[
@@ -1035,4 +1041,64 @@ fn r4_no_spelling_of_a_never_account_can_move_it() {
             );
         }
     }
+}
+
+// ---------- review round 5 of PR 109: a left-out `kind` moves nothing ----------
+
+/// The profile with one more entry, made of `lines` only.
+fn one_entry(id: &str, lines: &str) -> Result<transfers::Profile, String> {
+    transfers::parse(&format!(
+        "{PROFILE}\n[[banking.accounts]]\nid = \"{id}\"\n{lines}\n"
+    ))
+}
+
+fn refused(id: &str, lines: &str) -> String {
+    match one_entry(id, lines) {
+        Ok(_) => panic!("accepted: {id}: {lines}"),
+        Err(e) => e,
+    }
+}
+
+#[test]
+fn r5_a_savings_key_without_a_savings_kind_is_an_error_that_names_it() {
+    for (key, line) in [
+        ("link", "link = \"alpha-chequing\""),
+        ("transfer_days", "transfer_days = 0"),
+        ("withdraw_fee", "withdraw_fee = 2"),
+        ("product", "product = \"cibc-eadvantage\""),
+        ("use", "use = \"never\""),
+        ("status", "status = \"planned\""),
+    ] {
+        for kind in ["", "kind = \"chequing\"\n"] {
+            let e = refused("x-never", &format!("{kind}{line}"));
+            assert!(
+                e.contains("x-never") && e.contains(key) && e.contains("kind = \"savings\""),
+                "{kind}{key}: {e}"
+            );
+        }
+    }
+    // A chequing account may pay interest and have limits.
+    one_entry(
+        "x-chequing",
+        "kind = \"chequing\"\nrate = 0.01\nlimits = \"none\"",
+    )
+    .unwrap();
+}
+
+#[test]
+fn r5_an_entry_that_says_savings_needs_a_kind() {
+    for (id, lines) in [
+        ("x-savings", "rate = 0.03"),
+        ("x-pot", "name = \"My Saving\""),
+        ("x-pot", "moneywiz = \"Joint SAVINGS\""),
+        ("x-pot", "bank = \"Alpha\"\nname = \"eSavings\""),
+    ] {
+        let e = refused(id, lines);
+        assert!(
+            e.contains(id) && e.contains("kind = \"savings\""),
+            "{id} {lines}: {e}"
+        );
+    }
+    // Said outright, a chequing account may carry the word.
+    one_entry("x-pot", "kind = \"chequing\"\nname = \"Savings Plus\"").unwrap();
 }

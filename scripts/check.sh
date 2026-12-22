@@ -104,7 +104,7 @@ if [ -f fetchers/package.json ] && command -v pnpm >/dev/null 2>&1 && [ "${CHECK
   step fetchers-test sh -c 'cd fetchers && pnpm -s test'
 fi
 if [ -f engine/Cargo.toml ]; then
-  step engine cargo test --quiet --manifest-path engine/Cargo.toml
+  step engine cargo test --quiet --no-fail-fast --manifest-path engine/Cargo.toml
   step knowledge sh -c 'bin/cashcast knowledge check >/dev/null'
 fi
 step repo tests/repo/run.sh

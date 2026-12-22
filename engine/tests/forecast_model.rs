@@ -190,6 +190,34 @@ fn workbook_to_invest_matches_the_model_with_a_later_dip() {
     assert!(diffs.is_empty(), "workbook differs from the model: {diffs:?}");
 }
 
+/// An unknown amount to invest reads "unknown" in the workbook, never 0.
+#[test]
+fn r5_the_workbook_says_unknown_when_to_invest_is_unknown() {
+    use cashcast_engine::forecast::book::V;
+    use cashcast_engine::forecast::{build, verify};
+    let mut i = inputs();
+    i.horizon = 3;
+    i.invest_unknown = Some("no balance matches".into());
+    let hist = history(&[0; 12]);
+    let rows = run(&i, &hist).unwrap();
+    let book = build::build(&i, &hist);
+    let sheet = book.sheet("Forecast").unwrap();
+    let col = (1..30)
+        .find(|c| matches!(sheet.get(1, *c), Some(V::Str(s)) if s == "To invest"))
+        .unwrap();
+    // Three months and the total.
+    for row in 2..=5 {
+        assert!(
+            matches!(sheet.get(row, col), Some(V::Str(s)) if s == "unknown"),
+            "row {row}"
+        );
+    }
+    let actual = verify::from_book(&book, i.horizon)
+        .unwrap_or_else(|_| panic!("the workbook could not be read"));
+    let diffs = verify::compare(&rows, &actual);
+    assert!(diffs.is_empty(), "workbook differs from the model: {diffs:?}");
+}
+
 #[test]
 fn flat_baseline_scales_categories_to_the_baseline() {
     let mut i = inputs();
