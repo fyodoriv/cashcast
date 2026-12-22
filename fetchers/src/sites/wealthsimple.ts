@@ -114,12 +114,13 @@ export const wealthsimple: Site = {
       if (!(await csv.isChecked())) await csv.check();
       await s.click(p.getByRole("button", { name: /^next$/i }));
       // The second step has no heading: find the dialog by its All accounts box.
-      const all = p.getByRole("checkbox", { name: /^all accounts$/i });
+      // Seen live: each box is a styled span plus a native input; count and drive one of each.
+      const all = p.getByRole("checkbox", { name: /^all accounts$/i }).first();
       await s.see(all);
       const box = p.getByRole("dialog").filter({ has: all });
       const scope = (await box.count()) ? box : p;
       if (!(await all.isChecked())) await all.check();
-      const count = (await scope.getByRole("checkbox").count()) - 1;
+      const count = (await scope.locator("input[type=checkbox]").count()) - 1;
       if (count < 1) throw new Stop("drift", "export activity");
       // Seen live: the files can be fewer than the boxes. Keep what arrives, name a shortfall.
       const names = Array.from({ length: count + 4 }, (_, i) => `activity-${i + 1}`);
