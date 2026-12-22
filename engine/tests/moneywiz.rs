@@ -2484,6 +2484,7 @@ fn export_aliases_join_files_and_count_overlap_once() {
             cents,
             currency: "CAD".into(),
             fingerprint: cents as u64,
+            proof: 0,
             text: "CANARYALIAS".into(),
         }
     }
@@ -2555,6 +2556,7 @@ fn overlapping_alias_downloads_keep_one_copy_of_each_row() {
             cents,
             currency: "CAD".into(),
             fingerprint,
+            proof: 0,
             text: "CANARYALIASDUP".into(),
         }
     }

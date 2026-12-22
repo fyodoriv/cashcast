@@ -1192,6 +1192,7 @@ pub fn parse(text: &str, name: &str, stem: &str, opts: &LoadOptions) -> Result<E
                 cents: row.cents,
                 currency: currency.clone(),
                 fingerprint: h.finish(),
+                proof: 0,
                 text: row.text.clone(),
             });
         }

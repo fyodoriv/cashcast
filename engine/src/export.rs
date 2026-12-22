@@ -173,6 +173,9 @@ pub struct Txn {
     pub cents: i64,
     pub currency: String,
     pub fingerprint: u64,
+    /// What the bank's own data says tells this row from an equal one: the running
+    /// balance after it (a CSV with a balance column). 0 when the file has none.
+    pub proof: u64,
     /// The row's description and payee text. Private: only `moneywiz`
     /// reads it (to match rows and to add them to MoneyWiz). It is printed
     /// only to the owner: in `out/moneywiz-fixes.md` and the web app's Bank
@@ -1241,6 +1244,8 @@ fn load_csv(body: &Body, name: &str, stem: &str, opts: &LoadOptions) -> Result<E
     }
 
     let mut running: BTreeMap<String, Vec<(NaiveDate, usize, i64)>> = BTreeMap::new();
+    // Per account, in file order: the row's index in `export.txns`, its balance and amount.
+    let mut chains: BTreeMap<String, Vec<(usize, Option<i64>, i64)>> = BTreeMap::new();
     for (index, (r, cents)) in raws.into_iter().zip(parsed).enumerate() {
         let Some(date) = row_formats.iter().find_map(|f| parse_date(&r.date, f)) else {
             export.bad_lines.push((r.line, "date not parseable"));
@@ -1302,6 +1307,11 @@ fn load_csv(body: &Body, name: &str, stem: &str, opts: &LoadOptions) -> Result<E
                 .or_default()
                 .push((date, index, balance));
         }
+        chains.entry(r.account.clone()).or_default().push((
+            export.txns.len(),
+            parse_cents(&r.balance, export.decimal),
+            cents,
+        ));
         export.txns.push(Txn {
             file: 0,
             account: r.account,
@@ -1318,10 +1328,16 @@ fn load_csv(body: &Body, name: &str, stem: &str, opts: &LoadOptions) -> Result<E
                 r.currency
             },
             fingerprint: r.fingerprint,
+            proof: 0,
             text: r.description,
         });
     }
 
+    for rows in chains.values() {
+        for (at, proof) in balance_proofs(rows) {
+            export.txns[at].proof = proof;
+        }
+    }
     for (account, rows) in running {
         let ascending = rows.first().map(|f| f.0) <= rows.last().map(|l| l.0);
         let latest = rows.iter().map(|r| r.0).max().expect("non-empty");
@@ -1557,6 +1573,52 @@ fn cp1251(bytes: &[u8]) -> String {
             0xB8 => 'ё',
             0xB9 => '№',
             _ => b as char,
+        })
+        .collect()
+}
+
+/// Rows whose running balance follows from their direct neighbour in the file: the
+/// neighbour's balance plus this row's amount (or minus it, for a card). One order and
+/// one sign serve the whole file. The first row, with no earlier neighbour, is proven by
+/// the next row following it. Zero amounts and unreadable balances prove nothing.
+/// Returns (index in the transactions, a nonzero value taken from the balance).
+fn balance_proofs(rows: &[(usize, Option<i64>, i64)]) -> Vec<(usize, u64)> {
+    let n = rows.len();
+    let follows = |from: usize, to: usize, sign: i64| -> bool {
+        let (_, Some(before), _) = rows[from] else {
+            return false;
+        };
+        let (_, Some(after), cents) = rows[to] else {
+            return false;
+        };
+        cents != 0 && after == before + sign * cents
+    };
+    // Which rows are proven when the file runs oldest first (`forward`) or newest first.
+    let proven = |forward: bool, sign: i64| -> Vec<bool> {
+        (0..n)
+            .map(|i| {
+                let (earlier, later) = if forward {
+                    (i.checked_sub(1), (i + 1 < n).then_some(i + 1))
+                } else {
+                    ((i + 1 < n).then_some(i + 1), i.checked_sub(1))
+                };
+                match earlier {
+                    Some(e) => follows(e, i, sign),
+                    None => later.is_some_and(|l| follows(i, l, sign)),
+                }
+            })
+            .collect()
+    };
+    let best = [(true, 1), (true, -1), (false, 1), (false, -1)]
+        .into_iter()
+        .map(|(forward, sign)| proven(forward, sign))
+        .max_by_key(|p| p.iter().filter(|x| **x).count())
+        .unwrap_or_default();
+    rows.iter()
+        .zip(best)
+        .filter_map(|(row, ok)| match (ok, row.1) {
+            (true, Some(b)) => Some((row.0, b as u64 ^ 0x5bd1_e995_0000_0000)),
+            _ => None,
         })
         .collect()
 }
