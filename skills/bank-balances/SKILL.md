@@ -25,7 +25,8 @@ savings first (same bank, instant, free), and sweeps idle chequing cash into a
 touches `use = "never"` accounts (a savings account the person keeps apart stays `never`:
 owner rule, confirmed 2026-12-21; it still counts as cash, but not toward investing). Each suggested move is a task for the
 person. A short hub is paid before any sweep. Fix any "Check your profile" line
-first: a mistyped `use` counts as `never`. Check the bank's current rate before a sweep. A `status = "planned"` account is
+first: a missing or mistyped `use` counts as `never`. An unknown key, a repeated
+id or a wrong type stops the plan and names the entry: fix the profile, do not guess. Check the bank's current rate before a sweep. A `status = "planned"` account is
 one the person has not opened: never count its balance and never move money to
 it; the reserve section turns it into one "open a new savings account" task.
 

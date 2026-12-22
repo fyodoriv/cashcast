@@ -14,6 +14,8 @@ pub struct Place {
     pub keep: bool,
     pub currency: String,
     pub id: Option<Json>,
+    /// A `never` savings account: counted, never suggested as a place for cash.
+    pub never: bool,
 }
 
 /// Every place cash sits, with its CAD balance and annual rate. API rows replace a bank account of the same service.
@@ -33,6 +35,7 @@ pub fn places(sit: &Situation) -> Result<Vec<Place>, Unported> {
             keep: false,
             currency: r.currency.clone(),
             id: None,
+            never: false,
         });
     }
     for a in accounts(sit)? {
@@ -54,6 +57,7 @@ pub fn places(sit: &Situation) -> Result<Vec<Place>, Unported> {
             keep: true,
             currency: "CAD".into(),
             id: Some(a.get("id").cloned().unwrap_or(Json::Null)),
+            never: false,
         });
     }
     for h in super::savings::held(sit)? {
@@ -67,6 +71,7 @@ pub fn places(sit: &Situation) -> Result<Vec<Place>, Unported> {
             keep: false,
             currency: "CAD".into(),
             id: Some(Json::Str(h.id.clone())),
+            never: h.use_ == "never",
         });
     }
     Ok(out)
@@ -114,7 +119,10 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         "- Interest a year at today's rates: **{}**.",
         money(total)
     ));
-    let cad: Vec<&Place> = rows.iter().filter(|r| r.currency == "CAD").collect();
+    let cad: Vec<&Place> = rows
+        .iter()
+        .filter(|r| r.currency == "CAD" && !r.never)
+        .collect();
     let best = first_max(cad.iter().copied(), |r| r.rate);
     if let Some(b) = best.filter(|b| b.rate > 0.0) {
         sec.line(format!(

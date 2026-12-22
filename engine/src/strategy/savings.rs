@@ -128,39 +128,15 @@ fn balance_of(sit: &Situation, name: &str) -> Result<Option<f64>, Unported> {
 pub fn held(sit: &Situation) -> Result<Vec<Held>, Unported> {
     let catalog = sit.knowledge("savings")?;
     let mut out = Vec::new();
-    for e in list(obj(&sit.profile, "banking"), "accounts") {
-        let id = gets(e, "id", "");
-        let field_error = |what: String| Unported(format!("[[banking.accounts]] {id}: {what}"));
-        match gets(e, "kind", "chequing").as_str() {
-            "savings" => {}
-            "chequing" | "checking" => {
-                if let Some(k) = ["use", "status"].iter().find(|k| e.get(k).is_some()) {
-                    return Err(field_error(format!(
-                        "{k} is for a savings account: add kind = \"savings\" or remove {k}"
-                    )));
-                }
-                continue;
-            }
-            other => {
-                return Err(field_error(format!(
-                    "kind = \"{other}\": use chequing or savings"
-                )));
-            }
+    let raw = list(obj(&sit.profile, "banking"), "accounts");
+    let entries = crate::accounts::read(raw).map_err(Unported)?;
+    for (e, entry) in raw.iter().zip(entries) {
+        if !entry.savings {
+            continue;
         }
-        let status = gets(e, "status", "open");
-        if status != "open" && status != "planned" {
-            return Err(field_error(format!(
-                "status = \"{status}\": use open or planned"
-            )));
-        }
-        let mut use_ = gets(e, "use", "reserve");
-        let mut warning = None;
-        if !["reserve", "sweep", "never"].contains(&use_.as_str()) {
-            warning = Some(format!(
-                "{id}: use = \"{use_}\" is not reserve, sweep or never: treated as never."
-            ));
-            use_ = "never".into();
-        }
+        let id = entry.id;
+        let use_ = entry.use_.word().to_string();
+        let warning = entry.warning;
         let product = gets(e, "product", &id);
         let cat = list(&catalog, "accounts")
             .iter()
@@ -169,7 +145,7 @@ pub fn held(sit: &Situation) -> Result<Vec<Held>, Unported> {
         let (rate, rate_note) = rate_of(e, cat, sit.today);
         let field = |k: &str| num(e.get(k)).or_else(|| cat.and_then(|c| num(c.get(k))));
         let moneywiz = gets(e, "moneywiz", "");
-        let planned = status == "planned";
+        let planned = entry.planned;
         let balance = if moneywiz.is_empty() || planned {
             None
         } else {
@@ -470,15 +446,31 @@ fn capacity(
             balance_of(sit, &name)?
         };
         let idle = now.map_or(0.0, |n| (n - stays).max(0.0));
-        let source = all
-            .iter()
-            .filter(usable)
-            .filter(|h| h.link == id)
-            .max_by(|x, y| {
-                x.net_rate()
-                    .partial_cmp(&y.net_rate())
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
+        // The account the transfer plan would draw on; else the best one to show.
+        let short = now.map_or(0.0, |n| (stays - n).max(0.0));
+        let quick_id = crate::accounts::pick_quick(
+            all.iter()
+                .filter(usable)
+                .filter(|h| h.link == id && h.quick())
+                .map(|h| {
+                    (
+                        h.id.as_str(),
+                        h.rate,
+                        h.balance.map_or(0, |b| b.max(0.0) as u32),
+                    )
+                }),
+            (short as u32).max(1),
+        );
+        let source = all.iter().find(|h| Some(h.id.as_str()) == quick_id).or_else(|| {
+            all.iter()
+                .filter(usable)
+                .filter(|h| h.link == id)
+                .max_by(|x, y| {
+                    x.net_rate()
+                        .partial_cmp(&y.net_rate())
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+        });
         // Money moves only into an account flagged `sweep`; a `reserve` one holds what it has.
         let target = all
             .iter()

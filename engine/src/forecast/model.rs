@@ -165,6 +165,10 @@ pub struct Inputs {
     pub taxes: Vec<(String, Decimal)>,
     pub base_currency: String,
     pub assumptions: Vec<String>,
+    /// Cash in the opening that is never invested (`use = "never"` savings).
+    pub kept_apart: Decimal,
+    /// Why nothing can be said about investing. Every `to_invest` is then 0.
+    pub invest_unknown: Option<String>,
 }
 
 impl Inputs {
@@ -668,6 +672,8 @@ pub fn inputs_from(
         taxes,
         base_currency: str_of(summary.get("base_currency")).unwrap_or_default(),
         assumptions: notes,
+        kept_apart: ZERO,
+        invest_unknown: None,
     }))
 }
 
@@ -874,7 +880,11 @@ pub fn run(inputs: &Inputs, hist: &History) -> Result<Vec<Row>, Failure> {
     }
     let mut invested = ZERO;
     for (k, r) in rows.iter_mut().enumerate() {
-        let total = invested.max(later_min[k] - floor);
+        let total = if inputs.invest_unknown.is_some() {
+            invested
+        } else {
+            invested.max(later_min[k] - floor - inputs.kept_apart)
+        };
         r.to_invest = total - invested;
         r.month_start -= invested;
         r.before_investing -= invested;

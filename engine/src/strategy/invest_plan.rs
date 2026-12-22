@@ -317,7 +317,7 @@ pub fn gather(ctx: &Ctx) -> Result<Json, Unported> {
     }
     let cad_rates: Vec<f64> = places(sit)?
         .iter()
-        .filter(|p| p.currency == "CAD")
+        .filter(|p| p.currency == "CAD" && !p.never)
         .map(|p| p.rate)
         .collect();
     let cash_rate = match sit.goal("cash_rate") {

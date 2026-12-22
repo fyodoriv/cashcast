@@ -209,6 +209,7 @@ mod tests {
             first_month: Some(date(1)),
             low: 1_100.0,
             to_invest: 440.0,
+            invest_unknown: None,
             next_month_spending: 440.0,
             optional_inflows: vec![
                 (100.into(), 0.into()),

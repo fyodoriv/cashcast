@@ -20,7 +20,7 @@ export function ForecastFan({ rows, floor }: { rows: ForecastRow[]; floor?: numb
   const data = rows.map((r) => ({
     month: monthLabel(r.month),
     end: r.end,
-    invest: r.toInvest,
+    invest: r.toInvest ?? 0,
     range: [r.low ?? r.end, r.high ?? r.end] as [number, number],
   }));
   return (

@@ -10,18 +10,11 @@
 
 use std::collections::BTreeMap;
 
+use crate::core::pyjson::Json;
 use crate::money::fmt_cents;
+use crate::strategy::py::from_toml;
 
-/// What the plan may do with a savings account (`use` in the profile).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Use {
-    /// Counts as cash and may fund its bank's chequing account, but never receives sweeps.
-    Reserve,
-    /// Like `Reserve`, and idle chequing cash above keep may be swept into it.
-    Sweep,
-    /// The plan never touches it (the owner keeps it apart).
-    Never,
-}
+pub use crate::accounts::Use;
 
 #[derive(Debug, Clone)]
 pub struct Account {
@@ -133,49 +126,14 @@ pub fn parse(text: &str) -> Result<Profile, String> {
     let word = |id: &str| id.split('-').next().unwrap_or(id).to_string();
     let mut accounts: Vec<Account> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
-    for a in list("banking", "accounts") {
-        let Some(id) = a.get("id").and_then(|x| x.as_str()) else {
-            continue;
-        };
-        // A value the plan cannot read never turns a savings account into chequing.
-        let word_of = |k: &str| {
-            a.get(k)
-                .map(|x| x.as_str().map_or_else(|| x.to_string(), str::to_string))
-        };
-        let savings = match word_of("kind").as_deref() {
-            None | Some("chequing" | "checking") => false,
-            Some("savings") => true,
-            Some(other) => {
-                return Err(format!(
-                    "[[banking.accounts]] {id}: kind = \"{other}\": use chequing or savings"
-                ));
-            }
-        };
-        if !savings && let Some(k) = ["use", "status"].iter().find(|k| a.get(**k).is_some()) {
-            return Err(format!(
-                "[[banking.accounts]] {id}: {k} is for a savings account: add kind = \"savings\" or remove {k}"
-            ));
-        }
-        let use_ = match word_of("use").as_deref() {
-            None | Some("reserve") => Use::Reserve,
-            Some("sweep") => Use::Sweep,
-            Some("never") => Use::Never,
-            Some(other) => {
-                warnings.push(format!(
-                    "{id}: use = \"{other}\" is not reserve, sweep or never: treated as never."
-                ));
-                Use::Never
-            }
-        };
-        let planned = match word_of("status").as_deref() {
-            None | Some("open") => false,
-            Some("planned") => true,
-            Some(other) => {
-                return Err(format!(
-                    "[[banking.accounts]] {id}: status = \"{other}\": use open or planned"
-                ));
-            }
-        };
+    let raw = list("banking", "accounts");
+    let as_json: Vec<Json> = raw.iter().map(from_toml).collect();
+    for (a, entry) in raw.iter().zip(crate::accounts::read(&as_json)?) {
+        let id = entry.id.as_str();
+        let savings = entry.savings;
+        let use_ = entry.use_;
+        let planned = entry.planned;
+        warnings.extend(entry.warning);
         let rate = match a.get("rate") {
             Some(toml::Value::Float(f)) => *f,
             Some(toml::Value::Integer(i)) => *i as f64,
@@ -453,38 +411,34 @@ pub fn payment(c: &Card, balances: &BTreeMap<String, i64>) -> i64 {
 }
 
 /// The savings account that funds `chequing` right now, for free: same bank,
-/// open, not `never`, no wait, no withdrawal fee and money in it. Of those that
-/// cover the whole need, the lowest rate; else the one that holds the most.
-/// Ties go to the first id. Returns the account and its whole dollars.
+/// open, not `never`, no wait, no withdrawal fee and money in it. The choice
+/// among several is `accounts::pick_quick`, shared with the savings report.
 fn quick_source<'a>(
     p: &'a Profile,
     chequing: &str,
     balances: &BTreeMap<String, i64>,
     need: u32,
 ) -> Option<(&'a Account, u32)> {
-    let funded = p.accounts.iter().filter_map(|s| {
-        let usable = s.savings
-            && !s.planned
-            && s.link.as_deref() == Some(chequing)
-            && s.use_ != Use::Never
-            && s.wait_known
-            && s.transfer_days == 0
-            && s.withdraw_fee == 0;
-        let have = (balances.get(&s.id)? / 100).max(0) as u32;
-        (usable && have > 0).then_some((s, have))
-    });
-    funded.min_by(|(a, x), (b, y)| {
-        (*y >= need)
-            .cmp(&(*x >= need))
-            .then_with(|| {
-                if *x >= need {
-                    a.rate.total_cmp(&b.rate)
-                } else {
-                    y.cmp(x)
-                }
-            })
-            .then_with(|| a.id.cmp(&b.id))
-    })
+    let funded: Vec<(&Account, u32)> = p
+        .accounts
+        .iter()
+        .filter_map(|s| {
+            let usable = s.savings
+                && !s.planned
+                && s.link.as_deref() == Some(chequing)
+                && s.use_ != Use::Never
+                && s.wait_known
+                && s.transfer_days == 0
+                && s.withdraw_fee == 0;
+            let have = (balances.get(&s.id)? / 100).max(0) as u32;
+            (usable && have > 0).then_some((s, have))
+        })
+        .collect();
+    let id = crate::accounts::pick_quick(
+        funded.iter().map(|(s, h)| (s.id.as_str(), s.rate, *h)),
+        need,
+    )?;
+    funded.into_iter().find(|(s, _)| s.id == id)
 }
 
 /// Draws what it can of `need` from the chequing account's own savings.

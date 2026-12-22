@@ -90,9 +90,10 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
   const noPay = rows.length > 0 && rows.every((r) => r.income === 0);
   const invest: Tile = {
     label: `Can invest over ${rows.length} months`,
-    value: money(h.canInvest),
-    sub:
-      dips && firstNeg
+    value: h.investNote ? "unknown" : money(h.canInvest),
+    sub: h.investNote
+      ? h.investNote
+      : dips && firstNeg
         ? `only once cash covers ${monthLabel(firstNeg)}; invest nothing before that`
         : "above your cash floor",
     view: "plan",

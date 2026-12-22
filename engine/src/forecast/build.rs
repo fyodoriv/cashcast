@@ -679,12 +679,21 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
         let later: String = (rr + 1..=last)
             .map(|j| format!(",SUM({net}{}:{net}{j})", rr + 1))
             .collect();
+        let apart = if inp.kept_apart.is_zero() {
+            String::new()
+        } else {
+            format!("-{}", inp.kept_apart.normalize())
+        };
         put(
             "To invest",
-            f(format!(
-                "MAX(0,{}{rr}+MIN(0{later})-{}{rr})",
-                fc["Before investing"], fc["Cash floor"]
-            )),
+            f(if inp.invest_unknown.is_some() {
+                "0".to_string()
+            } else {
+                format!(
+                    "MAX(0,{}{rr}+MIN(0{later})-{}{rr}{apart})",
+                    fc["Before investing"], fc["Cash floor"]
+                )
+            }),
         );
         put(
             "Month end",

@@ -41,6 +41,8 @@ fn inputs() -> Inputs {
         taxes: vec![],
         base_currency: "CAD".into(),
         assumptions: vec![],
+        kept_apart: n(0),
+        invest_unknown: None,
     }
 }
 

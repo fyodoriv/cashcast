@@ -14,6 +14,8 @@ pub struct ForecastData {
     pub first_month: Option<NaiveDate>,
     pub low: f64,
     pub to_invest: f64,
+    /// Set when what can be invested is unknown: the reason.
+    pub invest_unknown: Option<String>,
     pub next_month_spending: f64,
     /// The monthly rows, for the web app's chart and table.
     pub rows: Vec<model::Row>,
@@ -72,11 +74,14 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         money(py::sum(rows.iter().map(|r| f(r.income)))),
         money(py::sum(rows.iter().map(|r| f(r.expenses))))
     ));
-    sec.line(format!(
-        "- **Can invest {}** while keeping the {} floor.",
-        money(to_invest),
-        money(f(inputs.floor()))
-    ));
+    sec.line(match &inputs.invest_unknown {
+        Some(why) => format!("- **Can invest: unknown.** {why}"),
+        None => format!(
+            "- **Can invest {}** while keeping the {} floor.",
+            money(to_invest),
+            money(f(inputs.floor()))
+        ),
+    });
     sec.line(format!(
         "- Lowest month-end cash: {} in {}.",
         money(f(low.month_end)),
@@ -139,6 +144,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         first_month: rows.first().map(|r| r.month),
         low: f(low.month_end),
         to_invest,
+        invest_unknown: inputs.invest_unknown.clone(),
         next_month_spending: rows.first().map_or(0.0, |r| f(r.expenses)),
         rows: rows.clone(),
         ranges,

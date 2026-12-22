@@ -306,7 +306,9 @@ fn options(ctx: &Ctx) -> Result<Vec<Json>, Unported> {
         Some(Data::Reserve(r)) => Some(r.threshold),
         _ => None,
     };
-    let cash = sit.cash_balance()?;
+    // Only what may be invested; unknown offers nothing.
+    let total = sit.cash_balance()?;
+    let cash = super::savings::investable_cash(sit)?;
     let has_cash_move = match ctx.result("invest_plan").map(|s| &s.data) {
         // Every state counts: a blocked or skipped cash move must not come back here.
         Some(Data::InvestPlan(p)) => p.moves.iter().any(|m| m == "cash-drag"),
@@ -318,7 +320,7 @@ fn options(ctx: &Ctx) -> Result<Vec<Json>, Unported> {
     {
         let cash_rate = places(sit)?
             .iter()
-            .filter(|p| p.currency == "CAD")
+            .filter(|p| p.currency == "CAD" && !p.never)
             .map(|p| p.rate)
             .fold(None, |m: Option<f64>, r| {
                 Some(m.map_or(r, |m| if r > m { r } else { m }))
@@ -327,7 +329,7 @@ fn options(ctx: &Ctx) -> Result<Vec<Json>, Unported> {
         let expected = mix_return(sit, &risk)?;
         let gain = expected - cash_rate;
         if gain > 0.0 {
-            out.push(Json::Obj(vec![
+            let mut option = vec![
                 ("id".into(), s("invest-cash-above-floor")),
                 (
                     "title".into(),
@@ -350,7 +352,13 @@ fn options(ctx: &Ctx) -> Result<Vec<Json>, Unported> {
                         cash_rate * 100.0
                     )),
                 ),
-            ]));
+            ];
+            // Cash that counts for the floor but may not be invested.
+            let apart = py::round(total.unwrap_or(cash) - cash, 2);
+            if apart > 0.0 {
+                option.push(("cash_apart".into(), Json::Float(apart)));
+            }
+            out.push(Json::Obj(option));
         }
     }
     if let Some(Data::Reserve(r)) = ctx.result("reserve").map(|s| &s.data)
@@ -440,7 +448,11 @@ fn options(ctx: &Ctx) -> Result<Vec<Json>, Unported> {
 
 pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     let mut sec = Section::new("net_total", "Net total: the main number");
-    let (rows, missing) = items(&ctx.sit)?;
+    let (rows, mut missing) = items(&ctx.sit)?;
+    let unmatched = super::savings::unmatched_never(&ctx.sit)?;
+    if !unmatched.is_empty() {
+        missing.push(super::savings::unmatched_note(&unmatched));
+    }
     let opts: Vec<Json> = options(ctx)?;
     let sit = &ctx.sit;
     let reserve = match ctx.result("reserve").map(|s| &s.data) {
