@@ -35,6 +35,7 @@ pub mod ledger;
 pub mod live_facts;
 pub mod money;
 pub mod moneywiz;
+pub mod moneywiz_auto_settle;
 pub mod moneywiz_budgets;
 pub mod moneywiz_categories;
 pub mod moneywiz_categorize;
