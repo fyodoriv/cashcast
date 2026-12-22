@@ -258,7 +258,12 @@ pub fn kraken_asset(raw: &str) -> String {
 }
 
 fn kraken_errors(r: &Json) -> Result<(), AppError> {
-    let errs = list(r.get("error"));
+    // A successful answer carries an empty list. Anything else is not one.
+    let Some(Json::List(errs)) = r.get("error") else {
+        return Err(api_error(
+            "Kraken: the answer has no error list, so it is not a successful read",
+        ));
+    };
     if errs.is_empty() {
         return Ok(());
     }
@@ -328,7 +333,22 @@ pub fn kraken_balances(user: &UserHome, today: NaiveDate) -> Result<Vec<(String,
         .collect();
     let prices = kraken_prices(&crypto);
     save_balances(user, "kraken", &out, vec![("prices".into(), prices)], today)?;
+    // The balances stand on their own: a refused orders read only says why.
+    if let Err(e) = kraken_open_orders(user, today) {
+        eprintln!("Kraken open orders not read: {}", e.message);
+    }
     Ok(out)
+}
+
+/// Read-only: counts the open orders and keeps the count and the day.
+fn kraken_open_orders(user: &UserHome, today: NaiveDate) -> Result<(), AppError> {
+    let r = json(kraken(user, "OpenOrders", &[])?)?;
+    kraken_errors(&r)?;
+    let Some(Json::Obj(open)) = r.get("result").and_then(|x| x.get("open")) else {
+        return Err(api_error("Kraken: the answer has no list of open orders"));
+    };
+    crate::kraken_orders::save(user, today, open.len())
+        .map_err(|e| AppError::new("oserror", e))
 }
 
 pub fn kraken_export_ledgers(

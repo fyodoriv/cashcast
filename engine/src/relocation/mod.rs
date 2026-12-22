@@ -343,6 +343,9 @@ fn write(path: &Path, data: &impl Serialize) -> Result<(), String> {
     fs::rename(tmp, path).map_err(|_| fail.into())
 }
 
+/// How long a save or sync waits for another one to finish.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 #[derive(Deserialize)]
 struct Request {
     action: String,
@@ -376,8 +379,15 @@ pub(crate) fn handle(
             .write(true)
             .open(dir.join("relocation.lock"))
             .map_err(|_| "Cannot open relocation lock.")?;
-        file.try_lock()
-            .map_err(|_| "A relocation update is running. Try again shortly.")?;
+        // Wait a moment: a child process that starts in another thread holds a
+        // copy of this lock between fork and exec.
+        let give_up = std::time::Instant::now() + LOCK_WAIT;
+        while file.try_lock().is_err() {
+            if std::time::Instant::now() >= give_up {
+                return Err("A relocation update is running. Try again shortly.".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         Some(file)
     } else {
         None
@@ -599,6 +609,28 @@ mod tests {
         assert_eq!(loaded["saved"][0]["updated"], "2026-12-20");
         input.baseline = "unknown".into();
         assert!(input.validate().is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn a_save_waits_for_a_short_lock_and_gives_up_on_a_long_one() {
+        let dir = std::env::temp_dir().join(format!("cashcast-reloc-lock-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let user = UserHome::new("synthetic", dir.clone());
+        fs::create_dir_all(user.data()).unwrap();
+        let held = fs::File::create(user.data().join("relocation.lock")).unwrap();
+        held.lock().unwrap();
+        let body = json!({"action":"save","scenario":scenario()}).to_string();
+        // Held the whole time: the save says so.
+        let err = handle(&user, day(), Some(body.as_bytes())).unwrap_err();
+        assert!(err.contains("update is running"), "{err}");
+        // Held for a moment, as by a child process between fork and exec.
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(held);
+        });
+        let saved = handle(&user, day(), Some(body.as_bytes()));
+        release.join().unwrap();
+        assert!(saved.is_ok(), "{:?}", saved.err());
         fs::remove_dir_all(dir).unwrap();
     }
 }
