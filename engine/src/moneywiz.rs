@@ -3037,7 +3037,7 @@ pub fn pair_gates(
 /// The buckets of `leftover_report`, in order. The first seven are rows with
 /// a MoneyWiz transfer or no MoneyWiz row at all; then the eight `GATES` for
 /// a row MoneyWiz holds as a plain row; the last is a row no gate stops.
-const BUCKETS: [&str; 23] = [
+const BUCKETS: [&str; 26] = [
     "not in MoneyWiz yet",
     "linked, partner untracked or excluded",
     "linked to another account than the mark",
@@ -3054,17 +3054,39 @@ const BUCKETS: [&str; 23] = [
     "already written once",
     "account on hold",
     "no gate stops it",
-    "MoneyWiz holds both legs; the partner bank row is equal but plain",
-    "MoneyWiz holds both legs; the partner bank row has another amount",
-    "MoneyWiz holds both legs; the partner bank row has another date",
-    "MoneyWiz holds both legs; no partner bank row",
-    "MoneyWiz holds only this leg",
+    "MoneyWiz holds both legs, the partner bank row is equal but plain",
+    "MoneyWiz holds both legs, the partner bank row has another amount",
+    "MoneyWiz holds both legs, the partner bank row has another date",
+    "MoneyWiz holds both legs, no partner bank row",
+    "MoneyWiz leg with an empty link",
     "MoneyWiz row, partner account has no export",
     "bank row not found in the plan's rows",
+    "MoneyWiz leg whose link points to a row that no longer exists",
+    "MoneyWiz leg whose link points to a row the reader skips",
+    "MoneyWiz leg, link not readable",
 ];
 
 /// A pair the sync reads as a transfer: days either side to look for a half.
 const LEFT_DAYS: i64 = 45;
+
+/// What a MoneyWiz transfer row's link to its other leg points at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkState {
+    /// The link field is empty.
+    Empty,
+    /// It points to a row that is not in the database.
+    Missing,
+    /// It points to a row the reader leaves out (no account, amount or date).
+    Skipped,
+    /// It points to this row of the store.
+    To(i64),
+}
+
+/// Each transfer row's link to its other leg, by row. Read-only. Empty when
+/// the database has no link columns this reader knows.
+pub fn transfer_links(_db: &Path, _store: &Store) -> Result<HashMap<i64, LinkState>, String> {
+    Ok(HashMap::new())
+}
 
 /// Read-only: one line per own-account pair the statistics check leaves
 /// open. `left` holds the rows it counts, per pair, as indexes into `dir`:
@@ -3082,6 +3104,7 @@ pub fn leftover_report(
     exports: &[Txn],
     full: &Plan,
     left: &[((String, String), Vec<usize>)],
+    _links: &HashMap<i64, LinkState>,
     held: &[String],
     excluded: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
@@ -3124,7 +3147,7 @@ pub fn leftover_report(
         if rows.is_empty() {
             continue;
         }
-        let mut counts = [0usize; 23];
+        let mut counts = [0usize; 26];
         let mut entities: BTreeMap<String, usize> = BTreeMap::new();
         let mut months: BTreeSet<String> = BTreeSet::new();
         for &i in rows {

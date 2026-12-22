@@ -855,6 +855,7 @@ fn run() -> Result<(), String> {
                                     &exports.txns,
                                     &full,
                                     &s.left_over,
+                                    &moneywiz::transfer_links(&db, &store).unwrap_or_default(),
                                     &names,
                                     &excluded,
                                 ) {
