@@ -2681,6 +2681,30 @@ pub fn find_moves(
     moves
 }
 
+/// Takes the accounts the sync gate holds out of `plan`, so `edit --fixes`
+/// edits nothing there. Returns each held export account with its reason.
+/// Only the held account leaves the plan: a pair with a plain row in it
+/// becomes a MoneyWiz-only side (by hand), and no other pair changes.
+pub fn drop_held(
+    plan: &mut Plan,
+    store: &Store,
+    inbox: &Inbox,
+    mode: &str,
+) -> Vec<(String, String)> {
+    let amounts = corrected_amounts(store);
+    let mut held = Vec::new();
+    plan.accounts.retain(|ap| {
+        let reason = crate::moneywiz_ledger::hold_reason(store, inbox, ap, &amounts, mode);
+        if let Some(r) = reason {
+            held.push((ap.export_account.clone(), r));
+            false
+        } else {
+            true
+        }
+    });
+    held
+}
+
 /// Transfers between two linked accounts that MoneyWiz holds, or would get,
 /// as a plain expense plus a plain income (`find_moves`, the pairs the sync
 /// finishes itself). At least one side is a plain MoneyWiz row: two missing

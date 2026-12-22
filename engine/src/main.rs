@@ -813,15 +813,10 @@ fn run() -> Result<(), String> {
                         moneywiz::add_pending_trades(&mut plan, &store, &exports, &cfg, &home);
                         // Held accounts (the sync gate) get no edits either.
                         let mode = moneywiz::mode(cfg.moneywiz.as_ref())?;
-                        let amounts = moneywiz::corrected_amounts(&store);
-                        plan.accounts.retain(|ap| {
-                            let reason =
-                                moneywiz_ledger::hold_reason(&store, &exports, ap, &amounts, mode);
-                            if let Some(r) = &reason {
-                                eprintln!("Held, no edits: {}: {r}", ap.export_account);
-                            }
-                            reason.is_none()
-                        });
+                        let held = moneywiz::drop_held(&mut plan, &store, &exports, mode);
+                        for (account, reason) in held {
+                            eprintln!("Held, no edits: {account}: {reason}");
+                        }
                         sync_plan = plan;
                         Some((exports.txns.as_slice(), &sync_plan))
                     } else {
