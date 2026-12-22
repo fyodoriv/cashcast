@@ -5729,3 +5729,55 @@ fn a_move_moneywiz_already_holds_as_a_transfer_says_already_written_once() {
     );
     let _ = std::fs::remove_dir_all(home);
 }
+
+// --- The bank mark must name the partner account itself -------------------
+
+#[test]
+fn a_mark_naming_a_stranger_is_no_evidence_for_an_unrelated_equal_row() {
+    // The Chequing row is a payment to somebody else; Visa holds an equal row.
+    let (home, db, cfg) = repair_world(
+        "mark-stranger",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Elsewhere\n\
+         2026-11-03,Visa,ZQ CANARYR2,310.00,\n",
+        "",
+    );
+    plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
+    plain_row(&db, 701, 2, 310.0, "2026-11-03", "ZQ CANARYMR2");
+    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
+    assert!(
+        moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty(),
+        "a mark that names no own account proves nothing"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_mark_naming_another_account_is_no_evidence_for_this_partner() {
+    // The mark says Cash; the equal row is in Visa.
+    let (home, db, cfg) = repair_world(
+        "mark-wrong-account",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Cash\n\
+         2026-11-03,Visa,ZQ CANARYR2,310.00,\n",
+        "\n[moneywiz.accounts]\n\"Cash\" = \"Cash\"\n",
+    );
+    plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
+    plain_row(&db, 701, 2, 310.0, "2026-11-03", "ZQ CANARYMR2");
+    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
+    assert!(moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty());
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_mark_on_the_receiving_side_naming_the_sender_is_evidence() {
+    let (home, db, cfg) = repair_world(
+        "mark-reverse",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,\n\
+         2026-11-03,Visa,ZQ CANARYR2,310.00,Chequing\n",
+        "",
+    );
+    plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
+    plain_row(&db, 701, 2, 310.0, "2026-11-03", "ZQ CANARYMR2");
+    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
+    assert_eq!(moneywiz::split_transfers(&store, &exports.txns, &plan).len(), 1);
+    let _ = std::fs::remove_dir_all(home);
+}
