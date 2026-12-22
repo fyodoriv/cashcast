@@ -349,6 +349,18 @@ test("td: the all-accounts panel that stays open is closed before the account li
   assert.deepEqual(await ls(r.inbox), CARD_ROWS);
 });
 
+test("td: a panel that closes by itself after the file does not stop the accounts", async () => {
+  const files = td(true);
+  // Close shows when the script looks, never takes a click, then goes with its panel (seen live).
+  files[HOME] = String(files[HOME])
+    .replace('id="dl" hidden>', 'id="dl" hidden style="position:fixed;inset:0;background:#fff;z-index:9"><button type="button" id="x">Close</button>')
+    .replace("location.href='/all.qfx'", "{ location.href='/all.qfx'; document.getElementById('x').disabled = true; setTimeout(() => this.parentElement.hidden = true, 4500) }");
+  files["easyweb.td.com/empty.html"] = files["easyweb.td.com/da.html"];
+  const r = await run(SITES.td, files);
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), CARD_ROWS);
+});
+
 test("td: a cover on one account is a named gap; the other accounts continue", async (t) => {
   const said: string[] = [];
   const write = process.stderr.write.bind(process.stderr);

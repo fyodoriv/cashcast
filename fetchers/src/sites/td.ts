@@ -130,9 +130,16 @@ export const td: Site = {
         await dialog.getByLabel(/quicken/i).check();
       }
       await s.download("all-accounts", "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
-      // The panel can stay open after the file and cover the account links.
-      const close = dialog.getByRole("button", { name: /^close$/i }).first();
-      if (await close.isVisible().catch(() => false)) await s.click(close);
+      // The panel can stay open after the file and cover the account links, or
+      // close by itself. Neither is a reason to skip the accounts: a panel that
+      // stays becomes one named gap per account it covers.
+      const close = dialog.getByRole("button", { name: /^close$/i }).locator("visible=true").first();
+      if (await close.isVisible().catch(() => false)) {
+        await s.click(close, 3000).catch((e) => {
+          if (e instanceof Stop && (e.reason === "blocked" || e.reason === "money-page")) throw e;
+        });
+        await dialog.first().waitFor({ state: "hidden", timeout: Math.min(s.opts.stepMs, 10_000) }).catch(() => {});
+      }
     });
     // The all-accounts download holds only the most recent statement period, so
     // rows since the last statement come from each account's Account Activity page
@@ -151,7 +158,9 @@ export const td: Site = {
         if (e instanceof Stop && (e.reason === "blocked" || e.reason === "money-page")) throw e;
         return false;
       });
-      if (!clicked) await p.goto(home, { timeout: s.opts.stepMs });
+      // The header logo has the link's name and may go nowhere: trust the rows, not the click.
+      const there = clicked && (await rows.waitFor({ timeout: 5000 }).then(() => true, () => false));
+      if (!there) await p.goto(home, { timeout: s.opts.stepMs });
       await s.see(rows);
     };
     /** Picks the period and Quicken in TD's download dialog, saves, closes it. */

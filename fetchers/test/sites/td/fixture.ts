@@ -30,7 +30,9 @@ export function td(summary = false): Files {
     [`${h}/all.qfx`]: qfx("8901"),
     // Account Activity: rows since the last statement come from here (seen 2026-12-21).
     [`${h}/da.html`]: html(
-      `<a href="/index.html">My Accounts</a><a href="#">Filter by date range</a>
+      // The header logo carries the same name and comes first, but goes nowhere (seen live).
+      `<a href="#" aria-label="My Accounts">Logo</a>
+      <a href="/index.html">My Accounts</a><a href="#">Filter by date range</a>
       <button type="button" onclick="${reveal("dd")}">Download</button>
       <div role="dialog" id="dd" hidden style="position:fixed;inset:0;background:#fff;z-index:9">
         <button type="button" onclick="this.parentElement.hidden=true">Close</button>

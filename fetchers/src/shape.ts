@@ -111,7 +111,8 @@ async function readShape(page: Page | import("playwright-core").Frame): Promise<
       if (role) line += `[role=${role}]`;
       if (type) line += `[type=${type}]`;
       // Marked once, on the topmost element the page does not show.
-      const hidden = !unseen && !el.checkVisibility({ visibilityProperty: true });
+      // A wrapper with no box of its own (display: contents) is not hidden.
+      const hidden = !unseen && getComputedStyle(el).display !== "contents" && !el.checkVisibility({ visibilityProperty: true });
       if (hidden) line += " [hidden]";
       if (aria) line += ` aria="${keep ? words(aria.slice(0, 40)) : m(aria.slice(0, 40))}"`;
       if (own) line += ` "${keep ? words(own.slice(0, 40)) : m(own.slice(0, 40))}"`;

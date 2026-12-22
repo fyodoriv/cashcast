@@ -397,15 +397,15 @@ export class Session {
   }
 
   /** Waits for a landmark; returns it. */
-  async see(locator: Locator): Promise<Locator> {
+  async see(locator: Locator, timeout = this.opts.stepMs): Promise<Locator> {
     const first = locator.first();
-    await first.waitFor({ state: "visible", timeout: this.opts.stepMs });
+    await first.waitFor({ state: "visible", timeout });
     return first;
   }
 
   /** A real mouse click (a trusted event) on a landmark. */
   async click(locator: Locator, timeout = this.opts.stepMs) {
-    const el = await this.see(locator);
+    const el = await this.see(locator, timeout);
     await this.allow(el);
     this.covered = "";
     try {
