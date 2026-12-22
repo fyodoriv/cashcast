@@ -92,6 +92,7 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if the rules score 85 % or more on heldout, the set is too easy: add harder rows
     before any model work.
   - **Anchor**: Kapoor and Narayanan 2023, leakage in machine-learning evaluation (keep a held-out part).
+  - **Observed**: 2026-12-22, first run: heldout 28 of 44 right (63 %), dev 42 of 64 (65 %).
 
 - [ ] Judge evals grade the skill's real output, not a hand-written answer
   - **ID**: evals-live-skill-output

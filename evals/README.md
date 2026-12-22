@@ -55,3 +55,33 @@ Trust the judge only after you check it against your own labels.
 Goal: the judge agrees on at least 5 of 7 good answers and 5 of 7 bad ones.
 Below 4 of 7, keep these cases human-graded and use the judge only to spot changes
 between runs.
+
+## Category score
+
+`categorize/rows.csv` holds 190 made-up bank rows: 82 history rows that teach,
+64 `dev` rows and 44 `heldout` rows. This prints how often the category rules
+are right, wrong or silent. No model and no real data:
+
+```bash
+cargo test --manifest-path engine/Cargo.toml --test categorize_eval -- --nocapture
+```
+
+First run, 2026-12-22, rules alone:
+
+| Part | Right | Wrong | No answer |
+|---|---:|---:|---:|
+| dev | 42 of 64 (65 %) | 19 | 3 |
+| heldout | 28 of 44 (63 %) | 14 | 2 |
+
+On heldout, a payee seen before was right 17 of 17 times. The last-resort
+"best guess" was right 2 of 16 times.
+
+How much to trust it:
+
+- An agent wrote the rows and no person has checked them yet.
+- The rows and a predicted score (55 % to 75 % on heldout) were committed before
+  the first run. The author had read the rule code and its merchant word list.
+- The mix of easy and hard rows is a choice, so the number compares versions of
+  the rules. It is not the accuracy on anyone's own rows.
+- Change the rules using `dev` misses only. `heldout` prints totals only, and is
+  never tuned on.
