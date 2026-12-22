@@ -28,6 +28,7 @@ use crate::fx_rates::{Basis, Rates};
 use crate::inbox::Inbox;
 use crate::moneywiz::{self, Leg, MwTxn, Store};
 use crate::moneywiz_coverage::Coverage;
+use crate::moneywiz_outliers as outliers;
 use crate::strategy::py::money;
 
 /// Connector ids whose accounts hold money an employer pays in (a pension
@@ -94,6 +95,9 @@ pub struct Context {
     /// that equals it (only rows whose file gave a category). A category that
     /// still equals this, on a row cashcast added, came only from the import.
     pub bank_category: HashMap<i64, Vec<String>>,
+    /// MoneyWiz account to its `[moneywiz.out_of_scope]` reason. A reason that
+    /// says "not in use" settles the account's off-net-worth question.
+    pub account_notes: std::collections::HashMap<i64, String>,
     pub rates: Rates,
 }
 
@@ -245,6 +249,14 @@ pub fn context(
             (b.category_from_file && !b.category.is_empty()).then(|| (pk, b.category.clone()))
         })
         .collect();
+    let account_notes = store
+        .accounts
+        .iter()
+        .filter_map(|a| {
+            cfg.and_then(|c| c.out_of_scope.get(&a.name))
+                .map(|why| (a.pk, why.clone()))
+        })
+        .collect();
     Ok(Context {
         home: base
             .map(|b| b.trim().to_uppercase())
@@ -257,6 +269,7 @@ pub fn context(
         accepted_rows,
         accepted_accounts,
         bank_category,
+        account_notes,
         rates: Rates::default(),
     })
 }
@@ -977,7 +990,7 @@ pub fn render(store: &Store, ctx: &Context, o: &Options) -> String {
     out.push_str("\n\n");
     if !off_net_worth.is_empty() {
         out.push_str(&format!(
-            "{} accounts that MoneyWiz leaves out of net worth still have counted rows. Only accounts in `[moneywiz.not_tracked]` are skipped.\n\n",
+            "{} accounts that MoneyWiz leaves out of net worth still have counted rows. Their rows count in earned and spent: only accounts in `[moneywiz.not_tracked]` are skipped.\n\n",
             off_net_worth.len()
         ));
     }
@@ -1073,17 +1086,9 @@ pub fn render(store: &Store, ctx: &Context, o: &Options) -> String {
 
 // --- The statistics check ------------------------------------------------
 
-/// A month whose spending in one top-level category is at least this many
-/// times that category's median month is an outlier. Chosen from the data:
-/// the real history flagged 83 rows at 4, 66 at 6, 54 at 8 and 41 at 12, with
-/// no knee; 8 keeps a normal busy month (a holiday, an annual bill) under it
-/// and leaves the months built on one big event.
-pub const OUTLIER_MONTH_TIMES: f64 = 8.0;
-/// ...and it is at least this big (home currency cents).
-const OUTLIER_MONTH_MIN_CENTS: i64 = 50_000;
-/// A single row is an outlier when it is more than half of its category-year,
-/// at least this big, in a category-year of at least three rows.
-const OUTLIER_ROW_MIN_CENTS: i64 = 100_000;
+// Outlier thresholds (`OUTLIER_*` before 2026-12-22) live in
+// `moneywiz_outliers`, with the rules that settle an outlier row.
+
 /// A row flagged for the owner: group, item index, suggested category, the
 /// reason for it and the row it was matched with.
 type Flagged = (
@@ -1191,7 +1196,12 @@ pub struct CheckResult {
     pub off_kinds: Vec<(String, usize, usize, bool)>,
     /// The same accounts left out of net worth, by name: (name, kind, rows,
     /// needs a decision). Names are private: only the rows JSON carries them.
-    pub off_accounts: Vec<(String, String, usize, bool)>,
+    /// The last item is the plain reason for the status (a fixed sentence).
+    pub off_accounts: Vec<(String, String, usize, bool, &'static str)>,
+    /// Outlier rows by reason: (reason, explained, rows). Counts only.
+    pub outlier_reasons: Vec<(&'static str, bool, usize)>,
+    /// Accounts outside net worth by reason: (reason, explained, rows).
+    pub off_reasons: Vec<(&'static str, bool, usize)>,
 }
 
 /// Payee-like words: 4+ characters with a letter, minus words every receipt has.
@@ -1409,6 +1419,30 @@ pub fn check_with_cap(
         }
     }
     let (mut out_row, mut out_month) = (Tally::default(), Tally::default());
+    let mut out_ok = Tally::default();
+    let mut outlier_reasons = outliers::ReasonCounts::default();
+    let listed: HashSet<i64> = flagged.iter().map(|f| items[f.1].t.pk).collect();
+    // Only a bank-backed, counted spending row, not listed above, may vote
+    // that a payee is usual: wrong rows never vouch for each other.
+    let voters: HashSet<i64> = items
+        .iter()
+        .filter(|it| matches!(it.class, Class::Spent(_, false)) && it.t.cents < 0)
+        .filter(|it| {
+            ctx.bank_backed
+                .as_ref()
+                .is_some_and(|b| b.contains(&it.t.pk))
+                && !listed.contains(&it.t.pk)
+        })
+        .map(|it| it.t.pk)
+        .collect();
+    // First find the rows the outlier limits flag. They must not vouch for
+    // each other, except for a yearly bill, which needs earlier large rows.
+    struct Hit {
+        i: usize,
+        row: bool,
+        strict: bool,
+    }
+    let mut hits: Vec<Hit> = Vec::new();
     for (i, it) in items.iter().enumerate() {
         let (Class::Spent(top, false), Some((cents, _))) = (&it.class, &it.home) else {
             continue;
@@ -1418,23 +1452,58 @@ pub fn check_with_cap(
         }
         let d = it.t.date;
         let row_cents = -cents;
-        if let Some((total, n)) = year_total.get(&(top.clone(), d.year()))
-            && *n >= 3
-            && row_cents >= OUTLIER_ROW_MIN_CENTS
-            && row_cents * 2 > *total
-        {
-            out_row.add(d);
-            flagged.push(("outlier-row", i, None, None, None));
+        let year = year_total.get(&(top.clone(), d.year()));
+        let month = month_total.get(&(top.clone(), d.year(), d.month()));
+        let med = medians.get(top.as_str());
+        let row_hit = year.is_some_and(|(total, n)| outliers::row_outlier(row_cents, *total, *n));
+        let month_hit = matches!((med, month), (Some(m), Some(mo)) if outliers::month_outlier(*mo, *m, row_cents));
+        if !row_hit && !month_hit {
+            continue;
         }
-        if let (Some(med), Some(month)) = (
-            medians.get(top.as_str()),
-            month_total.get(&(top.clone(), d.year(), d.month())),
-        ) && *month >= OUTLIER_MONTH_MIN_CENTS
-            && (*month as f64) >= OUTLIER_MONTH_TIMES * (*med as f64)
-            && row_cents * 5 >= *month
-        {
+        // The stricter limits (travel, tax, small median) never un-flag a
+        // row: they are one more reason to explain a bank-backed row.
+        let strict_hit = (row_hit
+            && year.is_some_and(|(t, n)| outliers::row_outlier_strict(top, row_cents, *t, *n)))
+            || (month_hit
+                && matches!((med, month), (Some(m), Some(mo)) if outliers::month_outlier_strict(top, *mo, *m, row_cents)));
+        hits.push(Hit {
+            i,
+            row: row_hit,
+            strict: strict_hit,
+        });
+    }
+    let flagged_now: HashSet<i64> = hits.iter().map(|h| items[h.i].t.pk).collect();
+    let usual_voters: HashSet<i64> = voters.difference(&flagged_now).copied().collect();
+    let evidence = outliers::Evidence::with_yearly(store, &usual_voters, &voters);
+    for h in &hits {
+        let (i, row_hit, strict_hit) = (h.i, h.row, h.strict);
+        let it = &items[i];
+        let Class::Spent(top, _) = &it.class else {
+            continue;
+        };
+        let d = it.t.date;
+        // One verdict per row: settled by bank data, or held with a reason.
+        let verdict = evidence.judge(
+            it.t,
+            top,
+            ctx.bank_backed.as_ref(),
+            listed.contains(&it.t.pk),
+            !strict_hit,
+        );
+        outlier_reasons.add(verdict, 1);
+        if verdict.is_explained() {
+            out_ok.add(d);
+            continue;
+        }
+        let why = Some(verdict.reason().to_string());
+        // A row in both groups counts once, in the row group (one row decides
+        // its year).
+        if row_hit {
+            out_row.add(d);
+            flagged.push(("outlier-row", i, None, why, None));
+        } else {
             out_month.add(d);
-            flagged.push(("outlier-month", i, None, None, None));
+            flagged.push(("outlier-month", i, None, why, None));
         }
     }
 
@@ -1443,7 +1512,14 @@ pub fn check_with_cap(
     let mut kinds: BTreeMap<String, (HashSet<i64>, usize, bool)> = BTreeMap::new();
     let mut off_rows: HashSet<i64> = HashSet::new();
     let mut off_decision = false;
-    let mut accounts: BTreeMap<i64, (usize, bool)> = BTreeMap::new();
+    let mut accounts: BTreeMap<i64, (usize, bool, &'static str)> = BTreeMap::new();
+    let mut off_ok = Tally::default();
+    let mut off_reasons = outliers::ReasonCounts::default();
+    let mut last_row: std::collections::HashMap<i64, NaiveDate> = std::collections::HashMap::new();
+    for t in &store.txns {
+        let e = last_row.entry(t.account).or_insert(t.date);
+        *e = (*e).max(t.date);
+    }
     let mut owner_decided: HashSet<i64> = HashSet::new();
     let mut decided = Tally::default();
     for it in &items {
@@ -1472,20 +1548,39 @@ pub fn check_with_cap(
                 }
                 continue;
             }
-            off.add(it.t.date);
-            accounts.entry(a.pk).or_default().0 += 1;
+            let acct = accounts.entry(a.pk).or_default();
+            acct.0 += 1;
             let k = kinds.entry(a.kind.clone()).or_default();
             k.0.insert(a.pk);
             k.1 += 1;
             // Money in a bank or card account counts, yet MoneyWiz hides the
-            // account: that needs a decision. A cash wallet, a loan, an
-            // investment or an asset account is expected to sit outside net
-            // worth (hand-held cash is often kept out on purpose).
+            // account: that needs a decision, unless the owner declared the
+            // account not in use or it has had no row for 180 days (its past
+            // rows stay counted: net worth is not earned and spent). A cash
+            // wallet, a loan, an investment or an asset account is expected
+            // to sit outside net worth (hand-held cash is often kept out on
+            // purpose).
             if a.kind.starts_with("Bank") || a.is_card() {
+                let v = outliers::judge_account(
+                    ctx.account_notes.get(&a.pk).map(String::as_str),
+                    last_row.get(&a.pk).copied(),
+                    o.today,
+                    store.balance(a.pk),
+                );
+                acct.2 = v.reason();
+                off_reasons.add(v, 1);
+                if v.is_explained() {
+                    off_ok.add(it.t.date);
+                    continue;
+                }
+                off.add(it.t.date);
                 off_rows.insert(it.t.pk);
                 off_decision = true;
                 k.2 = true;
-                accounts.entry(a.pk).or_default().1 = true;
+                acct.1 = true;
+            } else {
+                acct.2 = outliers::A_EXPECTED;
+                off.add(it.t.date);
             }
         }
     }
@@ -1575,16 +1670,23 @@ pub fn check_with_cap(
         group_of(
             "outlier-month",
             "Rows in a month far above the category's median month",
-            "The month is at least 8 times the median month of that category.",
+            "The month is at least 8 times the median month of that category (16 for travel and tax), and no bank-backed usual payee explains it.",
             out_month,
             true,
         ),
         group_of(
             "outlier-row",
             "One row more than half of its category-year",
-            "A single large row decides the year of its category.",
+            "A single large row decides the year of its category, and no bank-backed usual payee explains it.",
             out_row,
             true,
+        ),
+        group_of(
+            "outlier-explained",
+            "Large rows a bank backs, from a payee that usually has that category",
+            "Real spending, not a question: each has a bank row and either 3 or more other rows of the same payee in this category or the same yearly bill in 2 or more earlier years. Counts per reason are below.",
+            out_ok,
+            false,
         ),
         group_of(
             "loan",
@@ -1596,9 +1698,16 @@ pub fn check_with_cap(
         group_of(
             "off-net-worth",
             "Counted rows in a bank or card account MoneyWiz leaves out of net worth",
-            "Decide per account: track it, or leave it in `[moneywiz.not_tracked]`.",
+            "Decide per account: \"stop asking\" keeps the rows in earned and spent (`[moneywiz.accepted_accounts]`); \"remove from totals\" drops them (`[moneywiz.not_tracked]`); or count the account in net worth in MoneyWiz.",
             off_tally,
             true,
+        ),
+        group_of(
+            "off-net-worth-explained",
+            "Counted rows in a bank or card account outside net worth that needs no question",
+            "The account is declared not in use in `[moneywiz.out_of_scope]`, or has no row in the last 180 days. Its past rows stay counted in earned and spent.",
+            off_ok,
+            false,
         ),
         group_of(
             "hand-entries",
@@ -1619,10 +1728,10 @@ pub fn check_with_cap(
     }
     let off_accounts = accounts
         .into_iter()
-        .filter_map(|(pk, (rows, decision))| {
+        .filter_map(|(pk, (rows, decision, reason))| {
             store
                 .account(pk)
-                .map(|a| (a.name.clone(), a.kind.clone(), rows, decision))
+                .map(|a| (a.name.clone(), a.kind.clone(), rows, decision, reason))
         })
         .collect();
     CheckResult {
@@ -1638,6 +1747,8 @@ pub fn check_with_cap(
             .map(|(k, (a, n, d))| (k, a.len(), n, d))
             .collect(),
         off_accounts,
+        outlier_reasons: outlier_reasons.list(),
+        off_reasons: off_reasons.list(),
     }
 }
 
@@ -1701,8 +1812,24 @@ pub fn render_check(r: &CheckResult, _o: &Options) -> String {
             ));
         }
     }
+    out.push_str(&outliers::render_reasons(
+        "Outlier rows by reason (counts only):",
+        &r.outlier_reasons,
+    ));
+    out.push_str(&outliers::render_reasons(
+        "Bank and card rows in accounts outside net worth, by reason (counts only):",
+        &r.off_reasons,
+    ));
     out.push_str(&format!("\n{} items need a decision\n", r.decisions));
     out
+}
+
+fn reasons_json(list: &[(&'static str, bool, usize)]) -> Vec<serde_json::Value> {
+    list.iter()
+        .map(|(reason, explained, rows)| {
+            serde_json::json!({"reason": reason, "status": if *explained { "explained" } else { "held" }, "rows": rows})
+        })
+        .collect()
 }
 
 /// The check as JSON. Rows (private: bank text, accounts) only when asked;
@@ -1730,13 +1857,15 @@ pub fn check_json(r: &CheckResult, with_rows: bool) -> serde_json::Value {
         "rows_total": r.rows_total,
         "off_net_worth_kinds": r.off_kinds.iter().map(|(k, a, n, d)| serde_json::json!({"kind": k, "accounts": a, "rows": n, "needs_decision": d})).collect::<Vec<_>>(),
         "groups": groups,
+        "outlier_reasons": reasons_json(&r.outlier_reasons),
+        "off_net_worth_reasons": reasons_json(&r.off_reasons),
     });
     if with_rows {
         v["off_net_worth_accounts"] = r
             .off_accounts
             .iter()
-            .map(|(name, kind, rows, d)| {
-                serde_json::json!({"account": name, "kind": kind, "rows": rows, "needs_decision": d})
+            .map(|(name, kind, rows, d, reason)| {
+                serde_json::json!({"account": name, "kind": kind, "rows": rows, "needs_decision": d, "reason": reason})
             })
             .collect();
         v["rows"] = r
