@@ -1807,8 +1807,8 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Details**: Found 2026-12-22. In the last judging round of the `job-compare` work, two of three
     judges scored 7 and the bar is 8. Every fix they asked for is merged (#129, careerbrew #1291) and
     each check they named passes, but no independent judge has read the fixed result. The rounds were
-    used up. On the next comparison, run both judges once: `cross-border-relocation-finance` and
-    `labour-market-evidence-skeptic`.
+    used up. On the next comparison, run both judges once: the money judge (tax, costs, ranges) and
+    the evidence judge (sources, samples, labels).
   - **Files**: `skills/job-compare/SKILL.md`, `tests/repo/job-compare-rules.sh`
   - **Acceptance**: both judges read one frozen answer; each finding is fixed in the skill or filed
   - **Hypothesis**: the rules added after round 2 lift both judges to the bar without new edits
