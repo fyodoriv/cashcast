@@ -1869,6 +1869,20 @@ table[aria-labelledby="relocation-results"] th.num {
 .fix-detail {
   font-size: 0.85em;
 }
+/* The story is what the owner reads to decide: normal size and ink, not small grey print. */
+.fix-story .fix-detail {
+  font-size: 0.95em;
+  margin-top: 0.2rem;
+}
+.fix-more summary {
+  cursor: pointer;
+  margin-top: 0.3rem;
+}
+.fix-more ul {
+  margin: 0.3rem 0 0.3rem 1.1rem;
+  padding: 0;
+  font-size: 0.9em;
+}
 .fix-pick,
 .fix-picker,
 .fix-suggest {
