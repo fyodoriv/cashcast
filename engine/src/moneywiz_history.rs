@@ -1085,7 +1085,7 @@ const FIX_ROWS_CAP: usize = 2000;
 /// A refund is looked for in purchases up to this many days earlier.
 const REFUND_WINDOW_DAYS: i64 = 120;
 /// A payee word that this many purchases share says nothing about one row.
-const COMMON_WORD_PURCHASES: usize = 4;
+pub const COMMON_WORD_PURCHASES: usize = 4;
 
 /// Category names that mark money lent or repaid, by role: the debt given
 /// and the debt returned.
@@ -1098,7 +1098,7 @@ const LOAN_ENDINGS: &[&str] = &[
 
 /// A category is a loan when one of its words is a loan word, whole: "Debt
 /// given" and "Loans" are, "Valentine", "Calendar" and "Lentils" are not.
-fn is_loan(path: &[String]) -> bool {
+pub fn is_loan(path: &[String]) -> bool {
     path.iter().any(|p| {
         p.to_lowercase()
             .split(|c: char| !c.is_alphabetic())
@@ -1156,6 +1156,8 @@ pub struct FixRow {
     pub why: Option<String>,
     pub group: &'static str,
     pub matched: Option<FixMatch>,
+    /// Why an automatic run leaves this row to the owner (plain words, no names).
+    pub held: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -1179,7 +1181,7 @@ pub struct CheckResult {
 }
 
 /// Payee-like words: 4+ characters with a letter, minus words every receipt has.
-fn payee_words(text: &str) -> BTreeSet<String> {
+pub fn payee_words(text: &str) -> BTreeSet<String> {
     const STOP: &[&str] = &[
         "refund",
         "return",
@@ -1577,11 +1579,13 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             why: why.clone(),
             group,
             matched: matched.clone(),
+            held: None,
         });
     }
     let rows_total = rows.len();
     rows.sort_by_key(|r| (std::cmp::Reverse(r.day), r.pk));
     rows.truncate(FIX_ROWS_CAP);
+    crate::moneywiz_refund_fix::annotate(store, &mut rows);
     let mut decision_pks = seen_pk;
     decision_pks.extend(off_rows);
 
@@ -1727,6 +1731,13 @@ pub fn render_check(r: &CheckResult, _o: &Options) -> String {
     for g in &r.groups {
         out.push_str(&format!("- {}: {}\n", g.word, g.note));
     }
+    let held = crate::moneywiz_refund_fix::hold_counts(&r.rows);
+    if !held.is_empty() {
+        out.push_str("\nRows an automatic run leaves to the owner, by reason (counts only):\n\n");
+        for (reason, n) in held {
+            out.push_str(&format!("- {n} rows: {reason}\n"));
+        }
+    }
     if !r.off_kinds.is_empty() {
         out.push_str("\nAccounts left out of net worth that hold counted rows, by kind (a bank or card account needs a decision; the rest is expected):\n\n| Account kind | Accounts | Rows | Status |\n|---|---:|---:|---|\n");
         for (k, a, n, d) in &r.off_kinds {
@@ -1793,6 +1804,7 @@ pub fn check_json(r: &CheckResult, with_rows: bool) -> serde_json::Value {
                     "suggested": x.suggested,
                     "why": x.why,
                     "group": x.group,
+                    "held": x.held,
                     "matched": x.matched.as_ref().map(|m| serde_json::json!({
                         "day": m.day.to_string(),
                         "account": m.account,

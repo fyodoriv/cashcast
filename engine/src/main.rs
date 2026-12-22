@@ -1097,6 +1097,45 @@ fn run() -> Result<(), String> {
                             );
                         }
                     }
+                    // `--fixes`: refund, wrong-kind and no-category rows that one answer settles.
+                    if args.iter().any(|a| a == "--fixes") {
+                        let dir = flag("--connectors").map(PathBuf::from).unwrap_or_else(|| {
+                            PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../connectors"))
+                        });
+                        match cashcast_engine::moneywiz_history::load_inputs(
+                            &home, &cfg, None, &dir, today,
+                        ) {
+                            Ok(i) => {
+                                let r = cashcast_engine::moneywiz_history::check(
+                                    &i.store,
+                                    &i.ctx,
+                                    &cashcast_engine::moneywiz_history::Options {
+                                        since: i.since,
+                                        today,
+                                        by: cashcast_engine::moneywiz_history::By::Year,
+                                        large_cents: None,
+                                    },
+                                );
+                                let mut by_gid: std::collections::HashMap<String, usize> = resolved
+                                    .plan
+                                    .rows
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(j, e)| (e.gid.clone(), j))
+                                    .collect();
+                                let c = cashcast_engine::moneywiz_refund_fix::edits(
+                                    &store,
+                                    &r.rows,
+                                    &mut resolved.plan,
+                                    &mut by_gid,
+                                );
+                                print!("{}", cashcast_engine::moneywiz_refund_fix::render(&c));
+                            }
+                            Err(e) => println!(
+                                "Refund, wrong-kind and no-category rows: not checked ({e})"
+                            ),
+                        }
+                    }
                     // `--account NAME --archived yes|no`: archive the account,
                     // or show it again so the sync can add rows there.
                     let yes_no = |name: &str| -> Result<Option<bool>, String> {
