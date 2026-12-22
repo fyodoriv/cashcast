@@ -45,27 +45,33 @@ export const cibc: Site = {
     });
     for (const [i, value] of accounts.entries()) {
       await s.soft(`download account ${i + 1}`, async () => {
-        await account.selectOption(value);
-        // The card has its own form, swapped in a moment later: the old one is
-        // still on screen and starts no download (seen 2026-12-21).
-        await p.waitForTimeout(1500);
-        await p.waitForLoadState("networkidle", { timeout: s.opts.stepMs }).catch(() => {});
-        const software = p.getByRole("combobox", { name: /^financial management software:?$/i });
-        const from = p.getByLabel(/^from$/i).filter({ visible: true });
-        // Selecting an account can replace the form after selectOption resolves.
-        await s.see(software.or(from));
-        if (await software.isVisible()) {
-          const all = p.getByRole("radio", { name: /^all available$/i });
-          if (!(await all.isChecked())) await s.click(p.getByText(/^all available$/i));
-          if (!(await all.isChecked())) throw new Stop("drift", s.current);
-          await software.selectOption({ label: "Quicken" });
-          await s.download(`account-${i + 1}`, "qfx", () => s.click(p.getByRole("button", { name: /^download transactions$/i })));
-          return;
-        }
-        await from.fill(daysBefore(s.opts.today, 90));
-        await p.getByLabel(/^to$/i).fill(s.opts.today);
-        await p.getByLabel(/^format$/i).selectOption({ label: "Quicken (QFX)" });
-        await s.download(`account-${i + 1}`, "qfx", () => s.click(p.getByRole("button", { name: /^download$/i })));
+        // The card swaps in its own form a moment after it is picked. The old one is
+        // still on screen and starts no download (seen 2026-12-21). Both look alike,
+        // so judge by the outcome: no file means fill the new form and ask once more.
+        const get = async () => {
+          // Picking the same account again would swap the form again: leave it.
+          if ((await account.inputValue()) !== value) await account.selectOption(value);
+          const software = p.getByRole("combobox", { name: /^financial management software:?$/i });
+          const from = p.getByLabel(/^from$/i).filter({ visible: true });
+          // Selecting an account can replace the form after selectOption resolves.
+          await s.see(software.or(from));
+          if (await software.isVisible()) {
+            const all = p.getByRole("radio", { name: /^all available$/i });
+            if (!(await all.isChecked())) await s.click(p.getByText(/^all available$/i));
+            if (!(await all.isChecked())) throw new Stop("drift", s.current);
+            await software.selectOption({ label: "Quicken" });
+            await s.download(`account-${i + 1}`, "qfx", () => s.click(p.getByRole("button", { name: /^download transactions$/i })));
+            return;
+          }
+          await from.fill(daysBefore(s.opts.today, 90));
+          await p.getByLabel(/^to$/i).fill(s.opts.today);
+          await p.getByLabel(/^format$/i).selectOption({ label: "Quicken (QFX)" });
+          await s.download(`account-${i + 1}`, "qfx", () => s.click(p.getByRole("button", { name: /^download$/i })));
+        };
+        await get().catch(async (e) => {
+          if (!(e instanceof Error && e.name === "TimeoutError")) throw e;
+          await get();
+        });
       });
     }
   },
