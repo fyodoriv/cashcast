@@ -31,15 +31,15 @@ const WORD: Record<CheckState, string> = {
 const SECTIONS = [
   { id: "status", label: "Sync status" },
   { id: "today", label: "Today" },
-  { id: "rest", label: "Rest of this week" },
-  { id: "changed", label: "What changed" },
+  { id: "rest", label: "This week" },
+  { id: "changed", label: "Changes" },
   { id: "improvements", label: "Improvements" },
   { id: "moneywiz", label: "MoneyWiz" },
   { id: "cards", label: "Cards" },
   { id: "forecast", label: "Forecast" },
-  { id: "invest", label: "Investments and RRSP" },
+  { id: "invest", label: "Investing" },
   { id: "open", label: "Open items" },
-  { id: "checked", label: "How it was checked" },
+  { id: "checked", label: "Checked" },
 ];
 
 /** One line per empty note section: which section, and what fills it. */
@@ -61,70 +61,86 @@ function StateMark({ state }: { state: CheckState }) {
   );
 }
 
-/** The first block: one computed line, then one row per check. Never green while anything is open. */
+function ChecksTable({ checks, hasBase, label }: { checks: SyncCheck[]; hasBase: boolean; label: string }) {
+  return (
+    <TableWrap>
+      <table className="status-table" aria-label={label}>
+        <thead>
+          <tr>
+            <th scope="col">State</th>
+            <th scope="col">Check</th>
+            <th scope="col">Now</th>
+            <th scope="col">Target</th>
+            {hasBase && <th scope="col">At week start</th>}
+            <th scope="col">Measured</th>
+            <th scope="col">Next step</th>
+          </tr>
+        </thead>
+        <tbody>
+          {checks.map((c: SyncCheck) => (
+            <tr key={c.id} className={`row-${c.state}`}>
+              <td>
+                <StateMark state={c.state} />
+              </td>
+              <td>
+                <b>{c.label}</b>
+                {c.why && <span className="muted block"> {friendlyDates(c.why)}</span>}
+                {c.items && c.items.length > 0 && (
+                  <ul className="muted">
+                    {c.items.map((i) => (
+                      <li key={i.name}>
+                        {i.name}: {i.count}. {i.next.text} ({i.next.who === "you" ? "you" : "agent"})
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </td>
+              <td>{friendlyDates(c.value)}</td>
+              <td>{c.target}</td>
+              {hasBase && <td>{c.baseline ? friendlyDates(c.baseline) : "—"}</td>}
+              <td>{c.measuredOn ? dayLabel(c.measuredOn) : "—"}</td>
+              <td>
+                {c.state === "pass" ? (
+                  "—"
+                ) : (
+                  <>
+                    {c.next.text} <span className="muted">({c.next.who === "you" ? "you" : "agent"})</span>
+                    {c.link && (
+                      <>
+                        {" "}
+                        <a href={c.link}>Open</a>
+                      </>
+                    )}
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableWrap>
+  );
+}
+
+/** The first block: one computed line, what is not finished, then the passed checks folded away. */
 export function StatusBlock({ status }: { status: SyncStatus }) {
   const { overall } = status;
   const hasBase = status.checks.some((c) => c.baseline);
+  const left = status.checks.filter((c) => c.state !== "pass");
+  const passed = status.checks.filter((c) => c.state === "pass");
   return (
     <Block id="status" title="Weekly sync status">
       <output className={`sync-line sync-${overall.style}`}>{overall.line}</output>
       {status.baselineOn && <p className="muted">Start of week values were read on {dayLabel(status.baselineOn)}.</p>}
-      <TableWrap>
-        <table className="status-table">
-          <thead>
-            <tr>
-              <th scope="col">State</th>
-              <th scope="col">Check</th>
-              <th scope="col">Now</th>
-              <th scope="col">Target</th>
-              {hasBase && <th scope="col">At week start</th>}
-              <th scope="col">Measured</th>
-              <th scope="col">Next step</th>
-            </tr>
-          </thead>
-          <tbody>
-            {status.checks.map((c: SyncCheck) => (
-              <tr key={c.id} className={`row-${c.state}`}>
-                <td>
-                  <StateMark state={c.state} />
-                </td>
-                <td>
-                  <b>{c.label}</b>
-                  {c.why && <span className="muted block"> {friendlyDates(c.why)}</span>}
-                  {c.items && c.items.length > 0 && (
-                    <ul className="muted">
-                      {c.items.map((i) => (
-                        <li key={i.name}>
-                          {i.name}: {i.count}. {i.next.text} ({i.next.who === "you" ? "you" : "agent"})
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </td>
-                <td>{friendlyDates(c.value)}</td>
-                <td>{c.target}</td>
-                {hasBase && <td>{c.baseline ? friendlyDates(c.baseline) : "—"}</td>}
-                <td>{c.measuredOn ? dayLabel(c.measuredOn) : "—"}</td>
-                <td>
-                  {c.state === "pass" ? (
-                    "—"
-                  ) : (
-                    <>
-                      {c.next.text} <span className="muted">({c.next.who === "you" ? "you" : "agent"})</span>
-                      {c.link && (
-                        <>
-                          {" "}
-                          <a href={c.link}>Open</a>
-                        </>
-                      )}
-                    </>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableWrap>
+      {left.length > 0 && <ChecksTable checks={left} hasBase={hasBase} label="Checks not finished" />}
+      {passed.length > 0 && (
+        <details className="passed-checks">
+          <summary>
+            {passed.length} {passed.length === 1 ? "check passes" : "checks pass"}: show them
+          </summary>
+          <ChecksTable checks={passed} hasBase={hasBase} label="Checks that pass" />
+        </details>
+      )}
     </Block>
   );
 }

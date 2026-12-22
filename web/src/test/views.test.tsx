@@ -5,6 +5,7 @@ import { ticks } from "../Chart";
 import { EXAM, OFFICE_CHECKED, QUESTIONS, TOPICS, type Topic, changes } from "../citizenship/questions";
 import { friendlyDates, money } from "../format";
 import { Markdown } from "../markdown";
+import css from "../styles.css?raw";
 import type { Plan, UserSummary } from "../types";
 import type { Action } from "../types";
 import type { ActionResult, BankSync as BankSyncData, Groceries as GroceriesData, MoneyWizCategories } from "../types";
@@ -883,6 +884,27 @@ function weeklyData(checks: SyncCheck[], over: Partial<WeeklyData> = {}): Weekly
 }
 
 describe("weekly report view", () => {
+  it("shows what is not finished first and folds the passed checks away", async () => {
+    const data = weeklyData([check("a", "pass"), check("b", "open")]);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    const left = await screen.findByRole("table", { name: "Checks not finished" });
+    expect(within(left).getAllByRole("row")).toHaveLength(2); // the header and the open check
+    const fold = screen.getByText("1 check passes: show them").closest("details");
+    expect(fold?.open).toBe(false);
+    expect(within(fold as HTMLElement).getByRole("table", { name: "Checks that pass", hidden: true })).toBeTruthy();
+  });
+
+  it("keeps the section menu in one row and marks the current section", async () => {
+    // The app menu styles every nav as a column; the report menu must undo that.
+    const rule = css.slice(css.indexOf(".report-nav {"), css.indexOf("}", css.indexOf(".report-nav {")));
+    expect(rule).toContain("flex-direction: row");
+    expect(rule).toContain("inset: 0 auto auto auto");
+    const data = weeklyData([check("a", "open")]);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    const nav = await screen.findByRole("navigation", { name: "sections of this report" });
+    expect(nav.querySelectorAll('[aria-current="location"]')).toHaveLength(1);
+  });
+
   it("leads with the status block and says not finished while a check is open", async () => {
     const data = weeklyData([check("a", "pass"), check("b", "open")], {
       notes: { today: ["Pay the card"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
