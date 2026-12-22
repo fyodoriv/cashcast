@@ -14,6 +14,8 @@ export interface Layout {
   files?: number;
   /** Statement groups, newest first: a header text and one account row each. */
   statements?: { header: string; rows: string[] }[];
+  /** Last digits shown on the Chequing and card pages. */
+  digits?: string[];
   /** Put the month in each row, not in a header. */
   monthInRow?: boolean;
 }
@@ -52,8 +54,19 @@ export function wealthsimple(l: Layout = {}): Files {
   ];
   // Seen live: the link itself holds no text; the name and amount are spans next to it.
   let n = 0;
+  // Account pages (seen live): the account's own button holds its last digits, a heading its balance.
+  const pages: Files = {};
+  spend.slice(0, 2).forEach(([name, amount], i) => {
+    const card = /card/i.test(name);
+    pages[`${H}/app/account-details/id-${i}.html`] = html(
+      `${nav}<h1><div role="button"><p>${name}</p></div></h1>
+      ${card ? `<button type="button"><p>Manage card •• ${l.digits?.[i] ?? "9012"}</p></button><p>Total balance</p><h2>${amount}</h2><h2>Cash back</h2>`
+        : `<button type="button" aria-label="View account details"><span>•••• ${l.digits?.[i] ?? "5678"}</span></button><h1>${amount}</h1>`}
+      <button type="button">Add money</button><button type="button">Transfer money</button>`,
+    );
+  });
   const li = ([name, amount]: [string, string]) =>
-    `<li><a href="/app/account-details/id-${n++}"></a><span><span>${name}</span></span><span><div><span>${amount}</span></div></span></li>`;
+    `<li style="position:relative;min-height:30px"><a href="/app/account-details/id-${n++}" style="position:absolute;inset:0"></a><span><span>${name}</span></span><span><div><span>${amount}</span></div></span></li>`;
   const home = html(
     `${nav}<button type="button">Add account</button>
     <div><h2>Spend and Save</h2><div><ul role="list">${spend.map(li).join("")}</ul></div></div>
@@ -72,6 +85,7 @@ export function wealthsimple(l: Layout = {}): Files {
     // The start page signs in by itself, then lands on Home.
     [`${H}/app/login.html`]: html(`<h1>Welcome</h1>`, `setTimeout(() => location.replace("/app/home"), 100)`),
     [`${H}/app/home.html`]: home,
+    ...pages,
     // A money page that starts a download when it loads: if the run ever opens it, an extra file shows.
     [`${H}/app/transfer.html`]: html(`<h1>Transfer</h1>`, blob("money-page.csv", "50")),
     [`${H}/app/activity.html`]: html(

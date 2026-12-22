@@ -16,9 +16,26 @@ test("wealthsimple: signs in by address, reads each investment link, exports eve
     { key: "TFSA", kind: "investment", amount: 100000 },
     { key: "FHSA", kind: "investment", amount: 200 },
     { key: "Personal", kind: "investment", amount: 500 },
+    { key: "5678", kind: "bank", amount: 30000 },
+    { key: "9012", kind: "card", amount: 4000 },
   ]);
-  // No account digits on the page: bank and card balances are a named gap, not a guess.
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+});
+
+test("wealthsimple: chequing and card balances come from each account's own page, never the savings group", async () => {
+  const r = await run(site, wealthsimple({ digits: ["1111", "2222"] }), OK);
+  const all = await balances(r.balances);
+  assert.deepEqual(all.filter((b) => b.kind !== "investment"), [{ key: "1111", kind: "bank", amount: 30000 }, { key: "2222", kind: "card", amount: 4000 }]);
+  assert.equal(all.length, 5, "the savings account is not read");
+});
+
+test("wealthsimple: an account page without digits is a named gap and the other files are kept", async () => {
+  const files = wealthsimple();
+  const page = "my.wealthsimple.com/app/account-details/id-0.html";
+  files[page] = String(files[page]).replace(/<button type="button" aria-label="View account details">.*?<\/button>/s, "");
+  const r = await run(site, files, { ...OK, stepMs: 2500 });
   assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "read bank and card balances"], JSON.stringify(r.result));
+  assert.equal((await ls(r.inbox)).length, 3);
 });
 
 test("wealthsimple: a signed-in address is declared (host and path seen live)", () => {
@@ -43,22 +60,23 @@ test("wealthsimple: fewer files than account boxes keeps the files and names the
 test("wealthsimple: a nicknamed non-registered account is never counted as Personal", async () => {
   const groups = [{ label: "TFSA", accounts: [["TFSA", "$3.00"]] as [string, string][] }, { label: "Non-registered", accounts: [["Non-registered", "$4.00"], ["Non-registered kid", "$5.00"]] as [string, string][] }];
   const r = await run(site, wealthsimple({ groups }), OK);
-  assert.deepEqual(await balances(r.balances), [{ key: "TFSA", kind: "investment", amount: 300 }, { key: "Personal", kind: "investment", amount: 400 }]);
+  assert.deepEqual(await balances(r.balances), [{ key: "TFSA", kind: "investment", amount: 300 }, { key: "Personal", kind: "investment", amount: 400 }, { key: "5678", kind: "bank", amount: 30000 }, { key: "9012", kind: "card", amount: 4000 }]);
   assert.equal((await ls(r.inbox)).length, 3, "files are kept");
-  assert.equal(r.result.step, "read bank and card balances");
+  // The report names the first gap only: the nickname is a gap too, and it is named.
+  assert.equal(r.result.step, "read investment balances (some skipped)", JSON.stringify(r.result));
 });
 
 test("wealthsimple: two plain non-registered accounts are not summed into one balance", async () => {
   const groups = [{ label: "TFSA", accounts: [["TFSA", "$3.00"]] as [string, string][] }, { label: "Non-registered", accounts: [["Non-registered", "$4.00"], ["Non-registered", "$5.00"]] as [string, string][] }];
   const r = await run(site, wealthsimple({ groups }), OK);
-  assert.deepEqual((await balances(r.balances)).map((b) => b.key), ["TFSA"]);
+  assert.deepEqual((await balances(r.balances)).map((b) => b.key), ["TFSA", "5678", "9012"]);
   assert.equal((await ls(r.inbox)).length, 3, "files are kept");
 });
 
 test("wealthsimple: a stand-alone investment account is read by its own name", async () => {
   const groups = [{ label: "", accounts: [["Crypto", "$2.00"]] as [string, string][] }];
   const r = await run(site, wealthsimple({ groups }), OK);
-  assert.deepEqual(await balances(r.balances), [{ key: "Crypto", kind: "investment", amount: 200 }]);
+  assert.deepEqual((await balances(r.balances)).filter((b) => b.kind === "investment"), [{ key: "Crypto", kind: "investment", amount: 200 }]);
 });
 
 test("wealthsimple: monthly saves the newest month's CSV for each account, month read from the group header", async () => {

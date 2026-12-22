@@ -5,7 +5,7 @@
 // connectors/playbooks/wealthsimple.md has the same steps by hand.
 
 import { MONEY_PAGES } from "../money-guard.ts";
-import { parseCents, promo, Stop, type Site } from "../site.ts";
+import { parseCents, promo, Stop, type BalanceKind, type Site } from "../site.ts";
 
 /** A plain name for an investment account (no digits): TFSA, RRSP, Crypto… */
 function bucket(label: string): string | undefined {
@@ -43,7 +43,7 @@ export const wealthsimple: Site = {
     const p = s.page;
     const rail = (name: RegExp) => p.getByRole("menuitem", { name }).or(p.getByRole("link", { name }));
     let ambiguous = "";
-    let noDigits = false;
+    let cash: { kind: BalanceKind; href: string }[] = [];
     await s.soft("read balances", async () => {
       await s.click(rail(/(^|, )home$/i));
       await s.see(p.getByRole("heading", { name: /^investments$/i }));
@@ -56,7 +56,7 @@ export const wealthsimple: Site = {
           return { name: l[0] ?? "", amount: l.find((x) => /\$\s*[\d,]+\.\d{2}/.test(x)) ?? "" };
         };
         const spend = [...document.querySelectorAll('a[href*="/app/account-details/"]')]
-          .map((a) => lines(a.closest("li") ?? a)[0] ?? "");
+          .map((a) => ({ name: lines(a.closest("li") ?? a)[0] ?? "", href: a.getAttribute("href") ?? "" }));
         const h = [...document.querySelectorAll("h2")].find((e) => /^investments$/i.test((e.textContent ?? "").trim()));
         let c: Element | null = h?.parentElement ?? null;
         while (c && !c.querySelector("ul")) c = c.parentElement;
@@ -69,7 +69,9 @@ export const wealthsimple: Site = {
         });
         return { spend, items };
       });
-      noDigits = page.spend.some((t) => /^(chequing|cash|credit card)/i.test(t));
+      // Chequing and the card: their own pages show the last digits and the balance together.
+      cash = page.spend.flatMap((a): { kind: BalanceKind; href: string }[] =>
+        /^(chequing|cash)/i.test(a.name) ? [{ kind: "bank", href: a.href }] : /^credit card/i.test(a.name) ? [{ kind: "card", href: a.href }] : []);
       const investments = new Map<string, number>();
       const plain = new Map<string, number>();
       for (const item of page.items) {
@@ -78,7 +80,7 @@ export const wealthsimple: Site = {
           // A named account (a nickname) can be held for someone else: never counted as Personal.
           const named = b === "Personal" && !/^non-registered( account)?$/i.test(a.name);
           if (!b || named) {
-            ambiguous ||= "read an account with another name";
+            ambiguous ||= "other name";
             continue;
           }
           let cents: number;
@@ -93,15 +95,27 @@ export const wealthsimple: Site = {
       }
       for (const [b, cents] of investments) {
         // Two plain Personal accounts: one can be held for someone else. Never sum them.
-        if ((plain.get(b) ?? 0) > 1) ambiguous ||= "read personal balance (two accounts)";
+        if ((plain.get(b) ?? 0) > 1) ambiguous ||= "two of one type";
         else s.balance(b, "investment", cents);
       }
     });
     await s.soft("read bank and card balances", async () => {
-      if (noDigits) throw new Stop("drift", "read bank and card balances");
+      for (const { kind, href } of cash) {
+        await s.click(rail(/(^|, )home$/i));
+        await s.click(p.locator(`a[href="${href}"]`));
+        // Seen live: the page's own button holds "•••• 1234" (card: "Manage card •• 1234"); the
+        // balance is the one heading that is only an amount. Digits and amount, one account.
+        const digits = p.getByRole("button", { name: kind === "bank" ? /view account details/i : /manage card/i });
+        await s.see(digits);
+        const four = ((await digits.first().innerText()).match(/(\d{4})\s*$/) ?? [])[1];
+        const amount = p.getByRole("heading").filter({ hasText: /^\s*[-−]?\s*\$\s*[\d,]+\.\d{2}\s*$/ });
+        await s.see(amount);
+        if (!four) throw new Stop("drift", "read bank and card balances");
+        s.balance(four, kind, parseCents(await amount.first().innerText()));
+      }
     });
-    await s.soft("read personal balance (two accounts)", async () => {
-      if (ambiguous) throw new Stop("drift", ambiguous);
+    await s.soft("read investment balances (some skipped)", async () => {
+      if (ambiguous) throw new Stop("drift", "read investment balances (some skipped)");
     });
     await s.step("open activity", async () => {
       await s.click(rail(/^activity$/i));
