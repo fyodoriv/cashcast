@@ -2476,6 +2476,10 @@ struct MoveSide {
     only: bool,
     /// The bank row's text, to find a reference both sides carry.
     text: String,
+    /// The account the bank row says the money moved to or from.
+    mark: String,
+    /// The names this side's account goes by (export and MoneyWiz).
+    names: Vec<String>,
 }
 
 /// Moves between two accounts of the owner that MoneyWiz holds, or would
@@ -2514,11 +2518,18 @@ pub fn find_moves(
             .map(|a| a.currency.trim().to_uppercase())
             .unwrap_or_default()
     };
-    // A side reads like a transfer by its text, or because the bank file
-    // marks it as a move to another account of the owner.
+    // A side reads like a transfer by its text. A bank mark counts only when
+    // it names the partner's own account (`names_partner`, in the pair loop).
+    let names_of = |mw: i64, export: &str| -> Vec<String> {
+        let mut v = vec![export.trim().to_lowercase()];
+        if let Some(a) = store.account(mw) {
+            v.push(a.name.trim().to_lowercase());
+        }
+        v.retain(|n| !n.is_empty());
+        v
+    };
     let like = |i: usize, pk: Option<i64>| {
-        !bank[i].transfer.is_empty()
-            || crate::text::transfer_like(&bank[i].text)
+        crate::text::transfer_like(&bank[i].text)
             || pk.is_some_and(|pk| crate::text::transfer_like(&by_pk[&pk].text))
     };
     let mut sides: Vec<MoveSide> = Vec::new();
@@ -2538,6 +2549,8 @@ pub fn find_moves(
                     like: like(i, Some(pk)),
                     only: false,
                     text: bank[i].text.clone(),
+                    mark: bank[i].transfer.clone(),
+                    names: names_of(ap.mw, &ap.export_account),
                 });
             }
         }
@@ -2558,6 +2571,8 @@ pub fn find_moves(
                 like: like(i, None),
                 only: false,
                 text: bank[i].text.clone(),
+                mark: bank[i].transfer.clone(),
+                names: names_of(ap.mw, &ap.export_account),
             });
         }
     }
@@ -2579,6 +2594,8 @@ pub fn find_moves(
             like: crate::text::transfer_like(&t.text),
             only: true,
             text: String::new(),
+            mark: String::new(),
+            names: names_of(t.account, ""),
         });
     }
     let mut order: Vec<usize> = (0..sides.len()).collect();
@@ -2598,8 +2615,14 @@ pub fn find_moves(
                 continue;
             }
             let (out, inn) = (-xs.cents, ys.cents);
+            let names_partner = |a: &MoveSide, b: &MoveSide| {
+                let m = a.mark.trim().to_lowercase();
+                !m.is_empty() && b.names.contains(&m)
+            };
+            let evidence =
+                xs.like || ys.like || names_partner(xs, ys) || names_partner(ys, xs);
             let kind = if xs.cur == ys.cur {
-                if gap > move_days(out.max(inn)) || !(xs.like || ys.like) {
+                if gap > move_days(out.max(inn)) || !evidence {
                     continue;
                 }
                 if out == inn {
@@ -2615,7 +2638,7 @@ pub fn find_moves(
                 if xs.cur.is_empty()
                     || ys.cur.is_empty()
                     || gap > move_days(out.max(inn))
-                    || !(xs.like || ys.like)
+                    || !evidence
                 {
                     continue;
                 }
@@ -2630,7 +2653,7 @@ pub fn find_moves(
                             continue;
                         }
                     }
-                    _ if xs.like && ys.like && gap <= MOVE_DAYS => Err(Why::NoRate),
+                    _ if evidence && gap <= MOVE_DAYS => Err(Why::NoRate),
                     _ => continue,
                 }
             };
