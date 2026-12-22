@@ -99,11 +99,20 @@ export const td: Site = {
     const links = p.locator(`${summary} ${accountRow} a`);
     const accountCount = await links.count();
     const home = p.url();
+    const rows = p.locator(`${summary} ${accountRow}`).first();
+    // Back to My Accounts: the link that shows (the page has hidden copies), else its address.
+    const overview = async () => {
+      const link = p.getByRole("link", { name: /^my accounts$/i }).locator("visible=true").first();
+      if (!(await link.click({ timeout: 5000 }).then(() => true, () => false))) await p.goto(home, { timeout: s.opts.stepMs });
+      await s.see(rows);
+    };
     for (let i = 0; i < accountCount; i++) {
       // A page that stalls (the card's legacy page, seen 2026-12-21) skips that account only:
       // the files already staged and the other accounts still count. Popups and blocks still stop the run.
       try {
       await s.step(`download activity ${i + 1}`, async () => {
+        let asked = false;
+        const get = async () => {
         await s.click(p.locator(`${summary} ${accountRow} a`).nth(i));
         const none = p.getByText(/no transactions found/i).locator("visible=true").first();
         // A bank account shows a date-range filter; a card shows its statement period.
@@ -113,8 +122,7 @@ export const td: Site = {
         await none.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
         if (await none.isVisible()) {
           // An account with no activity has no Download button: nothing to save.
-          await s.click(p.getByRole("link", { name: /^my accounts$/i }).first());
-          await s.see(p.locator(`${summary} ${accountRow}`).first());
+          await overview();
           return;
         }
         await s.click(download);
@@ -132,11 +140,18 @@ export const td: Site = {
           await s.click(format);
           await s.click(p.getByRole("option", { name: /\bquicken$/i }));
         }
+        asked = true;
         await s.download(`activity-${i + 1}`, "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
         // The panel stays open after a download and covers My Accounts.
         await s.click(dialog.getByRole("button", { name: /^close$/i }));
-        await s.click(p.getByRole("link", { name: /^my accounts$/i }).first());
-        await s.see(p.locator(`${summary} ${accountRow}`).first());
+        await overview();
+        };
+        // TD sometimes starts no file: open the account again and ask once more.
+        await get().catch(async (e) => {
+          if (!(asked && e instanceof Error && e.name === "TimeoutError")) throw e;
+          await overview();
+          await get();
+        });
       });
       } catch (e) {
         if (!(e instanceof Stop) || e.reason !== "drift") throw e;

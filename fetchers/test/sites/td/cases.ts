@@ -102,3 +102,24 @@ test("td: a card page that never loads is skipped; the other files are kept", as
   assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
   assert.ok(Date.now() - started < 30_000, "a stall must not hold the run");
 });
+
+test("td: an empty account goes back goes back by address when no My Accounts link shows", async () => {
+  const files = td(true);
+  const path = "easyweb.td.com/empty.html";
+  files[path] = String(files[path]).replace('<a href="/index.html">', '<a href="/index.html" hidden>');
+  const r = await run(SITES.td, files, { stepMs: 3000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+});
+
+test("td: ask once more when no file starts", async () => {
+  const files = td(true);
+  const path = "easyweb.td.com/card.html";
+  // The first Download in the dialog starts nothing; the second one does.
+  files[path] = String(files[path]).replace(
+    "if (window.q && window.p) location.href='/act.qfx'",
+    "if (window.q && window.p) { if (sessionStorage.asked) location.href='/act.qfx'; sessionStorage.asked=1 }",
+  );
+  const r = await run(SITES.td, files, { stepMs: 3000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`td-activity-2-${D}.qfx`, `td-all-accounts-${D}.qfx`]);
+});
