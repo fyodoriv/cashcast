@@ -2776,16 +2776,148 @@ pub fn split_transfers(store: &Store, bank: &[Txn], plan: &Plan) -> Vec<(Leg, Le
     find_moves(store, bank, plan, None).pairs
 }
 
-/// One line per leftover pair that `edit --fixes` did not repair: the
-/// pair, its months and how many rows stopped at each gate.
-pub fn pair_gates(
+/// Bank rows whose pair the sync would not add back as one transfer are left
+/// out of `find_moves`. Returns how many pairs were skipped.
+pub fn drop_unsafe_pairs(
+    _plan: &mut Plan,
     _store: &Store,
-    _bank: &[Txn],
-    _full: &Plan,
-    _held: &[String],
-    _excluded: &dyn Fn(&str) -> bool,
+    _inbox: &Inbox,
+    _cfg: Option<&MoneyWiz>,
+) -> usize {
+    0
+}
+
+/// Names of the gates a marked bank row can stop at, in order.
+const GATES: [&str; 8] = [
+    "not bank-backed",
+    "no transfer evidence",
+    "more than one partner",
+    "amount differs",
+    "date too far apart",
+    "other half in an excluded account",
+    "already written once",
+    "account on hold",
+];
+
+/// One line per leftover pair that `edit --fixes` did not repair: the pair,
+/// its months and how many rows stopped at each gate (`GATES`, in order).
+/// Only bank rows that carry a transfer mark take part. Counts, months and
+/// account names only: never an amount, a payee or a row's text.
+///
+/// `full` is the plan before `drop_held`, `held` the export accounts the
+/// sync gate holds, `excluded` tells whether an export account is left out
+/// of the plan on purpose.
+pub fn pair_gates(
+    store: &Store,
+    bank: &[Txn],
+    full: &Plan,
+    held: &[String],
+    excluded: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
-    Vec::new()
+    let low = |s: &str| s.trim().to_lowercase();
+    // Export or MoneyWiz account name (lowercase) -> its plan account.
+    let mut by_name: HashMap<String, &AccountPlan> = HashMap::new();
+    for ap in full.accounts.iter().filter(|ap| !ap.stock_plan) {
+        by_name.insert(low(&ap.export_account), ap);
+        if let Some(a) = store.account(ap.mw) {
+            by_name.entry(low(&a.name)).or_insert(ap);
+        }
+    }
+    let backed: HashSet<usize> = full
+        .accounts
+        .iter()
+        .flat_map(|ap| {
+            ap.add
+                .iter()
+                .copied()
+                .chain(ap.pairs.iter().map(|p| p.1))
+                .chain(ap.fix.iter().map(|p| p.1))
+        })
+        .collect();
+    let is_held = |name: &str| held.iter().any(|h| low(h) == low(name));
+    // pair -> (months, rows per gate, rows).
+    let mut lines: BTreeMap<String, (BTreeSet<String>, [usize; 8], usize)> = BTreeMap::new();
+    for (i, t) in bank.iter().enumerate() {
+        if t.transfer.trim().is_empty() || t.cents == 0 {
+            continue;
+        }
+        let Some(a) = by_name.get(&low(&t.account)).copied() else {
+            continue;
+        };
+        let b = by_name.get(&low(&t.transfer)).copied();
+        let gate = (|| -> Option<usize> {
+            if !backed.contains(&i) {
+                return Some(0);
+            }
+            if b.is_none() && !excluded(t.transfer.trim()) {
+                return Some(1);
+            }
+            let days = move_days(t.cents);
+            let near = |j: usize| (bank[j].date - t.date).num_days().abs() <= days;
+            let in_b = |j: usize| b.is_some_and(|b| low(&bank[j].account) == low(&b.export_account));
+            let in_excluded = |j: usize| excluded(bank[j].account.trim());
+            let pool: Vec<usize> = (0..bank.len())
+                .filter(|&j| j != i && bank[j].cents == -t.cents)
+                .collect();
+            let hits: Vec<usize> = pool.iter().copied().filter(|&j| in_b(j) && near(j)).collect();
+            if hits.len() > 1 {
+                return Some(2);
+            }
+            if hits.is_empty() {
+                if pool.iter().any(|&j| in_excluded(j) && near(j)) {
+                    return Some(5);
+                }
+                if pool.iter().any(|&j| in_b(j)) {
+                    return Some(4);
+                }
+                if b.is_none() {
+                    // The mark names an excluded account, and no equal row is near it.
+                    return Some(5);
+                }
+                return Some(3);
+            }
+            let written = store.txns.iter().any(|m| {
+                m.entity.starts_with("Transfer")
+                    && m.cents.abs() == t.cents.abs()
+                    && (m.date - t.date).num_days().abs() <= MOVE_DAYS
+                    && (m.account == a.mw || b.is_some_and(|b| m.account == b.mw))
+            });
+            if written {
+                return Some(6);
+            }
+            if is_held(&a.export_account) || b.is_some_and(|b| is_held(&b.export_account)) {
+                return Some(7);
+            }
+            None
+        })();
+        let Some(g) = gate else { continue };
+        let (x, y) = (t.account.trim().to_string(), t.transfer.trim().to_string());
+        let key = if x <= y {
+            format!("{x} / {y}")
+        } else {
+            format!("{y} / {x}")
+        };
+        let e = lines.entry(key).or_default();
+        e.0.insert(t.date.format("%Y-%m").to_string());
+        e.1[g] += 1;
+        e.2 += 1;
+    }
+    lines
+        .into_iter()
+        .map(|(pair, (months, counts, rows))| {
+            let stops: Vec<String> = GATES
+                .iter()
+                .zip(counts)
+                .map(|(n, c)| format!("{n} {c}"))
+                .collect();
+            format!(
+                "No repair for {pair} ({}), {rows} row{}: {}",
+                months.into_iter().collect::<Vec<_>>().join(", "),
+                if rows == 1 { "" } else { "s" },
+                stops.join(", ")
+            )
+        })
+        .collect()
 }
 
 /// "Own moves still plain": how many moves between the owner's accounts are

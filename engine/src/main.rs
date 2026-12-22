@@ -814,6 +814,33 @@ fn run() -> Result<(), String> {
                         // Held accounts (the sync gate) get no edits either.
                         let mode = moneywiz::mode(cfg.moneywiz.as_ref())?;
                         let held = moneywiz::drop_held(&mut plan, &store, &exports, mode);
+                        // One line per marked pair that gets no repair, with the
+                        // gate that stopped it (counts and names only). The plan
+                        // is built again: `drop_held` already took the held
+                        // accounts out of the first one.
+                        if let Ok(full) = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()) {
+                            let names: Vec<String> = held.iter().map(|h| h.0.clone()).collect();
+                            // Excluded by the config's `[accounts]` (an exact name,
+                            // or the longest `prefix*` that fits).
+                            let excluded = |name: &str| {
+                                cfg.accounts
+                                    .get(name)
+                                    .or_else(|| {
+                                        cfg.accounts
+                                            .iter()
+                                            .filter_map(|(k, v)| Some((k.strip_suffix('*')?, v)))
+                                            .filter(|(p, _)| name.starts_with(p))
+                                            .max_by_key(|(p, _)| p.len())
+                                            .map(|(_, v)| v)
+                                    })
+                                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("excluded"))
+                            };
+                            for line in
+                                moneywiz::pair_gates(&store, &exports.txns, &full, &names, &excluded)
+                            {
+                                println!("{line}");
+                            }
+                        }
                         for (account, reason) in held {
                             eprintln!("Held, no edits: {account}: {reason}");
                         }
