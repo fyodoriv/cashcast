@@ -758,6 +758,9 @@ func plainToTransfer(_ e: ToTransfer, _ ctx: NSManagedObjectContext) throws {
         guard same(try get(src, "account") as? NSManagedObject, from) else {
             throw Fail("the row to send from is not in the named account")
         }
+        guard (double(try get(src, "amount")) ?? 0) < 0 else {
+            throw Fail("the row to send from is not a withdrawal (its amount is not negative)")
+        }
         guard abs(abs(double(try get(src, "amount")) ?? 0) - amount) < 0.005 else {
             throw Fail("the row to send from has another amount than the deposit")
         }

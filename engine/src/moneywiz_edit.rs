@@ -2310,6 +2310,80 @@ pub fn is_empty(p: &WriterPlan) -> bool {
         && p.to_transfers.is_empty()
 }
 
+/// The transfer withdrawals that can be the withdrawal side of `e` after the
+/// save: in the sender's account, on the planned day, with the planned
+/// amount, naming the receiving account. A reused leg keeps its id; a rebuilt
+/// one has a new id, so the id is not asked for.
+fn sent_legs<'a>(store: &'a Store, e: &'a ToTransfer) -> impl Iterator<Item = &'a MwTxn> {
+    let pk_of = |name: &str| {
+        let mut named = store.accounts.iter().filter(|a| a.name == name);
+        match (named.next(), named.next()) {
+            (Some(a), None) => Some(a.pk),
+            _ => None,
+        }
+    };
+    let (to, from) = (pk_of(&e.account_name), pk_of(&e.from_name));
+    let day = e.from_expect_date.clone().unwrap_or_default();
+    let cents_out = e.from_expect_amount.map(cents);
+    let id_ok = |t: &MwTxn| match &e.from_gid {
+        Some(g) if t.gid == *g => true,
+        // Gone: a rebuilt withdrawal has another id, and the old one is not here.
+        Some(g) => !store.txns.iter().any(|x| x.gid == *g),
+        None => false,
+    };
+    store.txns.iter().filter(move |t| {
+        t.entity == "TransferWithdrawTransaction"
+            && Some(t.account) == from
+            && t.other_account == to
+            && t.date.to_string() == day
+            && Some(t.cents) == cents_out
+            && id_ok(t)
+    })
+}
+
+/// After the save: each planned transfer whose withdrawal side is named
+/// (`from_gid`) has that side and the deposit linked to each other, both
+/// ways. A link in one direction only is a half-made transfer. Needs the
+/// links (`moneywiz::transfer_links`), which the store does not hold.
+pub fn verify_links(
+    store: &Store,
+    plan: &WriterPlan,
+    links: &HashMap<i64, crate::moneywiz::LinkState>,
+) -> Vec<String> {
+    use crate::moneywiz::LinkState::To;
+    let mut bad = Vec::new();
+    for (n, e) in plan.to_transfers.iter().enumerate() {
+        if e.from_gid.is_none() {
+            continue;
+        }
+        let deposits: Vec<&MwTxn> = store
+            .txns
+            .iter()
+            .filter(|t| {
+                t.entity == "TransferDepositTransaction"
+                    && t.date.to_string() == e.expect_date
+                    && t.cents == cents(e.expect_amount)
+                    && store
+                        .account(t.account)
+                        .is_some_and(|a| a.name == e.account_name)
+            })
+            .collect();
+        let linked = sent_legs(store, e).any(|l| {
+            deposits.iter().any(|d| {
+                matches!(links.get(&l.pk), Some(To(q)) if *q == d.pk)
+                    && matches!(links.get(&d.pk), Some(To(q)) if *q == l.pk)
+            })
+        });
+        if !linked {
+            bad.push(format!(
+                "transfer #{}: the withdrawal side and the deposit are not linked to each other",
+                n + 1
+            ));
+        }
+    }
+    bad
+}
+
 /// Checks that a store holds every change in the plan. Returns the report
 /// and how many changes are missing.
 pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
@@ -2423,6 +2497,12 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
         if !(gone && placed) {
             missing.push(format!(
                 "transfer #{}: the plain row is not a transfer",
+                n + 1
+            ));
+        }
+        if e.from_gid.is_some() && sent_legs(store, e).next().is_none() {
+            missing.push(format!(
+                "transfer #{}: the withdrawal side is not as planned (account, day or amount)",
                 n + 1
             ));
         }

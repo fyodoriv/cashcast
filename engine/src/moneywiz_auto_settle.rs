@@ -569,4 +569,82 @@ mod tests {
         assert!(apply(&s, &r, &mut plan).is_empty());
         assert!(plan.rows.is_empty() && plan.to_transfers.is_empty());
     }
+
+    /// The store after the writer ran on `world`: the leg (kept, or rebuilt
+    /// under `leg_gid`) and a new transfer deposit, linked both ways.
+    fn after(leg_gid: &str, leg_day: u32) -> (Store, HashMap<i64, LinkState>) {
+        let mut leg = row(10, 1, "TransferWithdrawTransaction", -8000, leg_day);
+        leg.gid = leg_gid.into();
+        leg.other_account = Some(2);
+        let mut dep = row(31, 2, "TransferDepositTransaction", 8000, 6);
+        dep.other_account = Some(1);
+        let mut s = world(vec![]);
+        s.txns = vec![leg, dep];
+        (s, HashMap::from([(10, LinkState::To(31)), (31, LinkState::To(10))]))
+    }
+
+    fn planned() -> crate::moneywiz_edit::WriterPlan {
+        let s = world(vec![]);
+        let r = card_payments(&s, &links(), &evidence());
+        let mut plan = crate::moneywiz_edit::WriterPlan::default();
+        apply(&s, &r, &mut plan);
+        plan
+    }
+
+    #[test]
+    fn verify_accepts_a_leg_in_place_linked_both_ways() {
+        let (s, l) = after("g10", 5);
+        let plan = planned();
+        assert_eq!(crate::moneywiz_edit::verify(&s, &plan).1, 0);
+        assert!(crate::moneywiz_edit::verify_links(&s, &plan, &l).is_empty());
+    }
+
+    #[test]
+    fn verify_fails_a_link_in_one_direction_only() {
+        let (s, mut l) = after("g10", 5);
+        l.insert(31, LinkState::Empty);
+        assert_eq!(crate::moneywiz_edit::verify_links(&s, &planned(), &l).len(), 1);
+        let (s, mut l) = after("g10", 5);
+        l.insert(10, LinkState::Empty);
+        assert_eq!(crate::moneywiz_edit::verify_links(&s, &planned(), &l).len(), 1);
+    }
+
+    #[test]
+    fn verify_fails_a_leg_on_the_wrong_day() {
+        let (s, _) = after("g10", 4);
+        assert_eq!(crate::moneywiz_edit::verify(&s, &planned()).1, 1);
+    }
+
+    #[test]
+    fn a_plain_withdrawal_rebuilt_as_a_transfer_withdrawal_verifies_at_the_plan_level() {
+        // The page's pick (a plain withdrawal as `from_gid`): the old row is
+        // gone and a new transfer withdrawal holds its day and amount.
+        let (s, l) = after("g77", 5);
+        let mut plan = planned();
+        plan.to_transfers[0].from_gid = Some("g99".into());
+        assert_eq!(crate::moneywiz_edit::verify(&s, &plan).1, 0);
+        assert!(crate::moneywiz_edit::verify_links(&s, &plan, &l).is_empty());
+        // The plan survives the file the writer reads.
+        let json = serde_json::to_string(&plan).unwrap();
+        let back: crate::moneywiz_edit::WriterPlan = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.to_transfers[0].from_gid.as_deref(), Some("g99"));
+        // Not rebuilt: the old plain row still stands.
+        let mut kept = s.clone();
+        kept.txns.push(row(98, 1, "WithdrawTransaction", -8000, 5));
+        kept.txns[2].gid = "g99".into();
+        assert_eq!(crate::moneywiz_edit::verify(&kept, &plan).1, 1);
+    }
+
+    #[test]
+    fn a_row_another_edit_changes_is_skipped_and_counted() {
+        let s = world(vec![]);
+        for gid in ["g10", "g11"] {
+            let mut ev = evidence();
+            ev.taken.insert(gid.into());
+            let r = card_payments(&s, &links(), &ev);
+            assert!(r.joins.is_empty());
+            assert_eq!(r.held["another fix already changes a row"], 1);
+            assert!(report(&r)[0].contains("1 held, another fix already changes a row"));
+        }
+    }
 }
