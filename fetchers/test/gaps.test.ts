@@ -27,6 +27,16 @@ test("cibc: an account whose download does nothing is skipped and named; the oth
   assert.deepEqual(await ls(r.inbox), r.result.files.map((f) => f.name));
 });
 
+test("cibc: every skipped step is named and has its own outline", async () => {
+  const files = fx.cibc();
+  const dl = "www.cibconline.cibc.com/download.html";
+  files[dl] = String(files[dl]).replace(`location.href = "/export-"`, `return; location.href = "/export-"`);
+  const r = await run(cibc, files, { stepMs: 2500 });
+  assert.deepEqual([r.result.step, r.result.gaps], ["download account 1", ["download account 2"]], JSON.stringify(r.result));
+  const saved = (await ls(r.shapes)).join(" ");
+  for (const n of [1, 2]) assert.match(saved, new RegExp(`-download-account-${n}\\.txt`));
+});
+
 test("scotiabank: balances that cannot be read do not stop the downloads, and are named as a gap", async () => {
   const files = fx.scotiabank();
   const home = "www.scotiaonline.scotiabank.com/index.html";

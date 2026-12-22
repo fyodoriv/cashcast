@@ -134,6 +134,8 @@ export interface Result {
   service: string;
   status: Status;
   step: string;
+  /** Other steps skipped in the same run, beside `step`. */
+  gaps?: string[];
   reason?: Reason;
   files: { name: string; kind: FileKind }[];
   balances: number;
@@ -369,6 +371,7 @@ export class Session {
       await this.step(name, fn);
     } catch (e) {
       if (!this.skip(name, e)) throw e;
+      await this.outline(name).catch(() => {});
       if (this.opts.headed) say(this.site.id, `skipped ${name} (${(e as Stop).reason}); the rest continues`, false);
     }
   }
@@ -888,6 +891,13 @@ async function openStage(service: string, folder?: string) {
   return dir;
 }
 
+/** Names every skipped step: `step` holds only the one that decided the result. */
+function withGaps(result: Result, s: Session): Result {
+  const rest = [...new Set(s.gaps)].filter((g) => g !== result.step);
+  if (rest.length) result.gaps = rest;
+  return result;
+}
+
 /** The last word on a result: a file Chrome saved itself outranks any other
  * cause. Says the fixed sentence of the cause; no name, no account. */
 function flag(result: Result, s: Session): Result {
@@ -1037,7 +1047,7 @@ export async function runContext(
         result.files.push({ name: f.name, kind: f.kind });
       }
       await s.outline(stop.step).catch(() => {});
-      return flag(result, s);
+      return flag(withGaps(result, s), s);
     }
     // Success: move every staged file into the inbox, then the balances.
     await mkdir(opts.inbox, { recursive: true });
@@ -1061,7 +1071,7 @@ export async function runContext(
       result.reason = "no-files";
       result.step = "nothing to download";
     }
-    return flag(result, s);
+    return flag(withGaps(result, s), s);
   } catch {
     result.status = "stopped";
     result.reason = "blocked";

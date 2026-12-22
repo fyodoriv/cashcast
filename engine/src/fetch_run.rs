@@ -77,6 +77,8 @@ pub struct Line {
     pub service: String,
     pub status: String,
     pub step: String,
+    /// Other steps the run skipped, beside `step`.
+    pub gaps: Vec<String>,
     pub reason: Option<String>,
     pub files: Vec<(String, String)>,
     pub balances: i64,
@@ -166,7 +168,7 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
     };
     let mut keys: Vec<&str> = items.iter().map(|(k, _)| k.as_str()).collect();
     keys.sort_unstable();
-    let allowed = ["balances", "files", "reason", "service", "status", "step"];
+    let allowed = ["balances", "files", "gaps", "reason", "service", "status", "step"];
     if keys.iter().any(|k| !allowed.contains(k)) || keys.len() < 5 {
         return Err("the status line has unexpected keys".into());
     }
@@ -183,15 +185,28 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
     if !matches!(status.as_str(), "ok" | "waiting" | "stopped") {
         return Err("unknown status".into());
     }
+    let plain = |step: &str| {
+        !step.is_empty()
+            && step.len() <= 40
+            && step
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == ' ' || c == '-')
+    };
     let step = text_of("step").unwrap_or_default();
-    let step_ok = !step.is_empty()
-        && step.len() <= 40
-        && step
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == ' ' || c == '-');
-    if !step_ok {
+    if !plain(&step) {
         return Err("the step name is not a plain step name".into());
     }
+    let gaps = match v.get("gaps") {
+        None => Vec::new(),
+        Some(Json::List(list)) if status != "ok" && list.len() <= 40 => list
+            .iter()
+            .map(|g| match g {
+                Json::Str(g) if plain(g) => Ok(g.clone()),
+                _ => Err("a skipped step name is not a plain step name".to_string()),
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        _ => return Err("gaps is not a list of skipped steps".into()),
+    };
     let reason = match v.get("reason") {
         None => None,
         Some(Json::Str(r)) if REASONS.contains(&r.as_str()) => Some(r.clone()),
@@ -241,6 +256,7 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
         service: got,
         status,
         step,
+        gaps,
         reason,
         files,
         balances,
@@ -428,6 +444,7 @@ pub struct Outcome {
     pub service: String,
     pub status: String,
     pub step: String,
+    pub gaps: Vec<String>,
     pub reason: Option<String>,
     pub files: Vec<(String, String)>,
     pub verified: usize,
@@ -786,6 +803,7 @@ fn launch(
                 service: id.clone(),
                 status: "stopped".into(),
                 step: "start".into(),
+                gaps: Vec::new(),
                 reason: Some(if timeout { "timeout" } else { "error" }.into()),
                 files: Vec::new(),
                 balances: 0,
@@ -807,6 +825,7 @@ fn settle(
         service: line.service.clone(),
         status: line.status.clone(),
         step: line.step.clone(),
+        gaps: line.gaps.clone(),
         reason: line.reason.clone(),
         files: line.files.clone(),
         ..Outcome::default()
@@ -883,6 +902,14 @@ fn plural(n: usize, one: &str) -> String {
 
 /// What to do about a service that did not finish, in plain words.
 pub fn advice(o: &Outcome) -> String {
+    if o.gaps.is_empty() {
+        return advice_for_step(o);
+    }
+    let others: Vec<String> = o.gaps.iter().map(|g| format!("\"{g}\"")).collect();
+    format!("{}. Also skipped: {}", advice_for_step(o), others.join(", "))
+}
+
+fn advice_for_step(o: &Outcome) -> String {
     let svc = &o.service;
     match o.reason.as_deref() {
         Some("session") => format!(

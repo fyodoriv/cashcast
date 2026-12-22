@@ -797,6 +797,40 @@ fn a_skipped_account_keeps_the_checked_balances_and_counts_the_files() {
 }
 
 #[test]
+fn the_report_names_every_skipped_step_and_refuses_page_text_there() {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "td");
+    let line = GAP_LINE
+        .replace("SVC", "td")
+        .replace("DAY", DAY)
+        .replace(
+            r#""balances":1"#,
+            r#""balances":0,"gaps":["download activity 4"]"#,
+        );
+    std::fs::write(dir.join("line.json"), &line).unwrap();
+    let (code, out, err) = run(&["td"]);
+    unset("CASHCAST_FETCHER");
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(out.contains("download activity 3"), "{out}");
+    assert!(
+        out.contains("Also skipped: \"download activity 4\""),
+        "{out}"
+    );
+    for bad in [r#"["Pay CANARY-PAYEE"]"#, r#""CANARY-PAGE""#, "[1]"] {
+        let line = line.replace(r#"["download activity 4"]"#, bad);
+        assert!(parse_line(&line, "td").is_err(), "accepted: {bad}");
+    }
+    let ok = OK_LINE
+        .replace("SVC", "td")
+        .replace("DAY", DAY)
+        .replace(r#""balances":3"#, r#""balances":3,"gaps":["read balances"]"#);
+    assert!(
+        parse_line(&ok, "td").is_err(),
+        "a finished run has no skipped step"
+    );
+}
+
+#[test]
 fn one_banks_bad_line_does_not_drop_the_others() {
     let env = Env::new();
     let (_u, dir) = setup(&env, "td,cibc");
