@@ -454,6 +454,10 @@ fn draw(
         return need;
     };
     let dollars = if have >= need { need } else { easy_down(have) };
+    // Too little to be worth a move, unless it is all that is short.
+    if dollars < p.min_move && dollars < need {
+        return need;
+    }
     moves.push(Move {
         day: 1,
         from: s.id.clone(),
