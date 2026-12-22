@@ -11,12 +11,19 @@ test("sunlife: member route bypasses the generic error at the host root", () => 
 });
 
 test("sunlife: plan value and the history CSV built in the page", async () => {
-  const r = await run(SITES.sunlife, sunlife());
+  const r = await run(SITES.sunlife, sunlife({ total: true }));
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), [`sunlife-history-${D}.csv`]);
   assert.deepEqual(await balances(r.balances), [{ key: "RRSP", kind: "investment", amount: 1234567 }]);
   const csv = await readFile(join(r.inbox, `sunlife-history-${D}.csv`), "utf8");
   assert.match(csv, /^Date,Plan,Transaction type,Fund name,Units,Unit price,Amount\n2026-11-02,/);
+});
+
+test("sunlife: a page with no total label saves the history and names the plan value as a gap", async () => {
+  const r = await run(SITES.sunlife, sunlife());
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`sunlife-history-${D}.csv`]);
+  assert.equal(r.result.balances, 0);
 });
 
 test("sunlife: monthly adds the newest statement", async () => {

@@ -5,14 +5,26 @@
 
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { parseCents, promo, Stop, type Site } from "../site.ts";
+import { parseCents, promo, say, type Site } from "../site.ts";
+import { MONEY_PAGES } from "../money-guard.ts";
 
+// The plan total is read only next to one of these labels.
+const TOTAL_LABEL = /\b(?:total investments?|total plan value|plan total|plan value|total account value)\b/i;
+// Pages that change investments, move funds, set contributions or withdraw. Own
+// list: the plan page shows "Change investments" and the top menu "Put money in"
+// (seen 2026-12-22); their addresses were not opened.
+const PLAN_MONEY = /change-?investments?|fund-?(?:switch|transfer)|transfer-?funds?|rebalanc|withdraw|put-?money-?in|contribution-?(?:rate|change)|payroll-?contributions?|makeachange/i;
 const HISTORY = fileURLToPath(new URL("../../../connectors/scripts/sunlife-history.js", import.meta.url));
 
 export const sunlife: Site = {
   id: "sunlife",
   start: "https://www.sunnet.sunlife.com/signin/mysunlife/home.wca",
-  signedIn: (p) => p.getByRole("heading", { name: /^my financial centre|^welcome/i }),
+  // Seen live 2026-12-22: the start page shows a sign-in form even while the
+  // session is good. The signed-in landing page is this one.
+  home: "https://www.sunnet.sunlife.com/client-investment-portfolio",
+  signedIn: (p) => p.getByRole("heading", { name: /^workplace investments$/i }),
+  signedInAddress: { host: "www.sunnet.sunlife.com", path: "/client-investment-portfolio" },
+  moneyPages: new RegExp(`${MONEY_PAGES.source}|${PLAN_MONEY.source}`, "i"),
   signIn: {
     username: (p) => p.getByLabel(/access id|username/i),
     password: (p) => p.getByLabel(/^password$/i),
@@ -22,19 +34,39 @@ export const sunlife: Site = {
   async run(s) {
     const p = s.page;
     await s.step("read plan value", async () => {
-      const total = await s.see(p.getByTestId("plan-total"));
-      let cents: number;
+      // The first amount after a known total label; with none, the balance is a
+      // named gap and the history still runs: a wrong balance is worse than none.
+      const label = p.getByText(TOTAL_LABEL);
       try {
-        cents = parseCents(await total.innerText());
+        await label.first().waitFor({ state: "visible", timeout: s.opts.stepMs });
       } catch {
-        throw new Stop("drift", "read plan value");
+        say("sunlife", "plan value: no total label on the page, not read", false);
+        return;
       }
-      s.balance("RRSP", "investment", cents);
+      const text = await label.first().evaluate((el, src) => {
+        const re = new RegExp(src, "i");
+        const money = /\$\s?[\d,]+\.\d{2}/;
+        for (let n: Element | null = el; n; n = n.parentElement) {
+          const t = (n as HTMLElement).innerText ?? "";
+          if (t.length > 300) return "";
+          const at = t.search(re);
+          const m = t.slice(at < 0 ? 0 : at).match(money);
+          if (m) return m[0];
+        }
+        return "";
+      }, TOTAL_LABEL.source);
+      try {
+        s.balance("RRSP", "investment", parseCents(text));
+      } catch {
+        say("sunlife", "plan value: no amount beside the total label, not read", false);
+      }
     });
     await s.step("open transaction history", async () => {
-      await s.click(p.getByRole("link", { name: /^manage plan$/i }));
-      await s.click(p.getByRole("link", { name: /^view transaction history$/i }));
-      await s.click(p.getByRole("link", { name: /^details$/i }));
+      // Home > the plan's link > Transactions tab > "View transaction history"
+      // (a card whose heading takes the click). A direct link shows a maintenance page.
+      await s.click(p.getByRole("link", { name: /^registered retirement savings plan\b/i }).first());
+      await s.click(p.getByRole("tab", { name: /^transactions$/i }));
+      await s.click(p.getByRole("heading", { name: /^view transaction history$/i }));
       await s.see(p.locator("table.transHistActivityDetail"));
     });
     await s.step("build history", async () => {
@@ -45,10 +77,14 @@ export const sunlife: Site = {
     });
     if (!s.opts.monthly) return;
     await s.step("statement", async () => {
-      await s.click(p.getByRole("link", { name: /^statements$/i }));
-      await s.see(p.getByRole("heading", { name: /^statements$/i }));
+      // Home again, then Manage plan > View documents. The list has a Type column.
+      await s.click(p.getByRole("link", { name: /^home$/i }).first());
+      await s.click(p.getByRole("button", { name: /^manage plan$/i }));
+      await s.click(p.getByRole("link", { name: /^view documents$/i }));
+      const row = p.getByRole("row").filter({ hasText: /statement/i });
+      await s.see(row.first());
       // The list is newest first.
-      await s.download("statement", "pdf", () => s.click(p.getByRole("link", { name: /^statement for /i }).first()));
+      await s.download("statement", "pdf", () => s.click(row.first().getByRole("link").first()));
     });
   },
 };
