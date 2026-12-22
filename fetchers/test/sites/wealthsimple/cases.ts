@@ -64,14 +64,15 @@ test("wealthsimple: a nicknamed non-registered account is never counted as Perso
   const r = await run(site, wealthsimple({ groups }), OK);
   assert.deepEqual(await balances(r.balances), [{ key: "TFSA", kind: "investment", amount: 300 }, { key: "Personal", kind: "investment", amount: 400 }, { key: "5678", kind: "bank", amount: 30000 }, { key: "9012", kind: "card", amount: 4000 }]);
   assert.equal((await ls(r.inbox)).length, 3, "files are kept");
-  // The report names the first gap only: the nickname is a gap too, and it is named.
-  assert.equal(r.result.step, "read investment balances (some skipped)", JSON.stringify(r.result));
+  // Leaving it out is expected every week, so the bank is done.
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
 });
 
 test("wealthsimple: two plain non-registered accounts are not summed into one balance", async () => {
   const groups = [{ label: "TFSA", accounts: [["TFSA", "$3.00"]] as [string, string][] }, { label: "Non-registered", accounts: [["Non-registered", "$4.00"], ["Non-registered", "$5.00"]] as [string, string][] }];
   const r = await run(site, wealthsimple({ groups }), OK);
   assert.deepEqual((await balances(r.balances)).map((b) => b.key), ["TFSA", "5678", "9012"]);
+  assert.equal(r.result.step, "read other investment balances", JSON.stringify(r.result));
   assert.equal((await ls(r.inbox)).length, 3, "files are kept");
 });
 

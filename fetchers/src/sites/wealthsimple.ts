@@ -79,7 +79,9 @@ export const wealthsimple: Site = {
           const b = bucket(item.group || a.name);
           // A named account (a nickname) can be held for someone else: never counted as Personal.
           const named = b === "Personal" && !/^non-registered( account)?$/i.test(a.name);
-          if (!b || named) {
+          // Leaving it out is the rule, not a fault: the bank is still done.
+          if (named) continue;
+          if (!b) {
             ambiguous ||= "other name";
             continue;
           }
@@ -114,8 +116,8 @@ export const wealthsimple: Site = {
         s.balance(four, kind, parseCents(await amount.first().innerText()));
       }
     });
-    await s.soft("read investment balances (some skipped)", async () => {
-      if (ambiguous) throw new Stop("drift", "read investment balances (some skipped)");
+    await s.soft("read other investment balances", async () => {
+      if (ambiguous) throw new Stop("drift", "read other investment balances");
     });
     await s.step("open activity", async () => {
       await s.click(rail(/^activity$/i));
