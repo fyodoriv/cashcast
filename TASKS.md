@@ -1739,6 +1739,37 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if other profile keys accept text numbers on purpose, keep this and fix the wording
   - **Anchor**: Saltzer and Schroeder 1975 (fail-safe defaults)
 
+- [ ] `jobs compare` prints a table of break-even offers
+  - **ID**: jobs-breakeven
+  - **Tags**: jobs, engine
+  - **Details**: Found 2026-12-22. Pay with stock often has no source a person may read. Then the
+    useful answer is a table: for five pay levels in the home city, the pay that saves the same in
+    the other city. Today that needs a side script, which the `job-compare` skill forbids. Add
+    `jobs compare --offers 200000,300000,400000 --home-city toronto --city san-francisco`.
+  - **Files**: `engine/src/jobs.rs`, `engine/src/core/cli.rs`, `engine/tests/jobs.rs`,
+    `skills/job-compare/SKILL.md`
+  - **Acceptance**: each row gives home pay, home savings and the matching pay away; `--rent-away`,
+    `--fx` and `--filing` change it; it works without careerbrew
+  - **Hypothesis**: the table removes the last side script from a job comparison
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs break_even_table`
+  - **Success**: each row, put back through `--pay`, saves the same in both cities within 500 dollars;
+    the next written answer uses 0 side scripts
+  - **Pivot**: if the option makes the command hard to read, print the table in every market report
+  - **Anchor**: `docs/user-stories.md` US-43; Howard 1988 (decision analysis: value the threshold)
+
+- [ ] The job report shows the date of its exchange rate
+  - **ID**: jobs-rate-date
+  - **Tags**: jobs, engine
+  - **Details**: Found 2026-12-22. The report says `1.4426 CAD per USD` with no date. The saved rate
+    was three days old, and a newer one moved a result by about 1,000 dollars a year.
+  - **Files**: `engine/src/jobs.rs`, `engine/src/core/cli.rs`, `engine/tests/jobs.rs`
+  - **Acceptance**: the assumptions line gives the rate's date and source, or says `from --fx`
+  - **Hypothesis**: a dated rate stops a reader from comparing two reports made at different rates
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs rate_date`
+  - **Success**: the test fails before the change and passes after it
+  - **Pivot**: if the saved rate has no date in some paths, print `date unknown` and fix the store
+  - **Anchor**: Wang and Strong 1996 (timeliness as a part of data quality)
+
 ## P3
 
 - [ ] Let the action catalog hold web-only actions, and retire 3 CLI verbs that only mirror web views

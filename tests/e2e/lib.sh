@@ -28,6 +28,8 @@ fresh() {
   PRIVATE="$T/private"
   unset CASHCAST_HOME CASHCAST_USER
   export CASHCAST_PRIVATE="$PRIVATE" CASHCAST_LOG=on CASHCAST_AUTO_UPDATE=0 CASHCAST_POSTHOG_KEY="" CASHCAST_AGENT=1 CASHCAST_LIVE=off
+  # `jobs compare` must never run the real careerbrew with a scratch HOME.
+  export CASHCAST_CAREERBREW="$T/no-careerbrew"
   # A scratch Downloads folder: `moneywiz sync` collects from it, never from the real one.
   mkdir -p "$T/Downloads" "$PRIVATE"
   printf '[fetch]\ndownloads = "%s"\n' "$T/Downloads" > "$PRIVATE/settings.toml"
