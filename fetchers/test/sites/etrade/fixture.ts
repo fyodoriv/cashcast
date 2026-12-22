@@ -45,10 +45,10 @@ export function etrade(opts: { sellLinks?: boolean; years?: string[]; emptyYears
     <button type="button" aria-haspopup="listbox" onclick="document.getElementById('tf').hidden=false">Timeframe, <span id="cur">Last 90 Days</span></button>
     <ul role="listbox" id="tf" hidden><li><div role="option" onclick="pickTf('Last 90 Days')">Last 90 Days</div></li><li><div role="option" onclick="pickTf('Last 12 Months')">Last 12 Months</div></li></ul>
     <button type="submit" onclick="applied=document.getElementById('cur').textContent">Apply</button>
-    <label><input type="checkbox" aria-label="Select all">all</label>
+    <label><input type="checkbox" aria-label="Select statement one">one</label><label><input type="checkbox" aria-label="Select statement two">two</label>
     <button type="button" onclick="document.getElementById('m').hidden=false">Download</button>
     <div role="menu" id="m" hidden><button role="menuitem" type="button">Download multiple files</button>
-    <button role="menuitem" type="button" onclick="if(document.querySelector('input').checked && applied==='Last 12 Months') location.href='/st.zip'">Download selections as one file</button></div>`,
+    <button role="menuitem" type="button" onclick="if(document.querySelectorAll('input:checked').length===2 && applied==='Last 12 Months') location.href='/st.zip'">Download selections as one file</button></div>`,
     `var applied='';function pickTf(t){document.getElementById('cur').textContent=t;document.getElementById('tf').hidden=true;}`,
   );
   return {

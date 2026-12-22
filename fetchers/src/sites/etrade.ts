@@ -108,15 +108,18 @@ export const etrade: Site = {
       });
     }
     if (!s.opts.monthly) return;
-    // The Documents page was reached and its Download menu seen; the timeframe
-    // list and the row checkboxes were not opened yet, so a change there shows as
+    // The Documents page, its timeframe list and its Download menu were seen; a
+    // row checkbox click and the ZIP itself were not, so a change there shows as
     // the gap "statements".
     await s.soft("statements", async () => {
       await p.goto(DOCUMENTS, { timeout: s.opts.stepMs });
       await s.click(p.getByRole("button", { name: /^timeframe/i }));
       await s.click(p.getByRole("option", { name: /^last 12 months$/i }));
       await s.click(p.getByRole("button", { name: /^apply$/i }));
-      await p.getByRole("checkbox", { name: /select all/i }).first().check();
+      // No select-all: each row has its own checkbox (first page of rows only).
+      const boxes = p.getByRole("checkbox", { name: /select/i });
+      await s.see(boxes);
+      for (const box of await boxes.all()) await box.check({ force: true });
       await s.download("statements", "zip", async () => {
         await s.click(p.getByRole("button", { name: /^download$/i }));
         await s.click(p.getByRole("menuitem", { name: /^download selections as one file$/i }));

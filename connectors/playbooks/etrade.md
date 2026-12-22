@@ -108,7 +108,9 @@ Last checked: 2026-12-22
 - Stock plan **Overview**: three value tiles with a tooltip button each: total, current and a third benefit value. The script reads **Current account value** (vested shares only) and records it as the investment balance `ETRADE`. The Holdings Summary has a cash column; its cell was not seen as dollars, so cash comes from the statements.
 - **My Account** link opens tabs (**Benefit History**, **Gains & Losses**, others). **Download** opens a menu: **Download Collapsed**, **Download Expanded**. Expanded starts the `.xlsx`.
 - **Gains & Losses**: a **Tax Year** list (four years and **Custom**) and **Apply**. The script saves one file per listed year, named `gains-losses-<year>`.
-- **Documents** (`/etx/pxy/accountdocs`): Account, Document type (Statements) and Timeframe (default Last 90 Days) lists, **Apply**, a **Download** menu (**Download multiple files**, **Download selections as one file**).
+- **Documents** (`/etx/pxy/accountdocs`): Account, Document type (Statements) and Timeframe (default Last 90 Days) lists, **Apply**, a **Download** menu (**Download multiple files**, **Download selections as one file**). There is no select-all: each row has its own checkbox. **Download multiple files** with nothing selected shows a message. The timeframe list holds Last N Days, Last 12 Months, Year To Date, Custom date and years.
 - Money pages (never opened): trade, sell, exercise, orders, wires, transfers.
 
-Not proven live: the Current account value read, the Tax Year list and Apply, the statements step (timeframe list and row checkboxes). The step name `statements` is the gap if it drifts. `Accounts > Activity` is not used.
+Not proven live: the Current account value digits, Apply on a tax year, an empty tax year's message, the statements step (a row checkbox click timed out in the viewer; the ZIP never started).
+
+Cash: no page showed account cash as dollars (Complete View, Overview, Holdings; the Holdings Summary "Cash" column counts cash awards). Only the statements hold cash. The step name `statements` is the gap if it drifts. `Accounts > Activity` is not used.
