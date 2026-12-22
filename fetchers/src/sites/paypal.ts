@@ -30,12 +30,18 @@ export const paypal: Site = {
     submit: (p) => p.getByRole("button", { name: /^log in$/i }),
   },
   popups: [promo(/offer|new|try/i)],
+  // PayPal's own send and transfer pages: a second line behind choosing the right button.
+  moneyPages: /\/myaccount\/transfer|\/sendmoney/i,
   async run(s) {
     const p = s.page;
     // Outlined 2026-12-21: the report form and the finished reports share one page.
     const download = p.getByRole("button", { name: /^download$/i });
     const top = () => p.getByRole("row").filter({ has: download }).first();
     const refresh = () => p.getByRole("button", { name: /^refresh$/i }).first();
+    // The address alone can count as signed in before the page is ready.
+    await s.step("open account home", async () => {
+      await s.see(p.getByRole("main").or(p.getByRole("heading")));
+    });
     const before = await s.step("open report page", async () => {
       await p.goto("https://www.paypal.com/reports/dlog");
       await s.see(p.getByRole("button", { name: /^create report$/i }));

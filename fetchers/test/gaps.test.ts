@@ -149,7 +149,7 @@ test("every bank: an unknown dialog is still caught when a known one shows first
 
 test("every bank: a saved outline masks address parts that are not plain words", async () => {
   const files = fx.cibc();
-  files[cibcHome] = html(`<p>Sign on</p><script>history.replaceState(null, "", "/my-accounts/Ab3CANARYKEY9/details")</script>`);
+  files[cibcHome] = html(`<p>Sign on</p><script>history.replaceState(null, "", "/my-accounts/canarykey/details")</script>`);
   const r = await run(cibc, files, { stepMs: 2000 });
   assert.equal(r.result.status, "stopped", JSON.stringify(r.result));
   const text = await readFile(join(r.shapes, (await ls(r.shapes))[0]), "utf8");

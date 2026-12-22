@@ -72,7 +72,7 @@ test("owner mode with no remote debugging blocks every bank and prints no path",
 });
 
 /** One stand-in Chrome with two foreign tabs; `delayed` shows the bank's signed-in page only after 4 s. */
-async function attachedRun(t: import("node:test").TestContext, delayed: boolean) {
+async function attachedRun(t: import("node:test").TestContext, delayed: boolean, interrupt?: "SIGINT" | "SIGTERM", popup = false) {
   const hits: Record<string, number> = {};
   const server: Server = createServer((req, res) => {
     hits[req.url ?? ""] = (hits[req.url ?? ""] ?? 0) + 1;
@@ -89,6 +89,13 @@ async function attachedRun(t: import("node:test").TestContext, delayed: boolean)
     for (const k of Object.keys(bank)) {
       bank[k] = (bank[k] as string).replace("<h1>My Accounts</h1>", "<h1 id=\"late\" hidden>My Accounts</h1><script>setTimeout(() => late.hidden = false, 4000)</script>");
     }
+  }
+  if (interrupt) {
+    // Never signed in: the run waits until the signal.
+    for (const k of Object.keys(bank)) bank[k] = (bank[k] as string).replace("<h1>My Accounts</h1>", "").replaceAll("tduf-balance-summary", "div");
+  }
+  if (popup) {
+    for (const k of Object.keys(bank)) bank[k] = (bank[k] as string).replace("<h1>", "<script>if (!sessionStorage.opened) { sessionStorage.opened = 1; window.open('about:blank') }</script><h1>");
   }
   const fixtures = await serve(bank);
   let chrome: ChildProcess | undefined;
@@ -122,6 +129,19 @@ async function attachedRun(t: import("node:test").TestContext, delayed: boolean)
   const inbox = join(work, "inbox");
   const balances = join(work, "balances");
   const started = Date.now();
+  if (interrupt) {
+    const run = spawn(process.execPath, [
+      cli, "batch", "td", "--headed", "--owner-chrome", "--fixtures", fixtures, "--today", TODAY,
+      "--inbox", inbox, "--balances", balances, "--wait-seconds", "90",
+    ], { stdio: "ignore", env: { ...process.env, CASHCAST_OWNER_CHROME_DIR: profile } });
+    t.after(() => void run.kill("SIGKILL"));
+    const exited = new Promise<void>(r => run.once("exit", () => r()));
+    await until(async () => ((await list()).length > before.length ? true : undefined));
+    run.kill(interrupt);
+    await exited;
+    assert.deepEqual(await list(), before, "the run's own tab is closed; the others stay");
+    return { results: [], ms: 0 };
+  }
   const { stdout, stderr } = await promisify(execFile)(process.execPath, [
     cli, "batch", "td", "--headed", "--owner-chrome", "--fixtures", fixtures, "--today", TODAY,
     "--inbox", inbox, "--balances", balances, "--shape-dir", join(work, "shapes"), "--wait-seconds", delayed ? "60" : "5",
@@ -156,6 +176,16 @@ test("owner mode notices a finished sign-in on its own tab and goes on with no m
   const { results, ms } = await attachedRun(t, true);
   assert.equal(results[0].status, "ok");
   assert.ok(ms >= 3500, "the run waited for the page that shows a finished sign-in");
+});
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  test(`owner mode closes its own tabs on ${signal}`, async t => {
+    await attachedRun(t, false, signal);
+  });
+}
+
+test("owner mode closes a popup that its own tab opened", async t => {
+  await attachedRun(t, false, undefined, true);
 });
 
 test("the attach waits: refused twice, then accepted, one prompt line; gives up after the time", async () => {

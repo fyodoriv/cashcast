@@ -14,7 +14,7 @@ import { execFile } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
-import { chromium, type BrowserContext, type Locator, type Page } from "playwright-core";
+import { chromium, type BrowserContext, type Route, type Locator, type Page } from "playwright-core";
 import { maskedShape } from "./shape.ts";
 import { unzip } from "./unzip.ts";
 
@@ -57,6 +57,8 @@ export interface Options {
   /** Serve every host from this folder instead of the internet (tests). */
   fixtures?: string;
   shapeDir?: string;
+  /** The tabs this run opened, for the caller to close on a signal. */
+  tabs?: Set<Page>;
   /** How long to wait for the person (passkey, 2FA, sign-in). */
   waitMs: number;
   /** How long one step may wait for its landmark. */
@@ -594,6 +596,10 @@ async function signIn(s: Session) {
 
 export const ADDRESS_HOLD_MS = 2000;
 
+/** Address words an outline may keep; every other path part can name an account. */
+const PATH_WORDS = new Set(["", "my-accounts", "accounts", "account", "details", "download", "downloads", "transactions",
+  "statements", "activity", "summary", "online", "ui", "ew", "waw", "webui", "acct", "ezw", "servlet", "myaccount", "reports", "dlog", "login", "signin", "auth"]);
+
 const UNREACHABLE = "site not reachable";
 /** The browser's own network error page: no sign-in or retry can happen there. */
 const onNetworkError = (page?: Page) => page?.url().startsWith("chrome-error:") ?? false;
@@ -705,6 +711,7 @@ export async function runContext(
   const result: Result = { service: site.id, status: "ok", step: "start", files: [], balances: 0 };
   let ctx: BrowserContext | undefined;
   let tab: Page | undefined;
+  const popups: Page[] = [];
   let stage: string | undefined;
   try {
     stage = await mkdtemp(join(tmpdir(), "cashcast-fetch-"));
@@ -715,14 +722,32 @@ export async function runContext(
       if (opts.fixtures) await routeFixtures(own, opts.fixtures);
       await own.addInitScript(BLOB_HOOK);
     }
+    // A second line behind choosing the right button. It covers page loads (top,
+    // frame, popup), not background requests: banks load lists with those.
     const money = site.moneyPages;
-    if (money) await own.route(money, (route) => {
-      const req = route.request();
-      if (!req.isNavigationRequest() || req.frame() !== page.mainFrame()) return route.fallback();
+    const guard = (route: Route) => {
+      if (!route.request().isNavigationRequest()) return route.fallback();
       say(site.id, "blocked a page that moves money", false);
       // An empty 204 answer leaves the current page on screen.
       return route.fulfill({ status: 204 });
-    });
+    };
+    if (money) await own.route(money, guard);
+    opts.tabs?.add(page);
+    // Popups our own page opened: guarded, and closed with the run. A popup's
+    // first load can precede the guard in the owner's Chrome, so it is closed.
+    const onPopup = (popup: Page) => {
+      popups.push(popup);
+      opts.tabs?.add(popup);
+      popup.on("popup", onPopup);
+      if (!money) return;
+      void popup.route(money, guard).catch(() => {});
+      const shut = () => {
+        if (money.test(popup.url())) void popup.close().catch(() => {});
+      };
+      popup.on("framenavigated", shut);
+      shut();
+    };
+    page.on("popup", onPopup);
     page.setDefaultTimeout(opts.stepMs);
     const s = new Session(site, opts, ctx, page, stage);
     s.reuse = !!existing;
@@ -752,7 +777,7 @@ export async function runContext(
         await mkdir(opts.shapeDir, { recursive: true, mode: 0o700 });
         const shape = await maskedShape(page).catch(() => "");
         if (shape) {
-          const at = (() => { try { const u = new URL(page.url()); const path = u.pathname.split("/").map((p) => (/^[a-z-]*$/.test(p) ? p : "*")).join("/"); return `${u.host}${path}`; } catch { return "?"; } })();
+          const at = (() => { try { const u = new URL(page.url()); const path = u.pathname.split("/").map((p) => (PATH_WORDS.has(p.toLowerCase()) ? p : "*")).join("/"); return `${u.host}${path}`; } catch { return "?"; } })();
           await writeFile(join(opts.shapeDir, `${site.id}-${opts.today}.txt`), `step: ${stop.step}\naddress: ${at}\n${shape}`, {
             mode: 0o600,
           });
@@ -783,6 +808,7 @@ export async function runContext(
     result.reason = "blocked";
     return result;
   } finally {
+    for (const popup of popups) await popup.close().catch(() => {});
     if (existing) {
       // The window stays open; only this run's own tab is closed in owner mode.
     } else if (scope === "tab") await tab?.close().catch(() => {});

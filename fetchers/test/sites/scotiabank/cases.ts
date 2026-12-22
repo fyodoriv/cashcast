@@ -45,3 +45,13 @@ test("scotiabank: an investment account has no export; the other accounts still 
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), [`scotiabank-account-2-${D}.qfx`]);
 });
+
+test("scotiabank: a pay link that shows last four digits is not opened as an account", async () => {
+  const files = scotiabankCards();
+  const home = "www.scotiaonline.scotiabank.com/index.html";
+  files[home] = String(files[home]).replace("<ul>", `<a href="/payments/new.html">Pay your card ( 4321 )</a><ul>`);
+  files["www.scotiaonline.scotiabank.com/payments/new.html"] = "<!doctype html><html><body><p>CANARY-PAY-FORM</p></body></html>";
+  const r = await run(SITES.scotiabank, files, { stepMs: 3000 });
+  // Accounts 1 and 3 of the list: the pay link is not counted as an account.
+  assert.deepEqual(await ls(r.inbox), [`scotiabank-account-1-${D}.qfx`, `scotiabank-account-3-${D}.qfx`], JSON.stringify(r.result));
+});

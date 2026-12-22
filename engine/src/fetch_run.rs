@@ -673,13 +673,12 @@ fn launch(
         }
     });
     let mut lines = BTreeMap::new();
-    let mut invalid = false;
     let mut timeout = false;
     let mut collect = || {
         for raw in rx.try_iter() {
             let Some(line) = services.iter().find_map(|s| parse_line(&raw, s).ok()) else {
-                // A bad line that names a bank drops that bank only; anything
-                // else cannot be trusted at all.
+                // A bad line that names a bank drops that bank only; one that
+                // names none is reported and changes no result.
                 let named = pyjson::loads(&raw).and_then(|v| match v.get("service") {
                     Some(Json::Str(s)) if services.contains(s) => Some(s.clone()),
                     _ => None,
@@ -688,7 +687,9 @@ fn launch(
                     Some(s) => {
                         lines.insert(s, None);
                     }
-                    None => invalid = true,
+                    None => {
+                        eprintln!("cashcast-fetch: ignored a status line that could not be read")
+                    }
                 }
                 continue;
             };
@@ -714,12 +715,22 @@ fn launch(
         }
         if start.elapsed() > service_limit() {
             // Stop the whole group (Node and its Chrome), not only Node: a
-            // child left alive would hold the pipes open. The reader threads
+            // child left alive would hold the pipes open. TERM first, so the
+            // script can close the tabs it opened, then KILL. The reader threads
             // are not joined, so a stray holder cannot hang this run.
-            let _ = Command::new("kill")
-                .args(["-KILL", &format!("-{}", child.id())])
-                .stderr(Stdio::null())
-                .status();
+            let group = format!("-{}", child.id());
+            let signal = |name: &str| {
+                let _ = Command::new("kill")
+                    .args([name, group.as_str()])
+                    .stderr(Stdio::null())
+                    .status();
+            };
+            signal("-TERM");
+            let asked = Instant::now();
+            while asked.elapsed() < Duration::from_secs(5) && matches!(child.try_wait(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            signal("-KILL");
             let _ = child.kill();
             let _ = child.wait();
             timeout = true;
@@ -735,10 +746,7 @@ fn launch(
     Ok(services
         .iter()
         .map(|id| {
-            let result = lines
-                .remove(id)
-                .flatten()
-                .filter(|_| !invalid && (batch || !timeout));
+            let result = lines.remove(id).flatten().filter(|_| batch || !timeout);
             result.unwrap_or_else(|| Line {
                 service: id.clone(),
                 status: "stopped".into(),

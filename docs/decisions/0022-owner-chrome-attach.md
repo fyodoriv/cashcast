@@ -43,7 +43,9 @@ live proof settles both.
    the site script in that tab, saves the download into the inbox as usual,
    closes its tab and disconnects. Chrome stays open.
 3. The script never reads, lists, counts or navigates a tab it did not open
-   and never listens for new tabs. Fixtures, the PDF hook and the close are
+   and never listens for new tabs in the browser. It follows only popups that
+   its own tab opened, and closes them with the run. Ctrl-C or the engine's time
+   limit (TERM, then KILL) closes the run's tabs. Fixtures, the PDF hook and the close are
    attached to its own tab, never to the context (`runContext`, scope `tab`).
 4. It never types a password or code and never solves a CAPTCHA; the owner
    signs in (or 1Password fills) in the tab. Passwords stay `op://` references.
@@ -51,8 +53,16 @@ live proof settles both.
    waits (`--wait-seconds`) until the bank's signed-in page shows, then goes
    on. No step needs a chat message such as "signed in". Test:
    `owner mode notices a finished sign-in on its own tab...`.
-5. It prints no endpoint, no tab title, no URL. Only the fixed status line.
-6. Chrome's own consent stays the gate: the owner switches remote debugging on
+5. The run's own tab never opens a known page that moves money, whoever asks
+   for it, the bank's page included: an empty 204 keeps the current page
+   (`Site.moneyPages`: TD a transfer form seen 2026-12-21; PayPal its send and
+   transfer pages; no CIBC or Scotiabank address is known yet). The guard is a
+   second line behind choosing the right button. It covers page loads in the
+   tab, its frames and its popups, not background requests (banks load lists
+   with those). A popup's first load can precede the guard, so that popup is
+   closed. A browser network error page stops at once at `site not reachable`.
+6. It prints no endpoint, no tab title, no URL. Only the fixed status line.
+7. Chrome's own consent stays the gate: the owner switches remote debugging on
    and allows each session. cashcast cannot switch it on.
 
 ## Consequences

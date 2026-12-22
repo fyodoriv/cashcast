@@ -658,11 +658,7 @@ if [ -f "$FAKE_DIR/hang" ]; then sleep 60; fi
         "{out}"
     );
     assert_eq!(fetch_run::verified_for(&u, today).len(), 1);
-    for bad in [
-        format!("{ok}\n{ok}"),
-        wait.to_string(),
-        format!("{ok}\nCANARY-PAGE"),
-    ] {
+    for bad in [format!("{ok}\n{ok}"), wait.to_string()] {
         std::fs::write(dir.join("line.json"), bad).unwrap();
         let (code, out, err) = run(&["--headed"]);
         assert_eq!(code, 4);
@@ -828,4 +824,37 @@ fn a_batch_passes_on_every_fixed_line_the_person_must_act_on() {
         fetch_run::relay_line("Error: CANARY-PAGE", false, &ids),
         None
     );
+}
+
+#[test]
+fn a_line_that_names_no_bank_is_reported_and_keeps_the_results() {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "td,cibc");
+    let ok = OK_LINE
+        .replace("SVC", "td")
+        .replace("DAY", DAY)
+        .replace(":3}", ":0}");
+    std::fs::write(dir.join("line.json"), format!("CANARY-PAGE\n{ok}\n")).unwrap();
+    let (code, out, err) = run(&["td,cibc", "--headed"]);
+    unset("CASHCAST_FETCHER");
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(out.contains("1 of 2 done"), "{out}");
+    no_canary(&format!("{out}{err}"));
+}
+
+#[test]
+fn a_run_past_its_time_is_asked_to_stop_before_it_is_killed() {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "td");
+    std::fs::write(
+        dir.join("fetcher.sh"),
+        "#!/bin/sh\ntrap 'echo asked > \"$FAKE_DIR/term\"; exit 0' TERM\nsleep 60 &\nwait\n",
+    )
+    .unwrap();
+    set("CASHCAST_FETCH_LIMIT_SECONDS", "2");
+    let (code, out, _) = run(&["td"]);
+    unset("CASHCAST_FETCH_LIMIT_SECONDS");
+    unset("CASHCAST_FETCHER");
+    assert_eq!(code, 4, "{out}");
+    assert!(dir.join("term").exists(), "the script got no TERM");
 }

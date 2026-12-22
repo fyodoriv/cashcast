@@ -19,3 +19,13 @@ test("paypal: a date range that cannot be set stops at a named step and saves no
   assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "set date range"], JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), []);
 });
+
+test("paypal: a signed-in address waits for the page before the first step", async () => {
+  const files = paypal();
+  // Signed in by address first; the page (and its session) is ready only later.
+  files["www.paypal.com/signin.html"] = "<!doctype html><html><body><script>history.replaceState(null, '', '/myaccount/summary'); setTimeout(() => { sessionStorage.ready = 1; document.body.innerHTML = '<main><h2>Money</h2></main>'; }, 3500)</script></body></html>";
+  const report = "www.paypal.com/reports/dlog.html";
+  files[report] = String(files[report]).replace("<body>", `<body><script>if (!sessionStorage.ready) document.write("<template>")</script>`);
+  const r = await run(SITES.paypal, files, { stepMs: 6000, waitMs: 20_000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+});

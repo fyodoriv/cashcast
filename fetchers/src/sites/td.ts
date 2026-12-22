@@ -114,6 +114,7 @@ export const td: Site = {
       try {
       await s.step(`download activity ${i + 1}`, async () => {
         let asked = false;
+        let saved = false;
         const get = async () => {
         await s.click(p.locator(`${summary} ${accountRow} a`).nth(i));
         const none = p.getByText(/no transactions found/i).locator("visible=true").first();
@@ -148,6 +149,7 @@ export const td: Site = {
         asked = true;
         await s.download(`activity-${i + 1}`, "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
         // The panel stays open after a download and covers My Accounts.
+        saved = true;
         await s.click(dialog.getByRole("button", { name: /^close$/i }));
         await overview();
         };
@@ -155,7 +157,8 @@ export const td: Site = {
         await get().catch(async (e) => {
           if (!(asked && e instanceof Error && e.name === "TimeoutError")) throw e;
           await overview();
-          await get();
+          // A file saved before the stall is kept: asking again would save it twice.
+          if (!saved) await get();
         });
       });
       } catch (e) {

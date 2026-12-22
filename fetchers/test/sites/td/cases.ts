@@ -142,3 +142,30 @@ test("td: the card's download dialog is picked by its selects, not the first dia
   const r = await run(SITES.td, files, { stepMs: 3000 });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
 });
+
+test("td: a saved account is not downloaded again when the way back stalls", async () => {
+  const files = td(true);
+  const path = "easyweb.td.com/card.html";
+  files[path] = String(files[path]).replace('<button type="button" onclick="this.parentElement.hidden=true">Close</button>', "");
+  const r = await run(SITES.td, files, { stepMs: 3000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`td-activity-2-${D}.qfx`, `td-all-accounts-${D}.qfx`]);
+});
+
+for (const [name, script] of [
+  ["a popup of our own tab", `window.open("/OCATransferInServlet.html")`],
+  ["a frame of the page", `document.body.insertAdjacentHTML("beforeend", '<iframe src="/OCATransferInServlet.html"></iframe>')`],
+] as const) {
+  test(`td: ${name} never loads a page that moves money`, async (t) => {
+    const files = td(true);
+    const path = "easyweb.td.com/card.html";
+    files[path] = String(files[path]).replace("<p>", `<script>addEventListener("load", () => { ${script} })</script><p>`);
+    files["easyweb.td.com/OCATransferInServlet.html"] = "<!doctype html><html><body><p>CANARY-TRANSFER-FORM</p></body></html>";
+    const said: string[] = [];
+    const write = process.stderr.write.bind(process.stderr);
+    t.mock.method(process.stderr, "write", (m: string) => (said.push(String(m)), write(m)));
+    const r = await run(SITES.td, files, { stepMs: 3000 });
+    assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+    assert.match(said.join(""), /blocked a page that moves money/);
+  });
+}

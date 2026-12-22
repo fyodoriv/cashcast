@@ -32,7 +32,9 @@ export const scotiabank: Site = {
     // Two layouts seen: "Open account ..." links, and (2026-12-21) account links
     // that show the last four digits in brackets.
     const accounts = () => p.getByRole("link", { name: /open account/i })
-      .or(p.getByRole("link").filter({ hasText: /\(\s*\d{4}\s*\)/ }));
+      // A pay or transfer link can show the same last four digits: leave those out.
+      .or(p.locator('a[href]:not([href*="/pay" i]):not([href*="/transfer" i]):not([href*="/send" i])')
+        .filter({ hasText: /\(\s*\d{4}\s*\)/ }));
     const count = await s.step("list accounts", async () => {
       await s.see(accounts());
       return accounts().count();

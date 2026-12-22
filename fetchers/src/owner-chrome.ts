@@ -8,14 +8,15 @@
 //
 // Hard limits, each tested in test/owner-chrome.test.ts:
 //  - It never calls `pages()` on the owner's context, never lists, reads or
-//    navigates a tab it did not open, and never listens for new tabs.
+//    navigates a tab it did not open. The only new tabs it follows are popups
+//    that its own tab opened (site.ts); it closes its tabs on SIGINT and SIGTERM.
 //  - Fixtures, the blob hook and the close apply to the one tab (site.ts, scope "tab").
 //  - It never prints an endpoint: the WebSocket path is a secret for the session.
 //  - It disconnects at the end and leaves Chrome and every other tab open.
 import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { chromium, type Browser } from "playwright-core";
+import { chromium, type Browser, type Page } from "playwright-core";
 import { type Options, type Result, runContext, say, type Site } from "./site.ts";
 
 type OwnerOptions = Pick<Options, "inbox" | "balances" | "today" | "monthly" | "fixtures" |
@@ -98,6 +99,15 @@ export async function runOwnerBatch(sites: Site[], opts: OwnerOptions, emit: (re
     await browser.close().catch(() => {});
     return;
   }
+  // Ctrl-C or the engine's time limit: close only this run's tabs, then disconnect.
+  const tabs = new Set<Page>();
+  const stop = (signal: NodeJS.Signals) => {
+    void Promise.all([...tabs].map(tab => tab.close().catch(() => {})))
+      .then(() => browser.close().catch(() => {}))
+      .then(() => process.exit(signal === "SIGINT" ? 130 : 143));
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
   let notified = false;
   const onWait = () => {
     if (notified) return;
@@ -107,7 +117,7 @@ export async function runOwnerBatch(sites: Site[], opts: OwnerOptions, emit: (re
   try {
     await Promise.all(sites.map(async site => {
       const result = await runContext(site, {
-        ...opts, service: site.id, headed: true, onWait,
+        ...opts, service: site.id, headed: true, onWait, tabs,
         balances: join(opts.balances, `${site.id}-balances.json`),
       }, async () => ctx, undefined, "tab").catch(() => blocked(site.id));
       emit(result);
