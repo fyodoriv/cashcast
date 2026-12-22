@@ -285,6 +285,7 @@ pub fn parse(text: &str, name: &str, opts: &LoadOptions) -> Result<Export, Strin
             cents: row.cents,
             currency: currency.clone(),
             fingerprint: h.finish(),
+            proof: 0,
             text: row.text.clone(),
         });
     }
