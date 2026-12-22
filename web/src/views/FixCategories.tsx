@@ -1199,9 +1199,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                                 : d.kind === "transfer"
                                   ? "MoneyWiz links the two rows when you apply. Until then the row still counts."
                                   : "MoneyWiz changes the category when you apply."}
-                              {d.kind === "transfer" && d.pair !== undefined && replaced(d) && (
-                                <> This replaces your pick for that row.</>
-                              )}
+                              {d.kind === "transfer" &&
+                                d.pair !== undefined &&
+                                replaced(d) &&
+                                " This replaces your pick for that row."}
                             </span>
                           </div>
                         ) : picker?.pk === r.pk ? (
