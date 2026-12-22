@@ -5,8 +5,10 @@ import { CSV, html, type Files } from "../../helpers.ts";
 const H = "my.wealthsimple.com";
 
 export interface Layout {
-  /** Home links: label and amount. The first two sit under Spend and Save. */
-  accounts?: [string, string][];
+  /** Under Spend and Save: name and amount of each account link. */
+  spend?: [string, string][];
+  /** Under Investments: a group (type button, then its accounts) or, with no label, a stand-alone account. */
+  groups?: { label: string; accounts: [string, string][] }[];
   /** Activity dialog: account checkboxes, and how many files the download gives. */
   dialogAccounts?: string[];
   files?: number;
@@ -36,12 +38,11 @@ const blob = (name: string, delay: string) => `setTimeout(() => {
 }, ${delay});`;
 
 export function wealthsimple(l: Layout = {}): Files {
-  const accounts = l.accounts ?? [
-    ["Chequing", "$300.00"],
-    ["Credit card", "$40.00"],
-    ["TFSA", "$1,000.00"],
-    ["FHSA", "$2.00"],
-    ["Non-registered", "$5.00"],
+  const spend = l.spend ?? [["Chequing", "$300.00"], ["Credit card", "$40.00"], ["Own's savings", "$7.00"]];
+  const groups = l.groups ?? [
+    { label: "TFSA", accounts: [["Retirement fund", "$900.00"], ["TFSA", "$100.00"]] },
+    { label: "FHSA", accounts: [["FHSA", "$2.00"]] },
+    { label: "Non-registered", accounts: [["Non-registered", "$5.00"]] },
   ];
   const dialogAccounts = l.dialogAccounts ?? ["Chequing", "Credit card", "TFSA"];
   const nFiles = l.files ?? dialogAccounts.length;
@@ -49,12 +50,21 @@ export function wealthsimple(l: Layout = {}): Files {
     { header: "November 2026", rows: ["Account one", "Account two"] },
     { header: "October 2026", rows: ["Account one", "Account two"] },
   ];
-  const link = ([n, v]: [string, string], i: number) =>
-    `<a href="/app/account-details/id-${i}"><span>${n}</span><span>${v}</span></a>`;
+  // Seen live: the link itself holds no text; the name and amount are spans next to it.
+  let n = 0;
+  const li = ([name, amount]: [string, string]) =>
+    `<li><a href="/app/account-details/id-${n++}"></a><span><span>${name}</span></span><span><div><span>${amount}</span></div></span></li>`;
   const home = html(
     `${nav}<button type="button">Add account</button>
-    <h2>Spend and Save</h2>${accounts.slice(0, 2).map((a, i) => link(a, i)).join("")}
-    <h2>Investments</h2>${accounts.slice(2).map((a, i) => link(a, i + 2)).join("")}
+    <div><h2>Spend and Save</h2><div><ul role="list">${spend.map(li).join("")}</ul></div></div>
+    <div><div><h2>Investments</h2></div><div><ul role="list">${groups
+      .map((g) =>
+        g.label
+          ? `<li><div><button type="button"><span><span>${g.label}</span><span>${g.accounts.length} accounts</span></span><span>$9.99</span></button>
+            <div><ul role="list">${g.accounts.map(li).join("")}</ul></div></div></li>`
+          : g.accounts.map(li).join(""),
+      )
+      .join("")}</ul></div></div>
     <h2>Suggested accounts</h2><button type="button">Open account</button>
     <button type="button">Add money</button><a href="/app/transfer">Interac e-Transfer</a>`,
   );

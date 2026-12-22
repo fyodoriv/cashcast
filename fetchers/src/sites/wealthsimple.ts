@@ -10,7 +10,7 @@ import { parseCents, promo, Stop, type Site } from "../site.ts";
 /** A plain name for an investment account (no digits): TFSA, RRSP, Crypto… */
 function bucket(label: string): string | undefined {
   for (const k of ["TFSA", "RRSP", "FHSA", "RESP", "Crypto"]) {
-    if (new RegExp(`\\b${k}\\b`, "i").test(label)) return k;
+    if (new RegExp(`(?<![a-z])${k}(?![a-z])`, "i").test(label)) return k;
   }
   return /non-registered|personal/i.test(label) ? "Personal" : undefined;
 }
@@ -45,40 +45,54 @@ export const wealthsimple: Site = {
     let ambiguous = "";
     let noDigits = false;
     await s.soft("read balances", async () => {
-      await s.click(rail(/^home$/i));
-      const links = p.locator('a[href*="/app/account-details/"]');
-      await s.see(links);
-      // Each account is one link: its name and its amount sit in the same link.
-      const seen = await links.evaluateAll((as) =>
-        as.filter((a) => (a as HTMLElement).offsetParent !== null).map((a) => ({
-          text: ((a as HTMLElement).innerText || "").replace(/\s+/g, " ").trim(),
-          href: a.getAttribute("href") ?? "",
-        })),
-      );
+      await s.click(rail(/(^|, )home$/i));
+      await s.see(p.getByRole("heading", { name: /^investments$/i }));
+      // Seen live: an account link has no text; its name and amount are in its list item.
+      // Investments are grouped by type (a button, then the accounts), or stand alone.
+      const page = await p.evaluate(() => {
+        const lines = (e: Element) => ((e as HTMLElement).innerText || "").split("\n").map((x) => x.trim()).filter(Boolean);
+        const one = (li: Element) => {
+          const l = lines(li);
+          return { name: l[0] ?? "", amount: l.find((x) => /\$\s*[\d,]+\.\d{2}/.test(x)) ?? "" };
+        };
+        const spend = [...document.querySelectorAll('a[href*="/app/account-details/"]')]
+          .map((a) => lines(a.closest("li") ?? a)[0] ?? "");
+        const h = [...document.querySelectorAll("h2")].find((e) => /^investments$/i.test((e.textContent ?? "").trim()));
+        let c: Element | null = h?.parentElement ?? null;
+        while (c && !c.querySelector("ul")) c = c.parentElement;
+        const items = [...(c?.querySelector("ul")?.children ?? [])].map((li) => {
+          const button = li.querySelector(":scope > div > button");
+          const inner = [...li.querySelectorAll("ul > li")];
+          return button && inner.length
+            ? { group: lines(button).join(" "), accounts: inner.map(one) }
+            : { group: "", accounts: [one(li)] };
+        });
+        return { spend, items };
+      });
+      noDigits = page.spend.some((t) => /^(chequing|cash|credit card)/i.test(t));
       const investments = new Map<string, number>();
       const plain = new Map<string, number>();
-      for (const link of [...new Map(seen.map((l) => [l.href, l])).values()]) {
-        const label = link.text.replace(/[-−]?\s*\(?\$?\s*\d[\d,]*\.\d{2}\)?/g, " ").replace(/\s+/g, " ").trim();
-        if (/chequing|cash|credit card/i.test(label)) {
-          noDigits = true; // the page shows no account digits: a balance would be a guess
-          continue;
+      for (const item of page.items) {
+        for (const a of item.accounts) {
+          const b = bucket(item.group || a.name);
+          // A named account (a nickname) can be held for someone else: never counted as Personal.
+          const named = b === "Personal" && !/^non-registered( account)?$/i.test(a.name);
+          if (!b || named) {
+            ambiguous ||= "read an account with another name";
+            continue;
+          }
+          let cents: number;
+          try {
+            cents = parseCents(a.amount);
+          } catch {
+            throw new Stop("drift", "read balances");
+          }
+          plain.set(b, (plain.get(b) ?? 0) + (b === "Personal" ? 1 : 0));
+          investments.set(b, (investments.get(b) ?? 0) + cents);
         }
-        const b = bucket(label);
-        if (!b) {
-          ambiguous ||= "read an account with another name";
-          continue;
-        }
-        plain.set(b, (plain.get(b) ?? 0) + 1);
-        let cents: number;
-        try {
-          cents = parseCents(link.text);
-        } catch {
-          throw new Stop("drift", "read balances");
-        }
-        investments.set(b, (investments.get(b) ?? 0) + cents);
       }
       for (const [b, cents] of investments) {
-        // Two accounts of one type: one can be held for someone else. Never sum them.
+        // Two plain Personal accounts: one can be held for someone else. Never sum them.
         if ((plain.get(b) ?? 0) > 1) ambiguous ||= "read personal balance (two accounts)";
         else s.balance(b, "investment", cents);
       }

@@ -40,11 +40,25 @@ test("wealthsimple: fewer files than account boxes keeps the files and names the
   assert.ok(r.result.files.length === 3);
 });
 
+test("wealthsimple: a nicknamed non-registered account is never counted as Personal", async () => {
+  const groups = [{ label: "TFSA", accounts: [["TFSA", "$3.00"]] as [string, string][] }, { label: "Non-registered", accounts: [["Non-registered", "$4.00"], ["Non-registered kid", "$5.00"]] as [string, string][] }];
+  const r = await run(site, wealthsimple({ groups }), OK);
+  assert.deepEqual(await balances(r.balances), [{ key: "TFSA", kind: "investment", amount: 300 }, { key: "Personal", kind: "investment", amount: 400 }]);
+  assert.equal((await ls(r.inbox)).length, 3, "files are kept");
+  assert.equal(r.result.step, "read bank and card balances");
+});
+
 test("wealthsimple: two plain non-registered accounts are not summed into one balance", async () => {
-  const accounts: [string, string][] = [["Chequing", "$1.00"], ["Credit card", "$2.00"], ["TFSA", "$3.00"], ["Non-registered", "$4.00"], ["Non-registered", "$5.00"]];
-  const r = await run(site, wealthsimple({ accounts }), OK);
+  const groups = [{ label: "TFSA", accounts: [["TFSA", "$3.00"]] as [string, string][] }, { label: "Non-registered", accounts: [["Non-registered", "$4.00"], ["Non-registered", "$5.00"]] as [string, string][] }];
+  const r = await run(site, wealthsimple({ groups }), OK);
   assert.deepEqual((await balances(r.balances)).map((b) => b.key), ["TFSA"]);
   assert.equal((await ls(r.inbox)).length, 3, "files are kept");
+});
+
+test("wealthsimple: a stand-alone investment account is read by its own name", async () => {
+  const groups = [{ label: "", accounts: [["Crypto", "$2.00"]] as [string, string][] }];
+  const r = await run(site, wealthsimple({ groups }), OK);
+  assert.deepEqual(await balances(r.balances), [{ key: "Crypto", kind: "investment", amount: 200 }]);
 });
 
 test("wealthsimple: monthly saves the newest month's CSV for each account, month read from the group header", async () => {
