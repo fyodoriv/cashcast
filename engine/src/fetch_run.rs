@@ -721,16 +721,18 @@ fn launch(
             let group = format!("-{}", child.id());
             let signal = |name: &str| {
                 let _ = Command::new("kill")
-                    .args([name, group.as_str()])
+                    // `--`: without it Linux's kill does not take a negative
+                    // group id.
+                    .args(["-s", name, "--", group.as_str()])
                     .stderr(Stdio::null())
                     .status();
             };
-            signal("-TERM");
+            signal("TERM");
             let asked = Instant::now();
             while asked.elapsed() < Duration::from_secs(5) && matches!(child.try_wait(), Ok(None)) {
                 std::thread::sleep(Duration::from_millis(100));
             }
-            signal("-KILL");
+            signal("KILL");
             let _ = child.kill();
             let _ = child.wait();
             timeout = true;
