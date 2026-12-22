@@ -405,3 +405,21 @@ fn a_transfer_pick_survives_a_later_stage_and_a_pick_needs_a_category_or_a_link(
     let none = json!({"gid": "g3", "account": "A", "day": "2026-03-04", "cents": 5, "text": "t"});
     assert!(web_fix::stage(&u, &body(vec![none], vec![]), today()).is_err());
 }
+
+#[test]
+fn a_link_names_its_exact_other_row_and_a_refused_one_can_be_forgotten() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let mut p = transfer_pick("g1", "Other");
+    p["other_gid"] = json!("gOTHER");
+    web_fix::stage(&u, &body(vec![p], vec![]), today()).unwrap();
+    let path = u.inbox().join(moneywiz_edit::EDITS_FILE);
+    let file = moneywiz_edit::load(&path).unwrap();
+    assert_eq!(file.row[0].other_gid.as_deref(), Some("gOTHER"));
+    let forget = json!({"forget": [{
+        "account": format!("Acct {CANARY}"), "day": "2026-03-04", "cents": 1234,
+        "text": format!("Move {CANARY}"),
+    }]});
+    web_fix::stage(&u, &forget.to_string(), today()).unwrap();
+    assert!(!path.exists(), "the refused pick is gone, so it is not refused again");
+}
