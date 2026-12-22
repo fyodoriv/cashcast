@@ -496,7 +496,10 @@ fn a_private_permit_note_or_currency_never_shows_its_text() {
 #[test]
 fn a_private_row_is_marked_and_never_the_other_side() {
     let text = report(&with_private(), &profile(), &options()).unwrap();
-    assert!(line(&text, "| web senior, San Francisco (yours-2)").contains("(your row)"));
+    assert!(
+        text.contains("\n| web senior, San Francisco, mid (your row yours-2) |"),
+        "{text}"
+    );
     assert!(!text.contains("acme") && !text.contains("mine-"), "{text}");
     let home = Options {
         home: Some("mine-to".into()),

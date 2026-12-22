@@ -840,7 +840,7 @@ pub fn compare(
                 label += " (your pay)";
             }
             if row.private {
-                label += " (your row)";
+                label += &format!(" (your row {})", row.id);
             }
             if row.salary_only {
                 label += " (salary only)";
