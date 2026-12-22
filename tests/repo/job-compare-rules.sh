@@ -18,6 +18,8 @@ rules() {  # rules SKILL_FILE: every rule must be in the file
     'Never assume a visa' \
     'follow careerbrew'"'"'s `careerbrew-job-market` skill' \
     'Run it at the planned budget and at the real spending' \
+    'monthly average, from `bin/cashcast spending`' \
+    'name the budget they use and give both results' \
     'their private `reports/` folder' \
     'Never name a winner' \
     'never from a search summary' \

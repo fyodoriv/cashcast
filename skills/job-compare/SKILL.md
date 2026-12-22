@@ -34,8 +34,10 @@ Never copy a pay row into cashcast, and never redo the tax by hand or in a new s
    inputs that could flip the result: `--rent-away` (a smaller home),
    `--fx`, `--filing joint`.
    - **Run it at the planned budget and at the real spending.** Pass `--spending`
-     with the last 12 months' monthly average. When the two differ, the first
-     lines of the answer name the budget they use and give both results.
+     with the last 12 months' monthly average, from `bin/cashcast spending`. Never
+     use the planned figure as the real one. With less than 12 months of data, say
+     so. When the two differ, the first lines of the answer name the budget they
+     use and give both results.
    - **One offer, or no careerbrew:** `bin/cashcast jobs compare --pay <amount>
      --city <city>`, with `--salary-only` when the amount leaves out stock.
    - Without careerbrew, say that market pay is missing. Never guess it.

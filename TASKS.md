@@ -1789,8 +1789,8 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 - [ ] `jobs compare` shows the result at the planned budget and at the real spending
   - **ID**: jobs-two-budgets
   - **Tags**: jobs, engine
-  - **Details**: Found 2026-12-22. The report uses the planned budget alone. A second run with
-    `--spending` can turn "either way" into a clear loss, and only a careful reader makes that run.
+  - **Details**: Found 2026-12-22. The report uses the planned budget alone. A different `--spending`
+    can change the result, and only a careful reader makes that second run.
     When the ledger holds 12 months, add one block with the result and break-even at the monthly
     average.
   - **Files**: `engine/src/jobs.rs`, `engine/tests/jobs.rs`, `skills/job-compare/SKILL.md`
