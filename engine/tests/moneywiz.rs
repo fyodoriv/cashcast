@@ -6984,3 +6984,76 @@ fn a_bank_row_more_than_three_days_from_its_row_is_no_proof() {
     assert_eq!(settle(&db, &home, &cfg), 0);
     let _ = std::fs::remove_dir_all(home);
 }
+
+// --- Auto-settle rule 2: two plain rows that are one move ---
+
+/// A plain withdrawal in Chequing and a plain deposit in Visa `gap` days
+/// later, each with its own bank row.
+fn plain_pair_world(name: &str, gap: u32, match_days: i64) -> (PathBuf, PathBuf, config::Config) {
+    let (home, db, _) = setup(name);
+    for e in std::fs::read_dir(home.join("inbox")).unwrap() {
+        std::fs::remove_file(e.unwrap().path()).unwrap();
+    }
+    let late = format!("2026-09-{:02}", 5 + gap);
+    std::fs::write(
+        home.join("inbox").join("bank.csv"),
+        format!(
+            "Date,Account,Description,Amount,Transfer,Currency\n\
+             2026-09-05,Chequing,ZQ CANARYOUT,-90.00,,CAD\n\
+             {late},Visa,ZQ CANARYIN,90.00,,CAD\n"
+        ),
+    )
+    .unwrap();
+    let cfg = config::parse(&format!(
+        "[window]\nfirst_month = \"2026-01\"\nlast_month = \"2026-12\"\n[moneywiz]\ndb = \"{}\"\nmatch_days = {match_days}\n",
+        db.display()
+    ))
+    .unwrap();
+    plain_row(&db, 800, 1, -90.0, "2026-09-05", "ZQ CANARYOUT");
+    plain_row(&db, 810, 2, 90.0, &late, "ZQ CANARYIN");
+    (home, db, cfg)
+}
+
+fn joined_pairs(db: &Path, home: &Path, cfg: &config::Config) -> usize {
+    let store = moneywiz::open(db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
+        &store,
+        &exports.txns,
+        &plan,
+        &[],
+        Default::default(),
+    );
+    let pe = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(&exports.txns, &plan, &store);
+    cashcast_engine::moneywiz_auto_pairs::pairs(&store, &ev, &pe).joins.len()
+}
+
+#[test]
+fn a_joined_plain_pair_keeps_each_side_and_the_next_sync_adds_nothing() {
+    for (gap, match_days) in [(0, 0), (1, 0), (3, 0), (3, 4), (2, 1)] {
+        let (home, db, cfg) = plain_pair_world(&format!("auto-pair-{gap}-{match_days}"), gap, match_days);
+        assert_eq!(joined_pairs(&db, &home, &cfg), 1, "gap {gap}, match_days {match_days}");
+        // What the writer leaves: the withdrawal rebuilt as a transfer
+        // withdrawal and the deposit as a transfer deposit, each on its own day.
+        let c = Connection::open(&db).unwrap();
+        c.execute_batch(
+            "UPDATE ZSYNCOBJECT SET Z_ENT = 46, ZSENDERACCOUNT = 1, ZRECIPIENTACCOUNT1 = 2 WHERE Z_PK = 800;
+             UPDATE ZSYNCOBJECT SET Z_ENT = 45, ZSENDERACCOUNT = 1, ZRECIPIENTACCOUNT1 = 2 WHERE Z_PK = 810;",
+        )
+        .unwrap();
+        drop(c);
+        let store = moneywiz::open(&db).unwrap();
+        let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+        let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+        for ap in &plan.accounts {
+            let own = ap.add.iter().filter(|&&i| exports.txns[i].cents.abs() == 9000).count();
+            assert_eq!(own, 0, "{} adds a row again: gap {gap}, match_days {match_days}", ap.export_account);
+        }
+        let out = store.txns.iter().find(|t| t.pk == 800).unwrap();
+        assert_eq!(out.date.to_string(), "2026-09-05");
+        assert!(out.text.contains("CANARYOUT"));
+        assert_eq!(joined_pairs(&db, &home, &cfg), 0);
+        let _ = std::fs::remove_dir_all(home);
+    }
+}

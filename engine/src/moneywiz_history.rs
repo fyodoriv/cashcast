@@ -1421,13 +1421,23 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         if decided_row(ctx, &items[*a].t.gid) || decided_row(ctx, &items[*b].t.gid) {
             continue;
         }
+        // A proven pair the rules left for the owner: one click settles it
+        // (`moneywiz_auto_pairs::strong_suggestion`).
+        let strong = ctx.bank_backed.as_ref().and_then(|backed| {
+            let (o, n) = if items[*a].t.cents < 0 {
+                (items[*a].t, items[*b].t)
+            } else {
+                (items[*b].t, items[*a].t)
+            };
+            crate::moneywiz_auto_pairs::strong_suggestion(store, backed, &ctx.not_tracked, o, n)
+        });
         for (i, other) in [(*a, *b), (*b, *a)] {
             cand.add(items[i].t.date);
             flagged.push((
                 "own-move-candidate",
                 i,
-                None,
-                None,
+                strong.as_ref().map(|_| "transfer".to_string()),
+                strong.clone(),
                 Some(matched_of(items[other].t)),
             ));
         }

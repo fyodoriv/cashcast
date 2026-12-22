@@ -29,24 +29,20 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if one join is later found wrong on the bank site, hold all category joins and ask
   - **Anchor**: docs/agent-reference.md Gotchas 2026-12-22 (half-recorded transfers); decision 0007
 
-- [ ] `moneywiz edit --fixes` pairs two plain halves and relinks a wrong partner when the bank proves it
-  - **ID**: auto-settle-pairs-and-relink
+- [ ] `moneywiz edit --fixes` relinks a transfer leg to the right partner when the bank proves it
+  - **ID**: auto-settle-relink
   - **Tags**: moneywiz, engine, tests, auto-settle
-  - **Details**: Rules 2 and 3 after `auto-settle-card-payments`. Rule 2: join two plain rows when both are
-    bank-backed, equal and opposite, in two accounts of the owner, at most 3 days apart, each the
-    other's only candidate, neither account a gift or untracked account (reuse `Evidence`; the
-    sync must re-add the pair as one transfer, as `drop_unsafe_pairs` checks). Rule 3: a transfer leg
-    linked to the wrong account while the true other half is one plain bank-backed row in a third
-    account; relink only with one candidate. Rule 3 needs a writer op that relinks; if that is large,
-    split it into its own task. Same hold-reason counts in the preview as rule 1.
+  - **Details**: Rule 3 after `auto-settle-card-payments` and `auto-settle-own-moves`. A transfer leg is
+    linked to the wrong account while the true other half is one plain, bank-backed row in a third
+    account. Relink only with one candidate. Needs a writer op that changes a leg's link and
+    accounts; none exists today. Same hold-reason counts in the preview.
   - **Files**: `engine/src/moneywiz_auto_settle.rs`, `engine/moneywiz-writer/MoneyWizWriter.swift`
-  - **Acceptance**: each rule has a test where it acts, one per hold case, and a second run changes nothing
-  - **Hypothesis**: both rules settle the pairs the bank proves and leave the rest with a named reason
-  - **Measurement**: `bin/cashcast moneywiz edit --fixes --dry-run` counts under "Auto-settle"; the
-    `Left over` lines of `moneywiz transfers` before and after
-  - **Success**: every pair proven by the rule text settles; 0 pairs with two candidates settle
-  - **Pivot**: if the sync would not re-add a joined pair as one transfer, hold that pair
-  - **Anchor**: PR for `auto-settle-card-payments`; decision 0007
+  - **Acceptance**: a test where it acts, one per hold case, and a second run changes nothing
+  - **Hypothesis**: relinking the proven wrong partners lowers the `Relink proposal` rows to the unproven ones
+  - **Measurement**: `bin/cashcast moneywiz edit --fixes --dry-run` counts under "Auto-settle"
+  - **Success**: every proposal with one bank-backed candidate settles; 0 with two
+  - **Pivot**: if the writer cannot relink safely, keep it a proposal and name the row for the owner
+  - **Anchor**: PR for `auto-settle-own-moves`; decision 0007
 
 - [ ] Remove the temporary copies that a stopped run leaves behind
   - **ID**: remove-leftover-temp-copies

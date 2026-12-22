@@ -1103,7 +1103,40 @@ fn run() -> Result<(), String> {
                                 println!("{line}");
                             }
                         }
-                    }
+                                            // Rule 2: two plain rows that are one move between the
+                        // owner's accounts (`moneywiz_auto_pairs`).
+                        if let Some((bank, sync)) = fixes {
+                            let barred: Vec<&str> = cfg
+                                .moneywiz
+                                .iter()
+                                .flat_map(|m| m.gift_accounts.keys().chain(m.not_tracked.keys()))
+                                .map(String::as_str)
+                                .collect();
+                            let taken = resolved
+                                .plan
+                                .rows
+                                .iter()
+                                .map(|r| r.gid.clone())
+                                .chain(resolved.plan.to_transfers.iter().flat_map(|t| {
+                                    std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
+                                }))
+                                .collect();
+                            let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
+                                &store, bank, sync, &barred, taken,
+                            );
+                            let pe = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(
+                                bank, sync, &store,
+                            );
+                            let paired = cashcast_engine::moneywiz_auto_pairs::pairs(&store, &ev, &pe);
+                            for line in cashcast_engine::moneywiz_auto_pairs::apply(
+                                &store,
+                                &paired,
+                                &mut resolved.plan,
+                            ) {
+                                println!("{line}");
+                            }
+                        }
+}
                     // `--payroll` (also part of `--fixes`): payroll rows become transfers.
                     if let Some(m) = cfg.moneywiz.as_ref()
                         && args.iter().any(|a| a == "--fixes" || a == "--payroll")
