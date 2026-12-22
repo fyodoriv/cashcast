@@ -90,10 +90,10 @@ describe("the Fix categories view", () => {
     setup();
     const t = await table();
     expect(within(t).getAllByRole("row")).toHaveLength(1 + 2);
-    expect(screen.getByRole("button", { name: /Refunds filed under an income category/ }).textContent).toMatch(/2/);
+    expect(screen.getByRole("button", { name: /Refunds/ }).textContent).toMatch(/2/);
     expect(counter()).toMatch(/4 left/);
     expect(counter()).toMatch(/0 done/);
-    fireEvent.click(screen.getByRole("button", { name: /Rows with no category/ }));
+    fireEvent.click(screen.getByRole("button", { name: /No category/ }));
     expect(within(await table()).getAllByRole("row")).toHaveLength(1 + 2);
   });
 
@@ -136,11 +136,16 @@ describe("the Fix categories view", () => {
     expect(last.accepted.map((a) => a.reason).sort()).toEqual(["leave as is", "not a refund"]);
   });
 
-  it("applies one pick to every row with the same payee", async () => {
-    setup();
+  it("applies one pick to every open row with the same payee in this group", async () => {
+    setup({
+      load: async () => ({
+        ...data,
+        rows: [row(1, { suggested: "Food/Groceries" }), row(5), row(4, { group: "uncategorized", category: "" })],
+      }),
+    });
     await table();
     fireEvent.click(screen.getAllByRole("button", { name: "Use Food/Groceries" })[0]);
-    fireEvent.click(await screen.findByRole("button", { name: /Same for all 2 rows with this payee/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Same answer for the 1 other open row/ }));
     expect(counter()).toMatch(/2 done/);
   });
 
@@ -229,9 +234,14 @@ const wide: FixRows = {
 describe("group-level decisions", () => {
   const open = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
-  it("shows how many items need a decision, from the same check the CLI prints", async () => {
+  it("shows one number for what is left, and says where the check's other rows are", async () => {
     setup({ load: async () => wide });
-    expect((await screen.findByText(/9 items need a decision/)).textContent).toMatch(/9/);
+    await screen.findByRole("status", { name: "progress" });
+    expect(counter()).toMatch(/6 left/);
+    expect(screen.queryByText(/items need a decision/)).toBeNull();
+    expect(document.body.textContent).toMatch(
+      /The check counts 9 rows\. 4 are listed here; the others sit in 2 accounts/,
+    );
   });
 
   it("settles an account group with one pick: count it (MoneyWiz edit) or leave it out (remembered)", async () => {
@@ -247,11 +257,11 @@ describe("group-level decisions", () => {
         };
       },
     });
-    await screen.findByText(/9 items need a decision/);
+    await screen.findByRole("status", { name: "progress" });
     open(/Accounts/);
     const t = await screen.findByRole("table", { name: "Accounts left out of net worth" });
     fireEvent.click(within(t).getByRole("button", { name: /Count this account \(4 rows\)/ }));
-    fireEvent.click(within(t).getByRole("button", { name: /Leave it out \(3 rows\)/ }));
+    fireEvent.click(within(t).getByRole("button", { name: /Stop asking, keep its rows \(3 rows\)/ }));
     expect(counter()).toMatch(/2 done/);
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     await screen.findByLabelText("preview");
@@ -264,13 +274,13 @@ describe("group-level decisions", () => {
     fireEvent.click(within(confirm).getByRole("button", { name: "Back up and apply" }));
     await waitFor(() => expect(calls.stage.length).toBe(2));
     expect(calls.run.at(-1)).toEqual({ values: { action: "edit", accounts_file: "/x/a.toml" }, confirm: true });
-    expect(calls.stage[1].accepted_accounts).toEqual([{ account: "Bank CANARY", reason: "leave it out" }]);
+    expect(calls.stage[1].accepted_accounts).toEqual([{ account: "Bank CANARY", reason: "stop asking" }]);
   });
 
   it("calls a whole outlier month real with one click, and remembers every row in it", async () => {
     const calls = setup({ load: async () => wide });
-    await screen.findByText(/9 items need a decision/);
-    open(/Months/);
+    await screen.findByRole("status", { name: "progress" });
+    open(/months/);
     fireEvent.click(await screen.findByRole("button", { name: /This is real: 2026-02 Food/ }));
     expect(counter()).toMatch(/2 done/);
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
@@ -284,14 +294,25 @@ describe("group-level decisions", () => {
 
   it("pairs equal and opposite rows: one transfer, or two separate rows", async () => {
     const calls = setup({ load: async () => wide });
-    await screen.findByText(/9 items need a decision/);
+    await screen.findByRole("status", { name: "progress" });
     open(/Moves/);
     fireEvent.click(await screen.findByRole("button", { name: /Yes, one transfer: Acct A to Acct B/ }));
     expect(counter()).toMatch(/2 done/);
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Save decisions" }));
     await waitFor(() => expect(calls.stage.length).toBe(1));
-    expect(calls.stage[0].accepted.map((a) => a.reason)).toEqual(["transfer with Acct B", "transfer with Acct A"]);
+    // One real link, from the first row: never only remembered.
+    expect(calls.stage[0].edits).toEqual([
+      {
+        gid: "g11",
+        account: "Acct A",
+        day: "2026-03-05",
+        cents: -5000,
+        text: "out CANARY",
+        category: "",
+        transfer_with: "Acct B",
+      },
+    ]);
+    expect(calls.stage[0].accepted).toEqual([]);
   });
 
   it("accepts every suggested refund category at once", async () => {
@@ -332,7 +353,7 @@ describe("detail, year filter, sort, paging and speed", () => {
     expect((await table()).textContent).toMatch(/Mar 4, 2024/);
   });
 
-  it("shows why the row is flagged, its category now, the suggestion and the matched row", async () => {
+  it("tells the story of the row: what happened, the evidence, and the purchase a refund may undo", async () => {
     const flagged = row(1, {
       day: "2025-06-09",
       group: "refund-in-income",
@@ -346,6 +367,15 @@ describe("detail, year filter, sort, paging and speed", () => {
         cents: -2500,
         currency: "CAD",
       },
+      story: {
+        what: `Money came in to Acct ${CANARY}: Shop ${CANARY}.`,
+        others: [],
+        no_other: `Bank ${CANARY} has rows only up to Jun 1, 2025, so the other side may not be downloaded yet.`,
+        before: [{ day: "2025-05-01", cents: -900, currency: "CAD", category: "Food" }],
+        before_counts: [{ category: "Food", count: 2 }],
+        effects: [{ choice: "leave", text: "Nothing changes in MoneyWiz. The row counts as before." }],
+        usual: null,
+      },
     });
     setup({
       load: async () => ({
@@ -355,13 +385,15 @@ describe("detail, year filter, sort, paging and speed", () => {
       }),
     });
     const text = (await table()).textContent ?? "";
-    expect(text).toMatch(/Flagged: Refunds in income/);
-    expect(text).toMatch(/A refund belongs with what it undoes/);
+    expect(text).not.toMatch(/Flagged:/);
+    expect(screen.getByText(/A refund belongs with what it undoes/)).toBeTruthy();
     expect(text).toMatch(/Now: Return/);
-    expect(text).toMatch(/Matched: Jun 1, 2025/);
-    expect(text).toMatch(new RegExp(`Other acct ${CANARY}`));
-    expect(text).toMatch(new RegExp(`GADGETSHOP ${CANARY}`));
-    expect(text).toMatch(/\$25\.00/);
+    expect(text).toMatch(new RegExp(`Money came in to Acct ${CANARY}`));
+    expect(text).toMatch(/Purchase it may undo: Jun 1, 2025, Other acct CANARY, GADGETSHOP CANARY, -\$25\.00/);
+    expect(text).toMatch(/may not be downloaded yet/);
+    expect(text).toMatch(/Same payee before: Food ×2/);
+    expect(text).toMatch(/Show more/);
+    expect(text).toMatch(/keeps it counting as income/);
   });
 
   it("puts the item count and the year range in the group header and the tab", async () => {
@@ -373,8 +405,8 @@ describe("detail, year filter, sort, paging and speed", () => {
       }),
     });
     await table();
-    expect(screen.getByRole("heading", { name: /Rows with no category/ }).textContent).toMatch(/3 items.*2023–2026/);
-    expect(screen.getByRole("button", { name: /Rows with no category/ }).textContent).toMatch(/2023–2026/);
+    expect(screen.getByRole("heading", { name: /No category/ }).textContent).toMatch(/3 items.*2023–2026/);
+    expect(screen.getByRole("button", { name: /No category/ }).textContent).toMatch(/2023–2026/);
   });
 
   it("filters by year", async () => {
@@ -581,5 +613,89 @@ describe("Transfers to check", () => {
     expect(rows.querySelectorAll("li")).toHaveLength(2);
     expect(spy.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
     spy.mockRestore();
+  });
+});
+
+describe("the transfer pick makes a real link", () => {
+  const story = (others: FixRow["story"] extends infer S ? (S extends { others: infer O } ? O : never) : never) => ({
+    what: `Money came in to Acct ${CANARY}.`,
+    others,
+    no_other: null,
+    before: [],
+    before_counts: [],
+    effects: [],
+    usual: null,
+  });
+  const dep = (others: FixRow["matched"][]) =>
+    row(7, {
+      group: "uncategorized",
+      category: "",
+      category_kind: null,
+      story: story(others.filter(Boolean) as never),
+    });
+  const one = (r: FixRow): FixRows => ({
+    decisions: 1,
+    groups: [grp("uncategorized", 1, "Rows with no category")],
+    rows: [r],
+  });
+  const side = { day: "2026-03-08", account: `Bank ${CANARY}`, text: `X ${CANARY}`, cents: -7000, currency: "CAD" };
+
+  it("offers the rows it can link with, and stages a link, never an accepted entry", async () => {
+    const calls = setup({ load: async () => one(dep([side])) });
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: "It is a transfer" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Link with Bank ${CANARY}` }));
+    expect(counter()).toMatch(/1 done/);
+    expect(
+      screen.getByText(/MoneyWiz links the two rows when you apply\. Until then the row still counts\./),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    await waitFor(() => expect(calls.stage.length).toBe(1));
+    expect(calls.stage[0].edits[0].transfer_with).toBe(`Bank ${CANARY}`);
+    expect(calls.stage[0].accepted).toEqual([]);
+  });
+
+  it("with no equal and opposite row it says so and keeps the row open", async () => {
+    setup({ load: async () => one(dep([{ ...side, linked: "Other" }])) });
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: "It is a transfer" }));
+    expect(await screen.findByText(/No equal and opposite row in your other accounts within 4 days/)).toBeTruthy();
+    expect(counter()).toMatch(/1 left/);
+    expect(counter()).toMatch(/0 done/);
+  });
+
+  it("keeps focus on the list after a pick, so the keys still work", async () => {
+    setup({ load: async () => one(dep([])) });
+    await table();
+    const box = screen.getByRole("group", { name: "Fix rows" });
+    fireEvent.click(screen.getByRole("button", { name: "Leave as is" }));
+    await waitFor(() => expect(document.activeElement).toBe(box));
+  });
+
+  it("opens on the group with the most one-click answers, under short names", async () => {
+    setup({
+      load: async () => ({
+        decisions: 3,
+        groups: [grp("uncategorized", 1, "Rows with no category"), grp("refund-in-income", 2, "Refunds filed under")],
+        rows: [
+          row(1, { group: "uncategorized", category: "", category_kind: null }),
+          row(2, { suggested: "A/B" }),
+          row(3),
+        ],
+      }),
+    });
+    await table();
+    const tabs = screen.getAllByRole("button").filter((b) => b.className.includes("fix-tab"));
+    expect(tabs[0].textContent).toMatch(/^Refunds/);
+    expect(tabs[0].getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("says what the two account choices really do", async () => {
+    setup({ load: async () => wide });
+    await screen.findByRole("status", { name: "progress" });
+    fireEvent.click(screen.getByRole("button", { name: /Accounts left out/ }));
+    expect((await screen.findByText(/already count in earned and spent/)).textContent).toMatch(
+      /"Stop asking, keep its rows" changes nothing in MoneyWiz/,
+    );
   });
 });
