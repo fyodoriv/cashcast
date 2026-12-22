@@ -9,7 +9,14 @@ import type {
   OpenTransfers,
   TransferPair,
 } from "../types";
-import { FixCategories, type FixCategoriesApi, monthBuckets, pairMoves, summarize } from "../views/FixCategories";
+import {
+  FixCategories,
+  type FixCategoriesApi,
+  headline,
+  monthBuckets,
+  pairMoves,
+  summarize,
+} from "../views/FixCategories";
 import fixture from "./fixture.json";
 
 afterEach(cleanup);
@@ -310,6 +317,7 @@ describe("group-level decisions", () => {
         text: "out CANARY",
         category: "",
         transfer_with: "Acct B",
+        other_gid: "g12",
       },
     ]);
     expect(calls.stage[0].accepted).toEqual([]);
@@ -388,9 +396,9 @@ describe("detail, year filter, sort, paging and speed", () => {
     expect(text).not.toMatch(/Flagged:/);
     expect(screen.getByText(/A refund belongs with what it undoes/)).toBeTruthy();
     expect(text).toMatch(/Now: Return/);
-    expect(text).toMatch(new RegExp(`Money came in to Acct ${CANARY}`));
-    expect(text).toMatch(/Purchase it may undo: Jun 1, 2025, Other acct CANARY, GADGETSHOP CANARY, -\$25\.00/);
-    expect(text).toMatch(/may not be downloaded yet/);
+    expect(text).toMatch(/Probably a refund for GADGETSHOP CANARY, bought Jun 1, 2025 for \$25\.00\./);
+    expect(text).not.toMatch(/Money came in to/);
+    expect(text).not.toMatch(/may not be downloaded yet/);
     expect(text).toMatch(/Same payee before: Food ×2/);
     expect(text).toMatch(/Show more/);
     expect(text).toMatch(/keeps it counting as income/);
@@ -638,13 +646,23 @@ describe("the transfer pick makes a real link", () => {
     groups: [grp("uncategorized", 1, "Rows with no category")],
     rows: [r],
   });
-  const side = { day: "2026-03-08", account: `Bank ${CANARY}`, text: `X ${CANARY}`, cents: -7000, currency: "CAD" };
+  const side = {
+    day: "2026-03-08",
+    account: `Bank ${CANARY}`,
+    text: `X ${CANARY}`,
+    cents: -7000,
+    currency: "CAD",
+    gid: "gSIDE",
+    linkable: true,
+    category: "Food",
+  };
 
   it("offers the rows it can link with, and stages a link, never an accepted entry", async () => {
     const calls = setup({ load: async () => one(dep([side])) });
     await table();
     fireEvent.click(screen.getByRole("button", { name: "It is a transfer" }));
-    fireEvent.click(await screen.findByRole("button", { name: `Link with Bank ${CANARY}` }));
+    expect(await screen.findByText(/That row's category \(Food\) goes/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /Link with Bank CANARY, Mar 8, 2026/ }));
     expect(counter()).toMatch(/1 done/);
     expect(
       screen.getByText(/MoneyWiz links the two rows when you apply\. Until then the row still counts\./),
@@ -652,6 +670,7 @@ describe("the transfer pick makes a real link", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     await waitFor(() => expect(calls.stage.length).toBe(1));
     expect(calls.stage[0].edits[0].transfer_with).toBe(`Bank ${CANARY}`);
+    expect(calls.stage[0].edits[0].other_gid).toBe("gSIDE");
     expect(calls.stage[0].accepted).toEqual([]);
   });
 
@@ -697,5 +716,146 @@ describe("the transfer pick makes a real link", () => {
     expect((await screen.findByText(/already count in earned and spent/)).textContent).toMatch(
       /"Stop asking, keep its rows" changes nothing in MoneyWiz/,
     );
+  });
+});
+
+describe("the page leads with the conclusion and handles the writer's refusals", () => {
+  const st = (over: Partial<NonNullable<FixRow["story"]>> = {}) => ({
+    what: "",
+    others: [],
+    no_other: null,
+    before: [],
+    before_counts: [],
+    effects: [],
+    usual: null,
+    ...over,
+  });
+  const one = (r: FixRow): FixRows => ({ decisions: 1, groups: [grp(r.group, 1, "G")], rows: [r] });
+  const plain = (pk: number, over: Partial<FixRow> = {}) =>
+    row(pk, { group: "uncategorized", category: "", category_kind: null, ...over });
+
+  it("says what a cafe row probably is, with the count as proof", () => {
+    const r = plain(1, {
+      text: "CAFE DEMO",
+      suggested: "Food/Coffee",
+      story: st({
+        before_counts: [
+          { category: "Food/Coffee", count: 14 },
+          { category: "Food/Other", count: 2 },
+        ],
+      }),
+    });
+    expect(headline(r)).toBe("Probably Food/Coffee: 14 of 16 earlier rows from CAFE DEMO are.");
+  });
+
+  it("says one move with both sides, and the month total in the home currency", () => {
+    const side = {
+      day: "2026-03-01",
+      account: "Savings",
+      text: "T",
+      cents: -20000,
+      currency: "CAD",
+      linkable: true,
+      gid: "x",
+    };
+    const mv = plain(1, { day: "2026-03-02", cents: 20000, story: st({ others: [side] }) });
+    expect(headline(mv)).toBe(
+      "Probably one move: $200.00 left Savings on Mar 1, 2026 and $200.00 came in here on Mar 2, 2026.",
+    );
+    const big = plain(2, {
+      cents: -480000,
+      currency: "USD",
+      story: st({
+        usual: { category: "Transport", period: "2026-12", total_cents: 960000, usual_cents: 40000, biggest: [] },
+      }),
+    });
+    expect(headline(big, "USD")).toMatch(
+      /Transport is US\$9,600\.00 in 2026-12; a usual month is US\$400\.00\. This row is US\$4,800\.00 of it\./,
+    );
+  });
+
+  it("says plainly when it cannot tell, and shows the missing-data note only then", async () => {
+    setup({
+      load: async () =>
+        one(
+          plain(1, {
+            story: st({
+              no_other: "Savings has rows only up to Dec 3, 2026, so the other side may not be downloaded yet.",
+            }),
+          }),
+        ),
+    });
+    const text = (await table()).textContent ?? "";
+    expect(text).toMatch(/cashcast cannot tell what this is/);
+    expect(text).toMatch(/may not be downloaded yet/);
+  });
+
+  it("undoes both rows of a linked pair", async () => {
+    setup({ load: async () => wide });
+    await screen.findByRole("status", { name: "progress" });
+    fireEvent.click(screen.getByRole("button", { name: /Moves between accounts/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Yes, one transfer: Acct A to Acct B/ }));
+    expect(counter()).toMatch(/2 done/);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Undo pick" }))[0]);
+    expect(counter()).toMatch(/0 done/);
+  });
+
+  it("shows a refused link at its row, keeps the row open and forgets the pick", async () => {
+    const side = {
+      day: "2026-03-08",
+      account: "Bank X",
+      text: "X",
+      cents: -7000,
+      currency: "CAD",
+      gid: "gS",
+      linkable: true,
+    };
+    const r = plain(7, { story: st({ others: [side] }) });
+    const calls = setup({
+      load: async () => one(r),
+      run: async () => ({
+        action: "moneywiz",
+        argv: [],
+        exit: 1,
+        output: "row #1: no equal and opposite row in Bank X within 4 days yet: the row stays open",
+      }),
+    });
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: "It is a transfer" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Link with Bank X/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(await screen.findByText(/Not linked: no equal and opposite row in Bank X/)).toBeTruthy();
+    expect(counter()).toMatch(/1 left/);
+    await waitFor(() => expect(calls.stage.at(-1)?.forget).toHaveLength(1));
+    expect(calls.stage.at(-1)?.accepted).toEqual([]);
+  });
+
+  it("keeps focus on the list after an undo and after the last row", async () => {
+    setup({ load: async () => one(plain(1)) });
+    await table();
+    const box = screen.getByRole("group", { name: "Fix rows" });
+    fireEvent.click(screen.getByRole("button", { name: "Leave as is" }));
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.click(screen.getByRole("button", { name: "Undo pick" }));
+    await waitFor(() => expect(document.activeElement).toBe(box));
+  });
+
+  it("makes This is real the first answer only when the payee usually has the category", async () => {
+    const usual = (cat: string) =>
+      row(5, {
+        group: "outlier-month",
+        category: "Food",
+        category_kind: 1,
+        story: st({ before_counts: [{ category: cat, count: 4 }] }),
+      });
+    setup({ load: async () => one(usual("Food")) });
+    await table();
+    expect(screen.getByRole("button", { name: "This is real" }).className).toMatch(/primary/);
+    expect(screen.getByRole("button", { name: "Pick a category" }).className).not.toMatch(/primary/);
+    cleanup();
+    setup({ load: async () => one(usual("Fun")) });
+    await table();
+    expect(screen.getByRole("button", { name: "This is real" }).className).not.toMatch(/primary/);
   });
 });

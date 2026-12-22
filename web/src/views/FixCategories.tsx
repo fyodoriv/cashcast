@@ -44,7 +44,7 @@ const realApi: FixCategoriesApi = {
 export type Decision =
   | { kind: "set"; category: string }
   | { kind: "leave"; reason: string }
-  | { kind: "transfer"; account: string; partner?: boolean };
+  | { kind: "transfer"; account: string; other_gid?: string; pair?: number; partner?: boolean };
 
 /** Short tab names, and the order that settles the most rows per minute comes from `ease`. */
 export const SHORT: Record<string, string> = {
@@ -170,6 +170,22 @@ export type TransferState =
   | { status: "error"; message: string }
   | { status: "ready"; pairs: TransferPair[] };
 
+/** What is wrong with an open pair, in dollars, from its first row that has a linked half. */
+function pairGap(p: TransferPair): string {
+  const l = p.lines.find((x) => x.linked && x.linked.cents !== null);
+  const dollars = (c: number) => money(c, l?.currency ?? "CAD");
+  const sides =
+    l?.linked && l.linked.cents !== null
+      ? `: ${dollars(Math.abs(l.cents))} in ${l.account}, ${dollars(Math.abs(l.linked.cents))} in ${l.linked.account}`
+      : "";
+  const gap = p.gap_cents > 0 ? `The two sides differ by ${dollars(p.gap_cents)}${sides}.` : "";
+  const missing = p.lines.some((x) => !x.linked) ? " At least one bank row has no row linked to it in MoneyWiz." : "";
+  return `${gap}${missing} "Leave as it is" changes nothing: the totals stay as they are and the check stops asking about this pair.`.trim();
+}
+
+/** The rows a link may name: plain rows the writer can join, not already a transfer. */
+const linkables = (r: FixRow) => (r.story?.others ?? []).filter((o) => o.linkable && !o.linked && o.gid);
+
 /** One card per open account pair: why it is open, its rows, and one action. What a card says comes from the server. */
 export function TransferCards({
   state,
@@ -207,6 +223,7 @@ export function TransferCards({
                 ? "Left as it is. MoneyWiz did not change."
                 : `Left as it is, with your own note: ${p.accepted}`}
           </p>
+          {p.open && <p>{pairGap(p)}</p>}
           <p className="muted">
             {p.rows} {p.rows === 1 ? "row" : "rows"} in {p.months.join(", ")}.
           </p>
@@ -252,47 +269,87 @@ export function TransferCards({
 
 const when = (m: FixMatch) => `${dateLabel(m.day)}, ${m.account}, ${m.text}, ${money(m.cents, m.currency)}`;
 
+const abs$ = (cents: number, currency: string) => money(Math.abs(cents), currency);
+const TRANSFER_LIKE = /transfer|xfer|payment|e-?transfer|deposit to|withdrawal to/i;
+
 /**
- * What happened to this row, in plain words, and the evidence next to it. Short facts show at once;
- * the longer lists sit behind "Show more". Nothing here is a guess: each line is a fact from MoneyWiz.
+ * The conclusion first: what the row probably is, and the proof in the same sentence. "Probably" is
+ * said only when the evidence follows. With no evidence the line says so.
  */
-export function Story({ r }: { r: FixRow }) {
+export function headline(r: FixRow, home = "CAD"): string {
+  const s = r.story;
+  if (!s) return "";
+  const u = s.usual;
+  const total = s.before_counts.reduce((n, c) => n + c.count, 0);
+  const first = s.others.find((o) => !o.linked);
+  if (u) {
+    const mine = abs$(r.cents, r.currency);
+    return u.usual_cents
+      ? `${u.category} is ${money(u.total_cents, home)} in ${u.period}; a usual month is ${money(u.usual_cents, home)}. This row is ${mine} of it.`
+      : `${u.category} is ${money(u.total_cents, home)} in ${u.period}. This row is ${mine} of it.`;
+  }
+  if (r.group === "refund-in-income" && r.matched) {
+    return `Probably a refund for ${r.matched.text}, bought ${dateLabel(r.matched.day)} for ${abs$(r.matched.cents, r.matched.currency)}.`;
+  }
+  if (first) {
+    const side = first.cents < 0 ? `left ${first.account}` : `came in to ${first.account}`;
+    const mine = r.cents > 0 ? "came in here" : "left here";
+    return `Probably one move: ${abs$(first.cents, first.currency)} ${side} on ${dateLabel(first.day)} and ${abs$(r.cents, r.currency)} ${mine} on ${dateLabel(r.day)}.`;
+  }
+  if (r.suggested) {
+    const c = s.before_counts.find((x) => x.category === r.suggested)?.count;
+    return c
+      ? `Probably ${r.suggested}: ${c} of ${total} earlier rows from ${r.text} are.`
+      : `Probably ${r.suggested}${r.why ? `: ${r.why}` : ""}.`;
+  }
+  if (r.why) return `Held: ${r.why}.`;
+  if (total === 0) {
+    return "cashcast cannot tell what this is: no earlier row from this payee and no matching row in another account.";
+  }
+  return "cashcast cannot pick one answer: the earlier rows from this payee are in several categories.";
+}
+
+/**
+ * The conclusion, then the proof at normal size. Short facts show at once; the longer lists sit behind
+ * "Show more". Every line is a fact from MoneyWiz.
+ */
+export function Story({ r, home = "CAD" }: { r: FixRow; home?: string }) {
   const s = r.story;
   if (!s) return r.matched ? <div className="muted fix-detail">Matched: {matchLine(r.matched)}</div> : null;
-  const first = s.others[0];
   const u = s.usual;
-  const counts = s.before_counts.slice(0, 3).map((c) => `${c.category} ×${c.count}`);
-  const more = s.others.length > 1 || s.before.length > 0 || s.effects.length > 0 || (u?.biggest.length ?? 0) > 0;
+  const first = s.others.find((o) => !o.linked);
+  const total = s.before_counts.reduce((n, c) => n + c.count, 0);
+  const known = s.before_counts.filter((c) => c.category !== "no category");
+  const mentioned = r.suggested && s.before_counts.some((c) => c.category === r.suggested);
+  const looksLikeMove = TRANSFER_LIKE.test(r.text);
+  const nothingToSuggest = !r.suggested && known.length === 0;
+  const more = s.others.length > 0 || s.before.length > 0 || s.effects.length > 0 || (u?.biggest.length ?? 0) > 0;
   return (
     <div className="fix-story">
-      <div>{s.what}</div>
-      {first && (
+      <div className="fix-headline">{headline(r, home)}</div>
+      {first ? (
         <div className="fix-detail">
-          Possible other side: {when(first)}
-          {first.linked ? `. That row is already a transfer with ${first.linked}.` : "."}
+          The other side: {when(first)}. This row: {dateLabel(r.day)}, {r.account}, {abs$(r.cents, r.currency)}.
         </div>
+      ) : (
+        s.no_other && (looksLikeMove || nothingToSuggest) && <div className="fix-detail">{s.no_other}</div>
       )}
-      {!first && (
-        <div className="muted fix-detail">
-          {s.no_other ?? "No row with the same amount in your other accounts within 4 days."}
-        </div>
-      )}
-      {r.group === "refund-in-income" && r.matched && (
-        <div className="fix-detail">Purchase it may undo: {when(r.matched)}.</div>
-      )}
-      {counts.length > 0 && <div className="fix-detail">Same payee before: {counts.join(", ")}.</div>}
-      {u && (
+      {!mentioned && known.length > 0 && (
         <div className="fix-detail">
-          {u.category} in {u.period}: {money(u.total_cents, "CAD")}
-          {u.usual_cents ? `; a usual month is ${money(u.usual_cents, "CAD")}` : ""}.
+          Same payee before:{" "}
+          {known
+            .slice(0, 3)
+            .map((c) => `${c.category} ×${c.count}`)
+            .join(", ")}{" "}
+          (of {total}).
         </div>
       )}
       {more && (
         <details className="fix-more">
           <summary>Show more</summary>
-          {s.others.length > 1 && (
+          {s.others.length > 0 && (
             <ul aria-label="Other possible sides">
-              {s.others.slice(1).map((o) => (
+              {s.others.map((o) => (
                 <li key={`${o.account}-${o.day}-${o.text}`}>
                   {when(o)}
                   {o.linked ? ` (already a transfer with ${o.linked})` : ""}
@@ -349,6 +406,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [transfers, setTransfers] = useState<TransferState>({ status: "loading" });
   const [tBusy, setTBusy] = useState("");
   const [tError, setTError] = useState("");
+  const [refused, setRefused] = useState<Record<string, string>>({});
+  const stagedBefore = useRef(0);
   const box = useRef<HTMLFieldSetElement>(null);
 
   const load = useCallback(() => {
@@ -434,7 +493,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     const d = decisions[key(r)];
     const base = { gid: r.gid, account: r.account, day: r.day, cents: r.cents, text: r.text };
     if (d?.kind === "set") return [{ ...base, category: d.category }];
-    if (d?.kind === "transfer" && !d.partner) return [{ ...base, category: "", transfer_with: d.account }];
+    if (d?.kind === "transfer" && !d.partner) {
+      return [{ ...base, category: "", transfer_with: d.account, ...(d.other_gid ? { other_gid: d.other_gid } : {}) }];
+    }
     return [];
   });
   const offAccounts = (data.off_net_worth_accounts ?? []).filter((a) => a.needs_decision);
@@ -485,6 +546,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   };
   const decide = (r: FixRow, d: Decision) => {
     setDecisions((all) => ({ ...all, [key(r)]: d }));
+    setRefused(({ [key(r)]: _gone, ...rest }) => rest);
     setPicker(null);
     touch();
     // Move on to the next row with no pick, so Enter can keep going.
@@ -497,7 +559,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   };
   const undo = (r: FixRow) => {
     setDecisions((all) => {
-      const { [key(r)]: _gone, ...rest } = all;
+      const { [key(r)]: mine, ...rest } = all;
+      // A linked pair is one decision: undoing one row takes back both.
+      if (mine?.kind === "transfer" && mine.pair !== undefined) delete rest[String(mine.pair)];
       return rest;
     });
     touch();
@@ -567,6 +631,37 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       ? { accepted_accounts: leaveAccounts.map((a) => ({ account: a.account, reason: "stop asking" })) }
       : { accounts: countAccounts.map((a) => ({ name: a.account, net_worth: true })) }),
   });
+  /**
+   * The writer refuses a link it cannot make ("row #N: reason"). Show each reason at its row, keep the
+   * row open, and take the pick back out of the edits file so it is not refused again.
+   */
+  const refuseLinks = async (output: string): Promise<boolean> => {
+    const found: Record<string, string> = {};
+    const forget: NonNullable<FixStageRequest["forget"]> = [];
+    const drop: string[] = [];
+    for (const m of output.matchAll(/row #(\d+): (.+)/g)) {
+      const pick = edits[Number(m[1]) - 1 - stagedBefore.current];
+      const row = pick && rows.find((x) => x.gid === pick.gid && pick.transfer_with);
+      if (!pick || !row) continue;
+      found[key(row)] = m[2].trim().replace(/\.$/, "");
+      drop.push(key(row));
+      forget.push({ account: pick.account, day: pick.day, cents: pick.cents, text: pick.text });
+    }
+    if (forget.length === 0) return false;
+    await api.stage(user, { edits: [], accepted: [], forget });
+    setDecisions((all) => {
+      const next = { ...all };
+      for (const k of drop) {
+        const d = next[k];
+        delete next[k];
+        if (d?.kind === "transfer" && d.pair !== undefined) delete next[String(d.pair)];
+      }
+      return next;
+    });
+    setRefused((all) => ({ ...all, ...found }));
+    setPreview(null);
+    return true;
+  };
   const doPreview = () =>
     guard("preview", async () => {
       if (changes === 0) {
@@ -574,6 +669,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         return;
       }
       const staged = await api.stage(user, payload(false));
+      stagedBefore.current = staged.edits - edits.length;
       const file = staged.accounts_file ?? "";
       setAccountsFile(file);
       const r = await api.run(
@@ -582,6 +678,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         { action: "edit", dry_run: true, ...(file ? { accounts_file: file } : {}) },
         false,
       );
+      if (r.exit !== 0 && (await refuseLinks(r.output))) return;
       if (r.exit !== 0) throw new Error(r.output.trim() || `exit ${r.exit}`);
       setPreview(r.output);
     });
@@ -595,7 +692,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           true,
         );
         setResult(r);
-        if (r.exit !== 0) return;
+        if (r.exit !== 0) {
+          await refuseLinks(r.output);
+          return;
+        }
       }
       if (accepted.length > 0 || leaveAccounts.length > 0) await api.stage(user, payload(true));
       setDecisions({});
@@ -668,12 +768,13 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         <strong>{left} left</strong> · {doneAll} done
       </output>
       {data.decisions > rows.length + offAccounts.length && (
-        <p className="muted">
+        <details className="muted fix-details">
+          <summary>Details</summary>
           The check counts {data.decisions} rows. {rows.length} are listed here
           {offAccounts.length > 0 &&
             `; the others sit in ${offAccounts.length} ${offAccounts.length === 1 ? "account" : "accounts"} you settle under "${SHORT["off-net-worth"]}"`}
           .
-        </p>
+        </details>
       )}
       {data.rows_total !== undefined && data.rows_total > rows.length && (
         <p className="muted">
@@ -778,27 +879,35 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         </Btn>
       )}
 
-      {group === "outlier-month" && buckets.some((b) => b.rows.some((r) => !decisions[key(r)])) && (
-        <div className="panel cat-panel">
-          <h3>Months far above the usual</h3>
-          <ul className="cat-list" aria-label="months">
-            {buckets
-              .filter((b) => b.rows.some((r) => !decisions[key(r)]))
-              .map((b) => (
-                <li key={b.label}>
-                  {b.label}: {b.rows.length} rows{" "}
-                  <Btn
-                    onClick={() => decideMany(b.rows, () => ({ kind: "leave", reason: "this is real" }))}
-                    label={`This is real: ${b.label}`}
-                  >
-                    This is real
-                  </Btn>
-                </li>
-              ))}
-          </ul>
-          <p className="muted">Or fix the rows in the table below, one by one.</p>
-        </div>
-      )}
+      {group === "outlier-month" &&
+        buckets.some((b) => b.rows.some((r) => !decisions[key(r)])) &&
+        !(buckets.length === 1 && buckets[0].rows.length <= 1) && (
+          <div className="panel cat-panel">
+            <h3>Months far above the usual</h3>
+            <ul className="cat-list" aria-label="months">
+              {buckets
+                .filter((b) => b.rows.some((r) => !decisions[key(r)]))
+                .map((b) => (
+                  <li key={b.label}>
+                    {b.label}: {b.rows.length} {b.rows.length === 1 ? "row" : "rows"}
+                    {b.rows[0]?.story?.usual &&
+                      `, ${money(b.rows[0].story.usual.total_cents, data.home ?? "CAD")} in the month${
+                        b.rows[0].story.usual.usual_cents
+                          ? `; a usual month is ${money(b.rows[0].story.usual.usual_cents, data.home ?? "CAD")}`
+                          : ""
+                      }`}{" "}
+                    <Btn
+                      onClick={() => decideMany(b.rows, () => ({ kind: "leave", reason: "this is real" }))}
+                      label={`This is real: ${b.label}`}
+                    >
+                      This is real
+                    </Btn>
+                  </li>
+                ))}
+            </ul>
+            <p className="muted">Or fix the rows in the table below, one by one.</p>
+          </div>
+        )}
 
       {group === TRANSFERS && (
         <div className="panel cat-panel">
@@ -825,8 +934,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                   {dateLabel(a.day)}: {a.account} → {b.account}, {amount(b)}{" "}
                   <Btn
                     onClick={() => {
-                      decide(a, { kind: "transfer", account: b.account });
-                      decide(b, { kind: "transfer", account: a.account, partner: true });
+                      decide(a, { kind: "transfer", account: b.account, other_gid: b.gid, pair: b.pk });
+                      decide(b, { kind: "transfer", account: a.account, partner: true, pair: a.pk });
                     }}
                     label={`Yes, one transfer: ${a.account} to ${b.account}`}
                   >
@@ -856,10 +965,6 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
 
       {error && <p role="alert">{error}</p>}
 
-      <p className="muted fix-keys">
-        Keys: ↑ ↓ move · Enter accepts the suggestion · C category · L leave as is · N not a refund · T link as a
-        transfer · U undo
-      </p>
       {current && group !== "off-net-worth" && group !== TRANSFERS && (
         <>
           <h3 className="fix-head">
@@ -904,6 +1009,12 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           </div>
         </>
       )}
+      {shown.length > 0 && group !== "off-net-worth" && group !== TRANSFERS && (
+        <p className="muted fix-keys">
+          Keys: ↑ ↓ move · Enter accepts the suggestion · C category · L leave as is · N not a refund · T link as a
+          transfer · U undo
+        </p>
+      )}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: one keyboard region for the row shortcuts (WCAG 2.1.1) */}
       <fieldset aria-label="Fix rows" className="fix-box" tabIndex={0} ref={box} onKeyDown={onKey}>
         {shown.length === 0 ? (
@@ -915,7 +1026,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                 <tr>
                   <th scope="col">Date</th>
                   <th scope="col">Account</th>
-                  <th scope="col">Payee and why</th>
+                  <th scope="col" className="fix-why">
+                    Payee and why
+                  </th>
                   <th scope="col" className="num">
                     Amount
                   </th>
@@ -934,7 +1047,12 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                         <div>{r.text}</div>
                         {r.memo && <div className="muted fix-detail">{r.memo}</div>}
                         <div className="muted fix-detail">Now: {r.category || "none"}</div>
-                        <Story r={r} />
+                        <Story r={r} home={data.home} />
+                        {refused[key(r)] && (
+                          <div role="alert" className="fix-detail fix-refused">
+                            Not linked: {refused[key(r)]}. The row stays open.
+                          </div>
+                        )}
                         {!r.suggested && r.why && (
                           <div className="fix-detail">Why cashcast did not settle it: {r.why}</div>
                         )}
@@ -967,7 +1085,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                         ) : picker?.pk === r.pk ? (
                           picker.transfer ? (
                             <div className="fix-pick">
-                              {(r.story?.others ?? []).filter((o) => !o.linked).length === 0 ? (
+                              {linkables(r).length === 0 ? (
                                 <span className="muted">
                                   No equal and opposite row in your other accounts within 4 days. The row stays open:
                                   download the other account, then look again.
@@ -975,18 +1093,29 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                               ) : (
                                 <>
                                   <span className="muted">Link with this row. MoneyWiz changes when you apply.</span>
-                                  {(r.story?.others ?? [])
-                                    .filter((o) => !o.linked)
-                                    .map((o) => (
+                                  {linkables(r).map((o) => (
+                                    <div key={o.gid} className="fix-link">
                                       <Btn
-                                        key={`${o.account}-${o.day}-${o.text}`}
                                         primary
-                                        label={`Link with ${o.account}`}
-                                        onClick={() => decide(r, { kind: "transfer", account: o.account })}
+                                        label={`Link with ${o.account}, ${dateLabel(o.day)}, ${money(o.cents, o.currency)}`}
+                                        onClick={() =>
+                                          decide(r, {
+                                            kind: "transfer",
+                                            account: o.account,
+                                            other_gid: o.gid,
+                                            pair: undefined,
+                                          })
+                                        }
                                       >
                                         {`Link with ${o.account}, ${dateLabel(o.day)}`}
                                       </Btn>
-                                    ))}
+                                      {o.category && (
+                                        <span className="muted">
+                                          That row's category ({o.category}) goes: a transfer has none.
+                                        </span>
+                                      )}
+                                    </div>
+                                  ))}
                                 </>
                               )}
                               <Btn onClick={() => setPicker(null)}>Cancel</Btn>
@@ -1048,7 +1177,11 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                                 {r.why && <span className="muted">{r.why}</span>}
                               </div>
                             )}
-                            <Btn primary={!r.suggested} onClick={() => openPicker(r)} label="Pick a category">
+                            <Btn
+                              primary={!r.suggested && !r.group.startsWith("outlier")}
+                              onClick={() => openPicker(r)}
+                              label="Pick a category"
+                            >
                               Pick a category
                             </Btn>
                             {r.group === "refund-in-income" && (
@@ -1057,7 +1190,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                               </Btn>
                             )}
                             {r.group.startsWith("outlier") && (
-                              <Btn onClick={() => decide(r, { kind: "leave", reason: "this is real" })}>
+                              <Btn
+                                primary={r.story?.before_counts[0]?.category === r.category}
+                                onClick={() => decide(r, { kind: "leave", reason: "this is real" })}
+                              >
                                 This is real
                               </Btn>
                             )}

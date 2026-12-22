@@ -438,6 +438,12 @@ export interface FixMatch {
   currency: string;
   /** The account this row is already a transfer with, when it is one. */
   linked?: string | null;
+  /** The row's id: a link names its other row by it. */
+  gid?: string;
+  /** A plain, whole row the writer can join into a transfer. */
+  linkable?: boolean;
+  /** The category the row holds: a link drops it (a transfer has none). */
+  category?: string;
 }
 
 /** An earlier row with the same payee text. */
@@ -490,6 +496,8 @@ export interface FixRow {
 
 export interface FixRows {
   error?: string;
+  /** The currency the totals are in. */
+  home?: string;
   decisions: number;
   rows_total?: number;
   groups: FixGroup[];
@@ -551,9 +559,13 @@ export interface FixEdit {
   category: string;
   /** The other account: `moneywiz edit` joins the row with its equal and opposite row there. */
   transfer_with?: string;
+  /** With `transfer_with`: the exact other row; the edit uses it or is refused. */
+  other_gid?: string;
 }
 export interface FixStageRequest {
   edits: FixEdit[];
+  /** Staged picks to take back out of the edits file (refused links). */
+  forget?: { account: string; day: string; cents: number; text: string }[];
   accepted: { gid: string; reason: string }[];
   /** Accounts to count (or not) in net worth: applied through `moneywiz edit --accounts-file`. */
   accounts?: { name: string; net_worth: boolean }[];
