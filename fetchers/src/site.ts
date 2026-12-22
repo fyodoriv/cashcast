@@ -94,6 +94,9 @@ export interface Site {
   /** The bank's own "there was an error" page. It gets one reload of the start
    * page; a second one stops the run at "bank error page". */
   errorPage?: (p: Page) => Locator;
+  /** Addresses (path or query) of pages that move money, seen on a real run. The
+   * run's own tab never opens one, whoever asks for it: the page or a click. */
+  moneyPages?: RegExp;
   /** Absent: the site signs in with a passkey only (the person approves). */
   signIn?: SignIn;
   /** Known pop-ups (promotions, surveys) the adapter closes by itself. */
@@ -326,6 +329,9 @@ export class Session {
   }
 
   classify(e: unknown): Stop {
+    // A failed load can throw before the browser shows its error page.
+    const failedLoad = e instanceof Error && /net::ERR_(?!ABORTED)/.test(e.message);
+    if (failedLoad || onNetworkError(this.page)) return new Stop("blocked", UNREACHABLE);
     if (e instanceof Stop) return e;
     if (this.unknownPopup) return new Stop("unknown-popup", this.current);
     const msg = e instanceof Error ? e.message : "";
@@ -507,15 +513,20 @@ async function watchPopups(s: Session) {
   // Any other dialog that shows over the flow is a pop-up nobody listed:
   // stop instead of guessing which button to press.
   const known = site.dialogs ?? [];
+  const dialogs = page.getByRole("dialog").or(page.getByRole("alertdialog"));
   await page.addLocatorHandler(
-    page.getByRole("dialog").or(page.getByRole("alertdialog")),
-    async (d) => {
-      const name = (await d.getAttribute("aria-label").catch(() => null)) ?? (await d.innerText().catch(() => ""));
-      if (known.some((k) => k.test(name))) return;
-      for (const p of site.popups) {
-        if (await p.find(page).first().isVisible().catch(() => false)) return;
+    // The first one only triggers: two open dialogs must not break the watcher.
+    dialogs.first(),
+    async () => {
+      for (const d of await dialogs.all()) {
+        if (!(await d.isVisible().catch(() => false))) continue;
+        const name = (await d.getAttribute("aria-label").catch(() => null)) ?? (await d.innerText().catch(() => ""));
+        if (known.some((k) => k.test(name))) continue;
+        for (const p of site.popups) {
+          if (await p.find(page).first().isVisible().catch(() => false)) return;
+        }
+        s.unknownPopup = true;
       }
-      s.unknownPopup = true;
     },
     { noWaitAfter: true },
   );
@@ -583,6 +594,10 @@ async function signIn(s: Session) {
 
 export const ADDRESS_HOLD_MS = 2000;
 
+const UNREACHABLE = "site not reachable";
+/** The browser's own network error page: no sign-in or retry can happen there. */
+const onNetworkError = (page: Page) => page.url().startsWith("chrome-error:");
+
 /** The page's parsed address matches the site's signed-in rule (never the query or text). */
 export function onSignedInAddress(page: Page, site: Site): boolean {
   const rule = site.signedInAddress;
@@ -607,6 +622,7 @@ export async function waitSignedIn(
   let since = 0;
   const fields = page.locator('input[type=password], input[autocomplete="one-time-code"], input[name*="otp" i]');
   for (;;) {
+    if (onNetworkError(page)) throw new Stop("blocked", UNREACHABLE);
     if (await site.signedIn(page).first().isVisible().catch(() => false)) return true;
     if (onErrorPage && (await site.errorPage?.(page).first().isVisible().catch(() => false))) await onErrorPage();
     if (onSignedInAddress(page, site) && !(await fields.first().isVisible().catch(() => false))) {
@@ -699,6 +715,14 @@ export async function runContext(
       if (opts.fixtures) await routeFixtures(own, opts.fixtures);
       await own.addInitScript(BLOB_HOOK);
     }
+    const money = site.moneyPages;
+    if (money) await own.route(money, (route) => {
+      const req = route.request();
+      if (!req.isNavigationRequest() || req.frame() !== page.mainFrame()) return route.fallback();
+      say(site.id, "blocked a page that moves money", false);
+      // An empty 204 answer leaves the current page on screen.
+      return route.fulfill({ status: 204 });
+    });
     page.setDefaultTimeout(opts.stepMs);
     const s = new Session(site, opts, ctx, page, stage);
     s.reuse = !!existing;

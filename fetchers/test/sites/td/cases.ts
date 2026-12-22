@@ -123,3 +123,22 @@ test("td: ask once more when no file starts", async () => {
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), [`td-activity-2-${D}.qfx`, `td-all-accounts-${D}.qfx`]);
 });
+
+test("td: our tab never opens a page that moves money, even when the bank's page asks", async () => {
+  const files = td(true);
+  const path = "easyweb.td.com/card.html";
+  files[path] = String(files[path]).replace("<p>", `<script>addEventListener("load", () => { location.href = "/OCATransferInServlet.html" })</script><p>`);
+  files["easyweb.td.com/OCATransferInServlet.html"] = "<!doctype html><html><body><p>CANARY-TRANSFER-FORM</p></body></html>";
+  const r = await run(SITES.td, files, { stepMs: 3000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`td-activity-2-${D}.qfx`, `td-all-accounts-${D}.qfx`]);
+});
+
+test("td: the card's download dialog is picked by its selects, not the first dialog", async () => {
+  const files = td(true);
+  const path = "easyweb.td.com/card.html";
+  files[path] = String(files[path]).replace("<p>",
+    `<div role="dialog" aria-label="Pay Balance, with a download note"><button type="button" onclick="location.href='/nope.html'">Download later</button></div><p>`);
+  const r = await run(SITES.td, files, { stepMs: 3000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+});

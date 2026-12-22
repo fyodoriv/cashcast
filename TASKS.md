@@ -151,23 +151,22 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     stop and write a decision note on which design wins
   - **Anchor**: decision 0018 (scripted downloads); PR 94
 
-- [ ] TD card activity stalls on the legacy card page in the kept window
+- [ ] TD card: the card page sends our tab to a balance transfer form
   - **ID**: td-card-activity-servlet
   - **Tags**: fetchers, td, attended
-  - **Details**: Seen 2026-12-21 on the live window: the TD script saves the all-accounts file and the
-    chequing activity, but the card link stops on `/waw/ezw/servlet/OCATransferInServlet` with an
-    almost empty body for over a minute. Since 2026-12-21 a stall skips that account only (the other
-    files are kept); the card's own rows still need the page to load. Needs one live look: the URL
-    sequence over 60 s after the card link is clicked, and the masked outline (roles and names) of the
-    page that finally loads, with its Download panel. The card's Download panel (Select Period, then format) works when opened by hand.
-    The script already picks "since last statement" there (fixture `card.html`).
-  - **Files**: `fetchers/src/sites/td.ts`, `fetchers/test/sites/td/fixture.ts`
-  - **Acceptance**: a live TD run saves one file per account with activity and the card's rows after the last statement
-  - **Hypothesis**: the stall comes from the click path (script click versus a person's), not from the page
-  - **Measurement**: live `bin/cashcast fetch run td --headed`; newest TD row day in `fetch plan` is within 2 days of today
-  - **Success**: newest TD row day is today minus at most 2 days for all three accounts
-  - **Pivot**: if the stall persists after trying a plain `href` navigation, add the card's own export from the card page URL as a manual step in the playbook
-  - **Anchor**: decision 0018; PR 110
+  - **Details**: Seen 2026-12-21 with every click traced: the script clicks only the card's account
+    link. The card page loads, then TD's own page asks for the `OCATransferInServlet` address, a
+    transfer form. No click of ours opens it, and it is not a stalled legacy page. Aborting that
+    request loses the card page. The guard in `site.ts` now answers it with an empty 204; this is not
+    yet proven live. The card page also has a balance transfer offer above the Download icon; whether
+    the offer asks for the address is a guess. Until a live run saves it, the card's newest rows are
+    missing and the run says `stopped` at its `download activity` step.
+  - **Files**: `fetchers/src/site.ts`, `fetchers/src/sites/td.ts`, `fetchers/test/sites/td/cases.ts`
+  - **Hypothesis**: with the 204 answer the card page stays and its Download dialog saves a file
+  - **Measurement**: attended TD runs, `files` count in the fetch status line
+  - **Success**: 2 runs in a row save one file per account with activity, card included
+  - **Pivot**: the card page is lost in 2 runs even with the guard: leave the card to a hand export
+  - **Anchor**: AGENTS.md rule 6 (money actions are never done)
 
 - [ ] Close the open items of the review-1220b follow-up
   - **ID**: review-1220b-followups

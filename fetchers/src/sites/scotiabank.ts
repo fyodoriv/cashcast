@@ -102,7 +102,16 @@ export const scotiabank: Site = {
           }
         }
       });
+      if (i === count - 1 && !s.opts.monthly) continue;
       await s.step(`back to accounts ${i + 1}`, async () => {
+        // A short gap, then back through history: a page load per account can
+        // make the bank refuse the browser.
+        if (!s.opts.fixtures) await p.waitForTimeout(3000);
+        await p.goBack({ timeout: s.opts.stepMs }).catch(() => {});
+        const shown = await accounts().first()
+          .waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 10_000) })
+          .then(() => true, () => false);
+        if (shown) return;
         // Leaving an investment account, the list can navigate once more while it loads.
         await p.goto(list).catch(async () => {
           await p.waitForTimeout(2000);

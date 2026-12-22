@@ -53,6 +53,8 @@ export const td: Site = {
     close: (p) => p.locator(radar).getByText(/^close$/i),
   }],
   dialogs: [/download/i],
+  // The card page asks for this transfer form by itself (seen 2026-12-21).
+  moneyPages: /OCATransferInServlet/i,
   async run(s) {
     const p = s.page;
     await s.step("read balances", async () => {
@@ -126,7 +128,10 @@ export const td: Site = {
           return;
         }
         await s.click(download);
-        const dialog = p.getByRole("dialog").first();
+        // The card page has other dialogs, among them one that pays the balance:
+        // only the one with the period or format choice is ours.
+        const dialog = p.getByRole("dialog")
+          .filter({ has: p.getByRole("combobox", { name: /select period|download format/i }) }).first();
         await s.see(dialog);
         // A card downloads one statement period at a time: the rows since the last statement.
         const period = dialog.getByRole("combobox", { name: /select period/i });
