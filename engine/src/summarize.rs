@@ -380,7 +380,11 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
                 && (!t.category_from_file || matches!(lookup_role(&ctx, t), Some(Rule::Internal)))
         })
         .collect();
-    let partners = detect::match_transfers(txns, &eligible);
+    let mut partners = detect::match_transfers(txns, &eligible);
+    // A marked row names its partner account. An unmarked, uncategorised row
+    // of that account, equal and opposite and the only candidate both ways,
+    // is its other half: the marked side alone leaves the pair open.
+    let joined = join_marked_halves(txns, &eligible, &mut partners);
     let mut kinds_of: Vec<Kind> = txns
         .iter()
         .enumerate()
@@ -520,7 +524,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         if let Kind::Internal {
             counterpart: Some(other),
         } = kind
-            && !t.transfer.is_empty()
+            && (!t.transfer.is_empty() || joined[idx])
             && in_base(&t.account)
             && in_base(other)
         {
@@ -1470,6 +1474,60 @@ fn classify(t: &Txn, class: Class, partner: Option<&Txn>, ctx: &Ctx) -> Kind {
         return Kind::UncategorizedIn;
     }
     Kind::Spend(spend_key(t, ctx.separate))
+}
+
+/// Pairs each marked row with the one unmarked row it can be the other half
+/// of: in the account its mark names, the same currency, equal and opposite,
+/// within `TRANSFER_MATCH_DAYS`, not categorised by the file (`eligible`) and
+/// wanted by no other marked row. Sets both partners and returns which rows
+/// are such unmarked halves.
+fn join_marked_halves(
+    txns: &[Txn],
+    eligible: &[bool],
+    partners: &mut [Option<usize>],
+) -> Vec<bool> {
+    let near = |a: &Txn, b: &Txn| (a.date - b.date).num_days().abs() <= TRANSFER_MATCH_DAYS;
+    let wants = |m: &Txn, p: &Txn| {
+        p.account == m.transfer
+            && p.cents == -m.cents
+            && p.currency == m.currency
+            && m.account != p.account
+            && near(m, p)
+    };
+    let marked: Vec<usize> = (0..txns.len())
+        .filter(|&i| !txns[i].transfer.is_empty() && partners[i].is_none())
+        .collect();
+    let mut joined = vec![false; txns.len()];
+    for &m in &marked {
+        let cands: Vec<usize> = (0..txns.len())
+            .filter(|&p| {
+                eligible[p]
+                    && partners[p].is_none()
+                    && txns[p].transfer.is_empty()
+                    && wants(&txns[m], &txns[p])
+            })
+            .collect();
+        let [p] = cands.as_slice() else { continue };
+        let rivals = marked
+            .iter()
+            .filter(|&&o| wants(&txns[o], &txns[*p]))
+            .count();
+        // A marked row of the partner account that already cancels this one.
+        let cancels = (0..txns.len()).any(|o| {
+            o != m
+                && !txns[o].transfer.is_empty()
+                && txns[o].account == txns[*p].account
+                && txns[o].transfer == txns[m].account
+                && txns[o].cents == -txns[m].cents
+                && near(&txns[o], &txns[m])
+        });
+        if rivals == 1 && !cancels {
+            partners[m] = Some(*p);
+            partners[*p] = Some(m);
+            joined[*p] = true;
+        }
+    }
+    joined
 }
 
 /// Days between money arriving in an `other` account and leaving it again
