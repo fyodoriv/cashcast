@@ -375,17 +375,22 @@ pub fn five_day_rows_for(
                     "pending orders date {} is not in the last 5 days",
                     or_dash(&orders)
                 ));
+                causes.extend(crate::kraken_orders::hint(c));
             }
             let status = if causes.is_empty() {
                 "Verified"
             } else {
                 "Refresh account"
             };
+            let mut orders = or_dash(&orders);
+            if let Some(words) = c["open_orders"].as_u64().and_then(crate::kraken_orders::said) {
+                orders = format!("{orders} ({words})");
+            }
             (
                 account,
                 or_dash(&holdings),
                 or_dash(&balance),
-                or_dash(&orders),
+                orders,
                 status.into(),
                 causes.join("; "),
             )
@@ -428,7 +433,9 @@ fn five_day_check(user: &UserHome, policy: &Value, today: NaiveDate) -> Check {
             );
         }
     };
-    let rows = five_day_rows_for(policy, today, Some(&accounts));
+    let mut joined = policy.clone();
+    crate::kraken_orders::join(user, &mut joined);
+    let rows = five_day_rows_for(&joined, today, Some(&accounts));
     if rows.is_empty() {
         return Check::unknown(
             id,
@@ -439,7 +446,11 @@ fn five_day_check(user: &UserHome, policy: &Value, today: NaiveDate) -> Check {
         );
     }
     let bad: Vec<_> = rows.iter().filter(|r| r.4 != "Verified").collect();
-    let value = format!("{} of {} verified", rows.len() - bad.len(), rows.len());
+    let mut value = format!("{} of {} verified", rows.len() - bad.len(), rows.len());
+    // An open order is shown even on a verified account.
+    for r in rows.iter().filter(|r| r.3.contains(" open order")) {
+        value += &format!("; {}: orders {}", r.0, r.3);
+    }
     if bad.is_empty() {
         return Check::new(id, group, label, State::Pass)
             .value(value, "all accounts")

@@ -78,6 +78,10 @@ pub(super) fn screen(
             }
             _ => false,
         };
+        let open = entry.and_then(|c| num(c.get("open_orders")));
+        if let Some(words) = open.and_then(|n| crate::kraken_orders::said(n as u64)) {
+            dates[2] = format!("{} ({words})", dates[2]);
+        }
         let ok = !account.is_empty()
             && found.next().is_none()
             && valid(&dates[0], day)
