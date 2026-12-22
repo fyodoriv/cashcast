@@ -1079,7 +1079,12 @@ fn run() -> Result<(), String> {
                             let barred: Vec<&str> = cfg
                                 .moneywiz
                                 .iter()
-                                .flat_map(|m| m.gift_accounts.keys().chain(m.not_tracked.keys()))
+                                .flat_map(|m| {
+                                    m.gift_accounts
+                                        .keys()
+                                        .chain(m.not_tracked.keys())
+                                        .chain(m.payroll_clearing.keys())
+                                })
                                 .map(String::as_str)
                                 .collect();
                             let taken = resolved
@@ -1103,8 +1108,9 @@ fn run() -> Result<(), String> {
                                 println!("{line}");
                             }
                         }
-                                            // Rule 2: two plain rows that are one move between the
-                        // owner's accounts (`moneywiz_auto_pairs`).
+                        // Rule 2: two plain rows that are one move between the
+                        // owner's accounts (`moneywiz_auto_pairs`). A pension
+                        // account is the payroll rule's: it is left out here.
                         if let Some((bank, sync)) = fixes {
                             let barred: Vec<&str> = cfg
                                 .moneywiz
@@ -1127,7 +1133,9 @@ fn run() -> Result<(), String> {
                             let pe = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(
                                 bank, sync, &store,
                             );
-                            let paired = cashcast_engine::moneywiz_auto_pairs::pairs(&store, &ev, &pe);
+                            let links = moneywiz::transfer_links(&db, &store).unwrap_or_default();
+                            let paired =
+                                cashcast_engine::moneywiz_auto_pairs::pairs(&store, &ev, &pe, &links);
                             for line in cashcast_engine::moneywiz_auto_pairs::apply(
                                 &store,
                                 &paired,
@@ -1136,7 +1144,7 @@ fn run() -> Result<(), String> {
                                 println!("{line}");
                             }
                         }
-}
+                    }
                     // `--payroll` (also part of `--fixes`): payroll rows become transfers.
                     if let Some(m) = cfg.moneywiz.as_ref()
                         && args.iter().any(|a| a == "--fixes" || a == "--payroll")

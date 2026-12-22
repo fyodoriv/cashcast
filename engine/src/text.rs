@@ -446,6 +446,11 @@ pub fn transfer_like(text: &str) -> bool {
     has(&norm, TRANSFER_WORDS) || (has(&norm, PAYMENT_WORDS) && has(&norm, CARD_WORDS))
 }
 
+/// Whether the text reads like an e-transfer to or from a person.
+pub fn people_transfer_like(text: &str) -> bool {
+    has(&normalize(text), PEOPLE_TRANSFER)
+}
+
 pub fn derive(text: &str, cents: i64) -> Derived {
     let norm = normalize(text);
     if norm.trim().is_empty() {

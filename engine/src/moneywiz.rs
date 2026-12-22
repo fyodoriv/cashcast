@@ -219,6 +219,21 @@ pub fn reads_like_transfer(t: &MwTxn) -> bool {
     crate::text::transfer_like(&t.text)
 }
 
+/// Whether the row's text reads like an e-transfer to or from a person.
+pub fn reads_like_person_transfer(t: &MwTxn) -> bool {
+    crate::text::people_transfer_like(&t.text)
+}
+
+/// Whether the row reads like income: a payroll deposit, tax refund, or
+/// cashback, interest or dividends (`text::derive`).
+pub fn reads_like_income(t: &MwTxn) -> bool {
+    use crate::text::Hint;
+    matches!(
+        crate::text::derive(&t.text, t.cents).hint,
+        Hint::Payroll | Hint::TaxRefund | Hint::Cashback
+    )
+}
+
 // --- Finding and reading the database ------------------------------------
 
 fn expand_home(path: &str) -> PathBuf {

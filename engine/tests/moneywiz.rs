@@ -6999,7 +6999,7 @@ fn plain_pair_world(name: &str, gap: u32, match_days: i64) -> (PathBuf, PathBuf,
         home.join("inbox").join("bank.csv"),
         format!(
             "Date,Account,Description,Amount,Transfer,Currency\n\
-             2026-09-05,Chequing,ZQ CANARYOUT,-90.00,,CAD\n\
+             2026-09-05,Chequing,ZQ CANARYOUT,-90.00,Visa,CAD\n\
              {late},Visa,ZQ CANARYIN,90.00,,CAD\n"
         ),
     )
@@ -7026,7 +7026,7 @@ fn joined_pairs(db: &Path, home: &Path, cfg: &config::Config) -> usize {
         Default::default(),
     );
     let pe = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(&exports.txns, &plan, &store);
-    cashcast_engine::moneywiz_auto_pairs::pairs(&store, &ev, &pe).joins.len()
+    cashcast_engine::moneywiz_auto_pairs::pairs(&store, &ev, &pe, &moneywiz::transfer_links(db, &store).unwrap_or_default()).joins.len()
 }
 
 #[test]
