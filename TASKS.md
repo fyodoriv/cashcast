@@ -86,6 +86,30 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if the fee row cannot be written safely, show the pair as a note with the fee and never as a click
   - **Anchor**: PR 142; `docs/agent-reference.md` Gotchas 2026-12-22 (fee pairs)
 
+- [ ] Auto-settle outlier rows and old accounts outside net worth in `moneywiz history --check`
+  - **ID**: auto-settle-outliers-and-off-net-worth
+  - **Tags**: moneywiz, engine, history, fix-categories
+  - **Details**: Lane C of the fix-automation fleet (2026-12-22). Two groups ask about things that
+    often need no decision. (1) A large, bank-backed outlier row whose payee usually has that
+    category (or is a yearly bill) moves to "explained" with its reason. The rest is held with a
+    plain reason (new payee, no bank row, possible duplicate, possible own move). (2) An account
+    outside net worth that `[moneywiz.out_of_scope]` declares "not in use" or "closed", or that has
+    no row in the last 180 days, keeps counting its past rows and needs no question. Also define
+    "stop asking" (`accepted_accounts`) and "remove from totals" (`not_tracked`).
+  - **Files**: `engine/src/moneywiz_outliers.rs`, `engine/src/moneywiz_history.rs`,
+    `engine/tests/moneywiz_outliers.rs`, `docs/`
+  - **Acceptance**: one test where each rule acts, one per hold reason, one that a second run changes
+    nothing, one that a row the owner decided is never touched
+  - **Hypothesis**: payee history plus the declared account note settle most of the 64 outlier rows
+    and the 271 off-net-worth rows without a question
+  - **Measurement**: `bin/cashcast moneywiz history --check` counts per group and per reason
+    (owner runs it on real data); `cargo test -p cashcast-engine --test moneywiz_outliers`
+  - **Success**: outlier-month + outlier-row asks drop by at least 50 %; off-net-worth asks drop to
+    only accounts with rows in the last 180 days and no note; 0 held rows without a reason
+  - **Pivot**: if fewer than 20 % settle, drop the yearly-bill rule and raise the payee history to
+    2 earlier rows; if any settled row was a real duplicate, require a bank row on the same day
+  - **Anchor**: Kohavi, Tang, Xu 2020 (trustworthy experiments); the real-data counts of 2026-12-22
+
 - [ ] Remove the temporary copies that a stopped run leaves behind
   - **ID**: remove-leftover-temp-copies
   - **Tags**: privacy, engine, tests, disk

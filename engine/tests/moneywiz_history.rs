@@ -108,6 +108,15 @@ fn opts(since: &str, by: By) -> Options {
     }
 }
 
+/// Options whose "today" is a month after the April 2026 rows: the accounts
+/// are in use (a row in the last 180 days).
+fn recent(since: &str) -> Options {
+    Options {
+        today: day("2026-05-01"),
+        ..opts(since, By::Year)
+    }
+}
+
 fn row<'a>(out: &'a str, name: &str) -> &'a str {
     out.lines()
         .find(|l| l.starts_with(&format!("| {name} |")))
@@ -599,7 +608,8 @@ fn check_flags_an_outlier_month_and_an_outlier_row() {
     }
     rows.push(txn(20, 1, "2025-09-10", -120_000, &["Fun"], 1));
     let r = check(&store(rows), &ctx(), &opts("2025-01-01", By::Year));
-    assert_eq!(group(&r, "outlier-month").count, 1);
+    // One row that is both counts once, in the row group.
+    assert_eq!(group(&r, "outlier-month").count, 0);
     assert_eq!(group(&r, "outlier-row").count, 1);
     assert!(
         r.rows
@@ -637,11 +647,12 @@ fn check_lists_counted_rows_in_an_account_left_out_of_net_worth() {
         txn(2, 1, "2026-04-01", -3_000, &["Fun"], 1),
     ]);
     s.accounts[3].net_worth = false;
-    let r = check(&s, &ctx(), &opts("2026-01-01", By::Year));
+    let o = recent("2026-01-01");
+    let r = check(&s, &ctx(), &o);
     let g = group(&r, "off-net-worth");
     assert_eq!(g.count, 1);
     assert!(g.needs_decision);
-    let out = render_check(&r, &opts("2026-01-01", By::Year));
+    let out = render_check(&r, &o);
     assert!(!out.contains("CANARYGIFTS"), "{out}");
 }
 
@@ -733,7 +744,7 @@ fn an_account_the_owner_left_out_is_no_longer_a_decision() {
         txn(3, 1, "2026-04-01", -3_000, &["Fun"], 1),
     ]);
     s.accounts[3].net_worth = false;
-    let o = opts("2026-01-01", By::Year);
+    let o = recent("2026-01-01");
     assert_eq!(check(&s, &ctx(), &o).decisions, 2);
     let r = check(&s, &decided(&[], &[4]), &o);
     assert_eq!(group(&r, "off-net-worth").count, 0);
@@ -746,7 +757,7 @@ fn an_account_the_owner_left_out_is_no_longer_a_decision() {
 fn account_names_reach_only_the_rows_json() {
     let mut s = store(vec![txn(1, 4, "2026-04-01", -3_000, &["Fun"], 1)]);
     s.accounts[3].net_worth = false;
-    let o = opts("2026-01-01", By::Year);
+    let o = recent("2026-01-01");
     let r = check(&s, &ctx(), &o);
     let plain = check_json(&r, false).to_string();
     assert!(

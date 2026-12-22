@@ -3127,6 +3127,7 @@ pub fn cash_export(path: &Path) -> Option<crate::export::Export> {
             cents,
             currency: currency.to_string(),
             fingerprint: std::hash::Hasher::finish(&h),
+            proof: 0,
             text,
         });
     };

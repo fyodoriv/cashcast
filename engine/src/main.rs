@@ -1079,12 +1079,7 @@ fn run() -> Result<(), String> {
                             let barred: Vec<&str> = cfg
                                 .moneywiz
                                 .iter()
-                                .flat_map(|m| {
-                                    m.gift_accounts
-                                        .keys()
-                                        .chain(m.not_tracked.keys())
-                                        .chain(m.payroll_clearing.keys())
-                                })
+                                .flat_map(|m| m.gift_accounts.keys().chain(m.not_tracked.keys()))
                                 .map(String::as_str)
                                 .collect();
                             let taken = resolved
@@ -1115,7 +1110,12 @@ fn run() -> Result<(), String> {
                             let barred: Vec<&str> = cfg
                                 .moneywiz
                                 .iter()
-                                .flat_map(|m| m.gift_accounts.keys().chain(m.not_tracked.keys()))
+                                .flat_map(|m| {
+                                    m.gift_accounts
+                                        .keys()
+                                        .chain(m.not_tracked.keys())
+                                        .chain(m.payroll_clearing.keys())
+                                })
                                 .map(String::as_str)
                                 .collect();
                             let taken = resolved

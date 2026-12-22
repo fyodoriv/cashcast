@@ -5710,6 +5710,7 @@ fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
             cents: t.cents,
             currency: a.currency.clone(),
             fingerprint: mw_fingerprint(t.pk),
+            proof: 0,
             text: t.text.clone(),
         });
     }
@@ -5780,6 +5781,7 @@ mod tests {
                 cents: -100,
                 currency: "CAD".into(),
                 fingerprint: 42,
+                proof: 0,
                 text: "canary-row".into(),
             });
             let path = dir.join(name);
@@ -5816,6 +5818,7 @@ mod tests {
             cents: -100,
             currency: "CAD".into(),
             fingerprint,
+            proof: 0,
             text: "canary-crypto".into(),
         };
         let mut coins = Export::empty("coins.csv", "canary-coin-csv");
