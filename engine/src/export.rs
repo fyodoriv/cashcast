@@ -173,6 +173,9 @@ pub struct Txn {
     pub cents: i64,
     pub currency: String,
     pub fingerprint: u64,
+    /// What the bank's own data says tells this row from an equal one: the running
+    /// balance after it (a CSV with a balance column). 0 when the file has none.
+    pub proof: u64,
     /// The row's description and payee text. Private: only `moneywiz`
     /// reads it (to match rows and to add them to MoneyWiz). It is printed
     /// only to the owner: in `out/moneywiz-fixes.md` and the web app's Bank
@@ -1318,6 +1321,7 @@ fn load_csv(body: &Body, name: &str, stem: &str, opts: &LoadOptions) -> Result<E
                 r.currency
             },
             fingerprint: r.fingerprint,
+            proof: parse_cents(&r.balance, export.decimal).map_or(0, |b| b as u64 ^ 0x5bd1_e995_0000_0000),
             text: r.description,
         });
     }

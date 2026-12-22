@@ -488,7 +488,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         BTreeMap::new();
     // Salary rows outside cash accounts: account to its row dates.
     let mut salary_rows: BTreeMap<String, Vec<NaiveDate>> = BTreeMap::new();
-    let mut fingerprints: HashMap<u64, (usize, NaiveDate)> = HashMap::new();
+    let mut fingerprints: HashMap<u64, (usize, NaiveDate, String, Vec<u64>)> = HashMap::new();
     let mut deposits: Vec<(&Txn, i64)> = Vec::new();
     let mut charges: Vec<Charge> = Vec::new();
     let mut spend_rows: Vec<SpendRow> = Vec::new();
@@ -575,7 +575,11 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             }
             continue;
         };
-        fingerprints.entry(t.fingerprint).or_insert((0, t.date)).0 += 1;
+        let group = fingerprints
+            .entry(t.fingerprint)
+            .or_insert((0, t.date, t.account.clone(), Vec::new()));
+        group.0 += 1;
+        group.3.push(t.proof);
         if matches!(kind, Kind::UncategorizedIn)
             || matches!(kind, Kind::Spend(k) if k == UNCATEGORIZED)
         {
@@ -767,11 +771,19 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     }
 
     let mut duplicate_months = BTreeSet::new();
+    let mut duplicate_accounts = BTreeSet::new();
     let mut duplicate_groups = 0;
-    for (count, date) in fingerprints.values() {
+    for (count, date, account, proofs) in fingerprints.values() {
         if *count > 1 {
+            // Only the bank's own data closes a group: every row carries a running
+            // balance and no two rows share one, so each moved it.
+            let distinct: BTreeSet<_> = proofs.iter().collect();
+            if !proofs.contains(&0) && distinct.len() == proofs.len() {
+                continue;
+            }
             duplicate_groups += 1;
             duplicate_months.insert(date.format("%Y-%m").to_string());
+            duplicate_accounts.insert(account.clone());
         }
     }
     // Match the two sides of each pair: equal and opposite rows within days
@@ -995,7 +1007,11 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         check(
             "possible duplicate groups inside one file",
             duplicate_groups,
-            format!("months: {}", join(&duplicate_months)),
+            format!(
+                "months: {}; accounts: {}",
+                join(&duplicate_months),
+                join(&duplicate_accounts)
+            ),
         ),
         check(
             "rows left uncategorized (no category, no rule, no keyword)",

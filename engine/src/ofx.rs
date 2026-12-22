@@ -179,6 +179,7 @@ fn statement(
             cents,
             currency: currency.clone(),
             fingerprint: h.finish(),
+            proof: 0,
             text: description.trim().to_string(),
         });
     }
