@@ -250,6 +250,72 @@ fn a_fitid_reused_in_another_year_is_a_new_row() {
     );
 }
 
+/// An OFX file of one card from (day, amount, id, name) rows.
+fn card_rows(rows: &[(&str, &str, &str, &str)]) -> String {
+    let list: String = rows
+        .iter()
+        .map(|(day, amount, id, name)| {
+            format!(
+                "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>{day}<TRNAMT>{amount}<FITID>{id}<NAME>{name}</STMTTRN>\n"
+            )
+        })
+        .collect();
+    format!(
+        "OFXHEADER:100\n<OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>CAD\n\
+         <CCACCTFROM><ACCTID>4500123412349876</CCACCTFROM><BANKTRANLIST>\n{list}\
+         </BANKTRANLIST></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>\n"
+    )
+}
+
+#[test]
+fn a_download_with_new_ids_for_the_same_rows_adds_none_twice() {
+    // Scotia's 2026-12-21 card download gave every row a new FITID. The merge
+    // told repeats by id, so 12 card rows counted twice and the sync would
+    // have added them to MoneyWiz again.
+    // The first download was made when one of the day's two coffees was posted.
+    let first = card_rows(&[
+        ("20261201", "-18.40", "A1", "BAKERY CANARY27"),
+        ("20261204", "-4.50", "A2", "COFFEE CANARY28"),
+    ]);
+    let second = card_rows(&[
+        ("20261201", "-18.40", "Z9", "BAKERY CANARY27"),
+        ("20261204", "-4.50", "Z8", "COFFEE CANARY28"),
+        ("20261204", "-4.50", "Z7", "COFFEE CANARY28"),
+        ("20261206", "-7.00", "Z6", "BOOKS CANARY29"),
+    ]);
+    let orders = [
+        ("new-ids", [first.clone(), second.clone()]),
+        ("new-ids-swapped", [second, first]),
+    ];
+    for (name, [a, b]) in orders {
+        let (_, _, inbox) = run(name, &[("a.qfx", a), ("b.qfx", b)], "");
+        let count = |canary: &str| {
+            let hits = inbox.txns.iter().filter(|t| t.text.contains(canary));
+            hits.count()
+        };
+        assert_eq!(count("CANARY27"), 1, "{name}: one row under two ids");
+        assert_eq!(count("CANARY28"), 2, "{name}: two real equal rows stay");
+        assert_eq!(count("CANARY29"), 1, "{name}: the new row is read");
+        assert_eq!(inbox.duplicates_dropped, 2, "{name}");
+    }
+}
+
+#[test]
+fn equal_rows_in_back_to_back_downloads_are_two_purchases() {
+    // "Since the last download" files share only the day they meet on.
+    let a = card_rows(&[
+        ("20261201", "-18.40", "A1", "BAKERY CANARY27"),
+        ("20261204", "-4.50", "A2", "COFFEE CANARY28"),
+    ]);
+    let b = card_rows(&[
+        ("20261204", "-4.50", "A3", "COFFEE CANARY28"),
+        ("20261206", "-7.00", "A4", "BOOKS CANARY29"),
+    ]);
+    let (_, _, inbox) = run("back-to-back", &[("a.qfx", a), ("b.qfx", b)], "");
+    assert_eq!(inbox.txns.len(), 4);
+    assert_eq!(inbox.duplicates_dropped, 0);
+}
+
 #[test]
 fn ofx_mint_ynab_and_headerless_files_read() {
     let (s, _, inbox) = run("formats", &other_formats(), "");
