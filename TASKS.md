@@ -376,8 +376,8 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **ID**: moneywiz-review-live-balances
   - **Tags**: moneywiz, net-total, owner
   - **Details**: Found 2026-12-06 in the MoneyWiz account-settings review, which listed one
-    credit card above zero and one broker account's cash below zero. The card was a sign bug,
-    fixed the same day (PR 79, `[moneywiz] owed_positive`; it now matches the bank). The broker
+    credit card above zero and one broker account's cash below zero. The card was a real
+    credit (proved from its rows 2026-12-22; the PR 79 flip was removed). The broker
     cash is explained but not checked live: the share count equals the broker files, the latest
     vest is booked as a buy paid from cash, and the sale that funds it is not in the downloaded
     files yet (inferred). The private follow-ups report names the account.
@@ -1272,17 +1272,19 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 - [ ] The sync warns when a card's file balance has the wrong sign
   - **ID**: card-sign-auto-check
   - **Tags**: moneywiz, sync, cards, safety
-  - **Details**: Found 2026-12-06 by the financial-data-privacy goal judge. One bank's card QFX
-    wrote the owed balance positive, so MoneyWiz and the net total counted a debt as money held.
-    PR 79 added a hand-kept list (`[moneywiz] owed_positive`); nothing catches the next card
-    with the same habit, or a bank that changes sign, until a person compares it with the live
-    site (skill step 2c). Add a check: a card whose file balance is above zero while its rows
+  - **Details**: Found 2026-12-06 by the financial-data-privacy goal judge. A card's
+    positive file balance was read as a debt with the wrong sign, and PR 79 added a hand-kept
+    list to flip it (`[moneywiz] owed_positive`). On 2026-12-22 the rows proved it was a real
+    credit, so the flip itself had made the error. Nothing catches a wrong sign, or a wrong
+    entry in the list, until a person compares the card with the live site (skill step 2c). Add a check: a card whose file balance is above zero while its rows
     and MoneyWiz say money is owed gets a warning that names the account and no amount, and
-    the transfer plan skips that card until the sign is settled.
+    the transfer plan skips that card until the sign is settled. A listed card whose rows add
+    up to a credit gets the same warning.
   - **Files**: `engine/src/inbox.rs`, `engine/src/moneywiz.rs` (balance check), `engine/src/transfers.rs`, a test in `engine/tests/ofx_owed_positive.rs`
   - **Acceptance**: a synthetic QFX with a positive owed card balance and no `owed_positive`
     entry makes `moneywiz sync --dry-run` print the warning (no amount) and the transfer plan
-    leave that card out; a listed card prints no warning
+    leave that card out; a listed card prints no warning when its rows say money is owed, and
+    prints it when its rows say the bank owes the person
   - **Hypothesis**: a wrong-signed card is caught by the tool on its first sync, not by a
     person days later
   - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test ofx_owed_positive`
