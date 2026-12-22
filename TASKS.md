@@ -44,6 +44,48 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if the writer cannot relink safely, keep it a proposal and name the row for the owner
   - **Anchor**: PR for `auto-settle-own-moves`; decision 0007
 
+- [ ] The page offers a one-click transfer for two rows in two currencies, keeping both amounts
+  - **ID**: auto-settle-cross-currency
+  - **Tags**: moneywiz, engine, writer, tests, auto-settle
+  - **Details**: The page lists pairs of plain rows in two currencies (an exchange between the owner's
+    accounts). They stay unsettled: the writer refuses a transfer between accounts of two currencies
+    (`plainToTransfer`) and `to_transfers` carries one amount for both sides. Left out on purpose until
+    the writer is proven, because the Core Data layout of a cross-currency transfer is not in the repo
+    and the writer cannot run here. Steps on the Mac: (1) `moneywiz-writer schema` and read one existing
+    cross-currency transfer in a COPY of the database (which of `originalSenderAmount`,
+    `originalRecipientAmount`, `originalAmount`, `originalExchangeRate`, `originalCurrency`
+    each leg sets, their signs and the rate direction); (2) add `from_currency`, `to_currency` and the
+    second amount (`to_expect_amount`) to `ToTransfer`, the writer and `verify`: each leg keeps its own
+    amount in its own currency, nothing is converted or changed; (3) the page suggests a pair only when
+    the implied rate is within 3 % of the day's rate (`fx_rates`), there is one candidate, and the
+    guards of `strong_suggestion` hold; `why` names both amounts, the implied rate and the day's rate;
+    (4) prove it with `bin/cashcast moneywiz edit --copy-only` on real data before any live save.
+  - **Files**: `engine/src/moneywiz_edit.rs`, `engine/moneywiz-writer/MoneyWizWriter.swift`, `engine/src/moneywiz_auto_pairs.rs`, `engine/src/moneywiz_history.rs`
+  - **Acceptance**: a fake-join test with two currencies where each leg keeps its amount; a `--copy-only` run on the owner's data verifies both amounts; a second run changes nothing
+  - **Hypothesis**: offering the exchange pairs as one-click transfers lowers the rows the page asks about
+  - **Measurement**: `bin/cashcast moneywiz history --check`, row `own-move-candidate`
+  - **Success**: the exchange pairs (8 pairs on 2026-12-22) leave the count after the owner's picks; 0 amounts changed in the verify report
+  - **Pivot**: if no existing cross-currency transfer shows the layout, keep the pairs as a plain list and do not write
+  - **Anchor**: decision 0007; PR 142; owner rule 2026-12-22 (never convert or change an amount)
+
+- [ ] Fee pairs reach the page as a one-click suggestion with the fee
+  - **ID**: auto-settle-fee-pairs-on-page
+  - **Tags**: moneywiz, engine, ui, tests, auto-settle
+  - **Details**: `moneywiz_auto_pairs::pairs` finds a transfer that lost a small fee (the outgoing row is
+    larger by at most `FEE_CENTS`) and holds it with `Suggestion.fee_cents`. The page candidates
+    (`own_moves` in `moneywiz_history.rs`) pair only equal amounts, so a fee pair never gets a row and
+    `strong_suggestion` skips it. Make `own_moves` offer a fee-sized pair, and make the page text name
+    the fee and the choice (a transfer plus a fee expense). The writer cannot add the fee row yet, so
+    the pick needs a plan with a transfer and one new expense row, or stays a note. Counts only in
+    the preview.
+  - **Files**: `engine/src/moneywiz_history.rs`, `engine/src/moneywiz_auto_pairs.rs`, `engine/src/moneywiz_edit.rs`
+  - **Acceptance**: a page test where a fee pair gets `suggested = "transfer"` and a `why` naming the fee; a pair with a larger gap or a second candidate gets none
+  - **Hypothesis**: fee pairs on the page lower the owner's unexplained rows
+  - **Measurement**: `bin/cashcast moneywiz edit --fixes --dry-run`, count "held, transfer with a fee" (3 on 2026-12-22), and `moneywiz history --check`
+  - **Success**: every held fee pair has a page row with its fee; 0 for a gap above `FEE_CENTS`
+  - **Pivot**: if the fee row cannot be written safely, show the pair as a note with the fee and never as a click
+  - **Anchor**: PR 142; `docs/agent-reference.md` Gotchas 2026-12-22 (fee pairs)
+
 - [ ] Remove the temporary copies that a stopped run leaves behind
   - **ID**: remove-leftover-temp-copies
   - **Tags**: privacy, engine, tests, disk

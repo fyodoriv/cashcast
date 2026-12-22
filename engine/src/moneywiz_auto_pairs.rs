@@ -353,16 +353,24 @@ pub fn pairs<'a>(
 }
 
 /// For the page: why two candidate rows are a one-click suggestion, or None.
-/// Both rows are bank-backed, equal and opposite, in one currency, at most
-/// `MOVE_DAYS` apart, plain, and each is the other's only candidate (a fee-sized
-/// third row counts). The page shows it as `FixRow::suggested` = "transfer"
-/// with this text as `why`, and the partner row in `matched`. The reason is
-/// the rule's own `verdict`; when the rule would join the pair, the text says
-/// so. The page does not know the bank's Transfer marks: a pair the rule
-/// holds only for lack of a text is named the same way. No amounts or names.
+/// The rows are equal and opposite, in one currency, at most `MOVE_DAYS`
+/// apart, plain, in tracked accounts, and each is the other's only candidate
+/// (a fee-sized third row counts). `proof` holds the rows with an equal bank
+/// row (value: the bank row carries a Transfer mark).
+///
+/// - Both rows have a bank row: the text is the rule's own `verdict`, or says
+///   the next fix run joins it.
+/// - One row has a bank row: the text says what is known and what is missing.
+///   No shop or person may be named, and the deposit may not read like income.
+///   Nothing is written without the owner's pick.
+/// - Neither: None.
+///
+/// The page shows it as `FixRow::suggested` = "transfer" with this text as
+/// `why`, and the partner row in `matched`. The text is private page text:
+/// it names amounts, days and accounts.
 pub fn strong_suggestion(
     store: &Store,
-    backed: &HashSet<i64>,
+    proof: &HashMap<i64, bool>,
     barred: &HashSet<i64>,
     out: &MwTxn,
     inn: &MwTxn,
@@ -387,33 +395,68 @@ pub fn strong_suggestion(
                 .first()
                 .is_some_and(|c| c.eq_ignore_ascii_case("employer"))
     };
-    let proven = out.cents == -inn.cents
+    let (p_out, p_in) = (proof.contains_key(&out.pk), proof.contains_key(&inn.pk));
+    let structural = out.cents == -inn.cents
         && out.cents < 0
-        && backed.contains(&out.pk)
-        && backed.contains(&inn.pk)
+        && (p_out || p_in)
         && !barred.contains(&out.account)
         && !barred.contains(&inn.account)
+        && cur(out).is_some()
         && cur(out) == cur(inn)
         && near(out, inn)
         && plain(out)
         && plain(inn)
         && only(out, inn)
         && only(inn, out);
-    if !proven {
+    if !structural {
         return None;
     }
     let by_hand = |t: &MwTxn| !t.category.is_empty() && !refund_like(t);
-    let why = verdict(
-        out,
-        inn,
-        by_hand(out) || by_hand(inn),
-        (reads_like(out), reads_like(inn)),
-    );
+    if p_out && p_in {
+        let why = verdict(
+            out,
+            inn,
+            by_hand(out) || by_hand(inn),
+            (
+                proof[&out.pk] || reads_like(out),
+                proof[&inn.pk] || reads_like(inn),
+            ),
+        );
+        return Some(format!(
+            "equal rows in two of your accounts, each backed by its bank row, one candidate each way: a transfer. {}",
+            match why {
+                Some(w) => format!("The rule does not write it ({w}), so your click decides."),
+                None => "The rule joins it on the next fix run; one click does it now.".to_string(),
+            }
+        ));
+    }
+    // One side has a bank row. A shop, a person or income is never guessed.
+    if names_other(out) || names_other(inn) || income_like(inn) {
+        return None;
+    }
+    let side = |t: &MwTxn, known: bool| {
+        let acct = store.account(t.account).map_or("an account", |a| a.name.as_str());
+        let cur = store.account(t.account).map_or("", |a| a.currency.as_str());
+        format!(
+            "{:.2} {cur} {} {acct} on {}{}",
+            dollars(t.cents.abs()),
+            if t.cents < 0 { "left" } else { "came in to" },
+            t.date,
+            if known {
+                ", and the bank file shows it"
+            } else {
+                ", but no bank file shows that side"
+            }
+        )
+    };
     Some(format!(
-        "equal rows in two of your accounts, each backed by its bank row, one candidate each way: a transfer. {}",
-        match why {
-            Some(w) => format!("The rule does not write it ({w}), so your click decides."),
-            None => "The rule joins it on the next fix run; one click does it now.".to_string(),
+        "{}. {}. It is the only row of that size in your other accounts within {MOVE_DAYS} days, and no shop, person or income is named{}. The bank cannot confirm both sides, so your click decides.",
+        side(out, p_out),
+        side(inn, p_in),
+        if by_hand(out) || by_hand(inn) {
+            " (a category you set is dropped by the transfer)"
+        } else {
+            ""
         }
     ))
 }
@@ -548,6 +591,11 @@ mod tests {
         let t = s.txns.iter_mut().find(|t| t.pk == pk).unwrap();
         t.category = path.iter().map(|x| x.to_string()).collect();
         t.memo = memo.into();
+    }
+
+    /// Rows with an equal bank row (no Transfer mark), for the page.
+    fn proof(pks: &[i64]) -> HashMap<i64, bool> {
+        pks.iter().map(|p| (*p, false)).collect()
     }
 
     fn run_with(s: &Store, e: &Evidence, marked: bool, l: &HashMap<i64, LinkState>) -> Paired<'static> {
@@ -763,19 +811,19 @@ mod tests {
     fn the_page_gets_a_strong_suggestion_only_for_a_proven_pair() {
         let s = pair();
         let (o, n) = (&s.txns[0], &s.txns[1]);
-        let backed: HashSet<i64> = [10, 11].into();
+        let backed = proof(&[10, 11]);
         let none = HashSet::new();
         let why = strong_suggestion(&s, &backed, &none, o, n).unwrap();
         assert!(!why.contains("CANARY") && !why.contains("900"));
-        // Not bank-backed, an untracked account, or a second candidate.
-        assert!(strong_suggestion(&s, &[10].into(), &none, o, n).is_none());
+        // No bank row at all, an untracked account, or a second candidate.
+        assert!(strong_suggestion(&s, &proof(&[]), &none, o, n).is_none());
         assert!(strong_suggestion(&s, &backed, &[2].into(), o, n).is_none());
         let two = world(vec![
             row(10, 1, -90000, 5),
             row(11, 2, 90000, 6),
             row(12, 3, 90000, 6),
         ]);
-        assert!(strong_suggestion(&two, &[10, 11, 12].into(), &none, &two.txns[0], &two.txns[1]).is_none());
+        assert!(strong_suggestion(&two, &proof(&[10, 11, 12]), &none, &two.txns[0], &two.txns[1]).is_none());
     }
 
     #[test]
@@ -962,7 +1010,7 @@ mod tests {
     #[test]
     fn the_page_gives_the_rules_own_reason() {
         let mut s = pair();
-        let backed: HashSet<i64> = [10, 11].into();
+        let backed = proof(&[10, 11]);
         let none = HashSet::new();
         let (o, n) = (s.txns[0].clone(), s.txns[1].clone());
         let why = strong_suggestion(&s, &backed, &none, &o, &n).unwrap();
@@ -990,5 +1038,67 @@ mod tests {
         // A fee-sized third row makes two answers.
         s.txns.push(row(12, 3, 89_900, 5));
         assert!(strong_suggestion(&s, &backed, &none, &o, &n).is_none());
+    }
+
+    #[test]
+    fn the_page_suggests_a_pair_with_one_bank_row_and_says_what_is_missing() {
+        let s = pair();
+        let (o, n) = (s.txns[0].clone(), s.txns[1].clone());
+        let none = HashSet::new();
+        // Only the withdrawal has a bank row.
+        let why = strong_suggestion(&s, &proof(&[10]), &none, &o, &n).unwrap();
+        assert!(why.contains("left") && why.contains("the bank file shows it"), "{why}");
+        assert!(why.contains("came in to") && why.contains("no bank file shows that side"), "{why}");
+        assert!(why.contains("900.00") && why.contains("2026-09-05"), "{why}");
+        // Only the deposit has one.
+        let why = strong_suggestion(&s, &proof(&[11]), &none, &o, &n).unwrap();
+        assert!(why.contains("no bank file shows that side"), "{why}");
+        // No bank row on either side: no suggestion.
+        assert!(strong_suggestion(&s, &proof(&[]), &none, &o, &n).is_none());
+    }
+
+    #[test]
+    fn a_one_bank_row_pair_keeps_every_guard() {
+        let none = HashSet::new();
+        let one = |s: &Store| {
+            let (o, n) = (s.txns[0].clone(), s.txns[1].clone());
+            strong_suggestion(s, &proof(&[10]), &none, &o, &n)
+        };
+        assert!(one(&pair()).is_some());
+        // A person: an e-transfer text on either side.
+        for side in [0, 1] {
+            let mut s = pair();
+            s.txns[side].text = "INTERAC E-TRANSFER FROM A FRIEND".into();
+            assert!(one(&s).is_none(), "person on side {side}");
+        }
+        // A shop: a spending category fits its text.
+        let mut s = pair();
+        s.txns[0].text = "UBER EATS 123".into();
+        assert!(one(&s).is_none());
+        // Income on the deposit.
+        let mut s = pair();
+        s.txns[1].text = "ACME CORP PAYROLL".into();
+        assert!(one(&s).is_none());
+        // An untracked account.
+        let s = pair();
+        let (o, n) = (s.txns[0].clone(), s.txns[1].clone());
+        assert!(strong_suggestion(&s, &proof(&[10]), &[2].into(), &o, &n).is_none());
+        // A second candidate (and a fee-sized one).
+        for third in [row(12, 3, 90000, 6), row(12, 3, 89_900, 6)] {
+            let mut s = pair();
+            s.txns.push(third);
+            assert!(one(&s).is_none());
+        }
+        // Pending, or in another currency.
+        let mut s = pair();
+        s.txns[1].pending = true;
+        assert!(one(&s).is_none());
+        let mut s = pair();
+        s.accounts[1].currency = "USD".into();
+        assert!(one(&s).is_none());
+        // A category set by hand is named, not hidden.
+        let mut s = pair();
+        cat(&mut s, 10, &["Housing", "Rent"], "");
+        assert!(one(&s).unwrap().contains("a category you set is dropped"));
     }
 }

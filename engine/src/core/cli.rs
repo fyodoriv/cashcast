@@ -256,6 +256,7 @@ pub struct Mw {
     check: bool,
     fix: bool,
     payroll: bool,
+    copy_only: bool,
     list: bool,
     record_since: Option<String>,
     pair: Option<String>,
@@ -583,6 +584,7 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             check: ns.flag("check"),
             fix: ns.flag("fix"),
             payroll: ns.flag("payroll"),
+            copy_only: ns.flag("copy_only"),
             list: ns.flag("list"),
             record_since: s("record_since"),
             pair: s("pair"),
@@ -2761,6 +2763,7 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
                 accounts_file: file.as_deref(),
                 budgets: false,
                 payroll: mw.payroll,
+                copy_only: mw.copy_only,
             };
             return app::edit(user, &run, mw.dry_run, mw.fixes, flags, day);
         }
