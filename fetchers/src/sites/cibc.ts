@@ -3,6 +3,7 @@
 // connectors/playbooks/cibc.md describes the same steps by hand.
 
 import { promo, Stop, type Site } from "../site.ts";
+import { MONEY_PAGES } from "../money-guard.ts";
 import { daysBefore, readAccounts } from "./common.ts";
 
 const grouped = (p: Parameters<Site["signedIn"]>[0]) => p.locator("body")
@@ -22,6 +23,7 @@ export const cibc: Site = {
   },
   // A promotion shows after sign-in (seen 2026-12-06).
   popups: [promo(/offer|special|pre-approved|new for you|limited time/i)],
+  moneyPages: MONEY_PAGES,
   async run(s) {
     const p = s.page;
     const account = p.getByRole("combobox", { name: /^account:?$/i });

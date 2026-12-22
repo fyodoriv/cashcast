@@ -9,6 +9,11 @@
 
 import type { Page } from "playwright-core";
 
+/** Likely transfer, payment, bill and move-money pages: a whole path segment
+ * (so `TransferInFromNorthStarServlet`, TD's card download path, passes) or a
+ * servlet named for one. Our own list: none of these was seen on a bank. */
+export const MONEY_PAGES = /\/(?:(?:e-?)?transfers?|payments?|pay|pay-?bills?|bill-?pay(?:ments?)?|bills?(?:-payments?)?|move-?money|money-?transfers?|send-?money|sendmoney|money|interac|wires?)(?:\.[a-z]+)?(?=[\/?#]|$)|\/(?!TransferInFromNorthStarServlet)[^\/?#]*(?:transfer|payment|billpay)[^\/?#]*servlet/i;
+
 /** Pop-ups stay in this tab. `blob:` and `data:` documents are not opened: the
  * blob hook already holds the file. */
 const SAME_TAB = `(() => {

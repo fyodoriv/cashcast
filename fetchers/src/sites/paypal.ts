@@ -4,6 +4,7 @@
 // ask for the person's passkey or code in the window.
 
 import { promo, Stop, type Site } from "../site.ts";
+import { MONEY_PAGES } from "../money-guard.ts";
 
 /** The dates in a text such as "Dec 21, 2026", as YYYY-MM-DD, in order. */
 function dates(text: string): string[] {
@@ -31,8 +32,8 @@ export const paypal: Site = {
     submit: (p) => p.getByRole("button", { name: /^log in$/i }),
   },
   popups: [promo(/offer|new|try/i)],
-  // PayPal's own send and transfer pages: a second line behind choosing the right button.
-  moneyPages: /\/myaccount\/transfer|\/sendmoney/i,
+  // A second line behind choosing the right button.
+  moneyPages: MONEY_PAGES,
   async run(s) {
     const p = s.page;
     // Outlined 2026-12-21: the report form and the finished reports share one page.

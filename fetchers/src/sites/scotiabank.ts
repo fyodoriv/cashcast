@@ -6,6 +6,7 @@
 
 import type { Locator } from "playwright-core";
 import { parseCents, promo, say, Stop, type Session, type Site } from "../site.ts";
+import { MONEY_PAGES } from "../money-guard.ts";
 import { readAccounts } from "./common.ts";
 
 interface Statement {
@@ -46,6 +47,7 @@ export const scotiabank: Site = {
   },
   popups: [promo(/offer|special|scene\+|limited time/i)],
   dialogs: [/download/i],
+  moneyPages: MONEY_PAGES,
   async run(s) {
     const p = s.page;
     // Two layouts seen: "Open account ..." links, and (2026-12-21) account links

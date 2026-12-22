@@ -9,7 +9,12 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright-core";
 import { runContext, type Site } from "../src/site.ts";
-import { TODAY } from "./helpers.ts";
+import { cibc } from "../src/sites/cibc.ts";
+import { paypal } from "../src/sites/paypal.ts";
+import { scotiabank } from "../src/sites/scotiabank.ts";
+import { td } from "../src/sites/td.ts";
+import { ls, run, TODAY } from "./helpers.ts";
+import * as fx from "./site-fixtures.ts";
 
 const PAGES: Record<string, string> = {
   "/": `<h1>Home</h1>`,
@@ -114,4 +119,43 @@ test("no request reaches a blocked address through redirects, popups, frames or 
   }
   assert.deepEqual(reached, []);
   assert.ok(safe > 0);
+});
+
+// The money addresses are our own list of likely paths, not seen on the banks.
+// The download paths are the ones seen or used by each script.
+const BANKS = [
+  { site: td, host: "https://easyweb.td.com", download: ["/ui/ew/fs", "/waw/webui/acct/activity", "/waw/ezw/servlet/TransferInFromNorthStarServlet?x=1", "/waw/api/edelivery/estmt/documentlist?period=1"],
+    money: ["/waw/ezw/servlet/ca.td.OCATransferInServlet", "/ui/ew/transfers", "/ui/ew/pay-bills?x=1", "/waw/webui/billpay/", "/waw/ezw/servlet/BillPaymentServlet", "/ui/ew/move-money"] },
+  { site: cibc, host: "https://www.cibconline.cibc.com", download: ["/", "/ebm-resources/public/banking/cibc/client/web/index.html", "/download.html"],
+    money: ["/transfers", "/pay-bill.html", "/bill-payments", "/move-money/start", "/etransfers", "/payments?x=1"] },
+  { site: scotiabank, host: "https://secure.scotiabank.com", download: ["/my-accounts", "/my-accounts/chequing/1", "/my-accounts/credit-cards/1", "/my-accounts/api/statements?accountKey=k"],
+    money: ["/transfers", "/payments/new", "/bills", "/money-transfer", "/interac", "/send-money"] },
+  { site: paypal, host: "https://www.paypal.com", download: ["/myaccount/summary", "/reports/dlog", "/signin"],
+    money: ["/myaccount/transfer", "/myaccount/transfer/homepage", "/sendmoney", "/myaccount/money", "/invoice/payments", "/pay"] },
+];
+
+test("every bank blocks transfer, payment, bill and move-money pages, never its download pages", () => {
+  for (const { site, host, download, money } of BANKS) {
+    assert.ok(site.moneyPages, `${site.id} has no list`);
+    for (const p of money) assert.ok(site.moneyPages.test(host + p), `${site.id} lets ${p} pass`);
+    for (const p of download) assert.ok(!site.moneyPages.test(host + p), `${site.id} blocks ${p}`);
+  }
+});
+
+test("each bank's download still works with its list on", async () => {
+  for (const [site, files] of [[td, fx.td(true)], [cibc, fx.cibc()], [scotiabank, fx.scotiabank()], [paypal, fx.paypal()]] as const) {
+    const r = await run(site, files, { stepMs: 8000 });
+    assert.equal(r.result.status, "ok", `${site.id} ${JSON.stringify(r.result)}`);
+    assert.ok((await ls(r.inbox)).length > 0, site.id);
+  }
+});
+
+test("td: only the named account link is clicked, never the other links of a row", async () => {
+  const files = fx.td(true);
+  const home = "easyweb.td.com/index.html";
+  files[home] = String(files[home]).replaceAll("<span>", `<a href="/extra.html">Pay now</a><span>`)
+    .replaceAll('<div role="cell"></div></div>', '<div role="cell"><a href="/extra.html">Move money</a></div></div>');
+  files["easyweb.td.com/extra.html"] = "<!doctype html><p>CANARY-PAGE</p>";
+  const r = await run(td, files, { stepMs: 8000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
 });

@@ -3,6 +3,7 @@
 // statement list. connectors/playbooks/td.md describes the same steps by hand.
 
 import { DECLINE, lastFour, parseCents, promo, say, Stop, type Session, type Site } from "../site.ts";
+import { MONEY_PAGES } from "../money-guard.ts";
 import { readAccounts } from "./common.ts";
 
 interface Doc {
@@ -55,7 +56,7 @@ export const td: Site = {
   }],
   dialogs: [/download/i],
   // The card page asks for this transfer form by itself (seen 2026-12-21).
-  moneyPages: /OCATransferInServlet/i,
+  moneyPages: new RegExp(`OCATransferInServlet|${MONEY_PAGES.source}`, "i"),
   async run(s) {
     const p = s.page;
     await s.step("read balances", async () => {
@@ -99,7 +100,8 @@ export const td: Site = {
     // The all-accounts download holds only the most recent statement period, so
     // rows since the last statement come from each account's Account Activity page
     // (30 days or more; overlapping rows are dropped on import). Seen 2026-12-21.
-    const links = p.locator(`${summary} ${accountRow} a`);
+    // The account's name is the first link of the first cell. No other link of a row is clicked.
+    const links = p.locator(`${summary} ${accountRow}`).locator('[role="cell"]:first-child a:first-of-type');
     const accountCount = await links.count();
     const home = p.url();
     const rows = p.locator(`${summary} ${accountRow}`).first();
@@ -118,7 +120,7 @@ export const td: Site = {
         let saved = false;
         const get = async () => {
         const blocked = s.moneyBlocked;
-        await s.click(p.locator(`${summary} ${accountRow} a`).nth(i));
+        await s.click(links.nth(i));
         // The account page replaces the rows. A link that goes straight to a money
         // page leaves them, and My Accounts has its own Download button: a gap at once.
         const end = Date.now() + s.opts.stepMs;
