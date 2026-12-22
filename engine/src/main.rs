@@ -1106,7 +1106,8 @@ fn run() -> Result<(), String> {
                             &home, &cfg, None, &dir, today,
                         ) {
                             Ok(i) => {
-                                let r = cashcast_engine::moneywiz_history::check(
+                                // Every row, not the page's capped list.
+                                let r = cashcast_engine::moneywiz_history::check_with_cap(
                                     &i.store,
                                     &i.ctx,
                                     &cashcast_engine::moneywiz_history::Options {
@@ -1115,6 +1116,7 @@ fn run() -> Result<(), String> {
                                         by: cashcast_engine::moneywiz_history::By::Year,
                                         large_cents: None,
                                     },
+                                    None,
                                 );
                                 let mut by_gid: std::collections::HashMap<String, usize> = resolved
                                     .plan
@@ -1125,6 +1127,7 @@ fn run() -> Result<(), String> {
                                     .collect();
                                 let c = cashcast_engine::moneywiz_refund_fix::edits(
                                     &store,
+                                    &i.ctx,
                                     &r.rows,
                                     &mut resolved.plan,
                                     &mut by_gid,

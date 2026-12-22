@@ -17,20 +17,29 @@
 //! and a category already planned for a row (the owner's edits file, a gift
 //! account) is never replaced here.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::moneywiz::{MwTxn, Store};
+use crate::moneywiz::{ADDED_MEMO, MwTxn, Store};
 use crate::moneywiz_edit::{RowEdit, WriterPlan};
-use crate::moneywiz_history::{COMMON_WORD_PURCHASES, FixRow, is_loan, payee_words};
+use crate::moneywiz_history::{
+    COMMON_WORD_PAYEES, Context, FixMatch, FixRow, REFUND_WINDOW_DAYS, is_loan, payee_words,
+};
 
 /// Held reasons, in the owner's words.
-pub const CARD_PAYMENT: &str = "looks like a card payment";
+pub const PAYMENT_OR_TRANSFER: &str = "looks like a payment or a transfer";
 pub const CASH_BACK: &str =
     "looks like cash back or a statement credit, not a refund of one purchase";
 pub const NO_PURCHASE: &str = "no earlier purchase with the same payee";
+pub const TOO_OLD: &str = "purchase is too long ago";
 pub const SEVERAL: &str = "earlier purchases of this payee are in several categories";
 pub const BIGGER: &str = "the refund is larger than any earlier purchase with this payee";
+pub const OVER: &str = "refunds of this purchase add up to more than it cost";
+pub const ONE_OTHER_ACCOUNT: &str =
+    "one earlier purchase with this payee, in another account: not enough to act";
+pub const NO_WORDS: &str = "the text names no payee";
+pub const OWNER_CHOSE: &str = "the owner chose this category";
 pub const NO_OTHER_ROW: &str = "no other row has this payee text";
+pub const FEW_ROWS: &str = "fewer than 2 other rows have this payee text";
 pub const OTHER_KIND: &str =
     "this payee text is filed under a category of the other kind (money in or out)";
 pub const LOAN: &str = "the matching category is for loans or debts";
@@ -46,6 +55,8 @@ pub enum Decision {
         path: Vec<String>,
         kind: Option<i64>,
         why: String,
+        /// The earlier purchase a refund undoes (its row key), when there is one.
+        purchase: Option<i64>,
     },
     /// Leave the row to the owner, for this reason.
     Hold(&'static str),
@@ -64,14 +75,26 @@ const CASH_BACK_WORDS: &[&str] = &[
     "rebate",
 ];
 
-/// Words on a card's own payment line.
-const PAYMENT_WORDS: &[&str] = &["payment", "paiement", "pymt", "autopay", "thank you"];
+/// Words on a payment or a transfer line, whatever the account.
+const PAYMENT_WORDS: &[&str] = &[
+    "payment",
+    "paiement",
+    "pymt",
+    "autopay",
+    "thank you",
+    "transfer",
+    "virement",
+];
 
-fn looks_like_card_payment(store: &Store, t: &MwTxn) -> bool {
+/// A top-level category that says "money came back", not a choice of the owner.
+const GENERIC: [&str; 4] = ["return", "returns", "refund", "refunds"];
+
+fn looks_like_payment(t: &MwTxn) -> bool {
     let text = t.text.to_lowercase();
-    store.account(t.account).is_some_and(|a| a.is_card())
-        && t.cents > 0
-        && !text.contains("refund")
+    if text.contains("transfer") || text.contains("virement") {
+        return true;
+    }
+    !text.contains("refund")
         && !text.contains("return")
         && PAYMENT_WORDS.iter().any(|w| text.contains(w))
 }
@@ -81,31 +104,65 @@ fn looks_like_cash_back(t: &MwTxn) -> bool {
     CASH_BACK_WORDS.iter().any(|w| text.contains(w))
 }
 
-/// Payee words that fewer than `COMMON_WORD_PURCHASES` purchases share.
-fn common_words(purchases: &[(&MwTxn, BTreeSet<String>)]) -> BTreeSet<String> {
-    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
-    for (_, w) in purchases {
-        for word in w {
-            *seen.entry(word.as_str()).or_default() += 1;
-        }
-    }
-    seen.into_iter()
-        .filter(|(_, n)| *n >= COMMON_WORD_PURCHASES)
-        .map(|(w, _)| w.to_string())
-        .collect()
+fn same_category(a: &[String], b: &[String]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.eq_ignore_ascii_case(y))
 }
 
-/// The data the rules read, built once per store.
+fn is_generic(path: &[String]) -> bool {
+    matches!(path, [p] if GENERIC.contains(&p.to_lowercase().as_str()))
+}
+
+/// One earlier purchase and its payee words.
+struct Purchase<'a> {
+    t: &'a MwTxn,
+    words: BTreeSet<String>,
+}
+
+/// The data the rules read, built once per store. One matcher serves the
+/// check's suggestions, the automatic fixes and the `[[refund_match]]` rule.
 pub struct Evidence<'a> {
     store: &'a Store,
-    /// Every expense purchase with its payee words.
-    purchases: Vec<(&'a MwTxn, BTreeSet<String>)>,
+    window: i64,
+    /// MoneyWiz row key -> the category the bank file gave the equal bank row.
+    bank_cats: Option<&'a HashMap<i64, Vec<String>>>,
+    text_of: Box<dyn Fn(&MwTxn) -> String + 'a>,
+    by_pk: HashMap<i64, usize>,
+    purchases: Vec<Purchase<'a>>,
+    /// Word -> purchases that hold it.
+    by_word: HashMap<String, Vec<usize>>,
+    /// Money-in rows with payee words, by word: refunds already booked.
+    credits: Vec<Purchase<'a>>,
+    credit_by_word: HashMap<String, Vec<usize>>,
     common: BTreeSet<String>,
+    /// Lower-case payee text -> rows with a category.
+    by_text: HashMap<String, Vec<usize>>,
 }
 
 impl<'a> Evidence<'a> {
-    pub fn new(store: &'a Store) -> Self {
-        let purchases: Vec<(&MwTxn, BTreeSet<String>)> = store
+    pub fn new(store: &'a Store, ctx: &'a Context) -> Self {
+        Self::with(
+            store,
+            Some(&ctx.bank_category),
+            REFUND_WINDOW_DAYS,
+            Box::new(|t: &MwTxn| t.text.clone()),
+        )
+    }
+
+    /// The same matcher with its own window and text (the `[[refund_match]]`
+    /// rule reads the bank's text and the memo too).
+    pub fn with(
+        store: &'a Store,
+        bank_cats: Option<&'a HashMap<i64, Vec<String>>>,
+        window: i64,
+        text_of: Box<dyn Fn(&MwTxn) -> String + 'a>,
+    ) -> Self {
+        let by_pk = store
+            .txns
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (t.pk, i))
+            .collect();
+        let purchases: Vec<Purchase> = store
             .txns
             .iter()
             .filter(|t| {
@@ -114,13 +171,78 @@ impl<'a> Evidence<'a> {
                     && t.category_kind != Some(2)
                     && t.entity == "WithdrawTransaction"
             })
-            .map(|t| (t, payee_words(&t.text)))
+            .map(|t| Purchase {
+                t,
+                words: payee_words(&text_of(t)),
+            })
             .collect();
-        let common = common_words(&purchases);
+        // A word is generic when many different payees use it. One payee that
+        // repeats (a rent service, every month) does not make its word generic.
+        let mut payees: BTreeMap<&str, HashSet<&BTreeSet<String>>> = BTreeMap::new();
+        for p in &purchases {
+            for w in &p.words {
+                payees.entry(w.as_str()).or_default().insert(&p.words);
+            }
+        }
+        let common: BTreeSet<String> = payees
+            .into_iter()
+            .filter(|(_, n)| n.len() >= COMMON_WORD_PAYEES)
+            .map(|(w, _)| w.to_string())
+            .collect();
+        let mut by_word: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, p) in purchases.iter().enumerate() {
+            for w in &p.words {
+                by_word.entry(w.clone()).or_default().push(i);
+            }
+        }
+        let credits: Vec<Purchase> = store
+            .txns
+            .iter()
+            .filter(|t| {
+                t.cents > 0
+                    && matches!(
+                        t.entity.as_str(),
+                        "DepositTransaction" | "RefundTransaction"
+                    )
+                    && !looks_like_payment(t)
+                    && !looks_like_cash_back(t)
+            })
+            .map(|t| Purchase {
+                t,
+                words: payee_words(&text_of(t))
+                    .into_iter()
+                    .filter(|w| !common.contains(w))
+                    .collect(),
+            })
+            .filter(|p| !p.words.is_empty())
+            .collect();
+        let mut credit_by_word: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, c) in credits.iter().enumerate() {
+            for w in &c.words {
+                credit_by_word.entry(w.clone()).or_default().push(i);
+            }
+        }
+        let mut by_text: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, t) in store.txns.iter().enumerate() {
+            if !t.category.is_empty() && !t.text.trim().is_empty() {
+                by_text
+                    .entry(t.text.trim().to_lowercase())
+                    .or_default()
+                    .push(i);
+            }
+        }
         Evidence {
             store,
+            window,
+            bank_cats,
+            text_of,
+            by_pk,
             purchases,
+            by_word,
+            credits,
+            credit_by_word,
             common,
+            by_text,
         }
     }
 
@@ -130,72 +252,151 @@ impl<'a> Evidence<'a> {
         if shared { kind } else { None }
     }
 
-    /// The refund rule: where money in from a shop belongs.
-    fn refund(&self, t: &MwTxn) -> Decision {
-        if looks_like_card_payment(self.store, t) {
-            return Decision::Hold(CARD_PAYMENT);
+    fn currency(&self, t: &MwTxn) -> Option<&str> {
+        self.store.account(t.account).map(|a| a.currency.as_str())
+    }
+
+    /// The category of this row came only from the import: cashcast added the
+    /// row and the owner has not changed what the bank file gave it.
+    fn from_import_only(&self, t: &MwTxn) -> bool {
+        t.memo.contains(ADDED_MEMO)
+            && self
+                .bank_cats
+                .and_then(|m| m.get(&t.pk))
+                .is_some_and(|c| same_category(c, &t.category))
+    }
+
+    /// May a rule replace this row's category? Only an empty one, the generic
+    /// top-level Return or Refund, or one cashcast itself set.
+    fn may_replace(&self, t: &MwTxn) -> bool {
+        t.category.is_empty() || is_generic(&t.category) || self.from_import_only(t)
+    }
+
+    /// The refund rule: where money in from a shop belongs. It holds generic
+    /// text, then needs every payee word of the refund to be on the purchase.
+    pub fn refund(&self, t: &MwTxn) -> Decision {
+        if looks_like_payment(t) {
+            return Decision::Hold(PAYMENT_OR_TRANSFER);
         }
         if looks_like_cash_back(t) {
             return Decision::Hold(CASH_BACK);
         }
-        let words: BTreeSet<String> = payee_words(&t.text)
+        let words: BTreeSet<String> = payee_words(&(self.text_of)(t))
             .into_iter()
             .filter(|w| !self.common.contains(w))
             .collect();
-        let matching: Vec<&(&MwTxn, BTreeSet<String>)> = self
-            .purchases
-            .iter()
-            .filter(|(p, w)| p.date <= t.date && w.iter().any(|x| words.contains(x)))
+        let Some(first) = words.iter().next() else {
+            return Decision::Hold(NO_WORDS);
+        };
+        let cur = self.currency(t);
+        let same_payee: Vec<&Purchase> = self
+            .by_word
+            .get(first.as_str())
+            .into_iter()
+            .flatten()
+            .map(|&i| &self.purchases[i])
+            .filter(|p| {
+                p.t.date <= t.date
+                    && self.currency(p.t) == cur
+                    && words.iter().all(|w| p.words.contains(w))
+            })
             .collect();
-        if matching.is_empty() {
+        if same_payee.is_empty() {
             return Decision::Hold(NO_PURCHASE);
         }
-        // A full refund: one purchase, same account, same amount.
-        let exact: Vec<&&(&MwTxn, BTreeSet<String>)> = matching
+        let in_window: Vec<&&Purchase> = same_payee
             .iter()
-            .filter(|(p, _)| p.account == t.account && -p.cents == t.cents)
+            .filter(|p| (t.date - p.t.date).num_days() <= self.window)
+            .collect();
+        if in_window.is_empty() {
+            return Decision::Hold(TOO_OLD);
+        }
+        let big: Vec<&&&Purchase> = in_window.iter().filter(|p| -p.t.cents >= t.cents).collect();
+        if big.is_empty() {
+            return Decision::Hold(BIGGER);
+        }
+        // Refunds already booked for these purchases count against them: the
+        // one that goes over what was paid is held.
+        let paid: i64 = in_window.iter().map(|p| -p.t.cents).sum();
+        let mut seen_credit: HashSet<i64> = HashSet::new();
+        let mut back = 0;
+        for p in &in_window {
+            for w in &p.words {
+                for &i in self.credit_by_word.get(w.as_str()).into_iter().flatten() {
+                    let c = &self.credits[i];
+                    if c.t.pk != t.pk
+                        && (c.t.date, c.t.pk) < (t.date, t.pk)
+                        && c.t.date >= p.t.date
+                        && self.currency(c.t) == cur
+                        && c.words.iter().all(|x| p.words.contains(x))
+                        && seen_credit.insert(c.t.pk)
+                    {
+                        back += c.t.cents;
+                    }
+                }
+            }
+        }
+        if t.cents > paid - back {
+            return Decision::Hold(OVER);
+        }
+        let latest = |ps: &[&&&Purchase]| {
+            ps.iter()
+                .map(|p| p.t)
+                .max_by_key(|p| (p.date, p.pk))
+                .map(|p| p.pk)
+        };
+        // A full refund: one purchase, same account, same amount.
+        let exact: Vec<&&&&Purchase> = big
+            .iter()
+            .filter(|p| p.t.account == t.account && -p.t.cents == t.cents)
             .collect();
         if let [one] = exact[..] {
-            let p = one.0;
+            let p = one.t;
             return Decision::Set {
                 path: p.category.clone(),
                 kind: self.kind_for(&p.category, p.category_kind),
                 why: "the one earlier purchase with the same payee, amount and account".into(),
+                purchase: Some(p.pk),
             };
         }
-        // Else all earlier purchases of the payee share one category.
-        let cats: BTreeSet<(&Vec<String>, Option<i64>)> = matching
+        // Else every fitting purchase shares one category, and the purchase
+        // is in the same account or at least two purchases agree.
+        let cats: BTreeSet<(&Vec<String>, Option<i64>)> = big
             .iter()
-            .map(|(p, _)| (&p.category, p.category_kind))
+            .map(|p| (&p.t.category, p.t.category_kind))
             .collect();
         match cats.iter().collect::<Vec<_>>()[..] {
             [(path, kind)] => {
-                // A refund larger than every purchase is not one purchase undone.
-                if !matching.iter().any(|(p, _)| -p.cents >= t.cents) {
-                    return Decision::Hold(BIGGER);
+                if !(big.iter().any(|p| p.t.account == t.account) || big.len() >= 2) {
+                    return Decision::Hold(ONE_OTHER_ACCOUNT);
                 }
                 Decision::Set {
                     path: (*path).clone(),
                     kind: self.kind_for(path, *kind),
                     why: "every earlier purchase with this payee is in this category".into(),
+                    purchase: latest(&big),
                 }
             }
             _ => Decision::Hold(SEVERAL),
         }
     }
 
-    /// The same-text rule: the one category every other row with this payee text has.
+    /// The same-text rule: the one category at least two other rows with this
+    /// payee text have. A row whose category came only from the import does not vote.
     fn same_text(&self, t: &MwTxn, none: &'static str) -> Decision {
         let key = t.text.trim().to_lowercase();
         if key.is_empty() {
             return Decision::Hold(none);
         }
-        // Rows of this payee text, without this row itself (it has no category,
-        // or a wrong one the rule is here to replace).
         let mut cats: BTreeMap<(Vec<String>, Option<i64>), usize> = BTreeMap::new();
-        for other in self.store.txns.iter().filter(|o| {
-            o.pk != t.pk && !o.category.is_empty() && o.text.trim().to_lowercase() == key
-        }) {
+        for other in self
+            .by_text
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .map(|&i| &self.store.txns[i])
+            .filter(|o| o.pk != t.pk && !self.from_import_only(o))
+        {
             *cats
                 .entry((other.category.clone(), other.category_kind))
                 .or_default() += 1;
@@ -209,10 +410,14 @@ impl<'a> Evidence<'a> {
                 if is_loan(path) {
                     return Decision::Hold(LOAN);
                 }
+                if *n < 2 {
+                    return Decision::Hold(FEW_ROWS);
+                }
                 Decision::Set {
                     path: path.clone(),
                     kind: self.kind_for(path, *kind),
                     why: format!("the same payee text is in this category in {n} other rows"),
+                    purchase: None,
                 }
             }
             (1, 0) => Decision::Hold(OTHER_KIND),
@@ -220,7 +425,8 @@ impl<'a> Evidence<'a> {
         }
     }
 
-    /// The decision for one row of the check.
+    /// The decision for one flagged row. The check's suggestion and the fix
+    /// both come from here.
     pub fn decide(&self, row: &FixRow) -> Decision {
         if !matches!(
             row.group,
@@ -228,11 +434,20 @@ impl<'a> Evidence<'a> {
         ) {
             return Decision::Other;
         }
-        let Some(t) = self.store.txns.iter().find(|t| t.pk == row.pk) else {
+        let Some(t) = self.by_pk.get(&row.pk).map(|&i| &self.store.txns[i]) else {
             return Decision::Other;
         };
         if t.gid.is_empty() || t.split || t.holding.is_some() || t.is_correction() {
             return Decision::Hold(NOT_PLAIN);
+        }
+        if looks_like_payment(t) {
+            return Decision::Hold(PAYMENT_OR_TRANSFER);
+        }
+        if payee_words(&(self.text_of)(t)).is_empty() {
+            return Decision::Hold(NO_WORDS);
+        }
+        if !self.may_replace(t) {
+            return Decision::Hold(OWNER_CHOSE);
         }
         match row.group {
             "refund-in-income" => self.refund(t),
@@ -258,17 +473,42 @@ impl<'a> Evidence<'a> {
 }
 
 /// Sets the suggestion or the held reason on the check's rows, so the owner's
-/// page shows what an automatic run would do and why it would not.
-pub fn annotate(store: &Store, rows: &mut [FixRow]) {
-    let ev = Evidence::new(store);
+/// page shows what an automatic run would do and why it would not. The rows
+/// of these three groups get their suggestion only from here.
+pub fn annotate(store: &Store, ctx: &Context, rows: &mut [FixRow]) {
+    let ev = Evidence::new(store, ctx);
     for r in rows {
         match ev.decide(r) {
-            Decision::Set { path, why, .. } => {
+            Decision::Set {
+                path,
+                why,
+                purchase,
+                ..
+            } => {
                 r.suggested = Some(path.join("/"));
                 r.why = Some(why);
                 r.held = None;
+                r.matched = purchase
+                    .and_then(|pk| ev.by_pk.get(&pk))
+                    .map(|&i| &store.txns[i])
+                    .map(|p| FixMatch {
+                        day: p.date,
+                        account: store
+                            .account(p.account)
+                            .map_or(String::new(), |a| a.name.clone()),
+                        text: p.text.clone(),
+                        cents: p.cents,
+                        currency: store
+                            .account(p.account)
+                            .map_or(String::new(), |a| a.currency.clone()),
+                    });
             }
-            Decision::Hold(reason) => r.held = Some(reason.to_string()),
+            Decision::Hold(reason) => {
+                r.suggested = None;
+                r.why = None;
+                r.matched = None;
+                r.held = Some(reason.to_string());
+            }
             Decision::Other => {}
         }
     }
@@ -287,18 +527,19 @@ pub struct Counts {
 /// A row with a category already planned, or planned for deletion, is left as planned.
 pub fn edits(
     store: &Store,
+    ctx: &Context,
     rows: &[FixRow],
     plan: &mut WriterPlan,
     by_gid: &mut HashMap<String, usize>,
 ) -> Counts {
-    let ev = Evidence::new(store);
+    let ev = Evidence::new(store, ctx);
     let mut out = Counts::default();
     for r in rows {
         match ev.decide(r) {
             Decision::Other => {}
             Decision::Hold(reason) => *out.held.entry(reason).or_default() += 1,
             Decision::Set { path, kind, .. } => {
-                let Some(t) = store.txns.iter().find(|t| t.pk == r.pk) else {
+                let Some(t) = ev.by_pk.get(&r.pk).map(|&i| &store.txns[i]) else {
                     continue;
                 };
                 if t.category == path {
