@@ -556,6 +556,12 @@ fn a_kraken_open_orders_read_saves_a_date_and_a_count_and_verifies_the_account()
 fn an_open_kraken_order_is_said_without_its_details() {
     let env = Env::new();
     let u = kraken_person(&env);
+    std::fs::create_dir_all(u.inbox()).unwrap();
+    std::fs::write(
+        u.inbox().join("activity.csv"),
+        include_str!("fixtures/ledger-wealthsimple-activity.csv"),
+    )
+    .unwrap();
     kraken_with_orders(one_order());
     api::kraken_balances(&u, today()).unwrap();
     let saved = saved_orders(&u).expect("an orders date");
@@ -595,6 +601,10 @@ fn a_refused_kraken_orders_read_keeps_the_balances_and_records_no_date() {
     let c = five_day(&u);
     assert_eq!(c["state"], "open", "{c}");
     assert!(c["why"].as_str().unwrap().contains("pending orders date"), "{c}");
+    assert!(
+        c["why"].as_str().unwrap().contains("Query open orders & trades"),
+        "{c}"
+    );
     // A later refusal leaves the last real read as it was.
     kraken_with_orders(serde_json::json!({"error": [], "result": {"open": {}}}));
     api::kraken_balances(&u, today()).unwrap();
@@ -623,4 +633,41 @@ fn a_stale_kraken_orders_read_does_not_verify_the_account() {
             .contains(&format!("pending orders date {old}")),
         "{c}"
     );
+}
+
+#[test]
+fn two_accounts_named_kraken_get_no_date_from_one_key() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    app::append(
+        &u.profile(),
+        &format!(
+            "\n[investment_strategy]\nenabled = true\nyear = 2026\naccount_checks = [\n  {{ account = \"CANARY Kraken\", holdings_as_of = \"{day}\", balance_as_of = \"{day}\" }},\n  {{ account = \"CANARY Kraken held for another\", holdings_as_of = \"{day}\", balance_as_of = \"{day}\" }},\n]\n",
+            day = today()
+        ),
+    );
+    kraken_with_orders(serde_json::json!({"error": [], "result": {"open": {}}}));
+    api::kraken_balances(&u, today()).unwrap();
+    let c = five_day(&u);
+    assert_eq!(c["value"], "0 of 2 verified", "{c}");
+    assert!(
+        c["why"].as_str().unwrap().contains("two accounts are named Kraken"),
+        "{c}"
+    );
+}
+
+#[test]
+fn a_kraken_answer_without_an_error_list_is_a_failed_read() {
+    for answer in [
+        serde_json::json!({"result": {"open": {}}}),
+        serde_json::json!({"error": "EGeneral:Permission denied", "result": {"open": {}}}),
+        serde_json::json!({"error": null, "result": {"open": {}}}),
+    ] {
+        let env = Env::new();
+        let u = kraken_person(&env);
+        kraken_with_orders(answer.clone());
+        api::kraken_balances(&u, today()).unwrap();
+        assert_eq!(saved_orders(&u), None, "{answer}");
+        http::set_transport(None);
+    }
 }
