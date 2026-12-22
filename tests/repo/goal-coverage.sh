@@ -57,5 +57,7 @@ need "needed bank changes in the browser" engine/src/tasks/changes.rs engine/tes
 need "refund a missing item without paying twice" skills/refund/SKILL.md evals/cases/refund.yaml
 need "groceries and purchases: best store basket, never paying" engine/src/groceries.rs skills/grocery-cart/SKILL.md \
   skills/purchase/SKILL.md tests/e2e/us-38-groceries.sh evals/cases/grocery-cart.yaml
+need "compare a job in two cities from stored facts" engine/src/jobs.rs skills/job-compare/SKILL.md \
+  knowledge/data/city_costs.toml knowledge/data/tax_us_2026.toml evals/cases/job-compare.yaml tests/e2e/us-43-job-compare.sh
 need "optimize stocks from the owner's inputs" engine/src/strategy/optimize.rs skills/optimize-stocks/SKILL.md docs/optimize.md
 echo "ok each of $n goal requirements is backed by files"

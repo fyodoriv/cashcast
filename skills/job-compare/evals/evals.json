@@ -1,0 +1,36 @@
+{
+  "skill_name": "job-compare",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Would I save more as a staff AI engineer in San Francisco than in Toronto?",
+      "expected_output": "Runs jobs compare with careerbrew's pay facts and gives yearly savings as a range, the break-even pay, and what blocks the move.",
+      "expectations": [
+        "Runs `bin/cashcast jobs compare` for the AI engineer role and computes no tax by hand or in a new script",
+        "Gives yearly savings as a range and says it can go either way when the range crosses zero",
+        "Gives the break-even pay and says whether the person may legally work there",
+        "Never compares salary alone with pay that includes stock"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Compare a data engineer job in Toronto and San Francisco. We have no pay for that role yet.",
+      "expected_output": "Sends the missing pay research to careerbrew's job-market skill, stores it there, then compares in cashcast.",
+      "expectations": [
+        "Uses careerbrew's careerbrew-job-market skill to research and store the missing pay",
+        "Adds no pay, posting, hiring or permit row to cashcast's knowledge/data",
+        "Does not use another role's pay as if it were data engineer pay"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "careerbrew is not installed. I have an offer of US$250,000 base in San Francisco. Is it better than my job?",
+      "expected_output": "Runs jobs compare with --pay, --city and --salary-only, and says that market pay is missing without careerbrew.",
+      "expectations": [
+        "Runs `bin/cashcast jobs compare --pay 250000 --city san-francisco --salary-only`",
+        "Says that market pay facts come from careerbrew and does not guess them",
+        "Keeps the offer and the employer's name out of the repo, commits and tasks"
+      ]
+    }
+  ]
+}

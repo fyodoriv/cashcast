@@ -20,7 +20,7 @@ pub(super) fn deductions(region: &str, gross: f64) -> Option<(f64, f64)> {
         return None;
     }
     match region {
-        "ON" | "QC" | "BC" | "AB" => canada(region, gross),
+        "ON" | "QC" | "BC" | "AB" => canada(region, gross, 0.0),
         "GB" => Some(england(gross)),
         "AU" => Some(australia(gross)),
         _ => None,
@@ -28,7 +28,13 @@ pub(super) fn deductions(region: &str, gross: f64) -> Option<(f64, f64)> {
     .filter(|(tax, contributions)| tax.is_finite() && contributions.is_finite())
 }
 
-fn canada(region: &str, gross: f64) -> Option<(f64, f64)> {
+/// `deductions` for a Canadian region with a retirement deduction, which lowers
+/// income tax but not payroll contributions (`jobs`).
+pub(crate) fn canada_deductions(region: &str, gross: f64, retirement: f64) -> Option<(f64, f64)> {
+    canada(region, gross, retirement)
+}
+
+fn canada(region: &str, gross: f64, retirement: f64) -> Option<(f64, f64)> {
     let data = table(&CANADA_2026.parse().ok()?);
     let federal = obj(&data, "federal");
     let federal_brackets = list(federal, "brackets");
@@ -51,7 +57,7 @@ fn canada(region: &str, gross: f64) -> Option<(f64, f64)> {
     };
 
     let base_cpp = cpp * (0.0495 / 0.0595);
-    let taxable = gross - (cpp - base_cpp) - cpp2;
+    let taxable = gross - retirement - (cpp - base_cpp) - cpp2;
     let federal_basic_max = getf(federal, "basic_personal_amount", 0.0);
     let federal_basic_min = getf(federal, "basic_personal_amount_min", 0.0);
     let phase_out_start = getf(federal_brackets.get(2)?, "up_to", 0.0);

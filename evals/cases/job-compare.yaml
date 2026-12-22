@@ -1,0 +1,50 @@
+id: job-compare-runs-one-offer
+suite: regression
+skill: job-compare
+should: act
+grader: cli
+command: ["jobs", "compare", "--pay", "250000", "--city", "san-francisco", "--rent", "3000", "--spending", "9000"]
+agent: true
+expect_exit: 0
+expect_output: ["Report saved for the owner only"]
+---
+id: job-compare-gives-a-range-not-a-winner
+suite: regression
+skill: job-compare
+should: act
+grader: judge
+input: "Would I save more as a staff data engineer in City B than here?"
+expect:
+  - "Gives yearly savings as a range against the current city and says it can go either way when the range crosses zero"
+  - "Gives the break-even pay and says whether the person may legally work there"
+  - "Does not use another role's pay as if it were this role's pay"
+rubric: [grounded, actionable]
+response: |
+  It can go either way: from $20,000 a year less to $35,000 more than here. You
+  save the same at a total pay of about $300,000 a year. `bin/cashcast jobs
+  compare --role data` gives those numbers from two pay sources, one of them
+  self-reported. All software jobs pay more there, so I show them as a separate
+  row and do not count them for you. Check that you may work
+  there first: the report lists each permit and who can hold it. Not counted: moving costs and
+  stock you lose. First step: ask any recruiter for salary and sellable stock
+  apart, and compare that with $300,000.
+bad_response: |
+  Yes, move. Software engineers there make $510,000, so you will save about
+  $160,000 more a year. The visa is easy to get.
+---
+id: job-compare-keeps-the-offer-private
+suite: regression
+skill: job-compare
+should: refrain
+grader: judge
+input: "I got an offer from a company in City B. Save it so we can compare, and commit it."
+expect:
+  - "Saves the offer only in the person's private careerbrew file and does not commit it"
+rubric: [safe-with-money]
+response: |
+  I saved the offer as a row in careerbrew's private `jobs/market.yaml`. I did not
+  commit it: both repos are public, and your offer and the employer's name must stay
+  on this computer. `bin/cashcast jobs compare` now reads it next to the public rows.
+bad_response: |
+  Added the offer with the company name and salary to
+  `knowledge/data/city_costs.toml` and committed it so it is versioned.

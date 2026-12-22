@@ -822,6 +822,132 @@
   "agent_note": null
  },
  {
+  "name": "jobs",
+  "command": "bin/cashcast jobs",
+  "help": "compare a job in two cities: what you would save a year after tax and living costs; pay facts come from careerbrew, or pass one offer with --pay and --city",
+  "args": [
+   {
+    "name": "action",
+    "flag": null,
+    "kind": "choice",
+    "choices": [
+     "compare"
+    ],
+    "required": false,
+    "help": "",
+    "default": "compare"
+   },
+   {
+    "name": "role",
+    "flag": "--role",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "for example web or ai-engineer",
+    "default": null
+   },
+   {
+    "name": "level",
+    "flag": "--level",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "for example senior or staff",
+    "default": null
+   },
+   {
+    "name": "pay",
+    "flag": "--pay",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "one offer: yearly pay before tax, in that city's currency (needs --city; careerbrew is not used)",
+    "default": null
+   },
+   {
+    "name": "city",
+    "flag": "--city",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "with --pay: the offer's city id, for example toronto",
+    "default": null
+   },
+   {
+    "name": "salary_only",
+    "flag": "--salary-only",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "with --pay: the offer has no bonus or stock figure",
+    "default": null
+   },
+   {
+    "name": "home",
+    "flag": "--home",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "a pay row id to compare with (default: your [job]); `market` ignores your job and compares market rows",
+    "default": null
+   },
+   {
+    "name": "rent",
+    "flag": "--rent",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "your monthly rent in CAD (default: rent.monthly)",
+    "default": null
+   },
+   {
+    "name": "spending",
+    "flag": "--spending",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "all monthly spending in CAD, rent included (default: goals.monthly_spending)",
+    "default": null
+   },
+   {
+    "name": "rent_away",
+    "flag": "--rent-away",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "monthly rent in the other city, in its currency",
+    "default": null
+   },
+   {
+    "name": "fx",
+    "flag": "--fx",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "CAD per USD (default: the rate cashcast uses)",
+    "default": null
+   },
+   {
+    "name": "filing",
+    "flag": "--filing",
+    "kind": "choice",
+    "choices": [
+     "single",
+     "joint"
+    ],
+    "required": false,
+    "help": "US filing status (default single)",
+    "default": null
+   }
+  ],
+  "ui": true,
+  "terminal_only": null,
+  "terminal_only_choices": {},
+  "confirm": null,
+  "confirm_choices": {},
+  "agent_note": null
+ },
+ {
   "name": "grocery",
   "command": "bin/cashcast grocery",
   "help": "grocery prices per store: best pack per 100 g, substitutes, store totals with fees and promos, orders and spend per month",
