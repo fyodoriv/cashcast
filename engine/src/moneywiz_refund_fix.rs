@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::moneywiz::{ADDED_MEMO, MwTxn, Store};
+use crate::moneywiz::{ADDED_MEMO, MwTxn, Store, category_from_import, same_category};
 use crate::moneywiz_edit::{RowEdit, WriterPlan};
 use crate::moneywiz_history::{
     COMMON_WORD_PAYEES, Context, FixMatch, FixRow, REFUND_WINDOW_DAYS, is_loan, payee_words,
@@ -37,6 +37,7 @@ pub const OVER: &str = "refunds of this purchase add up to more than it cost";
 pub const ONE_OTHER_ACCOUNT: &str =
     "one earlier purchase with this payee, in another account: not enough to act";
 pub const NO_WORDS: &str = "the text names no payee";
+pub const SHORT_TEXT: &str = "the refund text is shorter than the purchase name, and fewer than 2 purchases in one category agree";
 pub const OWNER_CHOSE: &str = "the owner chose this category";
 pub const NO_OTHER_ROW: &str = "no other row has this payee text";
 pub const FEW_ROWS: &str = "fewer than 2 other rows have this payee text";
@@ -104,10 +105,6 @@ fn looks_like_cash_back(t: &MwTxn) -> bool {
     CASH_BACK_WORDS.iter().any(|w| text.contains(w))
 }
 
-fn same_category(a: &[String], b: &[String]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.eq_ignore_ascii_case(y))
-}
-
 fn is_generic(path: &[String]) -> bool {
     matches!(path, [p] if GENERIC.contains(&p.to_lowercase().as_str()))
 }
@@ -140,11 +137,25 @@ pub struct Evidence<'a> {
 
 impl<'a> Evidence<'a> {
     pub fn new(store: &'a Store, ctx: &'a Context) -> Self {
+        Self::with_skip(store, ctx, &HashSet::new())
+    }
+
+    /// The same, without the rows a plan already deletes or recategorizes
+    /// (`skip`, by row key): they are no evidence.
+    pub fn with_skip(store: &'a Store, ctx: &'a Context, skip: &HashSet<i64>) -> Self {
+        let no_evidence: HashSet<i64> = ctx
+            .not_tracked
+            .iter()
+            .chain(&ctx.gift_accounts)
+            .copied()
+            .collect();
         Self::with(
             store,
             Some(&ctx.bank_category),
             REFUND_WINDOW_DAYS,
             Box::new(|t: &MwTxn| t.text.clone()),
+            &no_evidence,
+            skip,
         )
     }
 
@@ -155,7 +166,11 @@ impl<'a> Evidence<'a> {
         bank_cats: Option<&'a HashMap<i64, Vec<String>>>,
         window: i64,
         text_of: Box<dyn Fn(&MwTxn) -> String + 'a>,
+        no_evidence_accounts: &HashSet<i64>,
+        skip: &HashSet<i64>,
     ) -> Self {
+        let usable =
+            |t: &MwTxn| !no_evidence_accounts.contains(&t.account) && !skip.contains(&t.pk);
         let by_pk = store
             .txns
             .iter()
@@ -170,6 +185,7 @@ impl<'a> Evidence<'a> {
                     && !t.category.is_empty()
                     && t.category_kind != Some(2)
                     && t.entity == "WithdrawTransaction"
+                    && usable(t)
             })
             .map(|t| Purchase {
                 t,
@@ -224,7 +240,7 @@ impl<'a> Evidence<'a> {
         }
         let mut by_text: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, t) in store.txns.iter().enumerate() {
-            if !t.category.is_empty() && !t.text.trim().is_empty() {
+            if !t.category.is_empty() && !t.text.trim().is_empty() && usable(t) {
                 by_text
                     .entry(t.text.trim().to_lowercase())
                     .or_default()
@@ -256,14 +272,24 @@ impl<'a> Evidence<'a> {
         self.store.account(t.account).map(|a| a.currency.as_str())
     }
 
-    /// The category of this row came only from the import: cashcast added the
-    /// row and the owner has not changed what the bank file gave it.
+    fn bank_category(&self, t: &MwTxn) -> Option<&[String]> {
+        self.bank_cats.and_then(|m| m.get(&t.pk)).map(Vec::as_slice)
+    }
+
+    /// The category of this row came only from the import (one test, shared
+    /// with the auto-settle rules). No bank pair: not known, so false.
     fn from_import_only(&self, t: &MwTxn) -> bool {
-        t.memo.contains(ADDED_MEMO)
-            && self
-                .bank_cats
-                .and_then(|m| m.get(&t.pk))
-                .is_some_and(|c| same_category(c, &t.category))
+        category_from_import(t, self.bank_category(t))
+    }
+
+    /// Does this row vote on the category of other rows with its text? A row
+    /// cashcast added votes only when its bank category is known and differs
+    /// from its category now: the owner changed it.
+    fn votes(&self, t: &MwTxn) -> bool {
+        !t.memo.starts_with(ADDED_MEMO)
+            || self
+                .bank_category(t)
+                .is_some_and(|b| !same_category(b, &t.category))
     }
 
     /// May a rule replace this row's category? Only an empty one, the generic
@@ -345,13 +371,26 @@ impl<'a> Evidence<'a> {
                 .max_by_key(|p| (p.date, p.pk))
                 .map(|p| p.pk)
         };
+        // A purchase named by more words than the refund ("COSTCO GAS" for a
+        // "COSTCO" refund) is a looser match.
+        let own: BTreeSet<String> = payee_words(&(self.text_of)(t));
+        let loose = big.iter().any(|p| {
+            p.words
+                .iter()
+                .any(|w| !own.contains(w) && !self.common.contains(w))
+        });
         // A full refund: one purchase, same account, same amount.
         let exact: Vec<&&&&Purchase> = big
             .iter()
             .filter(|p| p.t.account == t.account && -p.t.cents == t.cents)
             .collect();
-        if let [one] = exact[..] {
+        if let [one] = exact[..]
+            && !loose
+        {
             let p = one.t;
+            if is_loan(&p.category) {
+                return Decision::Hold(LOAN);
+            }
             return Decision::Set {
                 path: p.category.clone(),
                 kind: self.kind_for(&p.category, p.category_kind),
@@ -367,8 +406,14 @@ impl<'a> Evidence<'a> {
             .collect();
         match cats.iter().collect::<Vec<_>>()[..] {
             [(path, kind)] => {
+                if loose && big.len() < 2 {
+                    return Decision::Hold(SHORT_TEXT);
+                }
                 if !(big.iter().any(|p| p.t.account == t.account) || big.len() >= 2) {
                     return Decision::Hold(ONE_OTHER_ACCOUNT);
+                }
+                if is_loan(path) {
+                    return Decision::Hold(LOAN);
                 }
                 Decision::Set {
                     path: (*path).clone(),
@@ -395,7 +440,7 @@ impl<'a> Evidence<'a> {
             .into_iter()
             .flatten()
             .map(|&i| &self.store.txns[i])
-            .filter(|o| o.pk != t.pk && !self.from_import_only(o))
+            .filter(|o| o.pk != t.pk && self.votes(o))
         {
             *cats
                 .entry((other.category.clone(), other.category_kind))
@@ -532,7 +577,18 @@ pub fn edits(
     plan: &mut WriterPlan,
     by_gid: &mut HashMap<String, usize>,
 ) -> Counts {
-    let ev = Evidence::new(store, ctx);
+    // A purchase this plan deletes or recategorizes is no evidence.
+    let skip: HashSet<i64> = store
+        .txns
+        .iter()
+        .filter(|t| {
+            by_gid
+                .get(&t.gid)
+                .is_some_and(|&j| plan.rows[j].delete || plan.rows[j].category.is_some())
+        })
+        .map(|t| t.pk)
+        .collect();
+    let ev = Evidence::with_skip(store, ctx, &skip);
     let mut out = Counts::default();
     for r in rows {
         match ev.decide(r) {

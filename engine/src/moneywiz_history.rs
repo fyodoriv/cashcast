@@ -80,6 +80,9 @@ pub struct Context {
     pub pairs: Vec<[Option<i64>; 2]>,
     /// Accounts the owner does not track (`[moneywiz.not_tracked]`).
     pub not_tracked: HashSet<i64>,
+    /// Gift accounts (`[moneywiz.gift_accounts]`): money held for someone
+    /// else, so their rows are no evidence for the owner's categories.
+    pub gift_accounts: HashSet<i64>,
     /// Accounts that hold money an employer pays in: stock plan and pension.
     pub employer_accounts: HashSet<i64>,
     /// Rows a bank file or a statement backs, from `coverage`. None: coverage
@@ -203,6 +206,12 @@ pub fn context(
             employer_accounts.insert(a.pk);
         }
     }
+    let gift_accounts = store
+        .accounts
+        .iter()
+        .filter(|a| cfg.is_some_and(|c| c.gift_accounts.contains_key(&a.name)))
+        .map(|a| a.pk)
+        .collect();
     let not_tracked = store
         .accounts
         .iter()
@@ -264,6 +273,7 @@ pub fn context(
             .unwrap_or_else(|| most_rows_currency(store)),
         pairs,
         not_tracked,
+        gift_accounts,
         employer_accounts,
         bank_backed,
         accepted_rows,

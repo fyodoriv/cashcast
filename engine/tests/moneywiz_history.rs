@@ -515,7 +515,7 @@ fn check_lists_wrong_kind_uncategorized_and_refund_groups() {
         // A refund filed under an income category, with a purchase to match.
         with_text(
             txn(6, 1, "2026-03-09", 2_500, &["Return"], 2),
-            "REFUND GADGETSHOP",
+            "REFUND GADGETSHOP CANARYA",
         ),
         with_text(
             txn(7, 1, "2026-03-01", -2_500, &["Gadgets"], 1),
@@ -681,7 +681,7 @@ fn rows_the_owner_decided_leave_the_groups_and_the_count_and_show_as_explained()
         txn(5, 1, "2026-03-08", -1_000, &[], 0),
         with_text(
             txn(6, 1, "2026-03-09", 2_500, &["Return"], 2),
-            "REFUND GADGETSHOP",
+            "REFUND GADGETSHOP CANARYA",
         ),
         with_text(
             txn(7, 1, "2026-03-01", -2_500, &["Gadgets"], 1),
@@ -812,7 +812,7 @@ fn a_refund_row_names_the_purchase_it_undoes_and_a_plain_row_names_none() {
     let rows = vec![
         with_text(
             txn(6, 2, "2026-03-09", 2_500, &["Return"], 2),
-            "REFUND GADGETSHOP",
+            "REFUND GADGETSHOP CANARYA",
         ),
         with_text(
             txn(7, 2, "2026-03-01", -2_500, &["Gadgets"], 1),

@@ -205,7 +205,7 @@ fn a_full_refund_takes_the_category_of_its_one_matching_purchase() {
             1,
             "2026-03-09",
             2_500,
-            "REFUND GADGETSHOP",
+            "REFUND GADGETSHOP CANARYA",
             &["Return"],
             2,
         ),
@@ -247,7 +247,7 @@ fn a_partial_refund_follows_a_payee_whose_purchases_share_one_category() {
             1,
             "2026-03-09",
             2_000,
-            "REFUND GADGETSHOP",
+            "REFUND GADGETSHOP CANARYA",
             &["Return"],
             2,
         ),
@@ -286,7 +286,7 @@ fn a_refund_on_another_card_follows_the_payee_not_the_account() {
             2,
             "2026-03-09",
             2_000,
-            "REFUND GADGETSHOP",
+            "REFUND GADGETSHOP CANARYA",
             &["Return"],
             2,
         ),
@@ -315,7 +315,7 @@ fn a_refund_with_purchases_in_several_categories_is_held() {
                 1,
                 "2026-02-01",
                 -3_500,
-                "GADGETSHOP CANARYC",
+                "GADGETSHOP CANARYA",
                 &["Hobby"],
                 1,
             ),
@@ -324,7 +324,7 @@ fn a_refund_with_purchases_in_several_categories_is_held() {
                 1,
                 "2026-03-09",
                 1_000,
-                "REFUND GADGETSHOP",
+                "REFUND GADGETSHOP CANARYA",
                 &["Return"],
                 2,
             ),
@@ -351,7 +351,7 @@ fn a_refund_larger_than_any_purchase_is_held() {
                 1,
                 "2026-03-09",
                 9_000,
-                "REFUND GADGETSHOP",
+                "REFUND GADGETSHOP CANARYA",
                 &["Return"],
                 2,
             ),
@@ -378,7 +378,7 @@ fn a_refund_with_no_earlier_purchase_is_held() {
                 1,
                 "2026-03-09",
                 2_500,
-                "REFUND GADGETSHOP",
+                "REFUND GADGETSHOP CANARYA",
                 &["Return"],
                 2,
             ),
@@ -591,7 +591,15 @@ fn money_in_under_an_expense_category_follows_the_payee_purchases() {
             &["Games"],
             1,
         ),
-        added(txn(2, 1, "2026-03-06", 3_000, "GAMESHOP", &["Fun"], 1)),
+        added(txn(
+            2,
+            1,
+            "2026-03-06",
+            3_000,
+            "GAMESHOP CANARYA",
+            &["Fun"],
+            1,
+        )),
     ];
     let s = store(rows);
     let mut plan = WriterPlan::default();
@@ -618,7 +626,7 @@ fn a_row_the_owner_decided_is_not_touched() {
             1,
             "2026-03-09",
             2_500,
-            "REFUND GADGETSHOP",
+            "REFUND GADGETSHOP CANARYA",
             &["Return"],
             2,
         ),
@@ -648,7 +656,7 @@ fn a_category_already_planned_for_the_row_is_kept() {
             1,
             "2026-03-09",
             2_500,
-            "REFUND GADGETSHOP",
+            "REFUND GADGETSHOP CANARYA",
             &["Return"],
             2,
         ),
@@ -694,7 +702,7 @@ fn held_reasons_reach_the_rows_json_and_the_counts_hold_no_names() {
             1,
             "2026-03-09",
             2_500,
-            "REFUND GADGETSHOP",
+            "REFUND GADGETSHOP CANARYA",
             &["Return"],
             2,
         ),
@@ -751,7 +759,7 @@ fn an_acting_row_shows_the_category_it_would_get() {
             1,
             "2026-03-09",
             2_500,
-            "REFUND GADGETSHOP",
+            "REFUND GADGETSHOP CANARYA",
             &["Return"],
             2,
         ),
@@ -1072,4 +1080,154 @@ fn a_word_many_different_payees_use_is_still_generic() {
         2,
     ));
     expect_held(rows, fix::NO_WORDS);
+}
+
+// --- second review of PR 140 ------------------------------------------------
+
+fn cafe(pk: i64, memo: bool) -> MwTxn {
+    let t = txn(pk, 1, "2026-01-05", -1_000, "ACME CAFE", &["Dining"], 1);
+    if memo { added(t) } else { t }
+}
+
+#[test]
+fn import_only_voters_without_a_bank_pair_do_not_vote() {
+    // Three rows cashcast added as Dining; their bank file is gone (no pair).
+    let rows = vec![
+        cafe(1, true),
+        cafe(2, true),
+        cafe(4, true),
+        txn(3, 1, "2026-03-08", -1_100, "ACME CAFE", &[], 0),
+    ];
+    let s = store(rows);
+    let mut plan = WriterPlan::default();
+    let c = run(&s, &mut plan);
+    assert_eq!(c.set, 0, "{c:?}");
+    assert_eq!(held(&c, fix::NO_OTHER_ROW), 1, "{c:?}");
+    // The owner changed an added row's category: its bank category is known
+    // and differs, so it is the owner's vote.
+    let rows = vec![
+        cafe(1, true),
+        cafe(2, true),
+        txn(3, 1, "2026-03-08", -1_100, "ACME CAFE", &[], 0),
+    ];
+    let s = store(rows);
+    let mut plan = WriterPlan::default();
+    let c = run_ctx(
+        &s,
+        &mut plan,
+        &ctx_bank(&[(1, &["Eating out"]), (2, &["Eating out"])]),
+    );
+    assert_eq!(c.set, 1, "{c:?}");
+    assert_eq!(category_of(&plan, "g3"), path(&["Dining"]));
+}
+
+#[test]
+fn an_added_row_without_a_bank_pair_keeps_its_category() {
+    expect_held(
+        vec![
+            gadget(1, "2026-03-01", -2_500, "GADGETSHOP", &["Gadgets"], 1),
+            added(gadget(3, "2026-03-09", 2_500, "GADGETSHOP", &["Fun"], 1)),
+        ],
+        fix::OWNER_CHOSE,
+    );
+}
+
+#[test]
+fn a_short_refund_text_does_not_match_a_longer_purchase_name() {
+    // "COSTCO" refund, the only purchase is "COSTCO FUEL" in Fuel.
+    expect_held(
+        vec![
+            gadget(1, "2026-03-01", -4_000, "COSTCO FUEL", &["Fuel"], 1),
+            gadget(3, "2026-03-09", 2_000, "REFUND COSTCO", &["Return"], 2),
+        ],
+        fix::SHORT_TEXT,
+    );
+    // Two purchases in one category agree: the refund follows them.
+    let s = store(vec![
+        gadget(1, "2026-03-01", -4_000, "COSTCO FUEL", &["Fuel"], 1),
+        gadget(2, "2026-02-20", -5_000, "COSTCO FUEL", &["Fuel"], 1),
+        gadget(3, "2026-03-09", 2_000, "REFUND COSTCO", &["Return"], 2),
+    ]);
+    let mut plan = WriterPlan::default();
+    assert_eq!(run(&s, &mut plan).set, 1);
+    assert_eq!(category_of(&plan, "g3"), path(&["Fuel"]));
+    // Two purchases in two categories: held as several.
+    expect_held(
+        vec![
+            gadget(1, "2026-03-01", -4_000, "COSTCO FUEL", &["Fuel"], 1),
+            gadget(2, "2026-02-20", -5_000, "COSTCO FOOD", &["Groceries"], 1),
+            gadget(3, "2026-03-09", 2_000, "REFUND COSTCO", &["Return"], 2),
+        ],
+        fix::SEVERAL,
+    );
+}
+
+#[test]
+fn rows_of_untracked_and_gift_accounts_are_no_evidence() {
+    let rows = vec![
+        gadget(1, "2026-03-01", -2_500, "GADGETSHOP", &["Gadgets"], 1),
+        gadget(3, "2026-03-09", 2_500, "REFUND GADGETSHOP", &["Return"], 2),
+    ];
+    let s = store(rows);
+    for which in ["untracked", "gift"] {
+        let mut c = ctx(&[]);
+        if which == "untracked" {
+            c.not_tracked.insert(1);
+        } else {
+            c.gift_accounts.insert(1);
+        }
+        let c = run_ctx(&s, &mut WriterPlan::default(), &c);
+        assert_eq!(c.set, 0, "{which}: {c:?}");
+    }
+    // The same for the vote of a row with no category.
+    let rows = vec![
+        gadget(1, "2026-01-05", -1_000, "CANARYCAFE", &["Eating out"], 1),
+        gadget(4, "2026-01-06", -1_000, "CANARYCAFE", &["Eating out"], 1),
+        txn(3, 2, "2026-03-08", -1_100, "CANARYCAFE", &[], 0),
+    ];
+    let s = store(rows);
+    let mut c = ctx(&[]);
+    c.gift_accounts.insert(1);
+    let c = run_ctx(&s, &mut WriterPlan::default(), &c);
+    assert_eq!(c.set, 0, "{c:?}");
+}
+
+#[test]
+fn a_refund_into_a_loan_category_is_held() {
+    expect_held(
+        vec![
+            gadget(1, "2026-03-01", -2_500, "FRIENDNAME", &["Debt given"], 1),
+            gadget(3, "2026-03-09", 2_500, "REFUND FRIENDNAME", &["Return"], 2),
+        ],
+        fix::LOAN,
+    );
+}
+
+#[test]
+fn a_purchase_the_same_plan_deletes_or_recategorizes_is_no_evidence() {
+    let s = store(vec![
+        gadget(1, "2026-03-01", -2_500, "GADGETSHOP", &["Gadgets"], 1),
+        gadget(3, "2026-03-09", 2_500, "REFUND GADGETSHOP", &["Return"], 2),
+    ]);
+    for delete in [true, false] {
+        let mut plan = WriterPlan::default();
+        plan.rows.push(RowEdit {
+            entity: "WithdrawTransaction".into(),
+            gid: "g1".into(),
+            expect_amount: -25.0,
+            expect_date: "2026-03-01".into(),
+            amount: None,
+            category: (!delete).then(|| vec!["Elsewhere".to_string()]),
+            category_kind: None,
+            payee: None,
+            memo: None,
+            date: None,
+            delete,
+            account: None,
+            unlink: false,
+        });
+        let c = run(&s, &mut plan);
+        assert_eq!(c.set, 0, "delete={delete}: {c:?}");
+        assert_eq!(category_of(&plan, "g3"), None);
+    }
 }

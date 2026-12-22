@@ -918,6 +918,8 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
             None,
             spec.window_days,
             Box::new(text_of),
+            &Default::default(),
+            &Default::default(),
         );
         let mut rec = RefundCount {
             rule: n,
