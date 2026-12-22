@@ -2277,15 +2277,17 @@ mod transfer_join {
         ]);
         let r = moneywiz_edit::resolve(&s, &file(PICK), None);
         assert!(r.problems.is_empty(), "{:?}", r.problems);
-        // The deposit becomes a transfer from the other account; the plain
-        // withdrawal goes, so the other balance does not change twice.
+        // The deposit becomes a transfer from the other account. The plain
+        // withdrawal is rebuilt as its withdrawal side (`from_gid`), keeping
+        // its own day: no delete edit, so the balance changes once.
         assert_eq!(r.plan.to_transfers.len(), 1);
         let t = &r.plan.to_transfers[0];
         assert_eq!((t.gid.as_str(), t.from_name.as_str()), ("g1", "CANARYB"));
         assert_eq!(t.account_name, "CANARYA");
-        assert_eq!(r.plan.rows.len(), 1);
-        assert!(r.plan.rows[0].delete);
-        assert_eq!(r.plan.rows[0].gid, "g2");
+        assert!(r.plan.rows.is_empty(), "no separate delete edit");
+        assert_eq!(t.from_gid.as_deref(), Some("g2"));
+        assert_eq!(t.from_expect_amount, Some(-300.0));
+        assert_eq!(t.from_expect_date.as_deref(), Some("2026-04-03"));
     }
 
     #[test]
@@ -2299,7 +2301,7 @@ mod transfer_join {
         assert!(r.problems.is_empty(), "{:?}", r.problems);
         assert_eq!(r.plan.to_transfers[0].gid, "g2");
         assert_eq!(r.plan.to_transfers[0].from_name, "CANARYA");
-        assert_eq!(r.plan.rows[0].gid, "g1");
+        assert_eq!(r.plan.to_transfers[0].from_gid.as_deref(), Some("g1"));
     }
 
     #[test]
@@ -2370,7 +2372,11 @@ mod transfer_join {
         );
         let r = moneywiz_edit::resolve(&s, &file(&named), None);
         assert!(r.problems.is_empty(), "{:?}", r.problems);
-        assert_eq!(r.plan.rows[0].gid, "g3", "not the closer g2");
+        assert_eq!(
+            r.plan.to_transfers[0].from_gid.as_deref(),
+            Some("g3"),
+            "not the closer g2"
+        );
         let wrong = PICK.replace(
             "transfer_with = \"CANARYB\"",
             "transfer_with = \"CANARYB\"\n        other_gid = \"gNONE\"",
@@ -2378,5 +2384,33 @@ mod transfer_join {
         let r = moneywiz_edit::resolve(&s, &file(&wrong), None);
         assert!(r.plan.to_transfers.is_empty());
         assert!(r.problems[0].contains("no equal and opposite row"), "{:?}", r.problems);
+    }
+    #[test]
+    fn after_a_pick_with_days_between_the_rows_the_next_sync_adds_nothing() {
+        // The state the writer leaves: the deposit is a transfer deposit and
+        // the withdrawal side keeps its own day (3 days later).
+        let mut dep = row(1, 1, "2026-04-01", 30_000);
+        dep.entity = "TransferDepositTransaction".into();
+        dep.other_account = Some(2);
+        let mut wd = row(2, 2, "2026-04-04", -30_000);
+        wd.entity = "TransferWithdrawTransaction".into();
+        wd.other_account = Some(1);
+        let s = store(vec![dep, wd]);
+        let home = std::env::temp_dir().join(format!("cashcast-join-sync-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(
+            home.join("bank.csv"),
+            "Date,Account,Description,Amount,Balance\n\
+             2026-04-01,CANARYA,CANARYJOIN IN,300.00,\n\
+             2026-04-04,CANARYB,CANARYJOIN OUT,-300.00,\n",
+        )
+        .unwrap();
+        let cfg = cashcast_engine::config::parse("").unwrap();
+        let exports = cashcast_engine::inbox::load_exports(&home, &cfg).unwrap();
+        let plan = cashcast_engine::moneywiz::plan(&s, &exports, None).unwrap();
+        let adds: usize = plan.accounts.iter().map(|a| a.add.len()).sum();
+        assert_eq!(adds, 0, "the sync must not add either side again");
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

@@ -744,16 +744,16 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
         let n = n + 1;
         if spec.transfer_with.is_some() {
             match transfer_join(store, spec) {
-                Ok((to, gone)) => {
-                    if by_gid.contains_key(&to.gid) || by_gid.contains_key(&gone.gid) {
+                Ok(to) => {
+                    let gone = to.from_gid.clone().unwrap_or_default();
+                    if by_gid.contains_key(&to.gid) || by_gid.contains_key(&gone) {
                         problems.push(format!(
                             "row #{n}: the other row is already used by another edit"
                         ));
                     } else {
                         by_gid.insert(to.gid.clone(), plan.rows.len());
-                        by_gid.insert(gone.gid.clone(), plan.rows.len());
+                        by_gid.insert(gone, plan.rows.len());
                         plan.to_transfers.push(to);
-                        plan.rows.push(gone);
                     }
                 }
                 Err(e) => problems.push(format!("row #{n}: {e}")),
@@ -1295,9 +1295,10 @@ fn gift_edits(
 /// A transfer pick: the plain row and its equal and opposite plain row in
 /// `transfer_with` become one real transfer. The deposit side turns into a
 /// transfer from the withdrawal's account (the writer's `plainToTransfer`),
-/// and the plain withdrawal goes, so each balance changes once. Nothing is
+/// and the plain withdrawal (`from_gid`) is rebuilt as the transfer's own
+/// withdrawal side, so each balance changes once. Nothing is
 /// planned when no such row exists: the owner's row stays open.
-fn transfer_join(store: &Store, spec: &RowSpec) -> Result<(ToTransfer, RowEdit), String> {
+fn transfer_join(store: &Store, spec: &RowSpec) -> Result<ToTransfer, String> {
     if spec.delete
         || spec.set_amount.is_some()
         || spec.set_category.is_some()
@@ -1381,30 +1382,16 @@ fn transfer_join(store: &Store, spec: &RowSpec) -> Result<(ToTransfer, RowEdit),
     } else {
         (*o, *t, &other.name, &mine.name)
     };
-    Ok((
-        ToTransfer {
-            gid: dep.gid.clone(),
-            expect_amount: dollars(dep.cents),
-            expect_date: dep.date.to_string(),
-            from_name: wd_account.clone(),
-            account_name: dep_account.clone(),
-        },
-        RowEdit {
-            entity: wd.entity.clone(),
-            gid: wd.gid.clone(),
-            expect_amount: dollars(wd.cents),
-            expect_date: wd.date.to_string(),
-            amount: None,
-            category: None,
-            category_kind: None,
-            payee: None,
-            memo: None,
-            date: None,
-            delete: true,
-            account: None,
-            unlink: false,
-        },
-    ))
+    Ok(ToTransfer {
+        gid: dep.gid.clone(),
+        expect_amount: dollars(dep.cents),
+        expect_date: dep.date.to_string(),
+        from_name: wd_account.clone(),
+        account_name: dep_account.clone(),
+        from_gid: Some(wd.gid.clone()),
+        from_expect_amount: Some(dollars(wd.cents)),
+        from_expect_date: Some(wd.date.to_string()),
+    })
 }
 
 fn row_edit(
