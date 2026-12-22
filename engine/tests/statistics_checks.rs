@@ -251,7 +251,7 @@ fn salary_rows() -> Vec<Row> {
     ]
 }
 
-const SALARY_CFG: &str = "[accounts]\n\"Bank A\" = \"cash\"\n\"Wallet W\" = \"other\"\n[categories]\nsalary = [\"Employer > Salary\"]\n";
+const SALARY_CFG: &str = "[accounts]\n\"Bank A\" = \"cash\"\n\"Wallet W\" = \"card\"\n[categories]\nsalary = [\"Employer > Salary\"]\n";
 
 #[test]
 fn salary_rows_outside_cash_name_their_account_and_months() {
@@ -329,4 +329,17 @@ fn a_malformed_salary_value_warns_and_stays_open() {
     let (s, _) = run("sal-bad", &salary_rows(), &ok);
     assert_eq!(check(&s, SALARY).unwrap().count, 2);
     assert!(check(&s, MALFORMED).unwrap().detail.contains("salary Wallet W"));
+}
+
+#[test]
+fn pay_into_a_cash_wallet_or_foreign_balance_is_not_outside_cash() {
+    // Decision 0020: wallets and foreign balances (class other) are cash.
+    let cfg = SALARY_CFG.replace("\"Wallet W\" = \"card\"", "\"Wallet W\" = \"other\"");
+    let (s, _) = run("sal-cash", &salary_rows(), &cfg);
+    let c = check(&s, SALARY).unwrap();
+    assert_eq!(c.count, 0, "{}", c.detail);
+    assert!(c.detail.is_empty(), "{}", c.detail);
+    // The money stays visible as its own income line.
+    let line = s.income_cents.get("salary_other_accounts").expect("income line");
+    assert_eq!(line.iter().sum::<i64>(), 20_000);
 }

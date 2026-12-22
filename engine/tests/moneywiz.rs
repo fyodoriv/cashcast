@@ -5408,3 +5408,141 @@ fn equal_unrelated_rows_six_days_apart_stay_two_rows() {
     assert_eq!(kinds.len(), 2, "{kinds:?}");
     let _ = std::fs::remove_dir_all(home);
 }
+
+// --- Half-recorded transfers: repairs ----------------------------------
+
+/// Like `moves_world`, with a Transfer column: a bank row can name the
+/// account it moved money to.
+fn repair_world(name: &str, csv: &str, cfg_extra: &str) -> (PathBuf, PathBuf, config::Config) {
+    let (home, db, _) = setup(name);
+    std::fs::write(
+        home.join("inbox").join("moves.csv"),
+        format!("Date,Account,Description,Amount,Transfer\n{csv}"),
+    )
+    .unwrap();
+    let cfg = config::parse(&format!(
+        "{}{cfg_extra}",
+        CONFIG.replace("DB", &db.display().to_string())
+    ))
+    .unwrap();
+    (home, db, cfg)
+}
+
+#[test]
+fn a_plain_row_whose_partner_the_bank_marks_as_a_transfer_is_repaired() {
+    // Neither text reads like a transfer, but the bank file marks the
+    // Chequing row as a move to Visa and Visa holds the equal row.
+    let (home, db, cfg) = repair_world(
+        "repair-marked",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa\n\
+         2026-11-03,Visa,ZQ CANARYR2,310.00,\n",
+        "",
+    );
+    plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
+    plain_row(&db, 701, 2, 310.0, "2026-11-03", "ZQ CANARYMR2");
+    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
+    let pairs = moneywiz::split_transfers(&store, &exports.txns, &plan);
+    assert_eq!(pairs.len(), 1, "one repair");
+    // Every balance stays the same to the cent: the two plain rows that go
+    // are equal and opposite, and each is backed by a bank row of its amount.
+    let mut sum = 0;
+    for leg in [pairs[0].0, pairs[0].1] {
+        let moneywiz::Leg::Plain(pk, i) = leg else {
+            panic!("both halves are plain rows here");
+        };
+        let t = store.txns.iter().find(|t| t.pk == pk).unwrap();
+        assert_eq!(
+            t.cents, exports.txns[i].cents,
+            "backed by a bank row to the cent"
+        );
+        sum += t.cents;
+    }
+    assert_eq!(sum, 0);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn equal_rows_with_no_mark_and_no_transfer_words_are_never_repaired() {
+    // A purchase and an unrelated deposit of the same amount: not certain.
+    let (home, db, cfg) = repair_world(
+        "repair-unmarked",
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,\n\
+         2026-11-03,Visa,ZQ CANARYR2,310.00,\n",
+        "",
+    );
+    plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
+    plain_row(&db, 701, 2, 310.0, "2026-11-03", "ZQ CANARYMR2");
+    let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
+    assert!(moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty());
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn two_possible_partners_are_chosen_by_a_shared_bank_reference_when_one_fits() {
+    let csv = "2026-11-10,Chequing,ZQ REF884412 CANARYR1,-600.00,Visa\n\
+               2026-11-10,Visa,ZQ REF884412 CANARYR2,600.00,\n\
+               2026-11-11,Visa,ZQ REF990011 CANARYR3,600.00,\n";
+    let (home, db, cfg) = repair_world("repair-ref", csv, "");
+    plain_row(&db, 710, 1, -600.0, "2026-11-10", "ZQ CANARYMR1");
+    let (store, exports, plan, moves) = world_moves(&db, &home, &cfg, None);
+    let pairs = moneywiz::split_transfers(&store, &exports.txns, &plan);
+    assert_eq!(pairs.len(), 1, "the shared reference picks the partner");
+    assert!(matches!(pairs[0].0, moneywiz::Leg::Plain(710, _)));
+    assert!(moves.candidates.is_empty(), "nothing is left doubtful");
+    let _ = std::fs::remove_dir_all(home);
+
+    // Without a shared reference, nothing is proposed and the months are named.
+    let csv = "2026-11-10,Chequing,ZQ CANARYR1,-600.00,Visa\n\
+               2026-11-10,Visa,ZQ CANARYR2,600.00,\n\
+               2026-11-11,Visa,ZQ CANARYR3,600.00,\n";
+    let (home, db, cfg) = repair_world("repair-noref", csv, "");
+    plain_row(&db, 710, 1, -600.0, "2026-11-10", "ZQ CANARYMR1");
+    let (store, exports, plan, moves) = world_moves(&db, &home, &cfg, None);
+    assert!(moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty());
+    assert_eq!(moves.candidates.len(), 2);
+    let text = moneywiz::own_moves_report(&store, &moves);
+    assert!(text.contains("2026-11"), "names the month to look at: {text}");
+    assert!(!text.contains("CANARY") && !text.contains("600"), "{text}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_held_account_holds_back_only_its_own_pairs() {
+    // Cash gets a 6,000.00 bank row with no bank balance: the sync gate holds it.
+    let csv = "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa\n\
+               2026-11-03,Visa,ZQ CANARYR2,310.00,\n\
+               2026-11-04,Chequing,ZQ CANARYR3,-80.00,Cash\n\
+               2026-11-04,Cash,ZQ CANARYR4,80.00,\n\
+               2026-11-05,Cash,ZQ CANARYR5,6000.00,\n";
+    let (home, db, cfg) = repair_world("repair-held", csv, "");
+    plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
+    plain_row(&db, 701, 2, 310.0, "2026-11-03", "ZQ CANARYMR2");
+    plain_row(&db, 702, 1, -80.0, "2026-11-04", "ZQ CANARYMR3");
+    plain_row(&db, 703, 3, 80.0, "2026-11-04", "ZQ CANARYMR4");
+    let (store, exports, mut plan, _) = world_moves(&db, &home, &cfg, None);
+    let before = moneywiz::split_transfers(&store, &exports.txns, &plan).len();
+    assert_eq!(before, 2, "both pairs are repairs while nothing is held");
+    let held = moneywiz::drop_held(&mut plan, &store, &exports, "list");
+    assert_eq!(held.len(), 1, "only Cash is held: {held:?}");
+    assert_eq!(held[0].0, "Cash");
+    let pairs = moneywiz::split_transfers(&store, &exports.txns, &plan);
+    assert_eq!(pairs.len(), 1, "the Chequing / Visa pair is still proposed");
+    assert!(matches!(pairs[0].0, moneywiz::Leg::Plain(700, _)));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_hand_entered_wallet_amount_that_differs_stays_the_owners_decision() {
+    // The wallet row was typed as 45.00; the bank moved 50.00.
+    let (home, db, cfg) = repair_world(
+        "repair-wallet",
+        "2026-11-03,Chequing,ZQ CANARYR1,-50.00,Cash\n",
+        "",
+    );
+    plain_row(&db, 720, 1, -50.0, "2026-11-03", "ZQ CANARYMR1");
+    plain_row(&db, 721, 3, 45.0, "2026-11-03", "ZQ CANARYMR2");
+    let (store, exports, plan, moves) = world_moves(&db, &home, &cfg, None);
+    assert!(moneywiz::split_transfers(&store, &exports.txns, &plan).is_empty());
+    assert!(moves.manual.is_empty() && moves.auto.is_empty());
+    let _ = std::fs::remove_dir_all(home);
+}
