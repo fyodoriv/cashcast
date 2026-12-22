@@ -330,7 +330,7 @@ pub fn kraken_balances(user: &UserHome, today: NaiveDate) -> Result<Vec<(String,
     save_balances(user, "kraken", &out, vec![("prices".into(), prices)], today)?;
     // The balances stand on their own: a refused orders read only says why.
     if let Err(e) = kraken_open_orders(user, today) {
-        eprintln!("Kraken open orders not read: {e}");
+        eprintln!("Kraken open orders not read: {}", e.message);
     }
     Ok(out)
 }
