@@ -46,6 +46,7 @@ pub mod shared_reads;
 pub mod moneywiz_income;
 pub mod moneywiz_invest;
 pub mod moneywiz_networth;
+pub mod moneywiz_outliers;
 pub mod moneywiz_ledger;
 pub mod moneywiz_view;
 pub mod net_total;
