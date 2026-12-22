@@ -39,3 +39,21 @@ test("etrade: a statements step that drifts is a named gap and the saved files s
   assert.equal(r.result.step, "statements", JSON.stringify(r.result));
   assert.equal((await ls(r.inbox)).filter((f) => f.endsWith(".xlsx")).length, 4);
 });
+
+test("etrade: a year with no sales shows the page's empty message: no file, no gap, the other years still saved", async () => {
+  const r = await run(SITES.etrade, etrade({ emptyYears: ["2025"] }), { stepMs: 8000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual((await ls(r.inbox)).filter((f) => f.includes("gains-losses")), [
+    `etrade-gains-losses-2024-${D}.xlsx`,
+    `etrade-gains-losses-2026-${D}.xlsx`,
+  ]);
+});
+
+test("etrade: the year picked first still gets its file when its option shows a check mark", async () => {
+  const r = await run(SITES.etrade, etrade({ years: ["2026", "2025"] }), { stepMs: 8000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual((await ls(r.inbox)).filter((f) => f.includes("gains-losses")), [
+    `etrade-gains-losses-2025-${D}.xlsx`,
+    `etrade-gains-losses-2026-${D}.xlsx`,
+  ]);
+});

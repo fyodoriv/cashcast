@@ -10,7 +10,7 @@
 // "Download" menu with "Download Expanded". Dates and gaps: the playbook.
 
 import type { Page } from "playwright-core";
-import { parseCents, promo, Stop, type Session, type Site } from "../site.ts";
+import { parseCents, promo, say, Stop, type Session, type Site } from "../site.ts";
 import { MONEY_PAGES } from "../money-guard.ts";
 
 const STOCK_PLAN = "https://us.etrade.com/etx/sp/stockplan";
@@ -78,21 +78,32 @@ export const etrade: Site = {
       await openTab(s, p, /^benefit history$/i);
       await s.download("benefit-history", "xlsx", downloadExpanded(s, p));
     });
-    // One file per tax year the page lists: a year with sales has its own sheet.
-    const years = await s.step("list tax years", async () => {
+    // One file per tax year the page lists. The chosen option shows a check mark
+    // in its text, so options are picked by position, and the year is read from the
+    // box after the pick.
+    const options = () => p.getByRole("option").filter({ hasNotText: /custom/i });
+    const count = await s.step("list tax years", async () => {
       await openTab(s, p, /^gains (&|and) losses$/i);
       await s.click(taxYearBox(p));
-      const options = p.getByRole("option").filter({ hasText: /^\d{4}$/ });
-      await s.see(options);
-      const list = (await options.allInnerTexts()).map((t) => t.trim());
-      await s.click(options.first());
-      return list;
+      await s.see(options());
+      const n = await options().count();
+      await s.click(options().first());
+      return n;
     });
-    for (const year of years) {
-      await s.soft(`gains and losses ${year}`, async () => {
+    for (let i = 0; i < count; i++) {
+      await s.soft(`gains and losses ${i + 1}`, async () => {
         await s.click(taxYearBox(p));
-        await s.click(p.getByRole("option", { name: year, exact: true }));
+        await s.click(options().nth(i));
+        const year = /\d{4}/.exec(await taxYearBox(p).innerText())?.[0];
+        if (!year) throw new Stop("drift", s.current);
         await s.click(p.getByRole("button", { name: /^apply$/i }));
+        if (!s.opts.fixtures) await p.waitForTimeout(1500);
+        // A year without sales shows the page's own empty message: not a gap.
+        const empty = p.getByText(/\bno (data|results|records|transactions|gains|sales|activity)\b/i).first();
+        if (await empty.isVisible()) {
+          say("etrade", `tax year ${i + 1}: nothing to download`, false);
+          return;
+        }
         await s.download(`gains-losses-${year}`, "xlsx", downloadExpanded(s, p));
       });
     }

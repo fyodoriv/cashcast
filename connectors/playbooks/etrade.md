@@ -95,8 +95,20 @@ The agent does not do this. It creates a reminder for you with the amount and da
 - https://us.etrade.com/stock-plans
 - https://traderfyles.helpscoutdocs.com/article/4-how-to-export-trade-history-from-e-trade
 
-Last checked: 2026-11-16
+Last checked: 2026-12-22
 
 ## Scripted download (no AI on the page)
 
 `bin/cashcast fetch run etrade` runs these steps as a script: `fetchers/src/sites/etrade.ts`, tested on synthetic pages in `fetchers/test/sites/etrade/fixture.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape etrade` prints a masked outline of the page where it stopped (decision 0018).
+
+### What was seen on the live site (2026-12-22, owner's Chrome, masked outline)
+
+- Signed-in pages show a **Log Off** link. The start page `/home` redirects through a page the money guard blocks, so the script opens the stock plan address first (`home`).
+- Account overview (`/etx/hw/...`): a **Stock Plan** link opens `/etx/sp/stockplan`.
+- Stock plan **Overview**: three value tiles with a tooltip button each: total, current and a third benefit value. The script reads **Current account value** (vested shares only) and records it as the investment balance `ETRADE`. The Holdings Summary has a cash column; its cell was not seen as dollars, so cash comes from the statements.
+- **My Account** link opens tabs (**Benefit History**, **Gains & Losses**, others). **Download** opens a menu: **Download Collapsed**, **Download Expanded**. Expanded starts the `.xlsx`.
+- **Gains & Losses**: a **Tax Year** list (four years and **Custom**) and **Apply**. The script saves one file per listed year, named `gains-losses-<year>`.
+- **Documents** (`/etx/pxy/accountdocs`): Account, Document type (Statements) and Timeframe (default Last 90 Days) lists, **Apply**, a **Download** menu (**Download multiple files**, **Download selections as one file**).
+- Money pages (never opened): trade, sell, exercise, orders, wires, transfers.
+
+Not proven live: the Current account value read, the Tax Year list and Apply, the statements step (timeframe list and row checkboxes). The step name `statements` is the gap if it drifts. `Accounts > Activity` is not used.

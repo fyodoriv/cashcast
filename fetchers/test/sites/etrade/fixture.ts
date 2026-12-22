@@ -5,7 +5,7 @@ import { html, PDF, XLSX, zip, type Files } from "../../helpers.ts";
  * opens tabs, one shared Download menu, a custom Tax Year list with Apply, and a
  * Documents page with a timeframe list and a select-all checkbox. Names and
  * amounts are invented. */
-export function etrade(opts: { sellLinks?: boolean; years?: string[] } = {}): Files {
+export function etrade(opts: { sellLinks?: boolean; years?: string[]; emptyYears?: string[] } = {}): Files {
   const h = "us.etrade.com";
   const years = opts.years ?? ["2026", "2025", "2024"];
   const money = opts.sellLinks
@@ -25,17 +25,20 @@ export function etrade(opts: { sellLinks?: boolean; years?: string[] } = {}): Fi
     <div id="bh" hidden><h3>Benefit History</h3></div>
     <div id="gl" hidden><h3>Gains &amp; Losses</h3>
       <label>Tax Year</label>
-      <div><button role="combobox" type="button" id="ty" onclick="document.getElementById('lb').hidden=false">${years[0]}</button>
-      <ul role="listbox" id="lb" hidden>${years.map((y) => `<li role="presentation"><div role="option" onclick="choose('${y}')">${y}</div></li>`).join("")}<li role="presentation"><div role="option" onclick="choose('Custom')">Custom</div></li></ul></div>
-      <button type="button" onclick="applied=document.getElementById('ty').textContent">Apply</button>
+      <div><button role="combobox" type="button" id="ty" onclick="document.getElementById('lb').hidden=false"><span id="tyv">${years[0]}</span><i>arrow_drop_down</i></button>
+      <ul role="listbox" id="lb" hidden>${years.map((y, i) => `<li role="presentation"><div role="option" onclick="choose('${y}')"><span>${y}</span><i class="ck">${i === 0 ? "check" : ""}</i></div></li>`).join("")}<li role="presentation"><div role="option" onclick="choose('Custom')"><span>Custom</span></div></li></ul></div>
+      <button type="button" onclick="applyYear()">Apply</button>
+      <p id="none" hidden>No gains or losses for this tax year</p>
     </div>
     <div id="dl" hidden><button type="button" onclick="document.getElementById('menu').hidden=false">Download</button>
       <ul role="menu" id="menu" hidden><li role="none"><button role="menuitem" type="button">Download Collapsed</button></li>
       <li role="none"><button role="menuitem" type="button" onclick="expanded()">Download Expanded</button></li></ul></div>`,
-    `var tab='bh', applied='${years[0]}';
+    `var tab='bh', applied='${years[0]}', empty=${JSON.stringify(opts.emptyYears ?? [])};
+    function cur(){return document.getElementById('tyv').textContent;}
+    function applyYear(){applied=cur();document.getElementById('none').hidden=empty.indexOf(applied)<0;}
     function pick(t){tab=t;document.getElementById('bh').hidden=t!=='bh';document.getElementById('gl').hidden=t!=='gl';document.getElementById('dl').hidden=false;}
-    function choose(y){document.getElementById('ty').textContent=y;document.getElementById('lb').hidden=true;}
-    function expanded(){ if(tab==='bh') location.href='/bh.xlsx'; else if(applied===document.getElementById('ty').textContent) location.href='/gl-'+applied+'.xlsx'; }`,
+    function choose(y){document.getElementById('tyv').textContent=y;document.getElementById('lb').hidden=true;var o=document.querySelectorAll('#lb .ck');for(var i=0;i<o.length;i++){o[i].textContent=o[i].parentNode.firstChild.textContent===y?'check':'';}}
+    function expanded(){ if(tab==='bh') location.href='/bh.xlsx'; else if(applied===cur() && empty.indexOf(applied)<0) location.href='/gl-'+applied+'.xlsx'; }`,
   );
   const docs = html(
     `<h1>Documents</h1>
