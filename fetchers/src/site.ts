@@ -430,12 +430,15 @@ export class Session {
    * be asked from, the address, and, once used, the exact address let through. */
   private pass?: { from: RegExp; to: RegExp };
   passed?: string;
+  /** True once the run's one pass has let an address through: there is no other. */
+  passSpent = false;
 
   /** Runs `fn` with one pass armed: the run's own top page, showing an address
    * `from` matches, may load one address `to` matches, once. Every other money
    * address stays blocked. An unused pass ends with `fn`, also on an error. The
    * address let through stays accepted until the tab leaves it. */
   async onePass<T>(from: RegExp, to: RegExp, fn: () => Promise<T>): Promise<T> {
+    if (this.passSpent) throw new Stop("drift", this.current);
     this.pass = { from, to };
     try {
       return await fn();
@@ -455,6 +458,7 @@ export class Session {
     if (!pass || request.frame() !== this.page.mainFrame()) return false;
     if (!pass.from.test(this.page.url()) || !pass.to.test(request.url())) return false;
     this.pass = undefined;
+    this.passSpent = true;
     this.passed = request.url();
     return true;
   }
@@ -797,7 +801,8 @@ export async function waitSignedIn(
     if (onErrorPage && (await site.errorPage?.(page).first().isVisible().catch(() => false))) await onErrorPage();
     const there = onSignedInAddress(page, site);
     // Only whether there is any text is kept, never the text.
-    const blank = there && !(await page.locator("body").innerText({ timeout: 1000 }).catch(() => "")).trim();
+    // A read that fails says nothing: only an empty read is a blank page.
+    const blank = there && (await page.locator("body").innerText({ timeout: 1000 }).then((t) => !t.trim(), () => false));
     if (!blank) blankSince = 0;
     else if (!reloaded && Date.now() - (blankSince ||= Date.now()) >= BLANK_RELOAD_MS) {
       reloaded = true;

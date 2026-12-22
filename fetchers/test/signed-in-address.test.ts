@@ -79,3 +79,11 @@ test("an accounts address with an empty page is not signed in yet", async () => 
   }, { ...wait, waitMs: 20_000, stepMs: 2500 });
   assert.equal(r.result.reason, "no-files", JSON.stringify(r.result)); // reached the end
 });
+
+// Only an empty read is a blank page: a page whose text cannot be read is not.
+test("an accounts address whose text cannot be read still counts by its address", async () => {
+  const r = await run(site(`https://${H}/myaccount/frames`), {
+    [`${H}/myaccount/frames.html`]: `<!doctype html><html><frameset><frame src="about:blank"></frameset></html>`,
+  }, wait);
+  assert.equal(r.result.reason, "no-files", JSON.stringify(r.result));
+});

@@ -205,6 +205,8 @@ export const td: Site = {
       const button = p.locator("ezw-cc-print-download").getByRole("button", { name: /download/i });
       const shown = await button.first().waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 10_000) }).then(() => true, () => false);
       if (!shown || (await button.count()) !== 1) return gap("the card page has no single Download button we know");
+      // Once per run (decision 0022): a later card is exported by hand.
+      if (s.passSpent) return gap("this run already used its one pass to TD's file page");
       let bytes: Buffer | undefined;
       let known = false;
       const off = s.fileSource.on((file) => void file.then((b) => {

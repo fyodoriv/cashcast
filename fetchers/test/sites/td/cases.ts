@@ -302,10 +302,38 @@ test("td card: a load the card page starts by itself is blocked, not passed", as
 });
 
 test("td card: the pass is dropped once the known dialog shows", async (t) => {
-  const r = await cardPage(t, `<ezw-cc-print-download><button type="button" aria-label="Download" onclick="document.getElementById('d').hidden=false">v</button></ezw-cc-print-download>
+  const asked: string[] = [];
+  const site = { ...SITES.td, async run(s: import("../../../src/site.ts").Session) {
+    s.page.on("request", (r) => asked.push(new URL(r.url()).pathname));
+    await SITES.td.run(s);
+  } };
+  const said: string[] = [];
+  const write = process.stderr.write.bind(process.stderr);
+  t.mock.method(process.stderr, "write", (m: string) => (said.push(String(m)), write(m)));
+  const files = cardWithServlet(`<script>fetch("/servlet-loaded")</script>`);
+  files["easyweb.td.com/waw/webui/acct/card.html"] = `<!doctype html><html><body><a href="/index.html">My Accounts</a>
+    <ezw-cc-print-download><button type="button" aria-label="Download" onclick="document.getElementById('d').hidden=false">v</button></ezw-cc-print-download>
     <div role="dialog" id="d" hidden>${PERIOD_DIALOG}
-    <button type="button" onclick="location.href='${SERVLET_PATH}'">Download</button><button type="button">Close</button></div>`);
-  assert.match(r.said, /blocked a page that moves money/);
+    <button type="button" onclick="fetch('/clicked'); location.href='${SERVLET_PATH}'">Download</button><button type="button">Close</button></div></body></html>`;
+  await run(site, files, { stepMs: 8000 });
+  assert.ok(asked.includes("/clicked"), "the dialog's Download was clicked");
+  assert.ok(!asked.includes("/servlet-loaded"), "the servlet must not load after the dialog");
+  assert.match(said.join(""), /blocked a page that moves money/);
+});
+
+test("td card: the one servlet pass of a run is not armed again for a second card", async (t) => {
+  const files = cardWithServlet(`<a href="/act.qfx" download>file</a><script>location.href = "/act.qfx"</script>`);
+  // Both cards use the page whose Download loads the servlet.
+  files[HOME] = String(files[HOME]).replace('href="/card.html">CANARY-ACCOUNT</a><span>0000 00** **** 7777', 'href="/waw/webui/acct/card.html">CANARY-ACCOUNT</a><span>0000 00** **** 7777');
+  const asked: string[] = [];
+  const site = { ...SITES.td, async run(s: import("../../../src/site.ts").Session) {
+    s.page.on("request", (r) => asked.push(new URL(r.url()).pathname));
+    await SITES.td.run(s);
+  } };
+  const r = await run(site, files, { stepMs: 8000 });
+  assert.equal(asked.filter((a) => a === SERVLET_PATH).length, 1, "one servlet load in a run");
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "download activity 3"], JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), ALL.filter((f) => !f.includes("activity-3")));
 });
 
 for (const [name, fields] of [
