@@ -2,9 +2,10 @@
 // run with short timeouts, and synthetic files that hold canary strings.
 // No real amount, payee or account appears here.
 
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { after } from "node:test";
 import { deflateRawSync } from "node:zlib";
 import { runSite, type Options, type Result, type Site } from "../src/site.ts";
 
@@ -14,6 +15,11 @@ export const TODAY = "2026-12-06";
 export const CANARIES = ["CANARY-PAYEE", "CANARY-ACCOUNT", "CANARY-PAGE", "CANARY-NAME"];
 
 export type Files = Record<string, string | Buffer>;
+
+const runDirs: string[] = [];
+after(async () => {
+  await Promise.all(runDirs.map((dir) => rm(dir, { recursive: true, force: true })));
+});
 
 export async function serve(files: Files): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "cashcast-fx-"));
@@ -53,7 +59,9 @@ export function options(work: string, fixtures: string, service: string, extra: 
 
 export async function run(site: Site, files: Files, extra: Partial<Options> = {}): Promise<Run> {
   const fixtures = await serve(files);
+  runDirs.push(fixtures);
   const work = await mkdtemp(join(tmpdir(), "cashcast-run-"));
+  runDirs.push(work);
   const opts = options(work, fixtures, site.id, extra);
   const result = await runSite(site, opts);
   return { result, work, inbox: opts.inbox, balances: opts.balances, shapes: opts.shapeDir! };

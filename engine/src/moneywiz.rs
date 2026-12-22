@@ -261,42 +261,96 @@ pub fn find_db(cfg: Option<&MoneyWiz>) -> Result<PathBuf, String> {
     })
 }
 
+const SNAPSHOT_PREFIX: &str = "cashcast-moneywiz-";
+
+struct Snapshot {
+    dir: PathBuf,
+    copy: PathBuf,
+}
+
+impl Drop for Snapshot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
 /// Copies the database and its WAL files into a private temporary folder,
 /// so MoneyWiz can stay open and its files are never touched.
-fn snapshot(db: &Path) -> Result<(PathBuf, PathBuf), String> {
-    let dir = snapshot_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create a temporary folder: {e}"))?;
+fn snapshot(db: &Path) -> Result<Snapshot, String> {
+    snapshot_in(db, &std::env::temp_dir(), |from, to| {
+        std::fs::copy(from, to)
+    })
+}
+
+fn snapshot_in(
+    db: &Path,
+    root: &Path,
+    copy_file: impl Fn(&Path, &Path) -> std::io::Result<u64>,
+) -> Result<Snapshot, String> {
+    let name = db.file_name().ok_or("the MoneyWiz path has no file name")?;
+    let dir = snapshot_dir(root);
+    let copy = dir.join(name);
+    let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
     }
-    let name = db.file_name().ok_or("the MoneyWiz path has no file name")?;
-    let copy = dir.join(name);
-    std::fs::copy(db, &copy).map_err(|e| format!("cannot read the MoneyWiz database: {e}"))?;
+    builder
+        .create(&dir)
+        .map_err(|e| format!("cannot create a temporary folder: {e}"))?;
+    let snapshot = Snapshot { dir, copy };
+    copy_file(db, &snapshot.copy).map_err(|e| format!("cannot read the MoneyWiz database: {e}"))?;
     for suffix in ["-wal", "-shm"] {
         let mut side = db.as_os_str().to_owned();
         side.push(suffix);
-        let mut to = copy.as_os_str().to_owned();
+        let mut to = snapshot.copy.as_os_str().to_owned();
         to.push(suffix);
         if Path::new(&side).is_file() {
-            std::fs::copy(&side, &to)
+            copy_file(Path::new(&side), Path::new(&to))
                 .map_err(|e| format!("cannot read the MoneyWiz database: {e}"))?;
         }
     }
-    Ok((dir, copy))
+    Ok(snapshot)
 }
 
 /// A fresh temporary folder name: process id, clock, and a per-process counter
 /// (process scope, never reset), because the clock alone repeats within one tick.
-fn snapshot_dir() -> PathBuf {
+fn snapshot_dir(root: &Path) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "cashcast-moneywiz-{}-{}-{n}",
+    root.join(format!(
+        "{SNAPSHOT_PREFIX}{}-{}-{n}",
         std::process::id(),
         nanos()
     ))
+}
+
+fn sweep_snapshots(root: &Path) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some((pid, suffix)) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(SNAPSHOT_PREFIX))
+            .and_then(|name| name.split_once('-'))
+        else {
+            continue;
+        };
+        let Ok(pid) = pid.parse::<u32>() else {
+            continue;
+        };
+        // file_type does not follow links, and remove_dir_all does not follow
+        // links inside the directory. Keep any reused PID while it is live.
+        if !suffix.is_empty()
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && process_gone(pid)
+        {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 fn nanos() -> u128 {
@@ -307,12 +361,15 @@ fn nanos() -> u128 {
 
 /// Reads accounts, cash transactions and categories from a MoneyWiz database.
 pub fn open(db: &Path) -> Result<Store, String> {
-    let (dir, copy) = snapshot(db)?;
-    let result = Connection::open_with_flags(&copy, OpenFlags::SQLITE_OPEN_READ_WRITE)
+    open_in(db, &std::env::temp_dir())
+}
+
+fn open_in(db: &Path, root: &Path) -> Result<Store, String> {
+    sweep_snapshots(root);
+    let snapshot = snapshot_in(db, root, |from, to| std::fs::copy(from, to))?;
+    let mut store = Connection::open_with_flags(&snapshot.copy, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|e| format!("cannot open the MoneyWiz database: {e}"))
-        .and_then(|conn| read(&conn));
-    let _ = std::fs::remove_dir_all(&dir);
-    let mut store = result?;
+        .and_then(|conn| read(&conn))?;
     store.file_name = db
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
@@ -440,12 +497,10 @@ pub struct Budget {
 /// The budgets set in MoneyWiz, read from a copy. Names, amounts and links
 /// only: no transaction is read here.
 pub fn budgets(db: &Path) -> Result<Vec<Budget>, String> {
-    let (dir, copy) = snapshot(db)?;
-    let result = Connection::open_with_flags(&copy, OpenFlags::SQLITE_OPEN_READ_WRITE)
+    let snapshot = snapshot(db)?;
+    Connection::open_with_flags(&snapshot.copy, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|e| format!("cannot open the MoneyWiz database: {e}"))
-        .and_then(|conn| read_budgets(&conn));
-    let _ = std::fs::remove_dir_all(&dir);
-    result
+        .and_then(|conn| read_budgets(&conn))
 }
 
 fn has_table(conn: &Connection, name: &str) -> bool {
@@ -3089,12 +3144,10 @@ pub enum LinkState {
 /// deposit leg). Read-only, on a copy. Empty when the database has no link
 /// column this reader knows.
 pub fn transfer_links(db: &Path, store: &Store) -> Result<HashMap<i64, LinkState>, String> {
-    let (dir, copy) = snapshot(db)?;
-    let result = Connection::open_with_flags(&copy, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    let snapshot = snapshot(db)?;
+    Connection::open_with_flags(&snapshot.copy, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| format!("cannot open the MoneyWiz database: {e}"))
-        .and_then(|conn| links_of(&conn, store));
-    let _ = std::fs::remove_dir_all(&dir);
-    result
+        .and_then(|conn| links_of(&conn, store))
 }
 
 fn links_of(conn: &Connection, store: &Store) -> Result<HashMap<i64, LinkState>, String> {
@@ -4642,19 +4695,22 @@ impl SyncLock {
     }
 }
 
-/// True only when `kill -0` says there is no such process. Any other
-/// failure (no permission, a sandbox) counts as running: a live lock must
-/// never be taken over.
+/// A process is gone only when the OS reports ESRCH. Keep its files if the
+/// PID is live or the OS denies the check.
+#[cfg(unix)]
 fn process_gone(pid: u32) -> bool {
-    std::process::Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .output()
-        .is_ok_and(|o| {
-            !o.status.success()
-                && String::from_utf8_lossy(&o.stderr)
-                    .to_lowercase()
-                    .contains("no such process")
-        })
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    // A positive PID checks one process. Signal 0 sends no signal.
+    pid > 0
+        && unsafe { libc::kill(pid, 0) } == -1
+        && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
+#[cfg(not(unix))]
+fn process_gone(_: u32) -> bool {
+    false
 }
 
 impl Drop for SyncLock {
@@ -5919,9 +5975,82 @@ mod tests {
     fn snapshot_folders_are_unique_even_within_one_clock_tick() {
         // macOS clocks move in microseconds: two snapshots in one tick once shared a folder,
         // and one test's cleanup deleted the other's copy.
-        let names: std::collections::HashSet<_> =
-            (0..1000).map(|_| super::snapshot_dir()).collect();
+        let root = std::env::temp_dir();
+        let names: std::collections::HashSet<_> = (0..1000).map(|_| snapshot_dir(&root)).collect();
         assert_eq!(names.len(), 1000);
+    }
+
+    struct SnapshotTestRoot(PathBuf);
+
+    impl SnapshotTestRoot {
+        fn new() -> Self {
+            let root = snapshot_dir(&std::env::temp_dir()).with_extension("test");
+            std::fs::create_dir(&root).unwrap();
+            Self(root)
+        }
+    }
+
+    impl Drop for SnapshotTestRoot {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn snapshot_copy_error_leaves_no_partial_copy() {
+        let test = SnapshotTestRoot::new();
+        let db = test.0.join("fixture.sqlite");
+        let wal = test.0.join("fixture.sqlite-wal");
+        let root = test.0.join("copies");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(&db, "CANARY-SNAPSHOT").unwrap();
+        std::fs::write(&wal, "CANARY-WAL").unwrap();
+
+        let result = snapshot_in(&db, &root, |from, to| {
+            if from == wal {
+                assert!(to.with_file_name("fixture.sqlite").is_file());
+                std::fs::write(to, "CANARY-PARTIAL-WAL")?;
+                return Err(std::io::Error::other("synthetic copy error"));
+            }
+            std::fs::copy(from, to)
+        });
+        assert!(matches!(result, Err(error) if error.contains("synthetic copy error")));
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn snapshot_open_sweeps_only_dead_process_directories() {
+        use std::os::unix::fs::symlink;
+
+        let test = SnapshotTestRoot::new();
+        let root = test.0.join("copies");
+        let target = test.0.join("target");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("keep"), "CANARY-KEEP").unwrap();
+
+        let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+        let pid = child.id();
+        let dead = root.join(format!("cashcast-moneywiz-{pid}-1-0"));
+        let live = root.join(format!("cashcast-moneywiz-{}-1-0", std::process::id()));
+        let link = root.join(format!("cashcast-moneywiz-{pid}-2-0"));
+        std::fs::create_dir(&dead).unwrap();
+        std::fs::write(dead.join("fixture.sqlite"), "CANARY-SNAPSHOT").unwrap();
+        std::fs::create_dir(&live).unwrap();
+        symlink(&target, &link).unwrap();
+        symlink(&target, dead.join("nested-link")).unwrap();
+        assert!(open_in(&test.0.join("missing.sqlite"), &root).is_err());
+        let kept_while_running = dead.is_dir();
+        child.kill().unwrap();
+        child.wait().unwrap();
+
+        assert!(open_in(&test.0.join("missing.sqlite"), &root).is_err());
+        assert!(kept_while_running);
+        assert!(!dead.exists(), "the dead process's copy survived");
+        assert!(live.is_dir());
+        assert!(std::fs::symlink_metadata(link).unwrap().is_symlink());
+        assert!(target.join("keep").is_file());
     }
 
     use super::*;

@@ -7,6 +7,10 @@ MoneyWiz is a desktop and phone app, not a website. cashcast connects to it on t
 - **Edit:** `bin/cashcast moneywiz edit` changes existing rows and categories through MoneyWiz's own Core Data model (see `edit-in-place`).
 - **Categories:** `bin/cashcast moneywiz categories` keeps your category tree tidy through numbered migrations you can roll back (see `manage-categories`).
 
+Cashcast removes the temporary read copy when a read finishes or a copy fails.
+If a process is killed, the next database open removes the copy once that
+process ID is no longer in use. Cleanup skips symbolic links.
+
 ## The flow
 
 1. You record only cash (and anything no bank sees) in MoneyWiz.

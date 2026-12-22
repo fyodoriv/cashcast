@@ -183,6 +183,8 @@ site, with no download, and reports drift before Sunday.
   so the same script and locators run against the fixture.
 - Each fixture set has variants: happy path, promo pop-up, unknown pop-up,
   missing button (drift), session expired, HTML instead of QFX, blob PDF.
+- The `run()` helper removes its temporary fixture and work folders after the
+  test file finishes, so assertions can still read them during the test.
 - Leak test: after a run, no canary appears in stdout, stderr, the JSON line,
   logs or the trace; canaries appear only in the inbox file and
   `site-balances.json`.
