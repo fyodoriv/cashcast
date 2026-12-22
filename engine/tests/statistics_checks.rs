@@ -1,0 +1,279 @@
+//! The two statistics checks that stay open until someone decides them:
+//! own-account transfer pairs that do not net to zero, and salary rows
+//! outside cash accounts. Each names its months, its rows and one reason, and
+//! the owner can accept an item in `[statistics.accepted]`.
+//! Synthetic data only; every description carries a canary.
+
+use std::path::PathBuf;
+
+use cashcast_engine::{config, inbox, summarize};
+use chrono::NaiveDate;
+
+const WINDOW: &str = "[window]\nfirst_month = \"2026-01\"\nlast_month = \"2026-09\"\n";
+const PAIRS: &str = "own-account transfer pairs that do not net to zero";
+const SALARY: &str = "salary rows outside cash accounts";
+const STALE: &str = "statistics.accepted entries that match nothing";
+
+type Row = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
+/// One export: (account, date, amount, transfer partner, category).
+fn csv(rows: &[Row]) -> String {
+    let mut out = vec!["Account,Date,Description,Amount,Transfer,Currency,Category".to_string()];
+    for (account, date, amount, other, category) in rows {
+        out.push(format!(
+            "{account},{date},MOVE CANARY77,{amount},{other},CAD,{category}"
+        ));
+    }
+    out.join("\n")
+}
+
+fn run(case: &str, rows: &[Row], extra: &str) -> (summarize::Summary, String) {
+    let dir: PathBuf =
+        std::env::temp_dir().join(format!("cashcast-stats-{}-{case}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("moves.csv"), csv(rows)).unwrap();
+    let cfg = config::parse(&format!("{WINDOW}{extra}")).unwrap();
+    let inbox = inbox::load_dir(&dir, &cfg).unwrap();
+    let today = NaiveDate::from_ymd_opt(2026, 10, 2).unwrap();
+    let s = summarize::summarize(&inbox, &cfg, today).unwrap();
+    let text = summarize::render(&s);
+    (s, text)
+}
+
+fn check<'a>(s: &'a summarize::Summary, start: &str) -> Option<&'a summarize::Check> {
+    s.checks.iter().find(|c| c.name.starts_with(start))
+}
+
+fn pairs(s: &summarize::Summary) -> (usize, String) {
+    let c = check(s, PAIRS).unwrap();
+    (c.count, c.detail.clone())
+}
+
+#[test]
+fn the_other_half_as_a_plain_row_names_its_account_and_month() {
+    let (s, text) = run(
+        "plain",
+        &[
+            ("Bank A", "2026-03-01", "200.00", "Card B", ""),
+            ("Card B", "2026-03-03", "-200.00", "", "Food > Groceries"),
+        ],
+        "",
+    );
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+    assert!(detail.contains("Bank A / Card B"), "{detail}");
+    assert!(detail.contains("2026-03"), "{detail}");
+    assert!(detail.contains("1 row in 2026-03"), "{detail}");
+    assert!(
+        detail.contains("the other half is a plain row in Card B (counted as spending)"),
+        "{detail}"
+    );
+    assert!(!text.contains("CANARY"), "a payee reached the output");
+}
+
+#[test]
+fn a_transfer_with_no_partner_says_so() {
+    let (s, _) = run(
+        "none",
+        &[("Bank A", "2026-04-01", "-300.00", "Card C", "")],
+        "",
+    );
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+    assert!(detail.contains("no other half in any account"), "{detail}");
+    assert!(detail.contains("2026-04"), "{detail}");
+}
+
+#[test]
+fn two_plain_rows_that_could_be_the_other_half_are_named_as_two_possible_partners() {
+    let (s, _) = run(
+        "two-plain",
+        &[
+            ("Bank A", "2026-03-01", "-300.00", "Card C", ""),
+            ("Card C", "2026-03-02", "300.00", "", "Refunds"),
+            ("Card C", "2026-03-04", "300.00", "", "Refunds"),
+        ],
+        "",
+    );
+    let (_, detail) = pairs(&s);
+    assert!(detail.contains("two possible partners"), "{detail}");
+}
+
+#[test]
+fn a_gap_between_two_sides_names_its_size() {
+    let (s, _) = run(
+        "differ",
+        &[
+            ("Bank A", "2026-03-01", "-200.00", "Card B", ""),
+            ("Card B", "2026-03-01", "150.00", "Bank A", ""),
+        ],
+        "",
+    );
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+    assert!(detail.contains("amounts differ by 50.00"), "{detail}");
+    assert!(detail.contains("2 rows in 2026-03"), "{detail}");
+}
+
+#[test]
+fn a_transfer_pair_within_45_days_cancels_when_it_is_the_only_candidate() {
+    // The 100.00 pair is 40 days apart: settled. The 30.00 row stays.
+    let (s, _) = run(
+        "d45",
+        &[
+            ("Bank A", "2026-03-01", "-100.00", "Card B", ""),
+            ("Card B", "2026-04-10", "100.00", "Bank A", ""),
+            ("Bank A", "2026-03-20", "-30.00", "Card B", ""),
+        ],
+        "",
+    );
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+    assert!(detail.contains("gap 30.00"), "{detail}");
+    assert!(detail.contains("1 row in 2026-03"), "{detail}");
+    assert!(!detail.contains("2026-04"), "{detail}");
+}
+
+#[test]
+fn a_doubtful_45_day_match_is_never_settled() {
+    // Two candidates for one row: nothing cancels.
+    let (s, _) = run(
+        "d45-two",
+        &[
+            ("Bank A", "2026-03-01", "-100.00", "Card B", ""),
+            ("Card B", "2026-04-05", "100.00", "Bank A", ""),
+            ("Card B", "2026-04-10", "100.00", "Bank A", ""),
+            ("Bank A", "2026-03-20", "-30.00", "Card B", ""),
+        ],
+        "",
+    );
+    let (_, detail) = pairs(&s);
+    assert!(detail.contains("4 rows in 2026-03 and 2026-04"), "{detail}");
+    assert!(detail.contains("two possible partners"), "{detail}");
+}
+
+#[test]
+fn an_exact_group_that_sums_to_zero_cancels() {
+    // 300.00 out, 100.00 and 200.00 in: settled. The 30.00 row stays.
+    let (s, _) = run(
+        "group",
+        &[
+            ("Bank A", "2026-03-01", "-300.00", "Card B", ""),
+            ("Card B", "2026-03-02", "100.00", "Bank A", ""),
+            ("Card B", "2026-03-04", "200.00", "Bank A", ""),
+            ("Bank A", "2026-03-20", "-30.00", "Card B", ""),
+        ],
+        "",
+    );
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+    assert!(detail.contains("1 row in 2026-03"), "{detail}");
+    assert!(detail.contains("gap 30.00"), "{detail}");
+}
+
+#[test]
+fn a_group_that_does_not_sum_to_zero_is_not_settled() {
+    let (s, _) = run(
+        "group-off",
+        &[
+            ("Bank A", "2026-03-01", "-300.00", "Card B", ""),
+            ("Card B", "2026-03-02", "100.00", "Bank A", ""),
+            ("Card B", "2026-03-04", "190.00", "Bank A", ""),
+        ],
+        "",
+    );
+    let (_, detail) = pairs(&s);
+    assert!(detail.contains("3 rows in 2026-03"), "{detail}");
+    assert!(detail.contains("amounts differ by 10.00"), "{detail}");
+}
+
+const ACCEPT_OK: &str = "[statistics.accepted]\n\"Bank A / Card B\" = \"2026-12-21: gap=50.00 rows=2 the card refunded part\"\n";
+
+fn differ_rows() -> Vec<Row> {
+    vec![
+        ("Bank A", "2026-03-01", "-200.00", "Card B", ""),
+        ("Card B", "2026-03-01", "150.00", "Bank A", ""),
+    ]
+}
+
+#[test]
+fn an_accepted_pair_is_printed_marked_and_not_open() {
+    let (s, text) = run("acc", &differ_rows(), ACCEPT_OK);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 0, "{detail}");
+    assert!(detail.contains("Bank A / Card B"), "{detail}");
+    assert!(detail.contains("accepted 2026-12-21"), "{detail}");
+    assert!(text.contains("accepted"), "{text}");
+}
+
+#[test]
+fn an_accepted_pair_opens_again_when_its_gap_or_row_count_changes() {
+    let gap = ACCEPT_OK.replace("gap=50.00", "gap=40.00");
+    let (s, _) = run("acc-gap", &differ_rows(), &gap);
+    assert_eq!(pairs(&s).0, 1, "{}", pairs(&s).1);
+    let rows = ACCEPT_OK.replace("rows=2", "rows=3");
+    let (s, _) = run("acc-rows", &differ_rows(), &rows);
+    assert_eq!(pairs(&s).0, 1, "{}", pairs(&s).1);
+}
+
+#[test]
+fn an_accepted_key_that_matches_nothing_is_a_warning() {
+    let extra = "[statistics.accepted]\n\"Bank X / Card Y\" = \"2026-12-21: gap=1.00 rows=1 old\"\n\"salary Nowhere\" = \"2026-12-21: rows=1 old\"\n";
+    let (s, _) = run("stale", &differ_rows(), extra);
+    let c = check(&s, STALE).expect("a warning line");
+    assert_eq!(c.count, 2, "{}", c.detail);
+    assert!(c.detail.contains("Bank X / Card Y"), "{}", c.detail);
+    assert!(c.detail.contains("salary Nowhere"), "{}", c.detail);
+}
+
+#[test]
+fn no_warning_line_without_a_stale_key() {
+    let (s, _) = run("quiet", &differ_rows(), ACCEPT_OK);
+    assert!(check(&s, STALE).is_none());
+}
+
+fn salary_rows() -> Vec<Row> {
+    vec![
+        ("Bank A", "2026-03-05", "2000.00", "", "Employer > Salary"),
+        ("Bank A", "2026-03-19", "2000.00", "", "Employer > Salary"),
+        ("Wallet W", "2026-03-10", "100.00", "", "Employer > Salary"),
+        ("Wallet W", "2026-05-10", "100.00", "", "Employer > Salary"),
+    ]
+}
+
+const SALARY_CFG: &str = "[accounts]\n\"Bank A\" = \"cash\"\n\"Wallet W\" = \"other\"\n[categories]\nsalary = [\"Employer > Salary\"]\n";
+
+#[test]
+fn salary_rows_outside_cash_name_their_account_and_months() {
+    let (s, text) = run("sal", &salary_rows(), SALARY_CFG);
+    let c = check(&s, SALARY).unwrap();
+    assert_eq!(c.count, 2, "{}", c.detail);
+    assert!(
+        c.detail.contains("Wallet W: 2 rows in 2026-03 and 2026-05"),
+        "{}",
+        c.detail
+    );
+    assert!(!text.contains("CANARY"));
+}
+
+#[test]
+fn accepted_salary_rows_are_not_open_until_their_count_changes() {
+    let ok = format!(
+        "{SALARY_CFG}[statistics.accepted]\n\"salary Wallet W\" = \"2026-12-21: rows=2 a side job paid there\"\n"
+    );
+    let (s, _) = run("sal-acc", &salary_rows(), &ok);
+    let c = check(&s, SALARY).unwrap();
+    assert_eq!(c.count, 0, "{}", c.detail);
+    assert!(c.detail.contains("accepted 2026-12-21"), "{}", c.detail);
+    assert!(check(&s, STALE).is_none());
+    let changed = ok.replace("rows=2", "rows=1");
+    let (s, _) = run("sal-chg", &salary_rows(), &changed);
+    assert_eq!(check(&s, SALARY).unwrap().count, 2);
+}
