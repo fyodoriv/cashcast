@@ -1164,7 +1164,7 @@ describe("Link on a pair card", () => {
     setup({ transfers: async () => ({ pairs: [offered()] }) });
     await open();
     const card = screen.getByRole("list", { name: "Transfers to check" });
-    expect(card.textContent).toMatch(/Link with Card .*Mar 3, 2026.*PAY CANARY88/);
+    expect(card.textContent).toMatch(/can join it: Mar 3, 2026, Card .*PAY CANARY88/);
     expect(screen.getAllByRole("button", { name: /^Link rows:/ })).toHaveLength(1);
   });
 

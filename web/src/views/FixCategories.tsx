@@ -986,7 +986,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const moreLeft = shown.length - drawn.length;
   const pickerRows = picker ? matches(picker.query) : [];
   const left = rows.length + offAccounts.length - done - Object.keys(accountPicks).length;
-  const doneAll = done + Object.keys(accountPicks).length;
+  const doneAll = done + Object.keys(accountPicks).length + Object.keys(cardLinks).length;
+  const catEdits = edits.filter((e) => !e.transfer_with).length;
+  const cardLinkCount = Object.keys(cardLinks).length;
 
   return (
     <section className="fixcats">
@@ -1506,10 +1508,18 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         ) : (
           <ul className="cat-list" aria-label="batch summary">
             <li>
-              {edits.length === 1
-                ? "1 row changes category in MoneyWiz."
-                : `${edits.length} rows change category in MoneyWiz.`}
+              {cardLinkCount === 0
+                ? edits.length === 1
+                  ? "1 row changes category in MoneyWiz."
+                  : `${edits.length} rows change category in MoneyWiz.`
+                : `${catEdits} ${catEdits === 1 ? "row changes" : "rows change"} category in MoneyWiz.`}
             </li>
+            {cardLinkCount > 0 && (
+              <li>
+                {cardLinkCount} {cardLinkCount === 1 ? "link joins" : "links join"} two rows each into one transfer
+                (from the pair cards).
+              </li>
+            )}
             {countAccounts.length > 0 && (
               <li>
                 {countAccounts.length} {countAccounts.length === 1 ? "account is" : "accounts are"} counted in net worth
