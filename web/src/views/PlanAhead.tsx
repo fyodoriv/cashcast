@@ -26,7 +26,7 @@ export function applyWhatIf(
   let firstShortfall: string | null = null;
   const months = rows.map((r) => {
     const delta = r.expenses * w.spendingChange + (r.month === w.oneOffMonth ? w.oneOff : 0);
-    cumInvest += r.toInvest;
+    cumInvest += r.toInvest ?? 0;
     cumDelta += delta;
     const headroom = cumInvest - cumDelta;
     if (headroom < 0 && firstShortfall === null) firstShortfall = r.month;
@@ -39,7 +39,7 @@ export function PlanAhead({ plan }: { plan: Plan }) {
   const first = plan.forecast[0]?.month ?? plan.today.slice(0, 7);
   const [w, setW] = useState<WhatIf>({ spendingChange: 0, oneOff: 0, oneOffMonth: first });
   const result = useMemo(() => applyWhatIf(plan.forecast, w), [plan.forecast, w]);
-  const base = plan.forecast.reduce((s, r) => s + r.toInvest, 0);
+  const base = plan.forecast.reduce((s, r) => s + (r.toInvest ?? 0), 0);
   const changed = w.spendingChange !== 0 || w.oneOff !== 0;
   const byMonth = new Map<string, PlanTask[]>();
   const undated: PlanTask[] = [];
@@ -50,7 +50,7 @@ export function PlanAhead({ plan }: { plan: Plan }) {
   const earlyTasks = plan.tasks.filter((t) => t.due && monthOf(t.due) < first);
   let running = 0;
   const baseline = plan.forecast.map((r) => {
-    running += r.toInvest;
+    running += r.toInvest ?? 0;
     return running;
   });
   const diff = result.canInvest - base;
@@ -115,7 +115,8 @@ export function PlanAhead({ plan }: { plan: Plan }) {
           </button>
         )}
         <output className="whatif-result">
-          You can invest <strong>{money(result.canInvest)}</strong> over {plan.forecast.length} months
+          You can invest <strong>{plan.headline.investNote ? "unknown" : money(result.canInvest)}</strong> over{" "}
+          {plan.forecast.length} months
           {changed && diff !== 0 && <span className={`delta${diff > 0 ? " up" : ""}`}>{money(diff)}</span>}
           {changed ? ` (now ${money(base)})` : ""}.
           {result.firstShortfall && (
@@ -206,7 +207,7 @@ export function PlanAhead({ plan }: { plan: Plan }) {
                     out <b>{money(m.expenses + m.delta)}</b>
                   </span>
                   <span className="tl-invest">
-                    invest <b>{money(Math.max(0, m.toInvest - Math.max(0, m.delta)))}</b>
+                    invest <b>{money(Math.max(0, (m.toInvest ?? 0) - Math.max(0, m.delta)))}</b>
                   </span>
                 </span>
               </div>

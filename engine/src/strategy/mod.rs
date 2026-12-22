@@ -22,6 +22,7 @@ pub mod py;
 pub mod reserve;
 pub mod review;
 pub mod rrsp;
+pub mod savings;
 pub mod situation;
 pub mod spending;
 pub mod tax;

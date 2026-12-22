@@ -123,7 +123,7 @@ fn a_key_ending_in_a_star_classes_accounts_by_prefix() {
     let s = run(
         &CONFIG.replace(
             r#""TFSA X" = "excluded""#,
-            "\"TFSA*\" = \"excluded\"\n\"Wallet*\" = \"cash\"",
+            "\"TFSA*\" = \"excluded\"\n\"Wallet*\" = \"cash\"\n\"Nowhere*\" = \"cash\"",
         ),
         "prefix",
     )
@@ -132,6 +132,16 @@ fn a_key_ending_in_a_star_classes_accounts_by_prefix() {
     assert_eq!((tfsa.class, tfsa.guessed), (Class::Excluded, false));
     let wallet = s.accounts.iter().find(|a| a.name == "Wallet USD").unwrap();
     assert_eq!(wallet.class, Class::Other, "an exact key wins over a prefix");
+    let unused = s
+        .checks
+        .iter()
+        .find(|c| c.name.starts_with("config account names not found"))
+        .unwrap();
+    assert!(
+        unused.detail.contains("Nowhere*") && !unused.detail.contains("TFSA*"),
+        "a `*` key that classes an account is found: {}",
+        unused.detail
+    );
     assert_eq!(may(&s.flows_cents, "invested"), 50_000);
 }
 

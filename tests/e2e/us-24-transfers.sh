@@ -43,5 +43,24 @@ us24_error_unknown_account_and_withheld_without_consent() {
   has "Report saved for the owner only"; lacks alpha-chequing
 }
 
+us24_savings_fund_a_short_bank_and_take_idle_cash() {
+  person agent:strategy
+  printf '%s' '
+[[banking.accounts]]
+id = "alpha-savings"
+kind = "savings"
+link = "alpha-chequing"
+rate = 0.03
+transfer_days = 0
+use = "sweep"
+' >> "$(home alex)/profile.toml"
+  ok transfers --balance hub-chequing=15000 --balance alpha-chequing=3000 --balance alpha-savings=9000
+  has 'alpha-savings → alpha-chequing' 'from its own savings: same bank, instant, free'
+  lacks 'hub-chequing → alpha-chequing'
+  ok transfers --balance hub-chequing=15000 --balance alpha-chequing=16500 --balance alpha-savings=100
+  has 'alpha-chequing → alpha-savings' 'a year' '## Interest gained'
+}
+
 run_test us24_happy_plans_quick_amounts_under_the_daily_limit
 run_test us24_error_unknown_account_and_withheld_without_consent
+run_test us24_savings_fund_a_short_bank_and_take_idle_cash

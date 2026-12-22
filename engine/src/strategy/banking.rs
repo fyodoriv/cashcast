@@ -104,6 +104,10 @@ pub fn accounts(sit: &Situation) -> Result<Vec<Json>, Unported> {
     let catalog = sit.knowledge("banks")?;
     let mut out = Vec::new();
     for entry in list(obj(&sit.profile, "banking"), "accounts") {
+        // Savings accounts have their own section (`savings.rs`): no fee, no minimum.
+        if gets(entry, "kind", "chequing") == "savings" {
+            continue;
+        }
         let mut base: Vec<(String, Json)> = match list(&catalog, "accounts")
             .iter()
             .rev()

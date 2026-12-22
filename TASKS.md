@@ -1412,6 +1412,8 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     changes, and each runs both `gate` and `fresh-mac`. Merge the patch and minor ones whose CI is
     green; for each major one, either fix what breaks in the same PR or close it with the reason and
     an `ignore` rule for that major version. Keep the `limit 5` per ecosystem.
+    Checked 2026-12-21: all 47 open security alerts (8 critical) are in web development tools
+    (vite, vitest, tinypool, esbuild), none in the engine. Land #97 (vite) and #14 (vitest) first.
   - **Hypothesis**: open Dependabot PRs drop from 10 to 0 within one session, and later weekly
     batches stay at 3 or fewer open, because each one is merged or closed with a reason.
   - **Measurement**: `gh pr list --repo fyodoriv/cashcast --author app/dependabot --state open --json number --jq length`.
@@ -1691,6 +1693,41 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if IRCC's online upload list differs from CIT 0007 in 2 or more items, source the
     fact from the online application's own list instead
   - **Anchor**: Gawande 2009, *The Checklist Manifesto*; IRCC form CIT 0007 (10-2026)
+
+- [ ] `jobs compare` pairs a person's own pay rows by company without naming it
+  - **ID**: jobs-compare-pair-own-rows
+  - **Tags**: jobs, privacy, engine
+  - **Details**: Found 2026-12-21. A private pay row (careerbrew `jobs/market.yaml`) shows as
+    `(your row yours-2)` and is never paired with the same company in the home city, because a
+    company name can be the person's employer. So pay that counts stock, which people can only
+    save as private rows, gives no same-company answer. Pair two private rows whose `company`
+    matches and print only their numbers: `yours-2 against yours-9, same company`. The `basis`
+    of both rows must match too, so salary is never compared with total pay.
+  - **Files**: `engine/src/jobs.rs`, `engine/tests/jobs.rs`, `skills/job-compare/SKILL.md`
+  - **Acceptance**: two private rows of one company give one difference line; no company, note or
+    source is printed; a private row is still never paired with a public one
+  - **Hypothesis**: pairing by a hidden name answers the with-stock question inside the app, so no
+    side script is needed
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs own_rows_pair`
+    with a canary company name
+  - **Success**: the test finds 1 pair and 0 canaries, and fails when the pairing is removed
+  - **Pivot**: if a pair of row numbers can still reveal the company, print only the median of
+    all pairs
+  - **Anchor**: `docs/user-stories.md` US-43; Card and Krueger 1994 (matched comparison)
+
+- [ ] `[job].pay` accepts only a TOML number
+  - **ID**: job-pay-strict-number
+  - **Tags**: jobs, engine
+  - **Details**: Found 2026-12-21 by the review of #120. `py::num` reads `pay = true` as 1 and
+    `pay = "250000"` as a number, but the error text says "must be a number". Refuse both.
+  - **Files**: `engine/src/jobs.rs`, `engine/tests/jobs.rs`
+  - **Acceptance**: `true` and `"250000"` give the `pay` error; `250000` and `250000.0` work
+  - **Hypothesis**: a strict type check removes the last way a typing slip changes the tax without
+    a word
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs a_job_pay`
+  - **Success**: both new cases fail before the change and pass after it
+  - **Pivot**: if other profile keys accept text numbers on purpose, keep this and fix the wording
+  - **Anchor**: Saltzer and Schroeder 1975 (fail-safe defaults)
 
 ## P3
 

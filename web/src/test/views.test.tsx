@@ -1060,6 +1060,30 @@ describe("weekly report view", () => {
     expect(document.body.textContent).not.toContain("coverage 96");
   });
 
+  it("shows a savings sweep in the transfer plan with its yearly gain", async () => {
+    const data = weeklyData([check("a", "pass")], {
+      transfers: {
+        rows: [
+          {
+            kind: "move",
+            from: "hub-acct",
+            to: "hub-savings",
+            amount: "$10,000",
+            by: "2026-01-04",
+            why: "idle cash above keep: earns 3.00 % instead of 0.00 %, about $300.00 a year; same bank, instant, free",
+          },
+        ],
+      },
+    } as unknown as Partial<WeeklyData>);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    await screen.findByRole("status");
+    const table = within(document.getElementById("report-today") as HTMLElement).getByRole("table", {
+      name: /Transfer plan/,
+    });
+    expect(within(table).getByText("hub-savings")).toBeTruthy();
+    expect(within(table).getByText(/about \$300.00 a year/)).toBeTruthy();
+  });
+
   it("shows each MoneyWiz account against the bank, and the category count as a link", async () => {
     const data = weeklyData(
       [check("category-decisions", "open", { value: "12", link: "/#/fixcategories" }), check("b", "pass")],

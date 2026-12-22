@@ -1,0 +1,45 @@
+# Canadian savings accounts: rate, fees and access, for the savings sections
+# (`strategy/savings.rs`, `transfers`). A profile account points here with
+# `product = "<id>"`; a `rate` in the profile beats the catalog.
+# rate / promo_rate: annual, as a decimal (0.03 is 3 %). promo_ends: last day of the promotion.
+# withdraw_fee: CAD per withdrawal. transfer_days: business days until money lands in the
+# same bank's chequing account (0 = instant).
+
+[meta]
+title = "Canadian savings accounts"
+as_of = 2026-12-21
+review_by = 2027-02-28
+sources = [
+  "https://www.wealthsimple.com/en-ca/savings",
+  "https://help.wealthsimple.com/hc/en-ca/articles/52337061192219-Open-a-savings-account",
+  "https://www.cibc.com/en/personal-banking/bank-accounts/savings-accounts/eadvantage-high-interest-savings-account/fees-and-details.html",
+  "https://www.cibc.com/en/interest-rates/personal-bank-account-rates.html",
+]
+
+[[accounts]]
+id = "wealthsimple-savings-premium"
+bank = "Wealthsimple"
+name = "Savings (Premium)"
+rate = 0.03
+withdraw_fee = 0
+transfer_days = 0
+limits = "no minimum and no monthly fee; no withdrawal limit stated on its pages"
+notes = "Core 2.75 %, Premium and Generation 3 %; Premium also by a direct deposit of 4,000 a month or more. Interest daily, paid monthly. No minimum, no monthly fee. Rates can change; the app shows the live one."
+source = "https://www.wealthsimple.com/en-ca/savings"
+as_of = 2026-12-21
+review_by = 2027-02-28
+confidence = "verified"
+
+[[accounts]]
+id = "cibc-eadvantage"
+bank = "CIBC"
+name = "eAdvantage Savings"
+rate = 0.0
+withdraw_fee = 0
+transfer_days = 0
+limits = "no monthly fee; the page states no withdrawal limit"
+notes = "No monthly fee. The public page shows the rate as an unreadable placeholder: read it in CIBC online banking and set `rate` in your profile. A bonus rate for the first 90 days applies to new accounts only."
+source = "https://www.cibc.com/en/personal-banking/bank-accounts/savings-accounts/eadvantage-high-interest-savings-account/fees-and-details.html"
+as_of = 2026-12-21
+review_by = 2027-01-31
+confidence = "estimate"

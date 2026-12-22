@@ -858,7 +858,10 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         .accounts
         .keys()
         .map(String::as_str)
-        .filter(|a| !classes.contains_key(*a))
+        .filter(|a| match a.strip_suffix('*') {
+            Some(prefix) => !classes.keys().any(|name| name.starts_with(prefix)),
+            None => !classes.contains_key(*a),
+        })
         .collect();
     let other_currency: usize = currencies
         .iter()

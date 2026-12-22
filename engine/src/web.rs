@@ -81,6 +81,10 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
     let (ctx, log) = plan::run(user, today)?;
     plan::finish(user, &ctx, &log)?;
     let sit = &ctx.sit;
+    let invest_unknown = match ctx.result("forecast").map(|x| &x.data) {
+        Some(Data::Forecast(fc)) => fc.invest_unknown.clone(),
+        _ => None,
+    };
     let forecast: Vec<Json> = match ctx.result("forecast").map(|x| &x.data) {
         Some(Data::Forecast(fc)) => fc
             .rows
@@ -100,7 +104,10 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
                     ("expenses", num(Some(f(r.expenses)))),
                     ("net", num(Some(f(r.net_cash_flow)))),
                     ("start", num(Some(f(r.month_start)))),
-                    ("toInvest", num(Some(f(r.to_invest)))),
+                    (
+                        "toInvest",
+                        num(fc.invest_unknown.is_none().then(|| f(r.to_invest))),
+                    ),
                     ("end", num(Some(f(r.month_end)))),
                 ])
             })
@@ -212,7 +219,7 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
         ),
         (
             "canInvest",
-            if forecast.is_empty() {
+            if forecast.is_empty() || invest_unknown.is_some() {
                 Json::Null
             } else {
                 num(Some(py::sum(
@@ -240,6 +247,11 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
         ("cash", cash),
         ("marginalRate", marginal),
     ]);
+    // Only when it says something: the payload is unchanged otherwise.
+    let mut headline = headline;
+    if let (Some(why), Json::Obj(fields)) = (invest_unknown, &mut headline) {
+        fields.push(("investNote".into(), Json::Str(why)));
+    }
     let sections = ctx
         .results
         .iter()

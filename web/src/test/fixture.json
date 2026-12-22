@@ -3541,9 +3541,9 @@
    "superficial_loss_flags": []
   },
   "knowledge": {
-   "estimates": 34,
-   "facts": 247,
-   "files": 16,
+   "estimates": 35,
+   "facts": 249,
+   "files": 17,
    "heuristics": 24,
    "problems": [],
    "stale": [],
@@ -3625,6 +3625,12 @@
      "name": "payment_services",
      "reviewBy": "2027-01-31",
      "title": "Payment services: rent by card, FX, transfers, crypto funding"
+    },
+    {
+     "asOf": "2026-12-21",
+     "name": "savings",
+     "reviewBy": "2027-02-28",
+     "title": "Canadian savings accounts"
     },
     {
      "asOf": "2026-10-19",

@@ -118,6 +118,9 @@ pub struct Input {
     #[serde(default)]
     pub simplicity: f64,
     pub cash: Option<f64>,
+    /// Why `cash` is unknown, when the profile is the reason.
+    #[serde(default)]
+    pub cash_note: String,
     pub reserve: Option<f64>,
     /// The best rate the owner's cash earns now.
     #[serde(default)]
@@ -1781,7 +1784,12 @@ pub fn plan(i: &Input) -> Plan {
             "Today's Bank of Canada rates: none is fresh, so safe-rate and inflation numbers use the yearly planning assumptions. Run `bin/cashcast knowledge refresh`.".into(),
         );
     }
-    if i.cash.is_none() || i.reserve.is_none() {
+    if i.cash.is_none() && !i.cash_note.is_empty() {
+        out.unknowns.push(format!(
+            "Cash above your reserve: not checked. {}",
+            i.cash_note
+        ));
+    } else if i.cash.is_none() || i.reserve.is_none() {
         out.unknowns.push("Cash above your reserve: not checked, because your cash balance or reserve is missing. Import your bank exports and check the reserve section.".into());
     }
     if i.high_interest_debt

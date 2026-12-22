@@ -7,6 +7,7 @@
 //! holds account names, category names, dates, counts and sums only. Error
 //! messages name line numbers, never field values.
 
+pub mod accounts;
 pub mod api;
 pub mod bills;
 pub mod budget_rules;

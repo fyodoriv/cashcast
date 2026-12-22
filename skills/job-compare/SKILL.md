@@ -61,7 +61,8 @@ The repo is public. Never put the person's pay, rent, employer, plans or results
 in the repo, a task, a commit or a pull request.
 
 - Their own job: the `[job]` table in their `profile.toml`, with the take-home
-  pay from a pay stub. The command uses it instead of the tax model.
+  pay from a pay stub. The command uses it instead of the tax model. When that
+  figure counts stock, set `pay` there to total pay, or the tax column is wrong.
 - A real offer, or Levels.fyi figures: careerbrew's private `jobs/market.yaml`
   (`careerbrew data edit jobs/market.yaml`), never in either repo. The report
   calls these rows `yours-1`, `yours-2` in careerbrew's order and hides the company name.

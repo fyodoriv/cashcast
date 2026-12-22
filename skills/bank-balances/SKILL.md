@@ -18,6 +18,20 @@ You read balances; the code plans; the person sends every e-Transfer.
    per sending account) and `buffer` (a safety margin above `keep`, in
    percent: default 5, at most 20).
 
+Savings accounts (`kind = "savings"`) are read like any bank: pass each
+balance as `--balance SAVINGS_ID=AMOUNT`. The plan draws on a short bank's own
+savings first (same bank, instant, free), and sweeps idle chequing cash into a
+`use = "sweep"` account when the yearly gain passes `min_sweep_gain`. It never
+touches `use = "never"` accounts (a savings account the person keeps apart stays `never`:
+it still counts as cash, but not toward investing). Each suggested move is a task for the
+person. A short hub is paid before any sweep. Fix any "Check your profile" line
+first: a missing or mistyped `use` counts as `never`. An unknown key, a repeated
+id or a wrong type stops the plan and names the entry: fix the profile, do not guess.
+A savings account needs `kind = "savings"`: without it, a savings-only key or the
+word "saving" in the id, name, bank or `moneywiz` also stops the plan. Check the bank's current rate before a sweep. A `status = "planned"` account is
+one the person has not opened: never count its balance and never move money to
+it; the reserve section turns it into one "open a new savings account" task.
+
 ## 1b. Scripted balances first
 
 When `fetch.scripts` is on (`bin/cashcast config show`), run

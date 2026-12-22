@@ -470,7 +470,11 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
             money(r.expenses),
             money(r.net_cash_flow),
             money(r.month_start),
-            money(r.to_invest),
+            if inputs.invest_unknown.is_some() {
+                "unknown".to_string()
+            } else {
+                money(r.to_invest)
+            },
             money(r.month_end)
         );
     }
@@ -480,8 +484,15 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
         money(base.income),
         money(base.expenses),
         money(base.taxes),
-        money(base.to_invest)
+        if inputs.invest_unknown.is_some() {
+            "unknown".to_string()
+        } else {
+            money(base.to_invest)
+        }
     );
+    if let Some(why) = &inputs.invest_unknown {
+        say!(o, "To invest is unknown: {why}");
+    }
     say!(
         o,
         "Lowest month-end cash: {} in {}. Cash floor: {}.",

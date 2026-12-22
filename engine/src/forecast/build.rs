@@ -679,19 +679,29 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
         let later: String = (rr + 1..=last)
             .map(|j| format!(",SUM({net}{}:{net}{j})", rr + 1))
             .collect();
+        let apart = if inp.kept_apart.is_zero() {
+            String::new()
+        } else {
+            format!("-{}", inp.kept_apart.normalize())
+        };
         put(
             "To invest",
-            f(format!(
-                "MAX(0,{}{rr}+MIN(0{later})-{}{rr})",
-                fc["Before investing"], fc["Cash floor"]
-            )),
+            if inp.invest_unknown.is_some() {
+                V::Str("unknown".into())
+            } else {
+                f(format!(
+                    "MAX(0,{}{rr}+MIN(0{later})-{}{rr}{apart})",
+                    fc["Before investing"], fc["Cash floor"]
+                ))
+            },
         );
         put(
             "Month end",
-            f(format!(
-                "{}{rr}-{}{rr}",
-                fc["Before investing"], fc["To invest"]
-            )),
+            f(if inp.invest_unknown.is_some() {
+                format!("{}{rr}", fc["Before investing"])
+            } else {
+                format!("{}{rr}-{}{rr}", fc["Before investing"], fc["To invest"])
+            }),
         );
         for c in &cats {
             if Some(c) == rent_cat.as_ref() {
@@ -748,7 +758,11 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
         let c = ws_f.set(
             total_row,
             super::book::col_number(col),
-            f(format!("SUM({col}{first}:{col}{last})")),
+            if name == "To invest" && inp.invest_unknown.is_some() {
+                V::Str("unknown".into())
+            } else {
+                f(format!("SUM({col}{first}:{col}{last})"))
+            },
         );
         c.bold = true;
         c.fmt = Some(if name != "Paycheques" { MONEY } else { "0" });
