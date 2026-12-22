@@ -67,6 +67,7 @@ pub(super) fn render(
     fc: Option<&ForecastData>,
     cash: Option<f64>,
     floor: Option<f64>,
+    apart: f64,
 ) -> (String, Option<f64>) {
     let mut md = String::from("\n## When your cash reaches the reserve target\n\n");
     let Some((forecast, opening_row)) = fc.and_then(|fc| fc.rows.first().map(|row| (fc, row)))
@@ -75,6 +76,9 @@ pub(super) fn render(
         return (md, None);
     };
     let opening = opening_row.month_start;
+    // `cash` leaves out savings the owner keeps apart, but the forecast opening counts them:
+    // compare like with like.
+    let held_apart = cents(apart).unwrap_or(Decimal::ZERO);
     let mut retained = opening;
     let mut without_extra_income = opening;
     let mut months = Vec::with_capacity(forecast.rows.len());
@@ -108,7 +112,10 @@ pub(super) fn render(
         md.push_str("\nSet a reserve target to estimate when this cash will cover it.\n");
     }
 
-    if let Some(difference) = cash.and_then(cents).map(|total| total - opening) {
+    if let Some(difference) = cash
+        .and_then(cents)
+        .map(|total| total - (opening - held_apart))
+    {
         if difference > Decimal::ZERO {
             md.push_str(&format!(
                 "\n### If you verify additional cash\n\nThe separately reported cash total exceeds forecast opening cash by {}. Use this comparison only if that difference is accessible cash outside the forecast, measured on the same date and counted once. The main comparison uses forecast accounts only. ",
@@ -148,7 +155,7 @@ pub(super) fn render(
 
     let outside = cash
         .and_then(cents)
-        .map(|c| c - opening)
+        .map(|c| c - (opening - held_apart))
         .filter(|d| *d > Decimal::ZERO);
     md.push_str("\n|Month-end|Cash retained|Without extra income|With verified outside cash|\n|---|---:|---:|---:|\n");
     for row in months.iter().take(6) {
@@ -202,6 +209,7 @@ mod tests {
             first_month: Some(date(1)),
             low: 1_100.0,
             to_invest: 440.0,
+            invest_unknown: None,
             next_month_spending: 440.0,
             optional_inflows: vec![
                 (100.into(), 0.into()),
@@ -216,7 +224,7 @@ mod tests {
 
     #[test]
     fn reserve_timeline_uses_retained_cash_and_exposes_the_transient_dip() {
-        let (md, low) = render(Some(&fixture()), Some(1_050.0), Some(1_200.0));
+        let (md, low) = render(Some(&fixture()), Some(1_050.0), Some(1_200.0), 0.0);
         assert_eq!(low, Some(1_140.0));
         assert!(md.contains("first month-end at or above target is January 2031"));
         assert!(md.contains("from March 2031 through March 2031"));
@@ -232,7 +240,7 @@ mod tests {
     fn selected_inflows_delay_the_target_without_removing_scheduled_costs() {
         let mut fc = fixture();
         fc.optional_inflows[0] = (120.into(), 60.into());
-        let (md, low) = render(Some(&fc), None, Some(1200.));
+        let (md, low) = render(Some(&fc), None, Some(1200.), 0.0);
         assert_eq!(low, Some(1080.));
         assert!(
             md.contains("excludes $60.00") && md.contains("|January 2031|$1,260.00|$1,140.00|")
@@ -241,9 +249,18 @@ mod tests {
 
     #[test]
     fn only_forecast_accounts_set_the_low_for_the_investment_gate() {
-        let (md, low) = render(Some(&fixture()), Some(1_100.0), Some(1_200.0));
+        let (md, low) = render(Some(&fixture()), Some(1_100.0), Some(1_200.0), 0.0);
         assert_eq!(low, Some(1_140.0));
         assert!(md.contains("from January 2031 through March 2031"));
-        assert_eq!(render(None, Some(1_100.0), Some(1_200.0)).1, None);
+        assert_eq!(render(None, Some(1_100.0), Some(1_200.0), 0.0).1, None);
+    }
+
+    #[test]
+    fn savings_kept_apart_do_not_make_the_cash_total_look_short() {
+        // The forecast opens with 1,000 that includes 500 kept apart; the investable cash is 500.
+        let (md, _) = render(Some(&fixture()), Some(500.0), Some(1_200.0), 500.0);
+        assert!(!md.contains("lower than forecast opening cash"), "{md}");
+        let (md, _) = render(Some(&fixture()), Some(500.0), Some(1_200.0), 0.0);
+        assert!(md.contains("lower than forecast opening cash"), "{md}");
     }
 }

@@ -269,6 +269,9 @@ story and its tests in the same commit.
 | happy | `tests/e2e/us-24-transfers.sh` (a large gap spreads over days; the card paydown is included) and `engine/tests/transfers.rs` (keep plus card, the safety margin and its 20 % cap, surplus back to the hub, quick amounts) | `command` |
 | error | `tests/e2e/us-24-transfers.sh` (an unknown id; withheld without `agent:strategy`) and `engine/tests/transfers.rs` (the hub would fall below its keep) | `report_withheld` |
 | agent | `evals/cases/bank-balances.yaml` (the plan needs consent; an e-Transfer is never sent by the agent) | none |
+| savings | `tests/e2e/us-24-transfers.sh` (a short bank draws on its own savings first; idle cash above keep sweeps to a higher-rate savings account with its yearly gain), `engine/tests/transfers.rs` (`never` is untouched, a slow or fee-charging account is no quick source, a gain under `min_sweep_gain` is skipped, the hub's idle cash), `engine/tests/app_strategy_sections.rs` (`savings_*`: the reserve ranks savings, the net-total option, `never` stays out of the investing gate) | `command` |
+
+Savings accounts: a `[[banking.accounts]]` entry with `kind = "savings"` (`link`, `rate`, `use` = `reserve` / `sweep` / `never`, optional `product` from `knowledge/data/savings.toml`). Cash counts all of them; the plan draws on `reserve` and `sweep` accounts first and sweeps idle cash only into `sweep` accounts; `never` is never moved and stays out of the investing gate. `status = "planned"` models a savings account you have not opened: no balance, never a source, and one "open it" task when it pays more than where idle cash sits. The reserve section also shows, per bank, how much idle chequing cash can sit in same-day or next-day, fee-free savings above each fee-waiver minimum, what it earns, and whether each minimum is worth keeping. Every suggestion is a task you carry out.
 
 ## US-25: Count my Wise USD in my strategy
 

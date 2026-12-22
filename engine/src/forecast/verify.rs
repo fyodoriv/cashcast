@@ -48,6 +48,8 @@ pub fn from_book(book: &Book, months: i64) -> Result<Actual, Failure> {
             let v = match e.cell("Forecast", &format!("{}{r}", col_letter(col as u32 + 1))) {
                 Val::Num(x) => cents(dec_of(x)),
                 Val::Empty => 0,
+                // Nothing is invested while the amount is unknown.
+                Val::Str(s) if name == "To invest" && s == "unknown" => 0,
                 // pycel would fail here with a traceback; Python handles it.
                 other => return Err(Failure(format!("{other:?}"))),
             };
@@ -78,6 +80,7 @@ pub fn from_numbers(path: &Path, months: i64) -> Result<Actual, Failure> {
             let raw = line.get(i).ok_or_else(|| Failure("IndexError".into()))?;
             let v = match raw.strip_prefix("c:") {
                 Some(n) => Some(n.parse::<i64>().map_err(|_| Failure("ValueError".into()))?),
+                None if name == "To invest" && *raw == "unknown" => Some(0),
                 None => None,
             };
             row.push((name, v));

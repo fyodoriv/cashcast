@@ -1967,7 +1967,11 @@ fn sync(
                     Json::Str(r.month.format("%Y-%m").to_string()),
                     Json::Float(f(r.income)),
                     Json::Float(f(r.expenses)),
-                    Json::Float(f(r.to_invest)),
+                    if fc.invest_unknown.is_some() {
+                        Json::Str("unknown".into())
+                    } else {
+                        Json::Float(f(r.to_invest))
+                    },
                     Json::Float(f(r.month_end)),
                 ]));
             }

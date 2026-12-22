@@ -317,7 +317,7 @@ pub fn gather(ctx: &Ctx) -> Result<Json, Unported> {
     }
     let cad_rates: Vec<f64> = places(sit)?
         .iter()
-        .filter(|p| p.currency == "CAD")
+        .filter(|p| p.currency == "CAD" && !p.never)
         .map(|p| p.rate)
         .collect();
     let cash_rate = match sit.goal("cash_rate") {
@@ -437,7 +437,7 @@ pub fn gather(ctx: &Ctx) -> Result<Json, Unported> {
         _ => None,
     };
     let year = sit.today.year();
-    Ok(Json::Obj(vec![
+    let mut fields = vec![
         ("today".into(), Json::Str(sit.today.to_string())),
         ("horizon_months".into(), opt(horizon)),
         (
@@ -461,7 +461,7 @@ pub fn gather(ctx: &Ctx) -> Result<Json, Unported> {
             "simplicity".into(),
             Json::Float(py::num(sit.goal("simplicity_threshold")).unwrap_or(50.0)),
         ),
-        ("cash".into(), opt(sit.cash_balance()?)),
+        ("cash".into(), opt(super::savings::investable_cash(sit)?)),
         ("reserve".into(), opt(reserve)),
         ("cash_rate".into(), Json::Float(cash_rate)),
         (
@@ -547,7 +547,14 @@ pub fn gather(ctx: &Ctx) -> Result<Json, Unported> {
                     .collect(),
             ),
         ),
-    ]))
+    ];
+    // Only when it says something: the output is unchanged otherwise.
+    let unmatched = super::savings::unmatched_never(sit)?;
+    if !unmatched.is_empty() {
+        let note = super::savings::unmatched_note(&unmatched);
+        fields.push(("cash_note".into(), Json::Str(note)));
+    }
+    Ok(Json::Obj(fields))
 }
 
 /// Gain moves as net total options: the middle of the range a year, the known cost once.

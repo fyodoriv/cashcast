@@ -14,7 +14,7 @@ export interface ForecastRow {
   expenses: number;
   net: number;
   start: number;
-  toInvest: number;
+  toInvest: number | null;
   end: number;
   /** 80 % range for month-end cash, from past forecast misses (backtest). */
   low?: number;
@@ -151,6 +151,7 @@ export interface Plan {
   headline: {
     netCashBack: number | null;
     canInvest: number | null;
+    investNote?: string | null;
     lowestMonthEnd: number | null;
     lowestMonth: string | null;
     nextReview: string | null;

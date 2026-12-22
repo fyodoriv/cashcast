@@ -65,6 +65,9 @@ pub struct Opt {
     /// Cash this option takes out of the cash accounts.
     #[serde(default)]
     pub cash_out: f64,
+    /// Cash that counts toward the floor check's total but may not be spent here.
+    #[serde(default)]
+    pub cash_apart: f64,
     /// New debt it takes on (a loan, a card balance carried).
     #[serde(default)]
     pub new_debt: f64,
@@ -313,7 +316,7 @@ pub fn check(o: &Opt, b: &Boundaries, cash: f64) -> Ranked {
                     .to_string(),
             ),
             Some(f) => {
-                let room = (cash - f).max(0.0);
+                let room = (cash - o.cash_apart - f).max(0.0);
                 if o.per_dollar.is_some() {
                     o.cash_out = o.cash_out.min(room).floor();
                     if o.cash_out <= 0.0 {

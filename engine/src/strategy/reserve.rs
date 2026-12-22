@@ -3,6 +3,7 @@
 
 use super::banking::title;
 use super::py::{self, commas, getf, money, obj, pct};
+use super::savings;
 use super::situation::{Situation, Unported};
 use super::{Ctx, Data, Section, Task};
 use crate::core::pyjson::Json;
@@ -73,6 +74,9 @@ fn configured_floor(sit: &Situation) -> Option<(f64, f64)> {
 pub struct ReserveData {
     pub emergency: f64,
     pub threshold: f64,
+    /// Yearly interest gained by moving savings to the best sweep account (0 when none).
+    pub savings_gain: f64,
+    pub savings_best: String,
 }
 
 pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
@@ -108,17 +112,37 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         money(threshold)
     ));
     if configured.is_some() {
-        sec.line("- That is your cash floor from `cashcast.toml`: the forecast keeps the same amount.");
+        sec.line(
+            "- That is your cash floor from `cashcast.toml`: the forecast keeps the same amount.",
+        );
     }
     if let Some(position) = super::cash::position(sit)? {
+        // One cash definition: savings flagged `never` count here too. Only the investing
+        // gate below leaves them out.
         let cash = position.total;
+        let apart = savings::never_total(sit)?;
         let read = position
             .as_of
             .map_or(String::new(), |d| format!(" (oldest balance read {d})"));
-        let extra = cash - threshold;
-        if extra > 0.0 {
+        let unmatched = savings::unmatched_never(sit)?;
+        let extra = cash - apart - threshold;
+        let kept = if apart > 0.0 {
+            format!(
+                ", of which {} is savings you keep apart (counted as cash, never invested)",
+                money(apart)
+            )
+        } else {
+            String::new()
+        };
+        if !unmatched.is_empty() {
             sec.line(format!(
-                "- Cash now: {}{read} → **{} can be invested**.",
+                "- Cash now: {}{kept}{read}. {}",
+                money(cash),
+                savings::unmatched_note(&unmatched)
+            ));
+        } else if extra > 0.0 {
+            sec.line(format!(
+                "- Cash now: {}{kept}{read} → **{} can be invested**.",
                 money(cash),
                 money(extra)
             ));
@@ -133,7 +157,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
             );
         } else {
             sec.line(format!(
-                "- Cash now: {}{read}, {} below reserve + float: keep building cash first.",
+                "- Cash now: {}{kept}{read}, {} below reserve + float: keep building cash first.",
                 money(cash),
                 money(-extra)
             ));
@@ -165,6 +189,9 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
             }
         }
     }
+    let rep = savings::report(&ctx.sit, threshold)?;
+    sec.lines.extend(rep.lines);
+    sec.tasks.extend(rep.tasks);
     let marginal = match ctx.result("tax").map(|s| &s.data) {
         Some(Data::Tax(t)) => Some(t.marginal),
         _ => None,
@@ -188,6 +215,8 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     sec.data = Data::Reserve(ReserveData {
         emergency,
         threshold,
+        savings_gain: rep.gain,
+        savings_best: rep.best,
     });
     Ok(sec)
 }

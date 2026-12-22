@@ -1219,3 +1219,23 @@ fn the_budgets_check_becomes_a_table_with_notes() {
     assert!(v["summary"].as_str().unwrap().starts_with("1 of 2"));
     assert_eq!(v["notes"][0], "CANARY B: no category is ticked.");
 }
+
+#[test]
+fn a_savings_sweep_is_a_transfer_row_with_its_yearly_gain_in_the_reason() {
+    use cashcast_engine::transfers;
+    let text = "[transfers]\nhub = \"hub-acct\"\nbuffer = 0\nmin_sweep_gain = 25\n\n\
+        [[banking.accounts]]\nid = \"hub-acct\"\nkeep = 1000\n\n\
+        [[banking.accounts]]\nid = \"hub-savings\"\nkind = \"savings\"\nlink = \"hub-acct\"\nrate = 0.03\ntransfer_days = 0\nuse = \"sweep\"\n";
+    let p = transfers::parse(text).unwrap();
+    let mut b = std::collections::BTreeMap::new();
+    b.insert("hub-acct".to_string(), 1_100_000);
+    let plan = transfers::plan(&p, &b).unwrap();
+    let rows =
+        cashcast_engine::web_reports::transfer_rows(&transfers::render(&p, &b, &plan), today());
+    let mv = rows
+        .iter()
+        .find(|r| r["to"] == "hub-savings")
+        .expect("a sweep row");
+    assert_eq!(mv["from"], "hub-acct");
+    assert!(mv["why"].as_str().unwrap().contains("a year"), "{mv}");
+}

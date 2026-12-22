@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cashcast_engine::{
-    bills, cards, charges, config, inbox, inspect, invest_plan, ledger, money, moneywiz,
+    bills, cards, charges, config, inbox, inspect, invest_plan, knowledge, ledger, money, moneywiz,
     moneywiz_categorize, moneywiz_coverage, moneywiz_diagnose, moneywiz_edit, moneywiz_ledger,
     net_total, summarize, transfers, write_private,
 };
@@ -219,7 +219,19 @@ fn run() -> Result<(), String> {
             let path = home.join("profile.toml");
             let text = std::fs::read_to_string(&path)
                 .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-            let profile = transfers::parse(&text)?;
+            let today = match flag("--today") {
+                Some(d) => chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d")
+                    .map_err(|_| "--today must be YYYY-MM-DD")?,
+                None => chrono::Local::now().date_naive(),
+            };
+            let mut profile = transfers::parse(&text)?;
+            if let Ok(catalog) = std::fs::read_to_string(knowledge::data_dir().join("savings.toml"))
+            {
+                profile.apply_catalog(&catalog, today);
+            }
+            if let Ok(banks) = std::fs::read_to_string(knowledge::data_dir().join("banks.toml")) {
+                profile.apply_banks(&banks);
+            }
             let mut balances = std::collections::BTreeMap::new();
             for w in args.windows(2).filter(|w| w[0] == "--balance") {
                 let (id, amount) = w[1]
