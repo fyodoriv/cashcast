@@ -328,7 +328,22 @@ pub fn kraken_balances(user: &UserHome, today: NaiveDate) -> Result<Vec<(String,
         .collect();
     let prices = kraken_prices(&crypto);
     save_balances(user, "kraken", &out, vec![("prices".into(), prices)], today)?;
+    // The balances stand on their own: a refused orders read only says why.
+    if let Err(e) = kraken_open_orders(user, today) {
+        eprintln!("Kraken open orders not read: {e}");
+    }
     Ok(out)
+}
+
+/// Read-only: counts the open orders and keeps the count and the day.
+fn kraken_open_orders(user: &UserHome, today: NaiveDate) -> Result<(), AppError> {
+    let r = json(kraken(user, "OpenOrders", &[])?)?;
+    kraken_errors(&r)?;
+    let Some(Json::Obj(open)) = r.get("result").and_then(|x| x.get("open")) else {
+        return Err(api_error("Kraken: the answer has no list of open orders"));
+    };
+    crate::kraken_orders::save(user, today, open.len())
+        .map_err(|e| AppError::new("oserror", e))
 }
 
 pub fn kraken_export_ledgers(

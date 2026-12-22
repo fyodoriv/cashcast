@@ -28,6 +28,7 @@ pub mod inspect;
 pub mod invest_plan;
 pub mod jobs;
 pub mod knowledge;
+pub mod kraken_orders;
 pub mod ledger;
 pub mod live_facts;
 pub mod money;

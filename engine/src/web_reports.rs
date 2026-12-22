@@ -290,7 +290,9 @@ fn calendar(policy: &Value) -> Value {
 
 fn five_day(user: &UserHome, policy: &Value, today: NaiveDate) -> Value {
     let listed = status::evidence_accounts(user, policy);
-    let rows = status::five_day_rows_for(policy, today, listed.as_deref().ok());
+    let mut joined = policy.clone();
+    crate::kraken_orders::join(user, &mut joined);
+    let rows = status::five_day_rows_for(&joined, today, listed.as_deref().ok());
     // A list that was not read never reads as verified.
     let all = listed.is_ok() && !rows.is_empty() && rows.iter().all(|r| r.4 == "Verified");
     json!({
