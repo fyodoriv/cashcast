@@ -1,40 +1,115 @@
-// E*TRADE stock plan (Morgan Stanley at Work): Benefit History and Gains &
-// Losses (.xlsx) every run, and (monthly) the statements ZIP, opened here into
-// its PDFs. Brokerage rows and balances come from the API
-// (`bin/cashcast api download etrade`), not from this script.
+// E*TRADE stock plan (Morgan Stanley at Work): Benefit History and one Gains &
+// Losses spreadsheet per tax year (.xlsx) every run, the plan's current account
+// value, and (monthly) the statements ZIP, opened here into its PDFs. Brokerage
+// rows and balances come from the API (`bin/cashcast api download etrade`), not
+// from this script.
+//
+// Seen live in the owner's Chrome (masked outline): signed-in pages show a "Log
+// Off" link; the stock plan lives at /etx/sp/stockplan with an Overview page, a
+// "My Account" link that opens tabs (Benefit History, Gains & Losses), and a
+// "Download" menu with "Download Expanded". Dates and gaps: the playbook.
 
-import { promo, type Site } from "../site.ts";
+import type { Page } from "playwright-core";
+import { parseCents, promo, Stop, type Session, type Site } from "../site.ts";
+import { MONEY_PAGES } from "../money-guard.ts";
+
+const STOCK_PLAN = "https://us.etrade.com/etx/sp/stockplan";
+const DOCUMENTS = "https://us.etrade.com/etx/pxy/accountdocs";
+
+/** Our own list: trade, sell, exercise, buy and order pages move money (or place
+ * an order). None of these was seen on the site; the paths below were. */
+const ETRADE_MONEY = /\/(?:trade|trading|sell|buy|exercise|orders?|equity-?orders?|stock-?orders?|place-?order|transfer-?shares|wires?)(?:\.[a-z]+)?(?=[\/?#]|$)/i;
+export const ETRADE_MONEY_PAGES = new RegExp(`${MONEY_PAGES.source}|${ETRADE_MONEY.source}`, "i");
+
+/** A tab of the stock plan's "My Account" area. The tabs only show after the
+ * "My Account" link was clicked once. */
+async function openTab(s: Session, p: Page, name: RegExp) {
+  const tab = p.getByRole("tab", { name });
+  if (!(await tab.first().isVisible())) await s.click(p.getByRole("link", { name: /^my account$/i }));
+  await s.click(tab);
+}
+
+/** "Download" opens a menu; "Download Expanded" starts the file. */
+function downloadExpanded(s: Session, p: Page) {
+  return async () => {
+    await s.click(p.getByRole("button", { name: /^download$/i }));
+    await s.click(p.getByRole("menuitem", { name: /^download expanded$/i }));
+  };
+}
+
+const taxYearBox = (p: Page) =>
+  p.locator("label").filter({ hasText: /^tax year$/i }).locator("xpath=following::button[@role='combobox'][1]");
 
 export const etrade: Site = {
   id: "etrade",
   start: "https://us.etrade.com/home",
-  signedIn: (p) => p.getByRole("heading", { name: /^(stock plan|overview)$/i }),
+  // The start page redirects through a page the money guard blocks; the stock
+  // plan address does not.
+  home: STOCK_PLAN,
+  signedIn: (p) => p.getByRole("link", { name: /^log off$/i }),
+  signedInAddress: { host: "us.etrade.com", path: "/etx/hw/" },
   signIn: {
     username: (p) => p.getByLabel(/^user id$/i),
     password: (p) => p.getByLabel(/^password$/i),
     submit: (p) => p.getByRole("button", { name: /^log on$/i }),
   },
   popups: [promo(/survey|offer|new/i)],
+  moneyPages: ETRADE_MONEY_PAGES,
   async run(s) {
     const p = s.page;
-    await s.step("benefit history", async () => {
-      await s.click(p.getByRole("link", { name: /^my account$/i }));
-      await s.click(p.getByRole("link", { name: /^benefit history$/i }));
-      await s.download("benefit-history", "xlsx", () => s.click(p.getByRole("button", { name: /^download( expanded)?$/i })));
+    await s.step("open stock plan", async () => {
+      // A stock-plan-only sign-in may land here already; otherwise the account
+      // overview has a "Stock Plan" link.
+      if (!p.url().startsWith(STOCK_PLAN)) await s.click(p.getByRole("link", { name: /stock plan/i }));
+      await s.see(p.getByRole("link", { name: /^overview$/i }));
     });
-    await s.step("gains and losses", async () => {
-      await s.click(p.getByRole("link", { name: /^gains (&|and) losses$/i }));
-      await p.getByLabel(/^tax year$/i).selectOption(s.opts.today.slice(0, 4));
-      await s.download("gains-losses", "xlsx", () => s.click(p.getByRole("button", { name: /^download( expanded)?$/i })));
+    // The stock plan's value counts vested shares only (the Overview tile "Current
+    // account value"); the "Total" tile adds unvested grants. The cash column of
+    // the Holdings table was not seen as dollars: cash comes from the statements.
+    await s.soft("read balances", async () => {
+      const tip = p.getByRole("button", { name: /current account value$/i }).locator("visible=true");
+      await s.see(tip);
+      const tile = tip.first().locator("xpath=ancestor::div[contains(., '$')][1]");
+      const amount = /-?\$\s?[\d,]+\.\d{2}/.exec(await tile.innerText())?.[0];
+      if (!amount) throw new Stop("drift", s.current);
+      s.balance("ETRADE", "investment", parseCents(amount));
     });
+    await s.soft("benefit history", async () => {
+      await openTab(s, p, /^benefit history$/i);
+      await s.download("benefit-history", "xlsx", downloadExpanded(s, p));
+    });
+    // One file per tax year the page lists: a year with sales has its own sheet.
+    const years = await s.step("list tax years", async () => {
+      await openTab(s, p, /^gains (&|and) losses$/i);
+      await s.click(taxYearBox(p));
+      const options = p.getByRole("option").filter({ hasText: /^\d{4}$/ });
+      await s.see(options);
+      const list = (await options.allInnerTexts()).map((t) => t.trim());
+      await s.click(options.first());
+      return list;
+    });
+    for (const year of years) {
+      await s.soft(`gains and losses ${year}`, async () => {
+        await s.click(taxYearBox(p));
+        await s.click(p.getByRole("option", { name: year, exact: true }));
+        await s.click(p.getByRole("button", { name: /^apply$/i }));
+        await s.download(`gains-losses-${year}`, "xlsx", downloadExpanded(s, p));
+      });
+    }
     if (!s.opts.monthly) return;
-    await s.step("statements", async () => {
-      await p.goto("https://us.etrade.com/etx/pxy/accountdocs#/documents", { timeout: s.opts.stepMs });
-      await s.click(p.getByRole("tab", { name: /^statements$/i }));
-      await p.getByLabel(/^timeframe$/i).selectOption({ label: "Last 12 Months" });
+    // The Documents page was reached and its Download menu seen; the timeframe
+    // list and the row checkboxes were not opened yet, so a change there shows as
+    // the gap "statements".
+    await s.soft("statements", async () => {
+      await p.goto(DOCUMENTS, { timeout: s.opts.stepMs });
+      await s.click(p.getByRole("button", { name: /^timeframe/i }));
+      await s.click(p.getByRole("option", { name: /^last 12 months$/i }));
       await s.click(p.getByRole("button", { name: /^apply$/i }));
-      await p.getByLabel(/^select all$/i).check();
-      await s.download("statements", "zip", () => s.click(p.getByRole("button", { name: /^download$/i })));
+      await p.getByRole("checkbox", { name: /select all/i }).first().check();
+      await s.download("statements", "zip", async () => {
+        await s.click(p.getByRole("button", { name: /^download$/i }));
+        await s.click(p.getByRole("menuitem", { name: /^download selections as one file$/i }));
+      });
     });
   },
 };

@@ -1,21 +1,41 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SITES } from "../../../src/sites/index.ts";
-import { ls, run, TODAY as D } from "../../helpers.ts";
+import { balances, ls, run, TODAY as D } from "../../helpers.ts";
 import { etrade } from "./fixture.ts";
 
-test("etrade: Benefit History and Gains & Losses spreadsheets", async () => {
-  const r = await run(SITES.etrade, etrade());
+test("etrade: Benefit History and one Gains & Losses file per tax year, and the plan's current value", async () => {
+  const r = await run(SITES.etrade, etrade(), { stepMs: 8000 });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-  assert.deepEqual(await ls(r.inbox), [`etrade-benefit-history-${D}.xlsx`, `etrade-gains-losses-${D}.xlsx`]);
-  assert.equal(r.result.balances, 0);
+  assert.deepEqual(await ls(r.inbox), [
+    `etrade-benefit-history-${D}.xlsx`,
+    `etrade-gains-losses-2024-${D}.xlsx`,
+    `etrade-gains-losses-2025-${D}.xlsx`,
+    `etrade-gains-losses-2026-${D}.xlsx`,
+  ]);
+  // The "Current account value" tile, not the "Total" tile that adds unvested grants.
+  assert.deepEqual(await balances(r.balances), [{ key: "ETRADE", kind: "investment", amount: 123456 }]);
+});
+
+test("etrade: a year the page does not list is not asked for", async () => {
+  const r = await run(SITES.etrade, etrade({ years: ["2026"] }), { stepMs: 8000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual((await ls(r.inbox)).filter((f) => f.includes("gains-losses")), [`etrade-gains-losses-2026-${D}.xlsx`]);
 });
 
 test("etrade: monthly opens the statements ZIP into its PDFs", async () => {
-  const r = await run(SITES.etrade, etrade(), { monthly: true });
+  const r = await run(SITES.etrade, etrade(), { monthly: true, stepMs: 8000 });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.deepEqual((await ls(r.inbox)).filter((f) => f.endsWith(".pdf")), [
     `etrade-statements-1-${D}.pdf`,
     `etrade-statements-2-${D}.pdf`,
   ]);
+});
+
+test("etrade: a statements step that drifts is a named gap and the saved files stay", async () => {
+  const files = etrade();
+  files["us.etrade.com/etx/pxy/accountdocs.html"] = "<!doctype html><h1>Documents</h1>";
+  const r = await run(SITES.etrade, files, { monthly: true, stepMs: 3000 });
+  assert.equal(r.result.step, "statements", JSON.stringify(r.result));
+  assert.equal((await ls(r.inbox)).filter((f) => f.endsWith(".xlsx")).length, 4);
 });
