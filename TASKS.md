@@ -1133,6 +1133,56 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P2
 
+- [ ] The forecast's spending test moves when spending is a fixed plan
+  - **ID**: forecast-spending-sensitivity-zero
+  - **Tags**: engine, forecast, tests
+  - **Details**: Found 2026-12-22 on real data. `bin/cashcast forecast` prints "Spending (excl. rent): +0 | +0"
+    under Sensitivity. `sensitivities` in `engine/src/forecast/mod.rs` scales only the spending history.
+    When the profile sets a fixed monthly spending, the forecast uses that number and ignores the
+    history, so the test changes nothing. The reader learns that spending does not matter.
+    Scale the fixed plan too.
+  - **Files**: `engine/src/forecast/mod.rs`, `engine/tests/forecast_model.rs`
+  - **Acceptance**: with a fixed plan, 10 % more spending lowers the total to invest
+  - **Hypothesis**: scaling the number the forecast really uses gives a non-zero effect in both modes
+  - **Measurement**: a new test with a fixed plan and one with history only
+  - **Success**: both tests show an effect with the right sign
+  - **Pivot**: if the plan reaches the model in more than one place, scale the monthly expense rows
+  - **Anchor**: Saltelli et al. 2008, Global Sensitivity Analysis: The Primer
+
+- [ ] One number answers "how much can I invest today"
+  - **ID**: one-invest-today-number
+  - **Tags**: engine, strategy, forecast, tests
+  - **Details**: Found 2026-12-22 in the review of PR 125. The forecast's "Can invest today" is the smaller
+    of the reserve's spare cash and the first forecast month. The reserve section prints its own spare
+    cash. Both are zero while cash is under the floor. They can differ when a later month dips.
+    Print the smaller one in both places, and say which month limits it.
+  - **Files**: `engine/src/strategy/reserve.rs`, `engine/src/strategy/cash.rs`,
+    `engine/src/strategy/forecast.rs`
+  - **Acceptance**: no report shows two different amounts to invest today
+  - **Hypothesis**: one shared function leaves 0 pairs of different amounts
+  - **Measurement**: a new test with spare cash today and a dip next month
+  - **Success**: reserve, forecast, investment plan and web show the same amount
+  - **Pivot**: if the reserve must stay independent of the forecast, name its line "spare cash now"
+  - **Anchor**: decision 0020 (one cash definition)
+
+- [ ] The owner says what the open transfer rows in MoneyWiz are
+  - **ID**: open-transfer-rows-owner
+  - **Tags**: moneywiz, owner, statistics
+  - **Details**: Counted 2026-12-22 with `bin/cashcast moneywiz edit --fixes --dry-run`: 28 rows in 6 account
+    pairs. In 12 rows MoneyWiz links two unrelated bank rows, each correct on its own. In 10 rows the
+    other bank's file covers the date and holds no equal row, so the money went somewhere else. In 3
+    rows a join would drop a category. The bank files cannot decide any of them. The agent makes one
+    list with the date and account of each row in the private report. The owner names where the money
+    went, and the agent applies it.
+  - **Blocked**: owner step (only the owner knows where the money went)
+  - **Files**: none in the repo
+  - **Acceptance**: the statistics check has no open transfer pair, or the owner accepted what is left
+  - **Hypothesis**: one list with dates takes the open pairs from 6 to 0 in one sitting
+  - **Measurement**: `bin/cashcast weekly --status`, the "Statistics check items" row
+  - **Success**: 0 open pairs
+  - **Pivot**: if the owner does not remember a row, record it as accepted with today's date
+  - **Anchor**: `connectors/playbooks/moneywiz.md`; Nielsen 1994, heuristic 6 (recognition, not recall)
+
 - [ ] `columns` names every file the import can read as recognized
   - **ID**: columns-false-not-recognized
   - **Tags**: engine, import, tests
