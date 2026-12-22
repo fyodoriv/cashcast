@@ -32,7 +32,10 @@ Never copy a pay row into cashcast, and never redo the tax by hand or in a new s
 4. **Compare.** Run `bin/cashcast jobs compare --role <role>`. If the report is
    withheld, give the person the `consent grant` command it prints. Try the
    inputs that could flip the result: `--rent-away` (a smaller home),
-   `--spending` (what the person really spends), `--fx`, `--filing joint`.
+   `--fx`, `--filing joint`.
+   - **Run it at the planned budget and at the real spending.** Pass `--spending`
+     with the last 12 months' monthly average. When the two differ, the first
+     lines of the answer name the budget they use and give both results.
    - **One offer, or no careerbrew:** `bin/cashcast jobs compare --pay <amount>
      --city <city>`, with `--salary-only` when the amount leaves out stock.
    - Without careerbrew, say that market pay is missing. Never guess it.
