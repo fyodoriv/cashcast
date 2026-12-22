@@ -225,6 +225,8 @@ fn no_canary_from_any_format_reaches_reports() {
     let s =
         summarize::summarize(&inbox, &cfg, NaiveDate::from_ymd_opt(2026, 10, 2).unwrap()).unwrap();
     let json = serde_json::to_string(&s).unwrap();
+    // The day of a bank balance, so a typed one can be compared with it.
+    assert!(json.contains("\"balance_as_of\":\"20"), "no dated balance");
     let text = summarize::render(&s);
     let totals = inspect::render_totals(&inspect::totals(&inbox));
     for out in [&json, &text, &totals] {

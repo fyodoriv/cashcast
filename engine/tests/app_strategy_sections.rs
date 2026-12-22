@@ -3013,3 +3013,62 @@ fn the_web_view_gets_the_lines_that_name_what_moved() {
     assert!(text.contains("CANARY-GONE: -$7,000, no longer counted"), "{text}");
     assert!(text.contains("may not be real"), "{text}");
 }
+
+// ---------- one balance per account: the newest dated reading wins ----------
+
+/// One account: a dated bank file says 40,000; the owner typed `value`.
+fn typed_and_bank(env: &Env, value: &str) -> UserHome {
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let path = summary_path(&u);
+    let mut s: serde_json::Value = serde_json::from_str(&read(&path)).unwrap();
+    s["accounts"][0]["last_date"] = "2026-10-12".into();
+    s["accounts"][0]["balance_as_of"] = "2026-10-10".into();
+    write_json(&path, &s);
+    let config = read(&u.config());
+    let line = format!("[balances]\n\"Chequing\" = {value}\n");
+    assert!(config.contains("[balances]\n"), "{config}");
+    std::fs::write(u.config(), config.replacen("[balances]\n", &line, 1)).unwrap();
+    u
+}
+
+fn position(u: &UserHome) -> cashcast_engine::strategy::cash::CashPosition {
+    cashcast_engine::strategy::cash::position(&sit(u, today()))
+        .map_err(|e| e.0)
+        .unwrap()
+        .expect("a cash position")
+}
+
+#[test]
+fn a_newer_bank_balance_beats_an_older_typed_one() {
+    let env = Env::new();
+    let u = typed_and_bank(&env, "\"111@2026-09-01\"");
+    let ctx = run(&u, today());
+    assert!(approx(position(&u).total, 40_000.0), "{}", position(&u).total);
+    let by = net(&ctx).get("by_kind").unwrap();
+    assert!(approx(num(by.get("cash")), 40_000.0), "{by:?}");
+}
+
+#[test]
+fn a_newer_typed_balance_wins_and_shows_its_own_date() {
+    let env = Env::new();
+    let u = typed_and_bank(&env, "\"111@2026-10-15\"");
+    let p = position(&u);
+    assert!(approx(p.total, 111.0), "{}", p.total);
+    assert_eq!(p.as_of.as_deref(), Some("2026-10-15"));
+}
+
+#[test]
+fn a_typed_balance_with_no_date_still_applies_and_is_named() {
+    let env = Env::new();
+    let u = typed_and_bank(&env, "111");
+    let ctx = run(&u, today());
+    let p = position(&u);
+    assert!(approx(p.total, 111.0), "{}", p.total);
+    // The bank file's date describes another number.
+    assert_eq!(p.as_of, None);
+    let reserve = md(&ctx, "reserve");
+    assert!(
+        reserve.contains("Chequing: typed balance with no date"),
+        "{reserve}"
+    );
+}
