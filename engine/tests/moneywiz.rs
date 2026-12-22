@@ -6760,7 +6760,9 @@ fn a_wrong_link_with_no_equal_row_says_so() {
 fn two_equal_and_opposite_empty_link_legs_are_a_join() {
     let (home, db, cfg) = link_world(
         "leg-leg",
-        &["INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1) VALUES (801,45,'g801',1,3,1,80.0,{TS});"],
+        &[
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1) VALUES (801,45,'g801',1,3,1,80.0,{TS});",
+        ],
     );
     let (_, lines) = leftover_lines(&db, &home, &cfg);
     let join = proposal(&lines);
@@ -6779,7 +6781,9 @@ fn two_equal_and_opposite_empty_link_legs_are_a_join() {
 fn an_equal_leg_with_a_link_of_its_own_is_named() {
     let (home, db, cfg) = link_world(
         "leg-linked",
-        &["INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZSENDERTRANSACTION) VALUES (801,45,'g801',1,3,1,80.0,{TS},999);"],
+        &[
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZSENDERTRANSACTION) VALUES (801,45,'g801',1,3,1,80.0,{TS},999);",
+        ],
     );
     let (_, lines) = leftover_lines(&db, &home, &cfg);
     let join = proposal(&lines);

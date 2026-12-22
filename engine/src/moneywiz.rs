@@ -3231,6 +3231,7 @@ pub fn leftover_report(
     left: &[((String, String), Vec<usize>)],
     links: &HashMap<i64, LinkState>,
     held: &[String],
+    drops: &[String],
     excluded: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
     let cx = GateCx::new(store, exports, full, held, excluded);
@@ -3333,7 +3334,10 @@ pub fn leftover_report(
         if !both.is_empty() {
             out.push(cx.both_legs_detail(x, y, &both, full));
         }
-        if let Some(line) = cx.join_proposals(x, y, &one_sided, full) {
+        if let Some(line) = cx.relink_proposals(x, y, &both, links) {
+            out.push(line);
+        }
+        if let Some(line) = cx.join_proposals(x, y, &one_sided, full, links, drops) {
             out.push(line);
         }
     }
@@ -3398,13 +3402,23 @@ impl GateCx<'_> {
     /// that is not certain. Joined with the equal plain row in the partner
     /// account when that row is the only candidate, a bank row backs it, and
     /// the join drops nothing the owner typed; the partner half added when
-    /// the partner's bank row is the only one and MoneyWiz lacks it; otherwise
-    /// not certain, with one reason and the months. A join keeps both
-    /// accounts at the bank's balance: the rows are equal and opposite. The
-    /// ops are `join_ops`: they keep the plain row's memo and drop the
-    /// leg's, a category on either, and any tag (tags are not read). Counts,
-    /// months and day gaps only.
-    fn join_proposals(&self, x: &str, y: &str, legs: &[&MwTxn], full: &Plan) -> Option<String> {
+    /// the partner's bank row is the only one and MoneyWiz lacks it; two
+    /// equal and opposite empty-link legs joined to each other; otherwise
+    /// not certain, with one reason and the months. A plain row with a
+    /// category is its own group: a transfer has no category, so the join
+    /// drops it, and the group is held until `join_drops_categories` names
+    /// it. Each proposal names its writer op and whether it exists today. A
+    /// join keeps both accounts at the bank's balance: the rows are equal
+    /// and opposite. Counts, months, day gaps and a category name only.
+    fn join_proposals(
+        &self,
+        x: &str,
+        y: &str,
+        legs: &[&MwTxn],
+        full: &Plan,
+        links: &HashMap<i64, LinkState>,
+        drops: &[String],
+    ) -> Option<String> {
         if legs.is_empty() {
             return None;
         }
@@ -3424,6 +3438,25 @@ impl GateCx<'_> {
                 .filter(|p| (p.date - m.date).num_days().abs() <= move_days(m.cents))
                 .collect()
         };
+        // An equal and opposite transfer leg of the partner account that
+        // names this leg's account.
+        let equal_legs = |m: &MwTxn| -> Vec<&MwTxn> {
+            let Some(other) = m.other_account else {
+                return Vec::new();
+            };
+            self.store
+                .txns
+                .iter()
+                .filter(|p| {
+                    p.entity.starts_with("Transfer")
+                        && p.pk != m.pk
+                        && p.account == other
+                        && p.other_account == Some(m.account)
+                        && p.cents == -m.cents
+                        && (p.date - m.date).num_days().abs() <= move_days(m.cents)
+                })
+                .collect()
+        };
         // A plain row two legs both want is not certain for either.
         let mut wanted: HashMap<i64, usize> = HashMap::new();
         for m in legs {
@@ -3431,9 +3464,18 @@ impl GateCx<'_> {
                 *wanted.entry(p.pk).or_default() += 1;
             }
         }
-        let (mut join, mut add) = (BTreeSet::new(), BTreeSet::new());
-        let (mut nj, mut na, mut memo_kept) = (0, 0, 0);
+        enum Verdict {
+            Join(bool),
+            Category(String, bool),
+            LegLeg,
+            Add,
+            Unsure(String),
+        }
+        let (mut join, mut add, mut legleg) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        let (mut nj, mut na, mut nl, mut memo_kept) = (0, 0, 0, 0);
         let mut unsure: BTreeMap<String, (usize, BTreeSet<String>)> = BTreeMap::new();
+        // Category groups: name -> (rows, months, released by the setting).
+        let mut cats: BTreeMap<String, (usize, BTreeSet<String>, bool)> = BTreeMap::new();
         for m in legs {
             let month = m.date.format("%Y-%m").to_string();
             let cands = candidates(m);
@@ -3441,25 +3483,35 @@ impl GateCx<'_> {
                 .other_account
                 .and_then(|o| full.accounts.iter().find(|ap| ap.mw == o));
             let backed = |pk: i64| ap_b.is_some_and(|ap| ap.pairs.iter().any(|p| p.0 == pk));
-            let verdict: Result<Option<bool>, String> = match cands.as_slice() {
+            let verdict: Verdict = match cands.as_slice() {
                 [p] if wanted[&p.pk] == 1 && backed(p.pk) => {
                     // What the join would drop (`join_ops`).
-                    if p.cents < 0 {
-                        Err("the join needs the plain row to be a deposit".to_string())
+                    let name = p.category.join(" > ");
+                    if !p.category.is_empty() && p.cents > 0 && m.category.is_empty() {
+                        let ok = m.memo.is_empty() || m.memo == p.memo;
+                        if ok {
+                            let released = drops.iter().any(|d| *d == name);
+                            Verdict::Category(name, released)
+                        } else {
+                            Verdict::Unsure("the leg has a memo the join would drop".into())
+                        }
+                    } else if p.cents < 0 {
+                        Verdict::Unsure("the join needs the plain row to be a deposit".into())
                     } else if !p.category.is_empty() {
-                        Err("the plain row has a category the join would drop".to_string())
+                        Verdict::Unsure("the leg has a category the join would drop".into())
                     } else if !m.category.is_empty() {
-                        Err("the leg has a category the join would drop".to_string())
+                        Verdict::Unsure("the leg has a category the join would drop".into())
                     } else if !m.memo.is_empty() && m.memo != p.memo {
-                        Err("the leg has a memo the join would drop".to_string())
+                        Verdict::Unsure("the leg has a memo the join would drop".into())
                     } else {
-                        Ok(Some(!p.memo.is_empty() && m.memo.is_empty()))
+                        Verdict::Join(!p.memo.is_empty() && m.memo.is_empty())
                     }
                 }
                 [p] if wanted[&p.pk] == 1 => {
-                    Err("an equal row exists but is not bank-backed".to_string())
+                    Verdict::Unsure("an equal row exists but is not bank-backed".into())
                 }
                 [] => {
+                    let legs_eq = equal_legs(m);
                     let near = in_partner(m)
                         .iter()
                         .map(|p| (p.date - m.date).num_days().abs())
@@ -3477,40 +3529,67 @@ impl GateCx<'_> {
                         })
                         .unwrap_or_default();
                     let covers = ap_b.is_some_and(|ap| self.covers(&ap.export_account, m.date));
-                    if let Some(g) = near {
+                    let empty = |p: &MwTxn| matches!(links.get(&p.pk), Some(LinkState::Empty));
+                    if let [l] = legs_eq.as_slice() {
+                        if empty(l) && empty(m) {
+                            Verdict::LegLeg
+                        } else {
+                            Verdict::Unsure(
+                                "the equal row is a transfer leg linked to another row".into(),
+                            )
+                        }
+                    } else if legs_eq.len() > 1 {
+                        Verdict::Unsure("two or more candidates".into())
+                    } else if let Some(g) = near {
                         // An equal plain row sits further off: adding the
                         // half could duplicate it.
-                        Err(format!(
+                        Verdict::Unsure(format!(
                             "an equal row is outside the day window ({g} days at the nearest)"
                         ))
                     } else {
                         match (rows.as_slice(), ap_b) {
-                            ([j], Some(ap)) if ap.add.contains(j) => Ok(None),
-                            ([_], _) => Err(
+                            ([j], Some(ap)) if ap.add.contains(j) => Verdict::Add,
+                            ([_], _) => Verdict::Unsure(
                                 "the equal bank row is already matched to another MoneyWiz row"
-                                    .to_string(),
+                                    .into(),
                             ),
-                            ([_, ..], _) => Err("two or more candidates".to_string()),
-                            ([], _) if !covers => {
-                                Err("the partner bank export does not cover the date".to_string())
+                            ([_, ..], _) => Verdict::Unsure("two or more candidates".into()),
+                            ([], _) if !covers => Verdict::Unsure(
+                                "the partner bank export does not cover the date".into(),
+                            ),
+                            ([], _) => {
+                                // The export covers the date and holds no
+                                // equal row (an equal one would be above).
+                                Verdict::Unsure(
+                                    "no equal plain row in the partner account, export covers the date, holds no equal bank row"
+                                        .into(),
+                                )
                             }
-                            ([], _) => Err("no equal plain row in the partner account".to_string()),
                         }
                     }
                 }
-                _ => Err("two or more candidates".to_string()),
+                _ => Verdict::Unsure("two or more candidates".into()),
             };
             match verdict {
-                Ok(Some(kept)) => {
+                Verdict::Join(kept) => {
                     nj += 1;
                     memo_kept += usize::from(kept);
                     join.insert(month);
                 }
-                Ok(None) => {
+                Verdict::Category(name, released) => {
+                    let e = cats.entry(name).or_insert((0, BTreeSet::new(), released));
+                    e.0 += 1;
+                    e.1.insert(month);
+                }
+                Verdict::LegLeg => {
+                    nl += 1;
+                    legleg.insert(month);
+                }
+                Verdict::Add => {
                     na += 1;
                     add.insert(month);
                 }
-                Err(reason) => {
+                Verdict::Unsure(reason) => {
                     let e = unsure.entry(reason).or_default();
                     e.0 += 1;
                     e.1.insert(month);
@@ -3522,7 +3601,7 @@ impl GateCx<'_> {
         let mut parts = Vec::new();
         if nj > 0 {
             let mut p = format!(
-                "{} would join an equal plain row ({}); writer ops: delete the leg, then turn the plain deposit into a transfer from the leg's account",
+                "{} would join an equal plain row ({}); writer ops exist today: delete the leg, then turn the plain deposit into a transfer from the leg's account",
                 row(nj),
                 list(&join)
             );
@@ -3532,9 +3611,31 @@ impl GateCx<'_> {
             p.push_str("; tags are not read");
             parts.push(p);
         }
+        for (name, (n, months, released)) in &cats {
+            parts.push(if *released {
+                format!(
+                    "{} would join, drops category {name} ({}); writer ops exist today and drop the category",
+                    row(*n),
+                    list(months)
+                )
+            } else {
+                format!(
+                    "{} held: join drops category {name} ({}); held until [moneywiz] join_drops_categories names it; writer ops exist today and drop the category",
+                    row(*n),
+                    list(months)
+                )
+            });
+        }
+        if nl > 0 {
+            parts.push(format!(
+                "{} would join two empty-link legs ({}); writer op: link two transfer legs, does not exist today",
+                row(nl),
+                list(&legleg)
+            ));
+        }
         if na > 0 {
             parts.push(format!(
-                "{} would add the partner half ({})",
+                "{} would add the partner half ({}); writer op exists today: the sync adds the half",
                 row(na),
                 list(&add)
             ));
@@ -3547,6 +3648,102 @@ impl GateCx<'_> {
             ));
         }
         Some(format!("Join proposal {x} / {y}: {}", parts.join("; ")))
+    }
+
+    /// Wrong links: two legs of the same pair differ from each other, while
+    /// each equals a leg of the other side. A leg is bad when the leg it is
+    /// linked to is not its equal and opposite (or no leg is readable). A bad
+    /// leg and a bad leg of the partner account that are each other's only
+    /// equal candidate would relink to each other: this holds for a swap
+    /// (A1-B2 and A2-B1) and for a longer chain. Searches every transfer leg,
+    /// not only this pair. Counts and months only.
+    fn relink_proposals(
+        &self,
+        x: &str,
+        y: &str,
+        legs: &[(&MwTxn, &MwTxn)],
+        links: &HashMap<i64, LinkState>,
+    ) -> Option<String> {
+        let by_pk: HashMap<i64, &MwTxn> = self.store.txns.iter().map(|t| (t.pk, t)).collect();
+        let bad = |t: &MwTxn| match links.get(&t.pk) {
+            Some(LinkState::To(q)) => by_pk.get(q).is_none_or(|q| q.cents != -t.cents),
+            Some(_) => true,
+            None => false,
+        };
+        let equal = |m: &MwTxn| -> Vec<&MwTxn> {
+            let Some(other) = m.other_account else {
+                return Vec::new();
+            };
+            self.store
+                .txns
+                .iter()
+                .filter(|p| {
+                    p.entity.starts_with("Transfer")
+                        && p.entity != m.entity
+                        && p.account == other
+                        && p.other_account == Some(m.account)
+                        && p.cents == -m.cents
+                        && (p.date - m.date).num_days().abs() <= move_days(m.cents)
+                })
+                .collect()
+        };
+        let mut relink: (usize, BTreeSet<String>) = (0, BTreeSet::new());
+        let mut unsure: BTreeMap<&str, (usize, BTreeSet<String>)> = BTreeMap::new();
+        for (m, _) in legs.iter().filter(|(m, _)| bad(m)) {
+            let month = m.date.format("%Y-%m").to_string();
+            let cands = equal(m);
+            let bad_c: Vec<&&MwTxn> = cands.iter().filter(|c| bad(c)).collect();
+            let reason = match bad_c.as_slice() {
+                [c] => {
+                    let back: Vec<&MwTxn> = equal(c).into_iter().filter(|b| bad(b)).collect();
+                    if back.len() == 1 && back[0].pk == m.pk {
+                        relink.0 += 1;
+                        relink.1.insert(month);
+                        continue;
+                    }
+                    "several"
+                }
+                [] if !cands.is_empty() => "the equal row is a leg linked elsewhere",
+                [] => {
+                    let plain = self.store.txns.iter().any(|p| {
+                        plain_mw_row(p)
+                            && Some(p.account) == m.other_account
+                            && p.cents == -m.cents
+                            && (p.date - m.date).num_days().abs() <= move_days(m.cents)
+                    });
+                    if plain {
+                        "the equal row is plain"
+                    } else {
+                        "no equal row"
+                    }
+                }
+                _ => "several",
+            };
+            let e = unsure.entry(reason).or_default();
+            e.0 += 1;
+            e.1.insert(month);
+        }
+        if relink.0 == 0 && unsure.is_empty() {
+            return None;
+        }
+        let list = |s: &BTreeSet<String>| s.iter().cloned().collect::<Vec<_>>().join(", ");
+        let row = |n: usize| format!("{n} row{}", if n == 1 { "" } else { "s" });
+        let mut parts = Vec::new();
+        if relink.0 > 0 {
+            parts.push(format!(
+                "{} would relink ({}); writer op: relink two transfer legs, does not exist today",
+                row(relink.0),
+                list(&relink.1)
+            ));
+        }
+        for (reason, (n, months)) in &unsure {
+            parts.push(format!(
+                "{} not certain, {reason} ({})",
+                row(*n),
+                list(months)
+            ));
+        }
+        Some(format!("Relink proposal {x} / {y}: {}", parts.join("; ")))
     }
 
     /// The partner export has rows on both sides of `day`.

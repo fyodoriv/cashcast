@@ -857,6 +857,9 @@ fn run() -> Result<(), String> {
                                     &s.left_over,
                                     &moneywiz::transfer_links(&db, &store).unwrap_or_default(),
                                     &names,
+                                    cfg.moneywiz
+                                        .as_ref()
+                                        .map_or(&[][..], |m| &m.join_drops_categories),
                                     &excluded,
                                 ) {
                                     println!("{line}");

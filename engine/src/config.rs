@@ -76,7 +76,9 @@ impl Rent {
         use chrono::Datelike;
         let ahead = match (self.paid_ahead_from_day, category, self.category.as_deref()) {
             (Some(day), Some(c), Some(rent)) => {
-                let under = c.strip_prefix(rent).is_some_and(|r| r.is_empty() || r.starts_with(" > "));
+                let under = c
+                    .strip_prefix(rent)
+                    .is_some_and(|r| r.is_empty() || r.starts_with(" > "));
                 under && date.day() >= day
             }
             _ => false,
@@ -105,6 +107,11 @@ pub struct MoneyWiz {
     /// accounts (cash, for example) are never changed.
     #[serde(default)]
     pub accounts: BTreeMap<String, String>,
+    /// Category paths (such as "Food > Groceries") whose plain row a join
+    /// may drop: a transfer has no category. Until a path is named here the
+    /// `moneywiz edits --fixes` trace holds that group. Dry run only.
+    #[serde(default)]
+    pub join_drops_categories: Vec<String>,
     /// MoneyWiz account name to a connector id (`connectors/<id>.toml`), for
     /// an account whose name does not say its bank. Used by `coverage`.
     #[serde(default)]
