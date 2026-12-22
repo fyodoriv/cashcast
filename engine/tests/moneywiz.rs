@@ -6047,9 +6047,9 @@ fn stats_rows(s: &summarize::Summary, pair: &str) -> usize {
 
 /// The count in a report line for one bucket name.
 fn bucket(line: &str, name: &str) -> usize {
-    let at = line
-        .find(&format!("{name} "))
-        .unwrap_or_else(|| panic!("{name}: {line}"));
+    let Some(at) = line.find(&format!("{name} ")) else {
+        return 0; // only buckets above 0 are printed
+    };
     line[at + name.len() + 1..]
         .split(|c: char| !c.is_ascii_digit())
         .next()
@@ -6293,8 +6293,12 @@ fn link_world(name: &str, extra: &[&str]) -> (PathBuf, PathBuf, config::Config) 
 }
 
 fn the_line(lines: &[String]) -> &str {
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    &lines[0]
+    let mine: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.starts_with("Left over"))
+        .collect();
+    assert_eq!(mine.len(), 1, "{lines:?}");
+    mine[0]
 }
 
 #[test]
@@ -6315,7 +6319,10 @@ fn a_transfer_leg_linked_to_a_row_that_is_gone_has_its_own_bucket() {
     let (_, lines) = leftover_lines(&db, &home, &cfg);
     let line = the_line(&lines);
     assert_eq!(
-        bucket(line, "MoneyWiz leg whose link points to a row that no longer exists"),
+        bucket(
+            line,
+            "MoneyWiz leg whose link points to a row that no longer exists"
+        ),
         1,
         "{line}"
     );
@@ -6335,7 +6342,10 @@ fn a_transfer_leg_linked_to_a_row_the_reader_skips_has_its_own_bucket() {
     let (_, lines) = leftover_lines(&db, &home, &cfg);
     let line = the_line(&lines);
     assert_eq!(
-        bucket(line, "MoneyWiz leg whose link points to a row the reader skips"),
+        bucket(
+            line,
+            "MoneyWiz leg whose link points to a row the reader skips"
+        ),
         1,
         "{line}"
     );
@@ -6355,7 +6365,10 @@ fn a_linked_pair_the_reader_holds_is_both_legs() {
     let line = the_line(&lines);
     assert!(!line.contains("empty link"), "{line}");
     assert_eq!(
-        bucket(line, "MoneyWiz holds both legs, the partner bank row is equal but plain"),
+        bucket(
+            line,
+            "MoneyWiz holds both legs, the partner bank row is equal but plain"
+        ),
         1,
         "{line}"
     );
@@ -6367,10 +6380,19 @@ fn the_line_prints_only_buckets_above_zero_separated_by_semicolons() {
     let (home, db, cfg) = link_world("link-short", &[]);
     let (_, lines) = leftover_lines(&db, &home, &cfg);
     let line = the_line(&lines);
-    assert!(!line.contains(" 0;") && !line.ends_with(" 0"), "no zero buckets: {line}");
-    assert!(line.contains("; MoneyWiz leg with an empty link 1"), "{line}");
+    assert!(
+        !line.contains(" 0;") && !line.ends_with(" 0"),
+        "no zero buckets: {line}"
+    );
+    assert!(
+        line.contains("; MoneyWiz leg with an empty link 1"),
+        "{line}"
+    );
     assert!(!line.contains("no gate stops it"), "{line}");
-    assert!(!line.contains(" 1, "), "buckets are not comma-separated: {line}");
+    assert!(
+        !line.contains(" 1, "),
+        "buckets are not comma-separated: {line}"
+    );
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -6387,8 +6409,14 @@ fn a_one_sided_leg_with_one_equal_plain_bank_backed_row_is_proposed_for_a_join()
         .find(|l| l.starts_with("Join proposal Cash / Chequing"))
         .unwrap_or_else(|| panic!("no proposal:\n{text}"));
     assert!(join.contains("2026-09"), "{join}");
-    assert!(join.contains("1 row would join an equal plain row"), "{join}");
-    assert!(!text.contains("CANARY") && !text.contains("80"), "no row text or amount: {text}");
+    assert!(
+        join.contains("1 row would join an equal plain row"),
+        "{join}"
+    );
+    assert!(
+        !text.contains("CANARY") && !text.contains("80"),
+        "no row text or amount: {text}"
+    );
     let _ = std::fs::remove_dir_all(home);
 }
 

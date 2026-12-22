@@ -2507,16 +2507,7 @@ pub fn find_moves(
     rates: Option<&crate::fx_rates::Rates>,
 ) -> Moves {
     let by_pk: HashMap<i64, &MwTxn> = store.txns.iter().map(|t| (t.pk, t)).collect();
-    let plain = |t: &MwTxn| {
-        matches!(
-            t.entity.as_str(),
-            "WithdrawTransaction" | "DepositTransaction"
-        ) && !t.gid.is_empty()
-            && !t.is_correction()
-            && !t.split
-            && t.holding.is_none()
-            && t.cents != 0
-    };
+    let plain = plain_mw_row;
     let cur_of = |mw: i64| {
         store
             .account(mw)
@@ -3082,10 +3073,94 @@ pub enum LinkState {
     To(i64),
 }
 
-/// Each transfer row's link to its other leg, by row. Read-only. Empty when
-/// the database has no link columns this reader knows.
-pub fn transfer_links(_db: &Path, _store: &Store) -> Result<HashMap<i64, LinkState>, String> {
-    Ok(HashMap::new())
+/// Each transfer row's link to its other leg, by row pk (MoneyWiz keeps
+/// `recipientTransaction` on a withdraw leg and `senderTransaction` on a
+/// deposit leg). Read-only, on a copy. Empty when the database has no link
+/// column this reader knows.
+pub fn transfer_links(db: &Path, store: &Store) -> Result<HashMap<i64, LinkState>, String> {
+    let (dir, copy) = snapshot(db)?;
+    let result = Connection::open_with_flags(&copy, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| format!("cannot open the MoneyWiz database: {e}"))
+        .and_then(|conn| links_of(&conn, store));
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+fn links_of(conn: &Connection, store: &Store) -> Result<HashMap<i64, LinkState>, String> {
+    let schema = schema_of(conn)?;
+    let mut out = HashMap::new();
+    let read: HashSet<i64> = store.txns.iter().map(|t| t.pk).collect();
+    for (entity, prefer, prefix) in [
+        (
+            "TransferWithdrawTransaction",
+            ["ZRECIPIENTTRANSACTION", "ZRECIPIENTTRANSACTION1"],
+            "ZRECIPIENTTRANSACTION",
+        ),
+        (
+            "TransferDepositTransaction",
+            ["ZSENDERTRANSACTION", "ZSENDERTRANSACTION1"],
+            "ZSENDERTRANSACTION",
+        ),
+    ] {
+        let ids = schema.ids(|n| n == entity);
+        // The column may hold no value at all (every link empty): it only
+        // has to exist.
+        let Some(col) = prefer
+            .iter()
+            .find(|c| schema.columns.iter().any(|k| k == *c))
+            .map(|c| c.to_string())
+            .or_else(|| {
+                schema
+                    .columns
+                    .iter()
+                    .find(|c| {
+                        c.strip_prefix(prefix)
+                            .is_some_and(|r| r.chars().all(|d| d.is_ascii_digit()))
+                    })
+                    .cloned()
+            })
+        else {
+            continue;
+        };
+        let sql = format!(
+            "SELECT Z_PK, {col}, (SELECT COUNT(*) FROM ZSYNCOBJECT o WHERE o.Z_PK = t.{col}) FROM ZSYNCOBJECT t WHERE Z_ENT IN ({})",
+            join_ids(&ids)
+        );
+        let mut stmt = conn.prepare(&sql).map_err(sql_err)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Option<i64>>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(sql_err)?;
+        for row in rows {
+            let (pk, link, exists) = row.map_err(sql_err)?;
+            let state = match link {
+                None | Some(0) => LinkState::Empty,
+                Some(q) if read.contains(&q) => LinkState::To(q),
+                Some(_) if exists > 0 => LinkState::Skipped,
+                Some(_) => LinkState::Missing,
+            };
+            out.insert(pk, state);
+        }
+    }
+    Ok(out)
+}
+
+/// A plain expense or income row `find_moves` may pair: not a correction, a
+/// split or an investment row, and with an id to edit it by.
+fn plain_mw_row(t: &MwTxn) -> bool {
+    matches!(
+        t.entity.as_str(),
+        "WithdrawTransaction" | "DepositTransaction"
+    ) && !t.gid.is_empty()
+        && !t.is_correction()
+        && !t.split
+        && t.holding.is_none()
+        && t.cents != 0
 }
 
 /// Read-only: one line per own-account pair the statistics check leaves
@@ -3104,7 +3179,7 @@ pub fn leftover_report(
     exports: &[Txn],
     full: &Plan,
     left: &[((String, String), Vec<usize>)],
-    _links: &HashMap<i64, LinkState>,
+    links: &HashMap<i64, LinkState>,
     held: &[String],
     excluded: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
@@ -3150,6 +3225,8 @@ pub fn leftover_report(
         let mut counts = [0usize; 26];
         let mut entities: BTreeMap<String, usize> = BTreeMap::new();
         let mut months: BTreeSet<String> = BTreeSet::new();
+        // One-sided MoneyWiz legs of this pair, for the join proposals.
+        let mut one_sided: Vec<&MwTxn> = Vec::new();
         for &i in rows {
             months.insert(dir[i].date.format("%Y-%m").to_string());
             let (mw, bucket) = if let Some(m) = from_mw
@@ -3157,7 +3234,11 @@ pub fn leftover_report(
                 .and_then(|pk| by_pk.get(pk))
                 .copied()
             {
-                (Some(m), cx.mw_row_bucket(m))
+                let b = cx.mw_row_bucket(m, links);
+                if matches!(b, 20 | 23..=25) {
+                    one_sided.push(m);
+                }
+                (Some(m), b)
             } else if let Some(j) = export_row[i] {
                 let mw = mw_of.get(&j).and_then(|pk| by_pk.get(pk)).copied();
                 let bucket = match mw {
@@ -3177,43 +3258,60 @@ pub fn leftover_report(
         }
         let n = rows.len();
         let ents: Vec<String> = entities.iter().map(|(k, v)| format!("{k} {v}")).collect();
+        // Only the buckets above 0, each as "name count", with ";" between.
         let stops: Vec<String> = BUCKETS
             .iter()
             .zip(counts)
+            .filter(|(_, c)| *c > 0)
             .map(|(b, c)| format!("{b} {c}"))
             .collect();
         out.push(format!(
-            "Left over {x} / {y} ({}), {n} row{}; MoneyWiz rows: {}; {}",
+            "Left over {x} / {y} ({}), {n} row{}; MoneyWiz rows {}; {}",
             months.into_iter().collect::<Vec<_>>().join(", "),
             if n == 1 { "" } else { "s" },
             ents.join(", "),
-            stops.join(", ")
+            stops.join("; ")
         ));
+        if let Some(line) = cx.join_proposals(x, y, &one_sided, full) {
+            out.push(line);
+        }
     }
     out
 }
 
 impl GateCx<'_> {
-    /// The bucket (16-21) of a left-over row that came from the MoneyWiz
-    /// database: a transfer row of an account no bank file follows. Why the
-    /// check still counts it: where its other half is.
-    fn mw_row_bucket(&self, m: &MwTxn) -> usize {
+    /// The bucket of a left-over row that came from the MoneyWiz database:
+    /// a transfer row of an account no bank file follows. Why the check
+    /// still counts it: the state of its link to the other leg, or where
+    /// its other half is.
+    fn mw_row_bucket(&self, m: &MwTxn, links: &HashMap<i64, LinkState>) -> usize {
         let Some(other) = m.other_account else {
-            return 20;
+            return 25;
         };
         let Some(b) = self.by_name.values().find(|ap| ap.mw == other) else {
             return 21;
         };
-        let leg = self.store.txns.iter().any(|p| {
-            p.entity.starts_with("Transfer")
-                && p.account == other
-                && p.other_account == Some(m.account)
-                && p.cents == -m.cents
-                && (p.date - m.date).num_days().abs() <= MOVE_DAYS
-        });
-        if !leg {
-            return 20;
+        match links.get(&m.pk) {
+            Some(LinkState::Empty) => 20,
+            Some(LinkState::Missing) => 23,
+            Some(LinkState::Skipped) => 24,
+            Some(LinkState::To(_)) => self.both_legs_bucket(m, b),
+            None => {
+                // No link column to read: look for a leg that matches.
+                let leg = self.store.txns.iter().any(|p| {
+                    p.entity.starts_with("Transfer")
+                        && p.account == other
+                        && p.other_account == Some(m.account)
+                        && p.cents == -m.cents
+                        && (p.date - m.date).num_days().abs() <= MOVE_DAYS
+                });
+                if leg { self.both_legs_bucket(m, b) } else { 25 }
+            }
         }
+    }
+
+    /// MoneyWiz holds both legs: where the partner account's bank row is.
+    fn both_legs_bucket(&self, m: &MwTxn, b: &AccountPlan) -> usize {
         let rows_b: Vec<usize> = (0..self.bank.len())
             .filter(|&j| low(&self.bank[j].account) == low(&b.export_account))
             .collect();
@@ -3233,6 +3331,109 @@ impl GateCx<'_> {
         } else {
             19
         }
+    }
+
+    /// Dry run only: for each one-sided leg, what would settle it. Joined
+    /// with the equal plain row in the partner account when that row is the
+    /// only candidate and a bank row backs it; the partner half added when
+    /// the partner's bank row is the only candidate and MoneyWiz lacks it;
+    /// otherwise not certain, with the months. Both keep both accounts at
+    /// the bank's balance: the rows involved are equal and opposite. The
+    /// leg's category, memo and tags stay; the plain row's go. Counts and
+    /// months only.
+    fn join_proposals(&self, x: &str, y: &str, legs: &[&MwTxn], full: &Plan) -> Option<String> {
+        if legs.is_empty() {
+            return None;
+        }
+        let candidates = |m: &MwTxn| -> Vec<&MwTxn> {
+            let Some(other) = m.other_account else {
+                return Vec::new();
+            };
+            self.store
+                .txns
+                .iter()
+                .filter(|p| {
+                    plain_mw_row(p)
+                        && p.account == other
+                        && p.cents == -m.cents
+                        && (p.date - m.date).num_days().abs() <= move_days(m.cents)
+                })
+                .collect()
+        };
+        // A plain row two legs both want is not certain for either.
+        let mut wanted: HashMap<i64, usize> = HashMap::new();
+        for m in legs {
+            for p in candidates(m) {
+                *wanted.entry(p.pk).or_default() += 1;
+            }
+        }
+        let (mut join, mut add, mut unsure) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        let (mut nj, mut na, mut nu) = (0, 0, 0);
+        for m in legs {
+            let month = m.date.format("%Y-%m").to_string();
+            let cands = candidates(m);
+            let ap_b = m
+                .other_account
+                .and_then(|o| full.accounts.iter().find(|ap| ap.mw == o));
+            let backed = |pk: i64| ap_b.is_some_and(|ap| ap.pairs.iter().any(|p| p.0 == pk));
+            match cands.as_slice() {
+                [p] if wanted[&p.pk] == 1 && backed(p.pk) => {
+                    nj += 1;
+                    join.insert(month);
+                }
+                [] => {
+                    // The partner's bank row, when it is the only one and
+                    // MoneyWiz lacks it.
+                    let rows: Vec<usize> = ap_b
+                        .map(|ap| {
+                            (0..self.bank.len())
+                                .filter(|&j| {
+                                    low(&self.bank[j].account) == low(&ap.export_account)
+                                        && self.bank[j].cents == -m.cents
+                                        && (self.bank[j].date - m.date).num_days().abs()
+                                            <= move_days(m.cents)
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    match (rows.as_slice(), ap_b) {
+                        ([j], Some(ap)) if ap.add.contains(j) => {
+                            na += 1;
+                            add.insert(month);
+                        }
+                        _ => {
+                            nu += 1;
+                            unsure.insert(month);
+                        }
+                    }
+                }
+                _ => {
+                    nu += 1;
+                    unsure.insert(month);
+                }
+            }
+        }
+        let list = |s: &BTreeSet<String>| s.iter().cloned().collect::<Vec<_>>().join(", ");
+        let row = |n: usize| format!("{n} row{}", if n == 1 { "" } else { "s" });
+        let mut parts = Vec::new();
+        if nj > 0 {
+            parts.push(format!(
+                "{} would join an equal plain row ({})",
+                row(nj),
+                list(&join)
+            ));
+        }
+        if na > 0 {
+            parts.push(format!(
+                "{} would add the partner half ({})",
+                row(na),
+                list(&add)
+            ));
+        }
+        if nu > 0 {
+            parts.push(format!("{} not certain ({})", row(nu), list(&unsure)));
+        }
+        Some(format!("Join proposal {x} / {y}: {}", parts.join("; ")))
     }
 
     /// The bucket (0-6) of a left-over bank row whose MoneyWiz row `m` is a
