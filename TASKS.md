@@ -1770,6 +1770,37 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if the saved rate has no date in some paths, print `date unknown` and fix the store
   - **Anchor**: Wang and Strong 1996 (timeliness as a part of data quality)
 
+- [ ] The job report says why careerbrew failed
+  - **ID**: jobs-careerbrew-reason
+  - **Tags**: jobs, engine
+  - **Details**: Found 2026-12-22. When careerbrew stops, the report says only `careerbrew failed
+    (exit 2)`. The real cause was a package cache the sandbox could not write, and it took a second
+    run by hand to see it. Add the last line careerbrew printed to its error stream, cut to 200
+    characters. Never print its normal output: that can hold private rows.
+  - **Files**: `engine/src/careerbrew.rs`, `engine/tests/jobs.rs`
+  - **Acceptance**: a fake careerbrew that prints a reason and exits 2 shows that reason; a canary
+    on its normal output never shows
+  - **Hypothesis**: the reason in the message removes the second run by hand
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs careerbrew_reason`
+  - **Success**: the test fails before the change and passes after it
+  - **Pivot**: if the error stream can hold private text, print a fixed hint for each exit code
+  - **Anchor**: Nielsen 1994, heuristic 9 (help users recognize, diagnose and recover from errors)
+
+- [ ] `jobs compare` shows the result at the planned budget and at the real spending
+  - **ID**: jobs-two-budgets
+  - **Tags**: jobs, engine
+  - **Details**: Found 2026-12-22. The report uses the planned budget alone. A different `--spending`
+    can change the result, and only a careful reader makes that second run.
+    When the ledger holds 12 months, add one block with the result and break-even at the monthly
+    average.
+  - **Files**: `engine/src/jobs.rs`, `engine/tests/jobs.rs`, `skills/job-compare/SKILL.md`
+  - **Acceptance**: the block names both budgets; with less than 12 months of data it says so
+  - **Hypothesis**: both budgets in one report stop an answer that holds only at the plan
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs two_budgets`
+  - **Success**: the test fails before the change and passes after it
+  - **Pivot**: if one-off costs distort the average, use the median month
+  - **Anchor**: Kahneman and Tversky 1979 (the planning fallacy)
+
 ## P3
 
 - [ ] Let the action catalog hold web-only actions, and retire 3 CLI verbs that only mirror web views

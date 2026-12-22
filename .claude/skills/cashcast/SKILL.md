@@ -1,6 +1,6 @@
 ---
 name: cashcast
-description: Guided, privacy-first run of Cashcast, a local financial assistant for people in Canada - cash forecast, money strategy, monthly review and reminders, built from bank, card, broker and budgeting-app exports. Use when the user runs /cashcast-start, says "start cashcast", or asks for a forecast, an investment plan or a revision to an existing plan in this repo.
+description: Guided, privacy-first run of Cashcast, a local financial assistant for people in Canada - cash forecast, money strategy, monthly review and reminders, built from bank, card, broker and budgeting-app exports. Use when the user runs /cashcast-start, says "start cashcast", or asks for a forecast, an investment plan, a revision to an existing plan, or what a job offer or a move to another city would save, in this repo.
 ---
 
 # Cashcast: guided start

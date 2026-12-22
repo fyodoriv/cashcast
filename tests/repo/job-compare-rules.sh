@@ -16,6 +16,11 @@ rules() {  # rules SKILL_FILE: every rule must be in the file
     'never redo the tax by hand or in a new script' \
     'give the person the `consent grant` command it prints' \
     'Never assume a visa' \
+    'follow careerbrew'"'"'s `careerbrew-job-market` skill' \
+    'Run it at the planned budget and at the real spending' \
+    'monthly average, from `bin/cashcast spending`' \
+    'name the budget they use and give both results' \
+    'their private `reports/` folder' \
     'Never name a winner' \
     'never from a search summary' \
     'Never put the person'"'"'s pay, rent, employer, plans or results in the repo' \
@@ -39,4 +44,6 @@ echo "ok a copy without the rules fails"
 for f in .claude/skills/cashcast/SKILL.md commands/cashcast.md; do
   grep -qF 'skills/job-compare' "$f" || fail "$f does not send job questions to skills/job-compare"
 done
+grep -q '^description:.*job offer' .claude/skills/cashcast/SKILL.md ||
+  fail "the start skill's description does not name job questions"
 echo "ok the start skill and /cashcast send job questions to the skill"
