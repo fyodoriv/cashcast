@@ -835,14 +835,31 @@ fn run() -> Result<(), String> {
                                     })
                                     .is_some_and(|v| v.trim().eq_ignore_ascii_case("excluded"))
                             };
-                            for line in
-                                moneywiz::pair_gates(&store, &exports.txns, &full, &names, &excluded)
-                            {
+                            for line in moneywiz::pair_gates(
+                                &store,
+                                &exports.txns,
+                                &full,
+                                &names,
+                                &excluded,
+                            ) {
                                 println!("{line}");
                             }
                         }
                         for (account, reason) in held {
                             eprintln!("Held, no edits: {account}: {reason}");
+                        }
+                        // A pair is deleted only when the next sync adds that
+                        // exact pair back as one transfer.
+                        let skipped = moneywiz::drop_unsafe_pairs(
+                            &mut plan,
+                            &store,
+                            &exports,
+                            cfg.moneywiz.as_ref(),
+                        );
+                        if skipped > 0 {
+                            println!(
+                                "{skipped} transfer pairs left alone: the next sync would not add them back as one transfer."
+                            );
                         }
                         sync_plan = plan;
                         Some((exports.txns.as_slice(), &sync_plan))

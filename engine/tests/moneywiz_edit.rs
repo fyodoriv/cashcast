@@ -962,6 +962,7 @@ fn fixes_mark_pending_rows_cleared() {
         unlinked_exports: Vec::new(),
         file_named: Vec::new(),
         gift: std::collections::HashMap::new(),
+        skip_repair: std::collections::HashSet::new(),
     };
     let r = moneywiz_edit::resolve(&s, &file(""), Some((&[], &empty)));
     let gids: Vec<&str> = r.plan.clear.iter().map(|c| c.gid.as_str()).collect();

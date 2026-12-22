@@ -1500,6 +1500,9 @@ pub struct Plan {
     /// into or out of a `[moneywiz.gift_accounts]` account, with the gift
     /// category path they get (an expense or an income, never a transfer).
     pub gift: HashMap<usize, Vec<String>>,
+    /// Bank rows `find_moves` leaves out: the sync would not add their pair
+    /// back as one transfer (`drop_unsafe_pairs`).
+    pub skip_repair: HashSet<usize>,
 }
 
 /// The category path a `[moneywiz.gift_accounts]` value names; empty means
@@ -1798,6 +1801,7 @@ pub fn plan(store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) -> Result<Plan
         unlinked_exports: Vec::new(),
         file_named: Vec::new(),
         gift: gift_rows(inbox, cfg),
+        skip_repair: HashSet::new(),
     };
     let stems: HashSet<&str> = inbox
         .files
@@ -2509,6 +2513,7 @@ pub fn find_moves(
             "WithdrawTransaction" | "DepositTransaction"
         ) && !t.gid.is_empty()
             && !t.is_correction()
+            && !t.split
             && t.holding.is_none()
             && t.cents != 0
     };
@@ -2536,7 +2541,11 @@ pub fn find_moves(
     for ap in plan.accounts.iter().filter(|ap| !ap.stock_plan) {
         for &(pk, i) in &ap.pairs {
             let Some(t) = by_pk.get(&pk) else { continue };
-            if plain(t) && t.cents == bank[i].cents && !plan.gift.contains_key(&i) {
+            if plain(t)
+                && t.cents == bank[i].cents
+                && !plan.gift.contains_key(&i)
+                && !plan.skip_repair.contains(&i)
+            {
                 sides.push(MoveSide {
                     side: Side {
                         account: ap.mw,
@@ -2554,11 +2563,9 @@ pub fn find_moves(
                 });
             }
         }
-        for &i in ap
-            .add
-            .iter()
-            .filter(|&&i| bank[i].cents != 0 && !plan.gift.contains_key(&i))
-        {
+        for &i in ap.add.iter().filter(|&&i| {
+            bank[i].cents != 0 && !plan.gift.contains_key(&i) && !plan.skip_repair.contains(&i)
+        }) {
             sides.push(MoveSide {
                 side: Side {
                     account: ap.mw,
@@ -2619,8 +2626,7 @@ pub fn find_moves(
                 let m = a.mark.trim().to_lowercase();
                 !m.is_empty() && b.names.contains(&m)
             };
-            let evidence =
-                xs.like || ys.like || names_partner(xs, ys) || names_partner(ys, xs);
+            let evidence = xs.like || ys.like || names_partner(xs, ys) || names_partner(ys, xs);
             let kind = if xs.cur == ys.cur {
                 if gap > move_days(out.max(inn)) || !evidence {
                     continue;
@@ -2671,14 +2677,31 @@ pub fn find_moves(
         Ok(MoveKind::Exact) | Err(_) => true,
         Ok(_) => !has_exact.contains(x) && !has_exact.contains(y),
     });
-    // Two possible partners: a reference both bank texts carry (a long token
-    // with a digit) picks the partner, only when each side has exactly one
-    // such edge. Anything else stays doubtful.
-    let refs = |s: &MoveSide| -> HashSet<String> {
-        s.text
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| w.len() >= 6 && w.chars().any(|c| c.is_ascii_digit()))
+    // Two possible partners: a reference both bank texts carry picks the
+    // partner, only when each side has exactly one such edge. A reference is
+    // a token of 8 or more characters with a letter and a digit that exactly
+    // two bank rows carry: a date, an account number, a word the bank puts on
+    // many rows, or a short code never chooses. Anything else stays doubtful.
+    let tokens = |text: &str| -> HashSet<String> {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| {
+                w.chars().count() >= 8
+                    && w.chars().any(|c| c.is_ascii_digit())
+                    && w.chars().any(|c| c.is_alphabetic())
+            })
             .map(str::to_uppercase)
+            .collect()
+    };
+    let mut token_rows: HashMap<String, usize> = HashMap::new();
+    for t in bank {
+        for w in tokens(&t.text) {
+            *token_rows.entry(w).or_default() += 1;
+        }
+    }
+    let refs = |s: &MoveSide| -> HashSet<String> {
+        tokens(&s.text)
+            .into_iter()
+            .filter(|w| token_rows.get(w) == Some(&2))
             .collect()
     };
     let shares = |x: usize, y: usize| !refs(&sides[x]).is_disjoint(&refs(&sides[y]));
@@ -2776,15 +2799,62 @@ pub fn split_transfers(store: &Store, bank: &[Txn], plan: &Plan) -> Vec<(Leg, Le
     find_moves(store, bank, plan, None).pairs
 }
 
-/// Bank rows whose pair the sync would not add back as one transfer are left
-/// out of `find_moves`. Returns how many pairs were skipped.
+/// Before `edit --fixes` deletes the plain rows of a pair, checks that the
+/// next sync adds that exact pair back as one transfer: with those rows gone
+/// (a copy of the store without them), `add_links` must give one transfer
+/// link for exactly the two bank rows. A pair it would not re-add (two
+/// possible partners once the rows are missing, an account the plan lacks)
+/// is left out (`Plan::skip_repair`) and nothing of it is deleted. Returns
+/// how many pairs were skipped. A missed repair is fine; a wrong one is not.
 pub fn drop_unsafe_pairs(
-    _plan: &mut Plan,
-    _store: &Store,
-    _inbox: &Inbox,
-    _cfg: Option<&MoneyWiz>,
+    plan: &mut Plan,
+    store: &Store,
+    inbox: &Inbox,
+    cfg: Option<&MoneyWiz>,
 ) -> usize {
-    0
+    let bank_row = |l: Leg| match l {
+        Leg::Plain(_, i) | Leg::Missing(i) => i,
+    };
+    let mut skipped = 0;
+    // Skipping a pair can change what its neighbours see: look again.
+    for _ in 0..3 {
+        let pairs = find_moves(store, &inbox.txns, plan, None).pairs;
+        let gone: HashSet<i64> = pairs
+            .iter()
+            .flat_map(|&(a, b)| [a, b])
+            .filter_map(|l| match l {
+                Leg::Plain(pk, _) => Some(pk),
+                Leg::Missing(_) => None,
+            })
+            .collect();
+        if gone.is_empty() {
+            break;
+        }
+        let mut after = store.clone();
+        after.txns.retain(|t| !gone.contains(&t.pk));
+        let readded: HashSet<(usize, usize)> = match self::plan(&after, inbox, cfg) {
+            Ok(p) => add_links(&after, inbox, &p)
+                .into_iter()
+                .filter(|l| l.kind == "transfer" && l.rows.len() == 2)
+                .map(|l| (l.rows[0].min(l.rows[1]), l.rows[0].max(l.rows[1])))
+                .collect(),
+            Err(_) => HashSet::new(),
+        };
+        let bad: Vec<(usize, usize)> = pairs
+            .iter()
+            .map(|&(a, b)| (bank_row(a), bank_row(b)))
+            .filter(|&(i, j)| !readded.contains(&(i.min(j), i.max(j))))
+            .collect();
+        if bad.is_empty() {
+            break;
+        }
+        skipped += bad.len();
+        for (i, j) in bad {
+            plan.skip_repair.insert(i);
+            plan.skip_repair.insert(j);
+        }
+    }
+    skipped
 }
 
 /// Names of the gates a marked bank row can stop at, in order.
@@ -2854,12 +2924,17 @@ pub fn pair_gates(
             }
             let days = move_days(t.cents);
             let near = |j: usize| (bank[j].date - t.date).num_days().abs() <= days;
-            let in_b = |j: usize| b.is_some_and(|b| low(&bank[j].account) == low(&b.export_account));
+            let in_b =
+                |j: usize| b.is_some_and(|b| low(&bank[j].account) == low(&b.export_account));
             let in_excluded = |j: usize| excluded(bank[j].account.trim());
             let pool: Vec<usize> = (0..bank.len())
                 .filter(|&j| j != i && bank[j].cents == -t.cents)
                 .collect();
-            let hits: Vec<usize> = pool.iter().copied().filter(|&j| in_b(j) && near(j)).collect();
+            let hits: Vec<usize> = pool
+                .iter()
+                .copied()
+                .filter(|&j| in_b(j) && near(j))
+                .collect();
             if hits.len() > 1 {
                 return Some(2);
             }
@@ -4888,6 +4963,7 @@ mod tests {
             unlinked_exports: Vec::new(),
             file_named: Vec::new(),
             gift: HashMap::new(),
+            skip_repair: HashSet::new(),
         };
         let pks: Vec<i64> = uncategorized(&store, &plan)
             .iter()

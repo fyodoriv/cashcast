@@ -5556,12 +5556,7 @@ fn a_hand_entered_wallet_amount_that_differs_stays_the_owners_decision() {
 
 // --- Why no repair was planned: one line per leftover pair ---------------
 
-fn gate_lines(
-    db: &Path,
-    home: &Path,
-    cfg: &config::Config,
-    held: &[String],
-) -> Vec<String> {
+fn gate_lines(db: &Path, home: &Path, cfg: &config::Config, held: &[String]) -> Vec<String> {
     let store = moneywiz::open(db).unwrap();
     let exports = inbox::load_exports(&home.join("inbox"), cfg).unwrap();
     let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
@@ -5628,7 +5623,10 @@ fn a_partner_too_many_days_away_says_date_too_far_apart() {
         "",
     );
     let lines = gate_lines(&db, &home, &cfg, &[]);
-    assert!(one_line(&lines).contains("date too far apart 1"), "{lines:?}");
+    assert!(
+        one_line(&lines).contains("date too far apart 1"),
+        "{lines:?}"
+    );
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -5778,7 +5776,10 @@ fn a_mark_on_the_receiving_side_naming_the_sender_is_evidence() {
     plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
     plain_row(&db, 701, 2, 310.0, "2026-11-03", "ZQ CANARYMR2");
     let (store, exports, plan, _) = world_moves(&db, &home, &cfg, None);
-    assert_eq!(moneywiz::split_transfers(&store, &exports.txns, &plan).len(), 1);
+    assert_eq!(
+        moneywiz::split_transfers(&store, &exports.txns, &plan).len(),
+        1
+    );
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -5867,7 +5868,10 @@ fn a_pair_the_sync_would_not_add_back_as_one_transfer_is_skipped() {
         moneywiz::drop_unsafe_pairs(&mut plan, &store, &exports, cfg.moneywiz.as_ref()),
         0
     );
-    assert_eq!(moneywiz::split_transfers(&store, &exports.txns, &plan).len(), 1);
+    assert_eq!(
+        moneywiz::split_transfers(&store, &exports.txns, &plan).len(),
+        1
+    );
     let _ = std::fs::remove_dir_all(home);
 }
 

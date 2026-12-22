@@ -2166,7 +2166,7 @@ pub fn render(r: &Resolved, plan_path: &str) -> String {
     ));
     if r.transfers > 0 {
         out.push_str(&format!(
-            "{} transfers between your accounts: their plain expense and income rows go, and the next sync adds each as one transfer\n",
+            "{} transfers between your accounts: their plain expense and income rows go, and the next sync adds each as one transfer (what is lost: each row's category, memo, tags and any split; a pair with a split row is left alone)\n",
             r.transfers
         ));
     }
