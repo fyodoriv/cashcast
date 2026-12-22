@@ -137,10 +137,13 @@ async function attachedRun(t: import("node:test").TestContext, delayed: boolean,
     const run = spawn(process.execPath, [
       cli, "batch", "td", "--headed", "--owner-chrome", "--fixtures", fixtures, "--today", TODAY,
       "--inbox", inbox, "--balances", balances, "--wait-seconds", "90",
-    ], { stdio: "ignore", env: { ...process.env, CASHCAST_OWNER_CHROME_DIR: profile } });
+    ], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, CASHCAST_OWNER_CHROME_DIR: profile } });
     t.after(() => void run.kill("SIGKILL"));
+    // The first step line: the run has its tab and its signal handlers. No timed wait.
+    const started = new Promise<void>(r => run.stderr!.on("data", (d) => { if (String(d).includes("td: starting")) r(); }));
     const exited = new Promise<void>(r => run.once("exit", () => r()));
-    await until(async () => ((await list()).length > before.length ? true : undefined));
+    await Promise.race([started, exited]);
+    assert.equal(run.exitCode, null, "the run is still going when the signal is sent");
     run.kill(interrupt);
     await exited;
     assert.deepEqual(await list(), before, "the run's own tab is closed; the others stay");
@@ -200,7 +203,7 @@ test("a signal while a tab is still opening closes that tab before the run ends"
   }));
   const tab = tabs.open().then(() => done.push("handed out"), () => done.push("refused"));
   const stopped = tabs.stop().then(() => done.push("stopped"));
-  await new Promise(r => setTimeout(r, 20));
+  await new Promise(r => setImmediate(r));
   assert.equal(done.length, 0, "the stop waits for the tab in flight");
   opened();
   await Promise.all([tab, stopped]);

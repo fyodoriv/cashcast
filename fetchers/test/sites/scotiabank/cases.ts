@@ -97,3 +97,15 @@ test("scotiabank: the new account rows give balances; investment rows are not op
     { key: "1122", kind: "bank", amount: 101000 },
   ]);
 });
+
+test("scotiabank: a page that never goes idle, and an empty account, cost seconds, not minutes", async () => {
+  const files = scotiabankEmptyAccount();
+  for (const n of [1, 2]) {
+    const page = `www.scotiaonline.scotiabank.com/account-${n}.html`;
+    files[page] = String(files[page]).replace("</body>", `<script>setInterval(() => fetch("/ping").catch(() => {}), 100)</script></body>`);
+  }
+  const started = Date.now();
+  const r = await run(SITES.scotiabank, files, { stepMs: 60_000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.ok(Date.now() - started < 45_000, `took ${Date.now() - started} ms`);
+});

@@ -119,10 +119,17 @@ export const scotiabank: Site = {
           // Ask for every transaction the bank still has; the import drops repeats.
           // The list loads after the page and again after the period changes: an
           // export asked for too soon answers "no transactions" (seen 2026-12-21).
+          // This site never goes network idle: wait for the rows to be there and
+          // hold still (two counts 500 ms apart), 5 s at most.
           const listed = async () => {
-            await p.waitForTimeout(500);
-            await p.waitForLoadState("networkidle", { timeout: s.opts.stepMs }).catch(() => {});
-            await p.locator("tbody tr").first().waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 10_000) }).catch(() => {});
+            const rows = p.locator("tbody tr");
+            const end = Date.now() + Math.min(s.opts.stepMs, 5000);
+            for (let seen = -1; Date.now() < end;) {
+              await p.waitForTimeout(500);
+              const now = await rows.count();
+              if (now > 0 && now === seen) return;
+              seen = now;
+            }
           };
           await listed();
           const period = p.locator("select").filter({ has: p.locator("option", { hasText: /all available transactions/i }) }).first();
@@ -135,12 +142,13 @@ export const scotiabank: Site = {
           }
           await s.click(menu);
           // An empty account answers with a dialog instead of a file: nothing to fetch, not a gap.
-          try {
-            await s.download(`account-${i + 1}`, "qfx", () => s.click(p.getByRole("button", { name: /quicken/i })));
-          } catch (e) {
-            if (!(await p.getByRole("heading", { name: /^no transactions to download$/i }).isVisible())) throw e;
-            say("scotiabank", `account ${i + 1}: nothing to download`, false);
-          }
+          const got = s.download(`account-${i + 1}`, "qfx", () => s.click(p.getByRole("button", { name: /quicken/i })))
+            .then(() => true);
+          got.catch(() => {});
+          const none = p.getByRole("heading", { name: /^no transactions to download$/i })
+            .waitFor({ state: "visible", timeout: s.opts.stepMs })
+            .then(() => false, () => new Promise<boolean>(() => {}));
+          if (!(await Promise.race([got, none]))) say("scotiabank", `account ${i + 1}: nothing to download`, false);
         }
         if (s.opts.monthly && key) {
           const statements = await s.json<Statement[]>(
