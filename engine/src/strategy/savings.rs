@@ -14,7 +14,6 @@ use super::situation::{Situation, Unported};
 use crate::core::pyjson::Json;
 
 /// A yearly gain under this many dollars is not worth a transfer.
-const DEFAULT_MIN_GAIN: f64 = 25.0;
 
 #[derive(Debug, Clone)]
 pub struct Held {
@@ -278,10 +277,9 @@ pub fn investable_cash(sit: &Situation) -> Result<Option<f64>, Unported> {
     )))
 }
 
-fn min_gain(sit: &Situation) -> f64 {
-    num(obj(&sit.profile, "transfers").get("min_sweep_gain"))
-        .unwrap_or(DEFAULT_MIN_GAIN)
-        .max(0.01)
+fn min_gain(sit: &Situation) -> Result<f64, Unported> {
+    crate::transfers::sweep_gain(obj(&sit.profile, "transfers").get("min_sweep_gain"))
+        .map_err(Unported)
 }
 
 /// The savings part of the reserve section: the accounts, where the reserve
@@ -373,12 +371,13 @@ pub fn report(sit: &Situation, floor: f64) -> Result<Report, Unported> {
         .collect();
     let best_id = crate::accounts::pick_sweep(takes.iter().map(|h| (h.id.as_str(), h.rate)));
     let best = takes.into_iter().find(|h| Some(h.id.as_str()) == best_id);
+    let least = min_gain(sit)?;
     let Some(best) = best else {
         rep.lines.push(
             "- No open savings account is flagged `use = \"sweep\"` with a known wait of a day or less and no fee: nothing to rank for new money."
                 .into(),
         );
-        plan_new_account(sit, &all, &idle, &mut rep);
+        plan_new_account(sit, &all, &idle, least, &mut rep);
         return Ok(rep);
     };
     let mut moved = 0.0;
@@ -396,7 +395,7 @@ pub fn report(sit: &Situation, floor: f64) -> Result<Report, Unported> {
         best.label,
         pct(best.net_rate())
     ));
-    if gain >= min_gain(sit) {
+    if gain >= least {
         rep.best = best.label.clone();
         rep.gain = super::py::round(gain, 2);
         rep.lines.push(format!(
@@ -421,10 +420,10 @@ pub fn report(sit: &Situation, floor: f64) -> Result<Report, Unported> {
     } else {
         rep.lines.push(format!(
             "- No move gains {} a year or more: leave the savings where they are.",
-            money(min_gain(sit))
+            money(least)
         ));
     }
-    plan_new_account(sit, &all, &idle, &mut rep);
+    plan_new_account(sit, &all, &idle, least, &mut rep);
     Ok(rep)
 }
 
@@ -624,7 +623,13 @@ fn capacity(
 /// cash earns today becomes one task: open it. Its rate, access and limits
 /// are shown beside the savings you hold. Idle cash at other banks reaches it
 /// by e-Transfer, so the gain is an upper bound.
-fn plan_new_account(sit: &Situation, all: &[Held], idle: &[(f64, f64)], rep: &mut Report) {
+fn plan_new_account(
+    sit: &Situation,
+    all: &[Held],
+    idle: &[(f64, f64)],
+    least: f64,
+    rep: &mut Report,
+) {
     let best_open = all
         .iter()
         .filter(|h| !h.planned && h.use_ != "never")
@@ -657,7 +662,7 @@ fn plan_new_account(sit: &Situation, all: &[Held], idle: &[(f64, f64)], rep: &mu
             pct(best_open),
             p.rate_note
         ));
-        if gain >= min_gain(sit) {
+        if gain >= least {
             rep.lines.push(format!(
                 "  - Opening it and moving the {} of idle chequing cash there would earn about **{} more a year** (an upper bound; other banks send by e-Transfer). The plan never counts its balance until it is open.",
                 money(moved),
