@@ -263,3 +263,120 @@ fn bad_input_is_an_error_not_a_panic() {
         .is_err()
     );
 }
+
+// ---------- the 30-day change names what moved ----------
+
+fn part(label: &str, kind: &str, cad: f64, as_of: &str) -> String {
+    format!(r#"{{"label": "{label}", "kind": "{kind}", "cad": {cad}, "as_of": "{as_of}"}}"#)
+}
+
+/// A saved point. An empty `parts` is a point from before parts were stored.
+fn point(date: &str, cash: f64, investment: f64, parts: &[String]) -> String {
+    let parts = if parts.is_empty() {
+        String::new()
+    } else {
+        format!(r#", "parts": [{}]"#, parts.join(", "))
+    };
+    format!(
+        r#"{{"date": "{date}", "total": {}, "by_kind": {{"cash": {cash}, "investment": {investment}}}{parts}}}"#,
+        cash + investment
+    )
+}
+
+/// The page and the new history for `input()` after these saved points.
+fn after(points: &[String]) -> (String, String) {
+    let text = serde_json::to_string(&input()).unwrap();
+    let history = format!("[{}]", points.join(", "));
+    let (out, history) = net_total::run(&text, "", Some(&history)).unwrap();
+    let out: serde_json::Value = serde_json::from_str(&out).unwrap();
+    (out["markdown"].as_str().unwrap().to_string(), history)
+}
+
+/// The indented lines under the 30-day change.
+fn moved(page: &str) -> Vec<String> {
+    page.lines()
+        .skip_while(|l| !l.starts_with("- Last 30 days"))
+        .skip(1)
+        .take_while(|l| l.starts_with("  - "))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn a_30_day_change_names_the_parts_and_the_biggest_sources_first() {
+    let old = [
+        part("CANARY-CHEQUING", "cash", 90_000.0, "2026-10-01"),
+        part("CANARY-GONE", "cash", 7_000.0, "2026-10-01"),
+        part("CANARY-TFSA", "investment", 50_000.0, "2026-10-30"),
+        part("CANARY-CARD", "debt", -3_000.0, "2026-10-30"),
+    ];
+    let (page, history) = after(&[point("2026-10-01", 97_000.0, 50_000.0, &old)]);
+    let lines = moved(&page);
+    assert!((2..=5).contains(&lines.len()), "{page}");
+    assert!(lines[0].contains("Cash -$77,000"), "{page}");
+    assert!(
+        lines[1].contains("CANARY-CHEQUING: -$70,000, value changed"),
+        "{page}"
+    );
+    assert!(
+        lines[2].contains("CANARY-GONE: -$7,000, no longer counted"),
+        "{page}"
+    );
+    assert!(
+        lines[3].contains("CANARY-BTC: +$5,000, now counted"),
+        "{page}"
+    );
+    // A source that held money and is gone casts doubt on the drop.
+    assert!(
+        page.contains("CANARY-GONE held money on 2026-10-01 and is not counted now. The drop may not be real."),
+        "{page}"
+    );
+    // Today's point keeps the parts, for the next comparison.
+    let saved: Vec<serde_json::Value> = serde_json::from_str(&history).unwrap();
+    let parts = saved[1]["parts"].as_array().expect("parts");
+    assert_eq!(parts.len(), 4, "{history}");
+}
+
+#[test]
+fn a_source_whose_reading_date_did_not_move_is_said() {
+    let old = [
+        part("CANARY-CHEQUING", "cash", 20_000.0, "2026-10-30"),
+        part("CANARY-TFSA", "investment", 50_000.0, "2026-10-01"),
+        part("CANARY-BTC", "crypto", 4_000.0, "2026-10-30"),
+        part("CANARY-CARD", "debt", -3_000.0, "2026-10-01"),
+    ];
+    let (page, _) = after(&[point("2026-10-01", 20_000.0, 50_000.0, &old)]);
+    let lines = moved(&page).join("\n");
+    assert!(
+        lines.contains("CANARY-BTC: +$1,000, reading date still 2026-10-30"),
+        "{page}"
+    );
+    assert!(
+        lines.contains("CANARY-CHEQUING: not read again since 2026-10-30"),
+        "{page}"
+    );
+    assert!(!page.contains("may not be real"), "{page}");
+}
+
+#[test]
+fn a_history_without_parts_says_from_when_they_are_known() {
+    let old = point("2026-10-01", 90_000.0, 50_000.0, &[]);
+    let (page, _) = after(std::slice::from_ref(&old));
+    let lines = moved(&page).join("\n");
+    assert!(lines.contains("Cash -$70,000"), "{page}");
+    assert!(lines.contains("Sources are known from 2026-11-01"), "{page}");
+    // A newer point that has them is the one to compare sources with.
+    let mid = point(
+        "2026-10-20",
+        30_000.0,
+        50_000.0,
+        &[part("CANARY-CHEQUING", "cash", 30_000.0, "2026-10-20")],
+    );
+    let (page, _) = after(&[old, mid]);
+    let lines = moved(&page).join("\n");
+    assert!(lines.contains("Sources are known from 2026-10-20"), "{page}");
+    assert!(
+        lines.contains("CANARY-CHEQUING: -$10,000, value changed"),
+        "{page}"
+    );
+}

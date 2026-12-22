@@ -1102,3 +1102,24 @@ fn r5_an_entry_that_says_savings_needs_a_kind() {
     // Said outright, a chequing account may carry the word.
     one_entry("x-pot", "kind = \"chequing\"\nname = \"Savings Plus\"").unwrap();
 }
+
+#[test]
+fn min_sweep_gain_is_read_the_same_way_in_the_plan_and_the_report() {
+    let with = |value: &str| {
+        transfers::parse(
+            &(PROFILE.replace("buffer = 0", &format!("buffer = 0\nmin_sweep_gain = {value}"))
+                + SAVINGS),
+        )
+    };
+    let err = with("\"10\"").expect_err("a number in quotes");
+    assert!(err.contains("min_sweep_gain"), "{err}");
+    // $600 idle at 3 % earns $18: over $12.50, under the $25 default.
+    let p = with("12.5").unwrap();
+    let b = balances(&[
+        ("hub-chequing", 15000),
+        ("alpha-chequing", 7100),
+        ("beta-chequing", 4500),
+    ]);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(into(&out, "alpha-chequing", "alpha-savings") > 0, "{:?}", out.moves);
+}

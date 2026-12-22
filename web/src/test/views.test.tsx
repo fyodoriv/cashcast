@@ -505,6 +505,20 @@ describe("round-13 design notes stay fixed", () => {
     expect(chip.textContent).not.toMatch(/^\+/);
   });
 
+  it("the net total names what moved and warns when a source is gone", () => {
+    const explained = {
+      ...plan,
+      netTotal: {
+        ...plan.netTotal,
+        moved: ["CANARY-GONE: -$7,000, no longer counted (a counting change)"],
+        warning: "CANARY-GONE held money and is not counted now. The drop may not be real.",
+      },
+    } as Plan;
+    render(<Shell plan={explained} users={users} user="alex" setUser={() => {}} initialView="overview" />);
+    expect(screen.getByRole("list", { name: "What moved in 30 days" }).textContent).toMatch(/no longer counted/);
+    expect(screen.getByText(/may not be real/)).toBeTruthy();
+  });
+
   it("Bank sync amounts carry a dollar sign", async () => {
     const data = fixture.bankSync as unknown as BankSyncData;
     render(<BankSync user="sam" api={{ load: async () => data, run: async () => ({}) as ActionResult }} />);

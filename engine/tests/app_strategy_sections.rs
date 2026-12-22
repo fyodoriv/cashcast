@@ -11,7 +11,7 @@ use app::{
     write_json,
 };
 use cashcast_engine::core::paths::UserHome;
-use cashcast_engine::core::pyjson::{Json, loads};
+use cashcast_engine::core::pyjson::{self, Json, loads};
 use cashcast_engine::strategy::situation::Situation;
 use cashcast_engine::strategy::{Ctx, Data, Task, invest_plan, plan, py};
 use cashcast_engine::tasks::{balances, changes};
@@ -2995,4 +2995,21 @@ fn r5_the_report_names_the_sweep_account_the_plan_names() {
         let t = md(&run(&u, today()), "reserve");
         assert!(t.contains("take idle cash: **B A saver at"), "{z_rate}: {t}");
     }
+}
+
+#[test]
+fn the_web_view_gets_the_lines_that_name_what_moved() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("net-total-history.json"),
+        r#"[{"date": "2026-09-01", "total": 47000, "by_kind": {"cash": 47000},
+             "parts": [{"label": "CANARY-GONE", "kind": "cash", "cad": 7000, "as_of": "2026-09-01"}]}]"#,
+    )
+    .unwrap();
+    let net = payload(&u).get("netTotal").cloned().unwrap();
+    let text = pyjson::dumps(&net, None, false);
+    assert!(text.contains("CANARY-GONE: -$7,000, no longer counted"), "{text}");
+    assert!(text.contains("may not be real"), "{text}");
 }
