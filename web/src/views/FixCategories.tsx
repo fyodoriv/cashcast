@@ -303,6 +303,27 @@ export function TransferCards({
 const when = (m: FixMatch) => `${dateLabel(m.day)}, ${m.account}, ${m.text}, ${money(m.cents, m.currency)}`;
 
 const abs$ = (cents: number, currency: string) => money(Math.abs(cents), currency);
+/**
+ * The other row of a probable move, when one click can link it: the engine's proven pair
+ * (`suggested = "transfer"`, `matched` is the partner), or the one other side the headline names.
+ */
+export function moveMate(r: FixRow): FixMatch | null {
+  if (r.suggested === "transfer") return r.matched?.gid ? r.matched : null;
+  const s = r.story;
+  if (!s || s.usual || r.suggested || (r.group === "refund-in-income" && r.matched)) return null;
+  const first = s.others.find((o) => !o.linked);
+  return first?.gid && first.linkable ? first : null;
+}
+
+/** True when the headline already names the other side, so no second line repeats it. */
+function namesOtherSide(r: FixRow): boolean {
+  const s = r.story;
+  if (!s || s.usual) return false;
+  if (r.group === "refund-in-income" && r.matched) return true;
+  if (r.suggested === "transfer" && r.why) return true;
+  return !r.suggested && s.others.some((o) => !o.linked);
+}
+
 const TRANSFER_LIKE = /transfer|xfer|payment|e-?transfer|deposit to|withdrawal to/i;
 
 /**
@@ -311,7 +332,11 @@ const TRANSFER_LIKE = /transfer|xfer|payment|e-?transfer|deposit to|withdrawal t
  */
 export function headline(r: FixRow, home = "CAD"): string {
   const s = r.story;
-  if (!s) return "";
+  if (!s) {
+    if (r.suggested !== "transfer" || !r.why) return "";
+    const w = r.why.trim().replace(/\.$/, "");
+    return /^probably/i.test(w) ? `${w}.` : `Probably one move: ${w}.`;
+  }
   const u = s.usual;
   const total = s.before_counts.reduce((n, c) => n + c.count, 0);
   const first = s.others.find((o) => !o.linked);
@@ -324,12 +349,16 @@ export function headline(r: FixRow, home = "CAD"): string {
   if (r.group === "refund-in-income" && r.matched) {
     return `Probably a refund for ${r.matched.text}, bought ${dateLabel(r.matched.day)} for ${abs$(r.matched.cents, r.matched.currency)}.`;
   }
+  if (r.suggested === "transfer" && r.why) {
+    const w = r.why.trim().replace(/\.$/, "");
+    return /^probably/i.test(w) ? `${w}.` : `Probably one move: ${w}.`;
+  }
   if (first) {
     const side = first.cents < 0 ? `left ${first.account}` : `came in to ${first.account}`;
     const mine = r.cents > 0 ? "came in here" : "left here";
     return `Probably one move: ${abs$(first.cents, first.currency)} ${side} on ${dateLabel(first.day)} and ${abs$(r.cents, r.currency)} ${mine} on ${dateLabel(r.day)}.`;
   }
-  if (r.suggested) {
+  if (r.suggested && r.suggested !== "transfer") {
     const c = s.before_counts.find((x) => x.category === r.suggested)?.count;
     return c
       ? `Probably ${r.suggested}: ${c} of ${total} earlier rows from ${r.text} are.`
@@ -348,7 +377,11 @@ export function headline(r: FixRow, home = "CAD"): string {
  */
 export function Story({ r, home = "CAD" }: { r: FixRow; home?: string }) {
   const s = r.story;
-  if (!s) return r.matched ? <div className="muted fix-detail">Matched: {matchLine(r.matched)}</div> : null;
+  if (!s) {
+    const h = headline(r, home);
+    if (h) return <div className="fix-headline">{h}</div>;
+    return r.matched ? <div className="muted fix-detail">Matched: {matchLine(r.matched)}</div> : null;
+  }
   const u = s.usual;
   const first = s.others.find((o) => !o.linked);
   const total = s.before_counts.reduce((n, c) => n + c.count, 0);
@@ -360,7 +393,7 @@ export function Story({ r, home = "CAD" }: { r: FixRow; home?: string }) {
   return (
     <div className="fix-story">
       <div className="fix-headline">{headline(r, home)}</div>
-      {first ? (
+      {namesOtherSide(r) ? null : first ? (
         <div className="fix-detail">
           The other side: {when(first)}. This row: {dateLabel(r.day)}, {r.account}, {abs$(r.cents, r.currency)}.
         </div>
@@ -590,6 +623,17 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     }
     keepFocus();
   };
+  /** One pick links the row with `o`. When `o` is itself a row on this page, both rows settle together. */
+  const linkRow = (r: FixRow, o: FixMatch) => {
+    const mate = rows.find((x) => x.gid === o.gid && x.pk !== r.pk && !decisions[key(x)]);
+    decide(r, { kind: "transfer", account: o.account, other_gid: o.gid, pair: mate?.pk });
+    if (mate) {
+      setDecisions((all) => ({
+        ...all,
+        [key(mate)]: { kind: "transfer", account: r.account, partner: true, pair: r.pk },
+      }));
+    }
+  };
   const undo = (r: FixRow) => {
     setDecisions((all) => {
       const { [key(r)]: mine, ...rest } = all;
@@ -635,13 +679,20 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     } else if (k === "ArrowUp" || k === "k") setActive(Math.max(0, shown.indexOf(row) - 1));
     else if (k === "Enter") {
       if (decisions[key(row)]) return;
-      if (row.suggested) decide(row, { kind: "set", category: row.suggested });
+      const mate = moveMate(row);
+      if (row.suggested === "transfer") {
+        if (mate) linkRow(row, mate);
+        else openPicker(row, true);
+      } else if (row.suggested) decide(row, { kind: "set", category: row.suggested });
       else openPicker(row);
     } else if (k === "c") openPicker(row);
     else if (k === "l") decide(row, { kind: "leave", reason: "leave as is" });
     else if (k === "n" && row.group === "refund-in-income") decide(row, { kind: "leave", reason: "not a refund" });
-    else if (k === "t") openPicker(row, true);
-    else if (k === "u") undo(row);
+    else if (k === "t") {
+      const mate = moveMate(row);
+      if (mate) linkRow(row, mate);
+      else openPicker(row, true);
+    } else if (k === "u") undo(row);
     else return;
     e.preventDefault();
   };
@@ -899,18 +950,19 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         </div>
       )}
 
-      {group === "refund-in-income" && shown.some((r) => r.suggested && !decisions[key(r)]) && (
-        <Btn
-          onClick={() =>
-            decideMany(
-              shown.filter((r) => r.suggested),
-              (r) => ({ kind: "set", category: r.suggested as string }),
-            )
-          }
-        >
-          {`Accept all ${shown.filter((r) => r.suggested && !decisions[key(r)]).length} suggestions`}
-        </Btn>
-      )}
+      {group === "refund-in-income" &&
+        shown.some((r) => r.suggested && r.suggested !== "transfer" && !decisions[key(r)]) && (
+          <Btn
+            onClick={() =>
+              decideMany(
+                shown.filter((r) => r.suggested && r.suggested !== "transfer"),
+                (r) => ({ kind: "set", category: r.suggested as string }),
+              )
+            }
+          >
+            {`Accept all ${shown.filter((r) => r.suggested && r.suggested !== "transfer" && !decisions[key(r)]).length} suggestions`}
+          </Btn>
+        )}
 
       {group === "outlier-month" &&
         buckets.some((b) => b.rows.some((r) => !decisions[key(r)])) &&
@@ -1199,7 +1251,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                           )
                         ) : (
                           <div className="fix-pick">
-                            {r.suggested && (
+                            {r.suggested && r.suggested !== "transfer" && (
                               <div className="fix-suggest">
                                 <Btn
                                   primary
@@ -1207,11 +1259,11 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                                 >
                                   {`Use ${r.suggested}`}
                                 </Btn>
-                                {r.why && <span className="muted">{r.why}</span>}
+                                {!r.story && r.why && <span className="muted">{r.why}</span>}
                               </div>
                             )}
                             <Btn
-                              primary={!r.suggested && !r.group.startsWith("outlier")}
+                              primary={!r.suggested && !r.group.startsWith("outlier") && !moveMate(r)}
                               onClick={() => openPicker(r)}
                               label="Pick a category"
                             >
@@ -1230,10 +1282,32 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                                 This is real
                               </Btn>
                             )}
-                            <Btn onClick={() => openPicker(r, true)} label="It is a transfer">
-                              It is a transfer
-                            </Btn>
-                            <Btn onClick={() => decide(r, { kind: "leave", reason: "leave as is" })}>Leave as is</Btn>
+                            {(() => {
+                              const mate = moveMate(r);
+                              return mate ? (
+                                <>
+                                  <Btn
+                                    primary
+                                    onClick={() => linkRow(r, mate)}
+                                    label={`It is a transfer: link with ${mate.account}, ${dateLabel(mate.day)}, ${money(mate.cents, mate.currency)}`}
+                                  >
+                                    It is a transfer
+                                  </Btn>
+                                  <span className="muted fix-detail">
+                                    {`Links this row with ${mate.account}, ${dateLabel(mate.day)}. MoneyWiz changes when you apply.`}
+                                    {mate.category &&
+                                      ` That row's category (${mate.category}) goes: a transfer has none.`}
+                                  </span>
+                                </>
+                              ) : (
+                                <Btn onClick={() => openPicker(r, true)} label="It is a transfer">
+                                  It is a transfer
+                                </Btn>
+                              );
+                            })()}
+                            {r.group.startsWith("outlier") ? null : (
+                              <Btn onClick={() => decide(r, { kind: "leave", reason: "leave as is" })}>Leave as is</Btn>
+                            )}
                             {r.group === "refund-in-income" && (
                               <span className="muted">
                                 "Leave as is" keeps it counting as income: it does not lower what you spent.

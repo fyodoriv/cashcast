@@ -12,12 +12,12 @@ import type {
 import {
   FixCategories,
   type FixCategoriesApi,
+  TransferCards,
   headline,
   monthBuckets,
   pairGap,
   pairMoves,
   summarize,
-  TransferCards,
 } from "../views/FixCategories";
 import fixture from "./fixture.json";
 
@@ -662,9 +662,11 @@ describe("the transfer pick makes a real link", () => {
   it("offers the rows it can link with, and stages a link, never an accepted entry", async () => {
     const calls = setup({ load: async () => one(dep([side])) });
     await table();
-    fireEvent.click(screen.getByRole("button", { name: "It is a transfer" }));
+    // One candidate: the primary button links it at once, and the category that goes is said first.
     expect(await screen.findByText(/That row's category \(Food\) goes/)).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: /Link with Bank CANARY, Mar 8, 2026/ }));
+    const link = screen.getByRole("button", { name: /^It is a transfer: link with Bank CANARY, Mar 8, 2026/ });
+    expect(link.className).toMatch(/primary/);
+    fireEvent.click(link);
     expect(counter()).toMatch(/1 done/);
     expect(
       screen.getByText(/MoneyWiz links the two rows when you apply\. Until then the row still counts\./),
@@ -823,8 +825,7 @@ describe("the page leads with the conclusion and handles the writer's refusals",
       }),
     });
     await table();
-    fireEvent.click(screen.getByRole("button", { name: "It is a transfer" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Link with Bank X/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^It is a transfer: link with Bank X/ }));
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect(await screen.findByText(/Not linked: no equal and opposite row in Bank X/)).toBeTruthy();
     expect(counter()).toMatch(/1 left/);
@@ -909,3 +910,125 @@ describe("what a transfer card says is wrong, in dollars from its rows", () => {
     expect(text).not.toMatch(/Open because no other half/);
   });
 });
+
+describe("a probable move settles with one click", () => {
+  const st = (over: Partial<NonNullable<FixRow["story"]>> = {}) => ({
+    what: "",
+    others: [],
+    no_other: null,
+    before: [],
+    before_counts: [],
+    effects: [],
+    usual: null,
+    ...over,
+  });
+  const outRow = (over: Partial<FixRow> = {}) =>
+    row(21, {
+      group: "own-move-candidate",
+      category: "",
+      category_kind: null,
+      account: "Savings",
+      cents: -20000,
+      day: "2026-03-01",
+      text: `OUT ${CANARY}`,
+      ...over,
+    });
+  const inRow = (over: Partial<FixRow> = {}) =>
+    row(22, {
+      group: "own-move-candidate",
+      category: "",
+      category_kind: null,
+      account: "Chequing",
+      cents: 20000,
+      day: "2026-03-02",
+      text: `IN ${CANARY}`,
+      ...over,
+    });
+  const both = (a: FixRow, b: FixRow): FixRows => ({
+    decisions: 2,
+    groups: [grp("own-move-candidate", 2, "Moves between accounts")],
+    rows: [a, b],
+  });
+  const proof = "$200.00 left Savings on Mar 1, 2026 and came in to Chequing on Mar 2, 2026";
+
+  it("settles both rows of an engine-proven pair with one pick, and does not offer a category", async () => {
+    const a = outRow({ suggested: "transfer", why: proof, matched: partner(inRow()) });
+    const b = inRow({ suggested: "transfer", why: proof, matched: partner(outRow()) });
+    const calls = setup({ load: async () => both(a, b) });
+    const t = await table();
+    expect(t.textContent).toContain(`Probably one move: ${proof}.`);
+    expect(t.textContent).not.toMatch(/Use transfer/);
+    expect(screen.getAllByRole("button", { name: /^It is a transfer: link with/ })[0].className).toMatch(/primary/);
+    fireEvent.click(screen.getAllByRole("button", { name: /^It is a transfer: link with/ })[0]);
+    expect(counter()).toMatch(/2 done/);
+    expect(counter()).toMatch(/0 left/);
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    await waitFor(() => expect(calls.stage.length).toBe(1));
+    expect(calls.stage[0].edits).toHaveLength(1);
+    expect(calls.stage[0].accepted).toEqual([]);
+  });
+
+  it("accepts the proven pair with Enter, and undo of one row reopens both", async () => {
+    const a = outRow({ suggested: "transfer", why: proof, matched: partner(inRow()) });
+    const b = inRow({ suggested: "transfer", why: proof, matched: partner(outRow()) });
+    setup({ load: async () => both(a, b) });
+    await table();
+    fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
+    expect(counter()).toMatch(/2 done/);
+    fireEvent.click(screen.getAllByRole("button", { name: "Undo pick" })[0]);
+    expect(counter()).toMatch(/0 done/);
+  });
+
+  it("does not repeat the other side under a headline that already names it", async () => {
+    const a = outRow({
+      story: st({ others: [{ ...partner(inRow()), text: "UNIQUEOTHERTEXT" }] }),
+    });
+    setup({ load: async () => ({ decisions: 1, groups: [grp("own-move-candidate", 1, "Moves")], rows: [a] }) });
+    const t = (await table()).textContent ?? "";
+    expect(t).toMatch(/Probably one move/);
+    expect(t).not.toMatch(/The other side:/);
+  });
+
+  it("keeps one answer for an outlier that is real, and says the proof once on a category row", async () => {
+    const o = row(5, {
+      group: "outlier-month",
+      category: "Food",
+      category_kind: 1,
+      story: st({ before_counts: [{ category: "Food", count: 4 }] }),
+    });
+    setup({ load: async () => ({ decisions: 1, groups: [grp("outlier-month", 1, "Months")], rows: [o] }) });
+    await table();
+    expect(screen.getByRole("button", { name: "This is real" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Leave as is" })).toBeNull();
+    cleanup();
+    const c = row(6, {
+      group: "uncategorized",
+      category: "",
+      category_kind: null,
+      suggested: "Food/Coffee",
+      why: "14 of 16 earlier rows from CAFE are Food/Coffee",
+      story: st({
+        before_counts: [
+          { category: "Food/Coffee", count: 14 },
+          { category: "Food/Other", count: 2 },
+        ],
+      }),
+    });
+    setup({ load: async () => ({ decisions: 1, groups: [grp("uncategorized", 1, "No category")], rows: [c] }) });
+    const text = (await table()).textContent ?? "";
+    expect(text.match(/14 of 16 earlier rows/g)).toHaveLength(1);
+  });
+});
+
+function partner(r: FixRow) {
+  return {
+    day: r.day,
+    account: r.account,
+    text: r.text,
+    cents: r.cents,
+    currency: r.currency,
+    gid: r.gid,
+    linkable: true,
+    category: "",
+  };
+}
