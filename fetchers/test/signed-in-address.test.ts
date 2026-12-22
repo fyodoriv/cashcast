@@ -64,3 +64,18 @@ test("a bank that moves back to its sign-in page late is waited for, not stopped
   }, { ...wait, waitMs: 20_000, stepMs: 2500 });
   assert.equal(r.result.reason, "no-files", JSON.stringify(r.result)); // reached the end
 });
+
+// Seen on TD 2026-12-22 on a busy Mac: the accounts address was up, but the app had
+// drawn nothing for longer than one step may take.
+test("an accounts address with an empty page is not signed in yet", async () => {
+  const slow: Site = {
+    ...site(`https://${H}/myaccount/empty`),
+    async run(s) {
+      await s.step("read balances", async () => { await s.see(s.page.getByText(/^my rows$/i)); });
+    },
+  };
+  const r = await run(slow, {
+    [`${H}/myaccount/empty.html`]: html(`<div id=app></div>`, `setTimeout(() => { document.getElementById("app").innerHTML = "<p>My rows</p>"; }, 7000)`),
+  }, { ...wait, waitMs: 20_000, stepMs: 2500 });
+  assert.equal(r.result.reason, "no-files", JSON.stringify(r.result)); // reached the end
+});

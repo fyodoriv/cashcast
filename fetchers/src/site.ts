@@ -754,6 +754,7 @@ async function signIn(s: Session) {
 }
 
 export const ADDRESS_HOLD_MS = 2000;
+const BLANK_RELOAD_MS = 45_000;
 
 /** Address words an outline may keep; every other path part can name an account. */
 const PATH_WORDS = new Set(["", "my-accounts", "accounts", "account", "details", "download", "downloads", "transactions",
@@ -776,7 +777,9 @@ export function onSignedInAddress(page: Page, site: Site): boolean {
 }
 
 /** Signed in: the landmark shows, or the address rule holds for ADDRESS_HOLD_MS with
- * no password or code field visible. Polls until `timeoutMs`. */
+ * no password or code field visible and something drawn: a busy computer can show the
+ * address with an empty page for a long time (TD, 2026-12-22). Such a page is loaded
+ * again once after BLANK_RELOAD_MS. Polls until `timeoutMs`. */
 export async function waitSignedIn(
   page: Page,
   site: Site,
@@ -785,12 +788,22 @@ export async function waitSignedIn(
 ): Promise<boolean> {
   const end = Date.now() + timeoutMs;
   let since = 0;
+  let blankSince = 0;
+  let reloaded = false;
   const fields = page.locator('input[type=password], input[autocomplete="one-time-code"], input[name*="otp" i]');
   for (;;) {
     if (onNetworkError(page)) throw new Stop("blocked", UNREACHABLE);
     if (await site.signedIn(page).first().isVisible().catch(() => false)) return true;
     if (onErrorPage && (await site.errorPage?.(page).first().isVisible().catch(() => false))) await onErrorPage();
-    if (onSignedInAddress(page, site) && !(await fields.first().isVisible().catch(() => false))) {
+    const there = onSignedInAddress(page, site);
+    // Only whether there is any text is kept, never the text.
+    const blank = there && !(await page.locator("body").innerText({ timeout: 1000 }).catch(() => "")).trim();
+    if (!blank) blankSince = 0;
+    else if (!reloaded && Date.now() - (blankSince ||= Date.now()) >= BLANK_RELOAD_MS) {
+      reloaded = true;
+      await page.reload({ waitUntil: "commit", timeout: 10_000 }).catch(() => {});
+    }
+    if (there && !blank && !(await fields.first().isVisible().catch(() => false))) {
       since ||= Date.now();
       if (Date.now() - since >= ADDRESS_HOLD_MS) return true;
     } else since = 0;
