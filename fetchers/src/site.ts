@@ -31,7 +31,17 @@ export type Reason =
   | "timeout"
   | "no-files"
   | "in-downloads"
+  | "money-word"
+  | "money-page"
   | "error";
+
+/** Said once for a stop the person must act on. Fixed words: the engine's batch
+ * relay passes exactly these on (`relay_line`), with no name, account or address. */
+const STOP_SENTENCES: Partial<Record<Reason, string>> = {
+  "money-word": "a control that names money was not clicked",
+  "money-page": "the tab reached a page that moves money, so this bank was stopped",
+  "in-downloads": "a file from this bank may be in your Downloads folder",
+};
 
 export type Status = "ok" | "waiting" | "stopped";
 
@@ -299,6 +309,8 @@ export class Session {
   reuse = false;
   /** Steps skipped on a page change. The run still reports them: never a full "ok". */
   gaps: string[] = [];
+  /** The first step skipped because a control on it named money. */
+  refused?: string;
 
   /** Where the tab's files arrive. In the owner's Chrome it is replaced by
    * `captureDownloads`, which changes no browser-wide download setting. */
@@ -352,10 +364,17 @@ export class Session {
     try {
       await this.step(name, fn);
     } catch (e) {
-      if (!(e instanceof Stop) || e.reason !== "drift") throw e;
-      this.gaps.push(name);
-      if (this.opts.headed) say(this.site.id, `skipped ${name} (drift); the rest continues`, false);
+      if (!this.skip(name, e)) throw e;
+      if (this.opts.headed) say(this.site.id, `skipped ${name} (${(e as Stop).reason}); the rest continues`, false);
     }
+  }
+
+  /** Notes `name` as a gap when `e` stops that step only, not the bank. */
+  skip(name: string, e: unknown): boolean {
+    if (!(e instanceof Stop) || (e.reason !== "drift" && e.reason !== "money-word")) return false;
+    this.gaps.push(name);
+    if (e.reason === "money-word") this.refused ??= name;
+    return true;
   }
 
   classify(e: unknown): Stop {
@@ -395,7 +414,7 @@ export class Session {
     const money = this.site.moneyPages;
     if (money && (this.moneyReached || money.test(this.page.url()))) {
       this.moneyReached = true;
-      throw new Stop("blocked", "money page");
+      throw new Stop("money-page", "money page");
     }
   }
 
@@ -413,8 +432,7 @@ export class Session {
       };
     }, undefined, { timeout: this.opts.stepMs });
     if (!namesMoney(facts, money, this.page.url())) return;
-    say(this.site.id, "refused a control that names money", false);
-    throw new Stop("drift", this.current);
+    throw new Stop("money-word", this.current);
   }
 
   /** Clicks `trigger` and saves the download it starts as `name`. */
@@ -779,11 +797,13 @@ async function openStage() {
   return dir;
 }
 
-/** Says when a file may be in the owner's download folder. No name, no account. */
+/** The last word on a result: a file Chrome saved itself outranks any other
+ * cause. Says the fixed sentence of the cause; no name, no account. */
 function flag(result: Result, s: Session): Result {
-  if (!s.fileSource.leaked()) return result;
-  say(s.site.id, "a file from this bank may be in your Downloads folder", false);
-  return { ...result, status: "stopped", reason: "in-downloads", balances: 0 };
+  const out: Result = s.fileSource.leaked() ? { ...result, status: "stopped", reason: "in-downloads", balances: 0 } : result;
+  const sentence = out.reason && STOP_SENTENCES[out.reason];
+  if (sentence) say(s.site.id, sentence, false);
+  return out;
 }
 
 /** Runs one site; never throws. The engine reads the returned line. */
@@ -932,8 +952,8 @@ export async function runContext(
     if (s.gaps.length) {
       // Files and balances are kept, but the run is not "ok": a step was skipped.
       result.status = "stopped";
-      result.reason = "drift";
-      result.step = s.gaps[0];
+      result.reason = s.refused ? "money-word" : "drift";
+      result.step = s.refused ?? s.gaps[0];
     } else if (!s.files.length) {
       // "ok" always means a file was saved.
       result.status = "stopped";

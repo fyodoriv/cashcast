@@ -68,6 +68,8 @@ live proof settles both.
      window's first load would start before any guard.
    - A control whose text, label or address names money is never clicked
      (`namesMoney`). A `#` or history move to a money address stops the bank.
+   - Each stop keeps its own cause in the report: `money-word`, `money-page` or
+     `in-downloads`, each with one fixed sentence.
    - Not covered: background requests (banks load lists with those). A move
      inside one page is stopped after it happened, not before. A frame from
      another site gets its guard after its first page: later loads inside it

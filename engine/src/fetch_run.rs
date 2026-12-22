@@ -38,7 +38,7 @@ pub const SERVICES: [&str; 8] = [
 ];
 
 /// The only reasons a script may give; any other word is refused.
-pub const REASONS: [&str; 9] = [
+pub const REASONS: [&str; 11] = [
     "drift",
     "unknown-popup",
     "session",
@@ -47,6 +47,8 @@ pub const REASONS: [&str; 9] = [
     "timeout",
     "no-files",
     "in-downloads",
+    "money-word",
+    "money-page",
     "error",
 ];
 
@@ -100,6 +102,14 @@ fn file_name_ok(service: &str, name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+/// The fixed sentences a script says for a stop the person must act on
+/// (`STOP_SENTENCES` in fetchers/src/site.ts).
+const STOPS: [&str; 3] = [
+    "a control that names money was not clicked",
+    "the tab reached a page that moves money, so this bank was stopped",
+    "a file from this bank may be in your Downloads folder",
+];
+
 /// What of a script's stderr line is shown to the person: only fixed messages
 /// ("finish signing in"), never a stack trace, which could quote a page.
 pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
@@ -130,6 +140,8 @@ pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
         "opening window"
     } else if msg.starts_with("stopped at ") {
         "stopped"
+    } else if STOPS.contains(&msg) {
+        msg
     } else {
         return None;
     };
@@ -138,7 +150,7 @@ pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
 
 /// Reasons of a stopped run whose balances were still read to the end.
 fn keeps_balances(reason: Option<&str>) -> bool {
-    matches!(reason, Some("drift" | "no-files"))
+    matches!(reason, Some("drift" | "no-files" | "money-word"))
 }
 
 /// Reads the one JSON line a script printed. Anything unexpected (another
@@ -892,6 +904,13 @@ pub fn advice(o: &Outcome) -> String {
         Some("timeout") => "the run took too long and was stopped".into(),
         Some("in-downloads") => format!(
             "a file from {svc} may be in your Downloads folder: Chrome saved it itself. Check there, delete it, then export this bank by hand"
+        ),
+        Some("money-word") => format!(
+            "a control that names money was not clicked at step \"{}\" (an account nickname can do this). Export that account from {svc} by hand, or rename it at the bank",
+            o.step
+        ),
+        Some("money-page") => format!(
+            "the tab reached a page that moves money, so {svc} was stopped and nothing was clicked there. Export this bank by hand"
         ),
         Some("no-files") => format!(
             "nothing new to download: no file was saved. Check {svc} later, or run again with `--headed` to watch"

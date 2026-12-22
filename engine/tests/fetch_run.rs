@@ -861,16 +861,57 @@ fn a_run_past_its_time_is_asked_to_stop_before_it_is_killed() {
     assert!(dir.join("term").exists(), "the script got no TERM");
 }
 
+/// The three stops the person must act on: each has its own reason, one fixed
+/// sentence that the batch relay passes on, and its own advice in the report.
 #[test]
-fn a_file_chrome_saved_itself_is_said_in_plain_words() {
-    let line = r#"{"service":"cibc","status":"stopped","step":"download account 1","reason":"in-downloads","files":[],"balances":0}"#;
-    let parsed = fetch_run::parse_line(line, "cibc").unwrap();
-    let o = fetch_run::Outcome {
-        service: parsed.service,
-        status: parsed.status,
-        reason: parsed.reason,
-        ..Default::default()
-    };
-    let said = fetch_run::advice(&o);
-    assert!(said.contains("may be in your Downloads folder"), "{said}");
+fn each_stop_keeps_its_cause_from_the_script_to_the_report() {
+    let ids = vec!["cibc".to_string()];
+    let script = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../fetchers/src/site.ts"
+    ))
+    .unwrap();
+    for (reason, sentence, advice) in [
+        (
+            "money-word",
+            "a control that names money was not clicked",
+            "names money",
+        ),
+        (
+            "money-page",
+            "the tab reached a page that moves money, so this bank was stopped",
+            "page that moves money",
+        ),
+        (
+            "in-downloads",
+            "a file from this bank may be in your Downloads folder",
+            "Downloads folder",
+        ),
+    ] {
+        assert!(script.contains(&format!("\"{sentence}\"")), "{reason}");
+        let said = format!("cashcast-fetch: cibc: {sentence}");
+        assert_eq!(
+            fetch_run::relay_line(&said, true, &ids).as_deref(),
+            Some(said.as_str())
+        );
+        let line = format!(
+            r#"{{"service":"cibc","status":"stopped","step":"download account 1","reason":"{reason}","files":[],"balances":0}}"#
+        );
+        let line = parse_line(&line, "cibc").unwrap();
+        let text = fetch_run::advice(&fetch_run::Outcome {
+            service: line.service,
+            status: line.status,
+            step: line.step,
+            reason: line.reason,
+            ..Default::default()
+        });
+        assert!(text.contains(advice), "{reason}: {text}");
+        assert!(
+            !text.contains("fetch shape") && !text.contains("1Password"),
+            "{text}"
+        );
+    }
+    // A skipped account still keeps the balances the run read.
+    let line = r#"{"service":"cibc","status":"stopped","step":"account 1","reason":"money-word","files":[],"balances":2}"#;
+    assert_eq!(parse_line(line, "cibc").unwrap().balances, 2);
 }

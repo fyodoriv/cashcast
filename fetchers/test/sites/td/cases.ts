@@ -180,10 +180,10 @@ test("td: a card link that goes straight to a money page is a gap at once", asyn
   t.mock.method(process.stderr, "write", (m: string) => (said.push(String(m)), write(m)));
   const started = Date.now();
   const r = await run(SITES.td, files, { stepMs: 30_000 });
-  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "download activity 2"], JSON.stringify(r.result));
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "money-word", "download activity 2"], JSON.stringify(r.result));
   // Still on My Accounts, whose own Download button must not be taken for the card's.
   assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
-  assert.equal(said.join("").match(/refused a control that names money/g)?.length, 1, "no second try");
+  assert.equal(said.join("").match(/a control that names money was not clicked/g)?.length, 1, "no second try");
   assert.ok(Date.now() - started < 25_000, "no long wait");
 });
 

@@ -111,7 +111,7 @@ export const td: Site = {
     const overview = async () => {
       const back = p.getByRole("link", { name: /^my accounts$/i }).locator("visible=true").first();
       const clicked = await back.waitFor({ timeout: 5000 }).then(() => s.click(back, 5000)).then(() => true, (e) => {
-        if (e instanceof Stop && e.reason === "blocked") throw e;
+        if (e instanceof Stop && (e.reason === "blocked" || e.reason === "money-page")) throw e;
         return false;
       });
       if (!clicked) await p.goto(home, { timeout: s.opts.stepMs });
@@ -192,9 +192,8 @@ export const td: Site = {
         });
       });
       } catch (e) {
-        if (!(e instanceof Stop) || e.reason !== "drift") throw e;
-        s.gaps.push(`download activity ${i + 1}`);
-        say("td", `skipped download activity ${i + 1} (${e.reason}); the other accounts continue`, false);
+        if (!s.skip(`download activity ${i + 1}`, e)) throw e;
+        say("td", `skipped download activity ${i + 1} (${(e as Stop).reason}); the other accounts continue`, false);
         // Back to the overview once; if that fails too, stop trying more accounts.
         const back = p.locator(`${summary} ${accountRow}`).first();
         if (!(await back.isVisible().catch(() => false))) {

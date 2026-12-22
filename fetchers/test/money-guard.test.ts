@@ -16,7 +16,7 @@ import { td } from "../src/sites/td.ts";
 import { html, ls, run, TODAY } from "./helpers.ts";
 import { MONEY_PAGES } from "../src/money-guard.ts";
 import * as fx from "./site-fixtures.ts";
-import { scotiabankCards } from "./sites/scotiabank/fixture.ts";
+import { scotiabank as scotiabankPages, scotiabankCards } from "./sites/scotiabank/fixture.ts";
 
 const PAGES: Record<string, string> = {
   "/": `<h1>Home</h1>`,
@@ -171,15 +171,66 @@ test("td: a second link in a wrapper of the name cell is not clicked", async () 
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
 });
 
-test("scotiabank: only account links and controls by their own names are clicked", async () => {
+test("scotiabank: a near-match control is never used for the account, statement or Quicken", async () => {
+  const files = scotiabankPages();
+  const h = "www.scotiaonline.scotiabank.com";
+  const edit = (path: string, from: string, to: string) => {
+    assert.ok(String(files[path]).includes(from), path);
+    files[path] = String(files[path]).replace(from, to);
+  };
+  // Each decoy comes first, so a looser name would take it.
+  edit(`${h}/index.html`, '<a data-trusted href="/my-accounts/chequing/a1.html', '<a href="/decoy-account.html">From Chequing (1234)</a><a data-trusted href="/my-accounts/chequing/a1.html');
+  edit(`${h}/si.html`, '<a href="#" id="st">', '<a href="/decoy-statement.html">Paperless statement settings</a><a href="#" id="st">');
+  for (const n of [1, 2]) {
+    edit(`${h}/my-accounts/chequing/a${n}.html`, "</h1>", `</h1><button type="button" onclick="location.href='/decoy-quicken.html'">Set up Quicken sync</button>`);
+  }
+  for (const d of ["account", "statement", "quicken"]) files[`${h}/decoy-${d}.html`] = html("<h1>CANARY-PAGE</h1>");
+  const asked: string[] = [];
+  const watched: Site = { ...scotiabank, async run(s) { s.page.on("request", (r) => asked.push(new URL(r.url()).pathname)); await scotiabank.run(s); } };
+  const r = await run(watched, files, { stepMs: 8000, monthly: true });
+  assert.deepEqual(asked.filter((a) => a.includes("decoy")), [], JSON.stringify(r.result));
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  // The "Download" menu layout, where the Quicken control is picked by name.
+  const menu = scotiabankCards();
+  menu[`${h}/decoy-quicken.html`] = html("<h1>CANARY-PAGE</h1>");
+  for (const n of [1, 2]) {
+    const page = `${h}/my-accounts/chequing/a${n}.html`;
+    menu[page] = String(menu[page]).replace("</h1>", `</h1><button type="button" onclick="location.href='/decoy-quicken.html'">Set up Quicken sync</button>`);
+  }
+  const m = await run(watched, menu, { stepMs: 5000 });
+  assert.deepEqual(asked.filter((a) => a.includes("decoy")), [], JSON.stringify(m.result));
+  assert.equal(m.result.files.length, 2, JSON.stringify(m.result));
+});
+
+/** What the run printed for the person. */
+function heard(t: import("node:test").TestContext): () => string {
+  const said: string[] = [];
+  const write = process.stderr.write.bind(process.stderr);
+  t.mock.method(process.stderr, "write", (m: string) => (said.push(String(m)), write(m)));
+  return () => said.join("");
+}
+
+test("an account skipped for a money word in its name is reported as that", async (t) => {
   const files = scotiabankCards();
   const home = "www.scotiaonline.scotiabank.com/index.html";
-  // Neither is an account: one could pay from it, one opens a new plan.
-  files[home] = String(files[home]).replace("<ul>", `<a href="/make.html">From Chequing (1234)</a><a href="/make.html">Open a Smart Investor account</a><ul>`);
-  files["www.scotiaonline.scotiabank.com/make.html"] = "<!doctype html><p>CANARY-PAY-FORM</p>";
-  const r = await run(scotiabank, files, { stepMs: 8000, monthly: true });
-  assert.ok(!r.result.step.startsWith("smart investor"), JSON.stringify(r.result));
-  assert.equal(r.result.files.filter((f) => f.kind === "qfx").length, 2, JSON.stringify(r.result));
+  files[home] = String(files[home]).replace("CANARY-ACCOUNT", "CANARY-NAME Bill fund");
+  const said = heard(t);
+  const r = await run(scotiabank, files, { stepMs: 2500 });
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "money-word", "account 1"], JSON.stringify(r.result));
+  assert.equal(r.result.balances, 3);
+  assert.match(said(), /^cashcast-fetch: scotiabank: a control that names money was not clicked$/m);
+  assert.doesNotMatch(said(), /CANARY-NAME|Bill fund/);
+});
+
+test("a file Chrome saved itself is said by the script too", async (t) => {
+  const said = heard(t);
+  const site: Site = {
+    id: "guard", start: "https://bank.test/", signedIn: (p) => p.locator("h1"), popups: [],
+    async run(s) { s.fileSource = { on: () => () => {}, leaked: () => true }; },
+  };
+  const r = await run(site, { "bank.test/index.html": html("<h1>Home</h1>") });
+  assert.equal(r.result.reason, "in-downloads");
+  assert.match(said(), /^cashcast-fetch: guard: a file from this bank may be in your Downloads folder$/m);
 });
 
 /** A run whose one step clicks `#a` on a page holding `body`. */
@@ -226,9 +277,11 @@ test("a known download path and a plain word are clicked", async () => {
   }
 });
 
-test("a move to a money address without a page load stops the bank", async () => {
+test("a move to a money address without a page load stops the bank", async (t) => {
+  const said = heard(t);
   for (const move of [`history.pushState({}, "", "/transfers")`, `location.hash = "#/pay-bills"`]) {
     const r = await clickRun(`<button id="a" onclick='${move}'>Accounts</button>`);
-    assert.deepEqual([r.status, r.reason, r.step], ["stopped", "blocked", "money page"], move);
+    assert.deepEqual([r.status, r.reason, r.step], ["stopped", "money-page", "money page"], move);
   }
+  assert.match(said(), /^cashcast-fetch: guard: the tab reached a page that moves money, so this bank was stopped$/m);
 });
