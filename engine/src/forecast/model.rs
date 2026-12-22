@@ -398,7 +398,7 @@ pub fn inputs_from(
             continue;
         }
         let name = str_of(a.get("name")).unwrap_or_default();
-        let chosen = crate::accounts::balance(&typed, &name, Some(a))
+        let chosen = crate::accounts::balance(&typed, &name, Some(a), today)
             .map_err(|_| bad("balances"))?;
         if let Some(Balance::Typed(v)) = chosen {
             let v = amount(v.value).ok_or_else(|| bad("balances"))?;
@@ -416,7 +416,7 @@ pub fn inputs_from(
             problems.push(format!("balance needed: {name}"));
         }
     }
-    notes.extend(crate::accounts::undated(&typed));
+    notes.extend(crate::accounts::notes(&typed, today));
     for (name, v) in &given {
         if lookup(&opening, name).is_none() {
             opening.push((name.clone(), *v));

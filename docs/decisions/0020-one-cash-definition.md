@@ -31,7 +31,9 @@ a job change in 2027.
 - One function decides each account's balance (`accounts::balance`). The
   newest dated reading wins: a `[balances]` value typed as
   `"AMOUNT@YYYY-MM-DD"`, or the bank file's balance. A plain typed number has
-  no date. It applies, and the report names the account.
+  no date. It applies, the report names the account, and the cash line says
+  "date unknown". A bank value is current to its last row. A typed date that
+  is in the future or cannot be read loses to the bank file, with a warning.
 - Each view that shows cash also shows the day of its oldest balance. A stale
   wallet makes that date old on purpose: the reading is only as fresh as its
   oldest line.
@@ -44,7 +46,8 @@ a job change in 2027.
   all read the same amount. The old formula (months of spending plus a month
   of float) is the fallback only when no floor is set.
 - **One investing gate.** The floor alone does not allow investing. The gate
-  is `[boundaries] min_cash`, else the floor, plus the `[boundaries] margin`
+  is the floor, or `[boundaries] min_cash` when that is higher, plus the
+  `[boundaries] margin`
   (default 5 %). `net_total::gate` computes it. The reserve section, the
   forecast's "To invest", the investment plan, the weekly review, the web
   headline and the Net total's cash boundary all use it.

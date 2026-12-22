@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
+use crate::accounts::UNKNOWN_DAY;
 use crate::money::fmt_cents;
 
 /// Risk levels, lowest first. An option above `max_risk` is refused.
@@ -215,7 +216,9 @@ pub fn boundaries(profile: &str, input: &Input) -> Result<Boundaries, String> {
     };
     let max_hours = positive("max_work_hours_week")?.unwrap_or(DEFAULT_MAX_WORK_HOURS);
     let hours = positive("work_hours_week")?;
-    let (min_cash, min_cash_source) = match positive("min_cash")? {
+    // The higher floor holds: `min_cash` never lowers the reserve's.
+    let own = positive("min_cash")?.filter(|n| input.reserve.is_none_or(|r| *n >= r));
+    let (min_cash, min_cash_source) = match own {
         Some(n) => (Some(n), "your [boundaries] min_cash".to_string()),
         None => match input.reserve {
             Some(r) => (Some(r), "your reserve (emergency fund + float)".to_string()),
@@ -486,23 +489,36 @@ fn moved(history: &[Point], change: Option<&Change>) -> Vec<String> {
     let Some(then) = history.iter().find(|p| p.date == change.since) else {
         return Vec::new();
     };
-    let mut by_kind: Vec<(&str, i64)> = now
+    let name_of = |k: &str| {
+        KINDS
+            .iter()
+            .find(|(id, _)| *id == k)
+            .map_or_else(|| k.to_string(), |x| x.1.to_string())
+    };
+    let new_kinds: Vec<String> = now
         .by_kind
         .keys()
+        .filter(|k| !then.by_kind.contains_key(*k))
+        .map(|k| format!("{} now counted", name_of(k)))
+        .collect();
+    let mut by_kind: Vec<(String, i64)> = now
+        .by_kind
+        .keys()
+        .filter(|k| then.by_kind.contains_key(*k))
         .chain(then.by_kind.keys().filter(|k| !now.by_kind.contains_key(*k)))
         .map(|k| {
             let at = |p: &Point| cents(p.by_kind.get(k).copied().unwrap_or(0.0));
-            let name = KINDS.iter().find(|(id, _)| id == k).map_or(k.as_str(), |x| x.1);
-            (name, at(now) - at(then))
+            (name_of(k), at(now) - at(then))
         })
         .filter(|(_, d)| *d != 0)
         .collect();
     by_kind.sort_by_key(|(_, d)| -d.abs());
     let mut lines = Vec::new();
-    if !by_kind.is_empty() {
+    if !by_kind.is_empty() || !new_kinds.is_empty() {
         let parts: Vec<String> = by_kind
             .iter()
             .map(|(name, d)| format!("{name} {}", signed(*d as f64 / 100.0)))
+            .chain(new_kinds)
             .collect();
         lines.push(format!("By part: {}", parts.join(", ")));
     }
@@ -520,7 +536,10 @@ fn moved(history: &[Point], change: Option<&Change>) -> Vec<String> {
             )),
             Some(old) => {
                 let d = cents(new.cad) - cents(old.cad);
-                let still = new.as_of.as_deref().filter(|_| new.as_of == old.as_of);
+                let still = new
+                    .as_of
+                    .as_deref()
+                    .filter(|d| new.as_of == old.as_of && *d != UNKNOWN_DAY);
                 let what = match (d, still) {
                     (0, None) => continue,
                     (0, Some(day)) => format!("not read again since {day}"),
@@ -722,8 +741,10 @@ fn groups(items: &[Item]) -> BTreeMap<(String, String), (f64, Option<String>)> {
         let e = out.entry((i.label.clone(), i.kind.clone())).or_default();
         e.0 += i.cad;
         if let Some(d) = &i.as_of {
-            let d = d.get(..10).unwrap_or(d).to_string();
-            if e.1.as_ref().is_none_or(|old| d < *old) {
+            // One source with no usable date makes the group's unknown.
+            let unknown = d == UNKNOWN_DAY;
+            let d = if unknown { d.as_str() } else { d.get(..10).unwrap_or(d) }.to_string();
+            if e.1.as_ref().is_none_or(|old| unknown || (old != UNKNOWN_DAY && d < *old)) {
                 e.1 = Some(d);
             }
         }

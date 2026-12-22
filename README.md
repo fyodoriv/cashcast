@@ -335,8 +335,8 @@ licensed financial advice.
 - **To invest:** each month, cash above the floor that no later month needs.
   The forecast first runs with no investing. A month then invests only up to
   the lowest later month-end above the floor, so "to invest" never pushes a
-  later month under it. Here "floor" means the one investing gate: the floor (or
-  `[boundaries] min_cash`) plus the `[boundaries] margin` (default 5 %). Every
+  later month under it. Here "floor" means the one investing gate: the floor (or a
+  higher `[boundaries] min_cash`) plus the `[boundaries] margin` (default 5 %). Every
   view uses it (decision 0020). The backtest scores net cash flow, so its miss stays the same.
 - **Workbook:** every assumption is an editable cell; formulas stay live.
 - **Checks:** `forecast` recomputes everything without the spreadsheet and

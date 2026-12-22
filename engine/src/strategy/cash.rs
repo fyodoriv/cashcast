@@ -42,6 +42,10 @@ pub fn position(sit: &Situation) -> Result<Option<CashPosition>, Unported> {
         return Ok(None);
     }
     let total = py::round(lines.iter().map(|l| l.cad).sum::<f64>(), 2);
+    // A line with no usable date makes the oldest reading unknown.
+    let unknown = lines
+        .iter()
+        .any(|l| l.as_of.as_deref() == Some(crate::accounts::UNKNOWN_DAY));
     let as_of = lines
         .iter()
         .filter_map(|l| l.as_of.as_deref())
@@ -49,6 +53,11 @@ pub fn position(sit: &Situation) -> Result<Option<CashPosition>, Unported> {
         .filter(|d| d.as_bytes().first().is_some_and(u8::is_ascii_digit))
         .min()
         .map(str::to_string);
+    let as_of = if unknown {
+        Some(crate::accounts::UNKNOWN_DAY.to_string())
+    } else {
+        as_of
+    };
     Ok(Some(CashPosition {
         lines,
         total,
@@ -69,7 +78,8 @@ pub fn apply_opening(
     let fallback = super::forecast::f(floor);
     if let Some(gate) = super::reserve::invest_gate(sit, Some(fallback))? {
         let gate = Decimal::from_f64(gate).unwrap_or_default();
-        inputs.invest_margin = (gate - floor).round_dp(2);
+        // Never below the forecast's own floor.
+        inputs.invest_margin = (gate - floor).round_dp(2).max(Decimal::ZERO);
     }
     let Some(position) = position(sit)? else {
         return Ok(());

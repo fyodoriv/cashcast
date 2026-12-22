@@ -2,7 +2,7 @@
 //! aggregates into `data/net-total-input.json`; `crate::net_total` adds the
 //! owner's own items, saves the trend and ranks the options. It runs last.
 
-use crate::accounts::Balance;
+use crate::accounts::{Balance, UNKNOWN_DAY};
 use super::banking::title;
 use super::cashback::{optimize, rent_service, wallet};
 use super::interest::places;
@@ -151,10 +151,13 @@ pub(super) fn items_and_cash(
                 continue;
             }
         }
-        let chosen = crate::accounts::balance(given, &name, Some(a)).map_err(Unported)?;
+        let chosen = crate::accounts::balance(given, &name, Some(a), sit.today).map_err(Unported)?;
         // The day of the value used.
         let (cad, as_of) = match chosen {
-            Some(Balance::Typed(v)) => (v.value, v.date.map(|d| d.to_string())),
+            Some(Balance::Typed(v)) => {
+                let day = v.date.map(|d| d.to_string());
+                (v.value, day.or_else(|| Some(UNKNOWN_DAY.to_string())))
+            }
             Some(Balance::Bank(c)) => {
                 let currency = a
                     .get("currency")
@@ -165,8 +168,7 @@ pub(super) fn items_and_cash(
                     missing.push(format!("a bank or card account in {cur}: no CAD rate"));
                     continue;
                 };
-                let day = a.get("last_date").filter(|d| !matches!(d, Json::Null));
-                (v, day.map(Json::py_str))
+                (v, crate::accounts::bank_day(a).map(|d| d.to_string()))
             }
             None => {
                 // A wallet with no balance in any file is usually an old one.
@@ -479,7 +481,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         ),
     ];
     // Only when there is something to say.
-    let notes = crate::accounts::undated(obj(&sit.config, "balances"));
+    let notes = crate::accounts::notes(obj(&sit.config, "balances"), sit.today);
     if !notes.is_empty() {
         let notes = notes.into_iter().map(Json::Str).collect();
         fields.push(("notes".into(), Json::List(notes)));

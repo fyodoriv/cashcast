@@ -3164,7 +3164,7 @@ fn a_lower_min_cash_never_takes_the_gate_below_the_floor() {
     let ctx = run(&u, today());
     let reserve = md(&ctx, "reserve");
     assert!(
-        reserve.contains(&format!("Invest anything above **{}**", money(floor * 1.05))),
+        reserve.contains(&format!("Invest anything above **${}**", money(floor * 1.05))),
         "{reserve}"
     );
 }

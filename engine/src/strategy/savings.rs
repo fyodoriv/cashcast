@@ -110,7 +110,7 @@ fn balance_of(sit: &Situation, name: &str) -> Result<Option<f64>, Unported> {
             .find(|a| gets(a, "name", "") == name)
     });
     let typed = obj(&sit.config, "balances");
-    match crate::accounts::balance(typed, name, account).map_err(Unported)? {
+    match crate::accounts::balance(typed, name, account, sit.today).map_err(Unported)? {
         Some(Balance::Typed(v)) => Ok(Some(v.value)),
         Some(Balance::Bank(c)) => {
             let cur = account.map_or_else(|| "CAD".to_string(), |a| gets(a, "currency", "CAD"));
@@ -274,9 +274,8 @@ pub fn investable_cash(sit: &Situation) -> Result<Option<f64>, Unported> {
     )))
 }
 
-fn min_gain(sit: &Situation) -> Result<f64, Unported> {
+fn min_gain(sit: &Situation) -> (f64, Option<String>) {
     crate::transfers::sweep_gain(obj(&sit.profile, "transfers").get("min_sweep_gain"))
-        .map_err(Unported)
 }
 
 /// The savings part of the reserve section: the accounts, where the reserve
@@ -368,7 +367,10 @@ pub fn report(sit: &Situation, floor: f64) -> Result<Report, Unported> {
         .collect();
     let best_id = crate::accounts::pick_sweep(takes.iter().map(|h| (h.id.as_str(), h.rate)));
     let best = takes.into_iter().find(|h| Some(h.id.as_str()) == best_id);
-    let least = min_gain(sit)?;
+    let (least, warning) = min_gain(sit);
+    if let Some(w) = warning {
+        rep.lines.push(format!("- {w}"));
+    }
     let Some(best) = best else {
         rep.lines.push(
             "- No open savings account is flagged `use = \"sweep\"` with a known wait of a day or less and no fee: nothing to rank for new money."

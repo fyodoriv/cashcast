@@ -186,7 +186,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
                 money(-extra)
             ));
         }
-        for note in crate::accounts::undated(obj(&sit.config, "balances")) {
+        for note in crate::accounts::notes(obj(&sit.config, "balances"), sit.today) {
             sec.line(format!("  - {note}"));
         }
         for row in sit.rows_of("cash")? {

@@ -257,16 +257,18 @@ pub fn parse(text: &str) -> Result<Profile, String> {
             "[transfers] buffer = {buffer}: use a percent from 0 to {MAX_BUFFER}"
         ));
     }
+    let (min_sweep_gain, warning) = sweep_gain(
+        t.and_then(|t| t.get("min_sweep_gain"))
+            .map(crate::strategy::py::from_toml)
+            .as_ref(),
+    );
+    warnings.extend(warning);
     Ok(Profile {
         hub,
         buffer: buffer as u32,
         daily_limit: num("daily_limit", DEFAULT_DAILY_LIMIT),
         min_move: num("min_move", DEFAULT_MIN_MOVE),
-        min_sweep_gain: sweep_gain(
-            t.and_then(|t| t.get("min_sweep_gain"))
-                .map(crate::strategy::py::from_toml)
-                .as_ref(),
-        )?,
+        min_sweep_gain,
         accounts,
         cards,
         warnings,
@@ -274,18 +276,22 @@ pub fn parse(text: &str) -> Result<Profile, String> {
 }
 
 /// The one reader of `[transfers] min_sweep_gain`, for the plan and the
-/// report: dollars a year, above zero.
-pub fn sweep_gain(value: Option<&crate::core::pyjson::Json>) -> Result<f64, String> {
+/// report: dollars a year above zero, and a warning when the value is not a
+/// number (the default is used then).
+pub fn sweep_gain(value: Option<&crate::core::pyjson::Json>) -> (f64, Option<String>) {
     use crate::core::pyjson::Json;
-    let dollars = match value {
-        None => DEFAULT_MIN_SWEEP_GAIN,
-        Some(Json::Int(i)) => *i as f64,
-        Some(Json::Float(f)) => *f,
-        Some(_) => {
-            return Err("[transfers] min_sweep_gain must be a number without quotes".into());
-        }
+    let (dollars, warning) = match value {
+        None => (DEFAULT_MIN_SWEEP_GAIN, None),
+        Some(Json::Int(i)) => (*i as f64, None),
+        Some(Json::Float(f)) => (*f, None),
+        Some(_) => (
+            DEFAULT_MIN_SWEEP_GAIN,
+            Some(format!(
+                "[transfers] min_sweep_gain must be a number without quotes: {DEFAULT_MIN_SWEEP_GAIN} is used."
+            )),
+        ),
     };
-    Ok(dollars.max(0.01))
+    (dollars.max(0.01), warning)
 }
 
 impl Profile {
