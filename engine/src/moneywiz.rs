@@ -3376,6 +3376,9 @@ pub struct RowTrace {
 /// amounts: for the owner's web page only.
 #[derive(Clone, Debug)]
 pub struct JoinOffer {
+    /// This row's exact id and its category (a transfer has none, so the link drops it).
+    pub gid: String,
+    pub category: String,
     /// This row's MoneyWiz account, day, amount and text: how `[[row]]` names it.
     pub account: String,
     pub day: String,
@@ -3488,6 +3491,8 @@ fn join_offer(
     let name = |pk: i64| store.account(pk).map(|a| a.name.clone()).unwrap_or_default();
     let offer = match found.as_slice() {
         [o] => Some(JoinOffer {
+            gid: m.gid.clone(),
+            category: m.category.join("/"),
             account: name(m.account),
             day: m.date.to_string(),
             cents: m.cents,
