@@ -52,7 +52,7 @@ The agent does not do this. It creates a reminder for you with the amount and da
 ## API
 
 1. Sign in. Open the profile menu > **Settings > API** > **Create API key**.
-2. Turn on only **Query Funds**, **Query open orders & trades** (under Orders and trades), **Query Ledger Entries** and **Export Data**. `api balances kraken` also [reads open orders](https://docs.kraken.com/api/docs/rest-api/get-open-orders): it keeps only the day and the count, and that day is the Kraken pending-orders date in the five-day check. `api download kraken` uses the export call (`AddExport`), which needs Export Data.
+2. Turn on only **Query Funds**, **Query open orders & trades** (under Orders and trades), **Query Ledger Entries** and **Export Data**. `api balances kraken` also [reads open orders](https://docs.kraken.com/api/docs/rest-api/get-open-orders): it keeps only the day and the count, and that day is the Kraken pending-orders date in the five-day check. One key reads one account: if two accounts have Kraken in their name, neither gets the date. `api download kraken` uses the export call (`AddExport`), which needs Export Data.
 3. Leave **Trade**, **Deposit Funds** and **Withdraw Funds** off.
 4. Set a key expiration date.
 5. Click **Generate key**. Copy the key and the private key; treat them like a password.

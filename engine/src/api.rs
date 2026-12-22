@@ -258,7 +258,12 @@ pub fn kraken_asset(raw: &str) -> String {
 }
 
 fn kraken_errors(r: &Json) -> Result<(), AppError> {
-    let errs = list(r.get("error"));
+    // A successful answer carries an empty list. Anything else is not one.
+    let Some(Json::List(errs)) = r.get("error") else {
+        return Err(api_error(
+            "Kraken: the answer has no error list, so it is not a successful read",
+        ));
+    };
     if errs.is_empty() {
         return Ok(());
     }

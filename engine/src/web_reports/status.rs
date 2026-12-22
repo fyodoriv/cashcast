@@ -375,6 +375,7 @@ pub fn five_day_rows_for(
                     "pending orders date {} is not in the last 5 days",
                     or_dash(&orders)
                 ));
+                causes.extend(crate::kraken_orders::hint(c));
             }
             let status = if causes.is_empty() {
                 "Verified"
