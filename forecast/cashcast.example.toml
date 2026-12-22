@@ -36,6 +36,10 @@
 # [pay.holidays]                   # a weekly or biweekly payday on one moves earlier
 # "New Year 2027" = "2027-01-01"
 
+# [statistics.accepted]            # decisions on the statistics checks in `bin/cashcast status`
+# "Bank A / Card B" = "2026-12-21: gap=12.50 rows=3 months=2026-03,2026-04 the card refunded part"   # take gap, rows and months from the line
+# "salary Wallet" = "2026-12-21: rows=4 months=2026-03,2026-05 side job paid there"   # opens again when gap, rows or months change
+
 # [rent]                           # optional: a fixed rent that replaces the history
 # category = "Housing"
 # charged = 2000.00

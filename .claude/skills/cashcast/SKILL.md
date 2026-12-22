@@ -1,6 +1,6 @@
 ---
 name: cashcast
-description: Guided, privacy-first run of Cashcast, a local financial assistant for people in Canada - cash forecast, money strategy, monthly review and reminders, built from bank, card, broker and budgeting-app exports. Use when the user runs /cashcast-start, says "start cashcast", or asks for a forecast, an investment plan or a revision to an existing plan in this repo.
+description: Guided, privacy-first run of Cashcast, a local financial assistant for people in Canada - cash forecast, money strategy, monthly review and reminders, built from bank, card, broker and budgeting-app exports. Use when the user runs /cashcast-start, says "start cashcast", or asks for a forecast, an investment plan, a revision to an existing plan, or what a job offer or a move to another city would save, in this repo.
 ---
 
 # Cashcast: guided start
@@ -48,6 +48,12 @@ skills/money-strategy/references/investment-plan.md.
 For an existing user's investment decision or feedback on their plan, follow
 `skills/money-strategy/references/investment-plan.md` after the privacy checks. Skip unrelated
 onboarding. A revision request alone does not start a weekly sync.
+
+## Job and offer questions
+
+For "how much would I save as an AI engineer in San Francisco?" or "is this offer
+better than my job?", follow `skills/job-compare/SKILL.md` after the privacy
+checks. Skip unrelated onboarding.
 
 ## Weekly session (the Sunday reminder)
 

@@ -7,6 +7,29 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] Remove the temporary copies that a stopped run leaves behind
+  - **ID**: remove-leftover-temp-copies
+  - **Tags**: privacy, engine, tests, disk
+  - **Details**: Found 2026-12-21 by the tooling cleanup. Two kinds of folders stay in the macOS temp
+    folder. (1) `snapshot()` in `engine/src/moneywiz.rs` copies the MoneyWiz database, and `open()`
+    deletes the copy at the end. A killed process never gets there, and an error during the copy
+    returns before the delete. 21 copies of dead processes stayed after a few minutes of work, about
+    8 GB. They are full copies of private data. (2) `run()` in `fetchers/test/helpers.ts` makes a
+    `cashcast-run-*` folder for each test and nothing deletes it: 3,349 folders, 22 GB in 35 hours.
+    The leftovers of that day are deleted. Fix: delete the copy in a `Drop` guard, so an error also
+    deletes it. At the start of `open()`, delete `cashcast-moneywiz-<pid>-*` folders whose process is
+    gone. In the tests, delete each work folder after the test file ends.
+  - **Files**: `engine/src/moneywiz.rs`, `fetchers/test/helpers.ts`
+  - **Acceptance**: a killed import leaves a copy that the next import deletes; a copy that fails leaves
+    nothing; a full fetcher test run leaves no `cashcast-run-*` folder
+  - **Hypothesis**: a guard plus a start-up sweep keeps 0 private copies in the temp folder
+  - **Measurement**: `ls -d "$(getconf DARWIN_USER_TEMP_DIR)"cashcast-* | wc -l` after one full check
+    run, and a new engine test that plants a folder with a dead process id
+  - **Success**: 0 folders older than 10 minutes after a full check run
+  - **Pivot**: if more than 1 folder still stays after a kill, open the database in place, read-only,
+    with a private copy of the WAL files only
+  - **Anchor**: CWE-459, Incomplete Cleanup (https://cwe.mitre.org/data/definitions/459.html), 2006
+
 - [ ] Fix categories picks survive a page reload
   - **ID**: fix-view-picks-survive-reload
   - **Tags**: web, fix-categories, tests
@@ -1715,6 +1738,68 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: both new cases fail before the change and pass after it
   - **Pivot**: if other profile keys accept text numbers on purpose, keep this and fix the wording
   - **Anchor**: Saltzer and Schroeder 1975 (fail-safe defaults)
+
+- [ ] `jobs compare` prints a table of break-even offers
+  - **ID**: jobs-breakeven
+  - **Tags**: jobs, engine
+  - **Details**: Found 2026-12-22. Pay with stock often has no source a person may read. Then the
+    useful answer is a table: for five pay levels in the home city, the pay that saves the same in
+    the other city. Today that needs a side script, which the `job-compare` skill forbids. Add
+    `jobs compare --offers 200000,300000,400000 --home-city toronto --city san-francisco`.
+  - **Files**: `engine/src/jobs.rs`, `engine/src/core/cli.rs`, `engine/tests/jobs.rs`,
+    `skills/job-compare/SKILL.md`
+  - **Acceptance**: each row gives home pay, home savings and the matching pay away; `--rent-away`,
+    `--fx` and `--filing` change it; it works without careerbrew
+  - **Hypothesis**: the table removes the last side script from a job comparison
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs break_even_table`
+  - **Success**: each row, put back through `--pay`, saves the same in both cities within 500 dollars;
+    the next written answer uses 0 side scripts
+  - **Pivot**: if the option makes the command hard to read, print the table in every market report
+  - **Anchor**: `docs/user-stories.md` US-43; Howard 1988 (decision analysis: value the threshold)
+
+- [ ] The job report shows the date of its exchange rate
+  - **ID**: jobs-rate-date
+  - **Tags**: jobs, engine
+  - **Details**: Found 2026-12-22. The report says `1.4426 CAD per USD` with no date. The saved rate
+    was three days old, and a newer one moved a result by about 1,000 dollars a year.
+  - **Files**: `engine/src/jobs.rs`, `engine/src/core/cli.rs`, `engine/tests/jobs.rs`
+  - **Acceptance**: the assumptions line gives the rate's date and source, or says `from --fx`
+  - **Hypothesis**: a dated rate stops a reader from comparing two reports made at different rates
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs rate_date`
+  - **Success**: the test fails before the change and passes after it
+  - **Pivot**: if the saved rate has no date in some paths, print `date unknown` and fix the store
+  - **Anchor**: Wang and Strong 1996 (timeliness as a part of data quality)
+
+- [ ] The job report says why careerbrew failed
+  - **ID**: jobs-careerbrew-reason
+  - **Tags**: jobs, engine
+  - **Details**: Found 2026-12-22. When careerbrew stops, the report says only `careerbrew failed
+    (exit 2)`. The real cause was a package cache the sandbox could not write, and it took a second
+    run by hand to see it. Add the last line careerbrew printed to its error stream, cut to 200
+    characters. Never print its normal output: that can hold private rows.
+  - **Files**: `engine/src/careerbrew.rs`, `engine/tests/jobs.rs`
+  - **Acceptance**: a fake careerbrew that prints a reason and exits 2 shows that reason; a canary
+    on its normal output never shows
+  - **Hypothesis**: the reason in the message removes the second run by hand
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs careerbrew_reason`
+  - **Success**: the test fails before the change and passes after it
+  - **Pivot**: if the error stream can hold private text, print a fixed hint for each exit code
+  - **Anchor**: Nielsen 1994, heuristic 9 (help users recognize, diagnose and recover from errors)
+
+- [ ] `jobs compare` shows the result at the planned budget and at the real spending
+  - **ID**: jobs-two-budgets
+  - **Tags**: jobs, engine
+  - **Details**: Found 2026-12-22. The report uses the planned budget alone. A different `--spending`
+    can change the result, and only a careful reader makes that second run.
+    When the ledger holds 12 months, add one block with the result and break-even at the monthly
+    average.
+  - **Files**: `engine/src/jobs.rs`, `engine/tests/jobs.rs`, `skills/job-compare/SKILL.md`
+  - **Acceptance**: the block names both budgets; with less than 12 months of data it says so
+  - **Hypothesis**: both budgets in one report stop an answer that holds only at the plan
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs two_budgets`
+  - **Success**: the test fails before the change and passes after it
+  - **Pivot**: if one-off costs distort the average, use the median month
+  - **Anchor**: Kahneman and Tversky 1979 (the planning fallacy)
 
 ## P3
 

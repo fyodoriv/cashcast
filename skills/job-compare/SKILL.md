@@ -32,7 +32,12 @@ Never copy a pay row into cashcast, and never redo the tax by hand or in a new s
 4. **Compare.** Run `bin/cashcast jobs compare --role <role>`. If the report is
    withheld, give the person the `consent grant` command it prints. Try the
    inputs that could flip the result: `--rent-away` (a smaller home),
-   `--spending` (what the person really spends), `--fx`, `--filing joint`.
+   `--fx`, `--filing joint`.
+   - **Run it at the planned budget and at the real spending.** Pass `--spending`
+     with the last 12 months' monthly average, from `bin/cashcast spending`. Never
+     use the planned figure as the real one. With less than 12 months of data, say
+     so. When the two differ, the first lines of the answer name the budget they
+     use and give both results.
    - **One offer, or no careerbrew:** `bin/cashcast jobs compare --pay <amount>
      --city <city>`, with `--salary-only` when the amount leaves out stock.
    - Without careerbrew, say that market pay is missing. Never guess it.
@@ -51,6 +56,9 @@ Never copy a pay row into cashcast, and never redo the tax by hand or in a new s
 3. What flips the result, then what blocks the move.
 4. Warnings where they apply: startup stock may never be sellable; self-reported
    pay; few reports; one source; a model instead of a real pay stub.
+   Use pay with stock only from a source you read, never from a search summary.
+   Levels.fyi has its own rule in careerbrew's `careerbrew-job-market` skill.
+   With no such source, leave it out and give the break-even pay instead.
 5. What is not counted: moving costs, stock lost on leaving, tax on leaving the
    country, children.
 6. One source link per main claim. Quote forum comments as opinions, with the year.

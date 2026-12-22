@@ -116,6 +116,15 @@ const SKIP: [&str; 9] = [
     "import", "status", "forecast", "backtest", "totals", "columns", "holdings", "numbers", "rrsp",
 ];
 
+/// `Env` moves HOME, and a real careerbrew run with a scratch HOME rebuilt its
+/// Python folder around an interpreter that was deleted with the scratch folder.
+#[test]
+fn no_app_test_can_reach_the_real_careerbrew() {
+    let _env = Env::new();
+    let program = cashcast_engine::careerbrew::find().expect("the stand-in path is set");
+    assert!(!program.exists(), "{}", program.display());
+}
+
 #[test]
 fn every_argument_free_action_runs_from_the_web_app() {
     let env = Env::new();

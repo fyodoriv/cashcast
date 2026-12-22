@@ -375,17 +375,22 @@ pub fn five_day_rows_for(
                     "pending orders date {} is not in the last 5 days",
                     or_dash(&orders)
                 ));
+                causes.extend(crate::kraken_orders::hint(c));
             }
             let status = if causes.is_empty() {
                 "Verified"
             } else {
                 "Refresh account"
             };
+            let mut orders = or_dash(&orders);
+            if let Some(words) = c["open_orders"].as_u64().and_then(crate::kraken_orders::said) {
+                orders = format!("{orders} ({words})");
+            }
             (
                 account,
                 or_dash(&holdings),
                 or_dash(&balance),
-                or_dash(&orders),
+                orders,
                 status.into(),
                 causes.join("; "),
             )
@@ -428,7 +433,9 @@ fn five_day_check(user: &UserHome, policy: &Value, today: NaiveDate) -> Check {
             );
         }
     };
-    let rows = five_day_rows_for(policy, today, Some(&accounts));
+    let mut joined = policy.clone();
+    crate::kraken_orders::join(user, &mut joined);
+    let rows = five_day_rows_for(&joined, today, Some(&accounts));
     if rows.is_empty() {
         return Check::unknown(
             id,
@@ -439,7 +446,11 @@ fn five_day_check(user: &UserHome, policy: &Value, today: NaiveDate) -> Check {
         );
     }
     let bad: Vec<_> = rows.iter().filter(|r| r.4 != "Verified").collect();
-    let value = format!("{} of {} verified", rows.len() - bad.len(), rows.len());
+    let mut value = format!("{} of {} verified", rows.len() - bad.len(), rows.len());
+    // An open order is shown even on a verified account.
+    for r in rows.iter().filter(|r| r.3.contains(" open order")) {
+        value += &format!("; {}: orders {}", r.0, r.3);
+    }
     if bad.is_empty() {
         return Check::new(id, group, label, State::Pass)
             .value(value, "all accounts")
@@ -478,7 +489,14 @@ pub fn is_information(name: &str) -> bool {
         || INFORMATION.iter().any(|i| name.starts_with(i))
 }
 
-fn summary_checks(user: &UserHome) -> Result<Vec<(String, i64)>, String> {
+/// The checks whose detail names each open item, so the status can too.
+fn names_items(name: &str) -> bool {
+    name.starts_with("own-account transfer pairs that do not net")
+        || name.starts_with("salary rows outside cash accounts")
+        || name.starts_with("statistics.accepted entries")
+}
+
+fn summary_checks(user: &UserHome) -> Result<Vec<(String, i64, String)>, String> {
     let text = std::fs::read_to_string(user.data().join("summary.json"))
         .map_err(|_| "no data/summary.json yet: run bin/cashcast import".to_string())?;
     let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
@@ -486,7 +504,12 @@ fn summary_checks(user: &UserHome) -> Result<Vec<(String, i64)>, String> {
         .as_array()
         .map(|a| {
             a.iter()
-                .filter_map(|c| Some((c["name"].as_str()?.to_string(), c["count"].as_i64()?)))
+                .filter_map(|c| {
+                    let name = c["name"].as_str()?.to_string();
+                    let detail = c["detail"].as_str().unwrap_or("");
+                    let detail = if names_items(&name) { detail } else { "" };
+                    Some((name, c["count"].as_i64()?, detail.to_string()))
+                })
                 .collect()
         })
         .unwrap_or_default())
@@ -541,7 +564,7 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
         Ok(list) => {
             let open: Vec<_> = list
                 .iter()
-                .filter(|(name, c)| *c > 0 && !is_information(name))
+                .filter(|(name, c, _)| *c > 0 && !is_information(name))
                 .collect();
             // One check line is one item, however many rows it counts.
             let n = open.len() as i64;
@@ -558,7 +581,13 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
             } else {
                 let names = open
                     .iter()
-                    .map(|(name, c)| format!("{name}: {c}"))
+                    .map(|(name, c, detail)| {
+                        if detail.is_empty() {
+                            format!("{name}: {c}")
+                        } else {
+                            format!("{name}: {c} ({detail})")
+                        }
+                    })
                     .collect::<Vec<_>>()
                     .join("; ");
                 let mut c = c.why(names).next(
@@ -567,10 +596,11 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
                 );
                 c.items = open
                     .iter()
-                    .map(|(name, count)| {
+                    .map(|(name, count, detail)| {
                         json!({
                             "name": name,
                             "count": count,
+                            "detail": detail,
                             "next": {
                                 "text": format!("Read this item in bin/cashcast status, then decide it: {name}."),
                                 "who": "agent",

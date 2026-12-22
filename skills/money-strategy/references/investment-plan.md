@@ -18,6 +18,11 @@ giving advice, even if a saved report says everything passed.
    A new download, a recent trade, a login or another account at the same
    provider cannot prove the as-of date. A live current view can establish
    today's observation date unless it gives an earlier effective date.
+   A Kraken account's pending-orders date also comes from `bin/cashcast api
+   balances kraken`, which keeps the day and the count of open orders. The newer
+   date wins. A count above 0 shows beside the date: check the order first. If two
+   accounts have Kraken in their name, the API date is given to neither.
+
 2. Replace account_checks in the private investment_strategy table. Use
    one entry per account, including zero balances, with the exact configured
    account label. Example with synthetic dates only
