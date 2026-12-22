@@ -36,7 +36,7 @@ the code; read them with `gh api repos/fyodoriv/cashcast` and
 
 | Setting | Value | Why |
 |---|---|---|
-| Ruleset `main` | changes only through a pull request with green `gate` and `fresh-mac` checks; no force-push, no deletion; nobody bypasses it | a broken or rewritten `main` would reach every install through auto-update |
+| Ruleset `main` | changes only through a pull request with a green `gate` check; no force-push, no deletion; nobody bypasses it | a broken or rewritten `main` would reach every install through auto-update |
 | Secret scanning and push protection | on | a token pushed by mistake is blocked or reported |
 | Dependabot security updates | on, plus `.github/dependabot.yml` (cargo, npm, GitHub Actions, weekly) | known-vulnerable packages get a fix PR |
 | Private vulnerability reporting | on | the advisory link above works |

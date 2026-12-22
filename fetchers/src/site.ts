@@ -473,6 +473,14 @@ export class Session {
     await writeFile(join(dir, `${this.site.id}-${this.opts.today}-${step.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.txt`), `step: ${step}\naddress: ${at}\n${shape}`, { mode: 0o600 });
   }
 
+  /** True when a step timed out with nothing read or saved yet, because the tab
+   * is no longer at the site's signed-in address. */
+  async signedOutAtStart(e: unknown): Promise<boolean> {
+    if (!this.site.signedInAddress || this.files.length || this.balances.length || this.gaps.length) return false;
+    if (this.classify(e).reason !== "drift" || onSignedInAddress(this.page, this.site)) return false;
+    return !(await this.site.signedIn(this.page).first().isVisible().catch(() => false));
+  }
+
   /** Stops the bank once its tab is at a money address, however it got there. */
   checkAddress() {
     const money = this.site.moneyPages;
@@ -988,7 +996,19 @@ export async function runContext(
     try {
       await signIn(s);
       if (manual) await watchPopups(s);
-      await site.run(s);
+      // A bank can show its signed-in address while it loads and only then ask
+      // for a sign-in (TD, 2026-12-22): wait for the person again, do not stop.
+      for (let again = 0; ; again++) {
+        try {
+          await site.run(s);
+          break;
+        } catch (e) {
+          if (!manual || again >= 3 || !(await s.signedOutAtStart(e))) throw e;
+          say(site.id, "the bank asked for a sign-in after all; waiting for it", false);
+          opts.onWait?.();
+          if (!(await waitSignedIn(page, site, opts.waitMs))) throw new Stop("session", "sign in", "waiting");
+        }
+      }
       s.checkAddress();
       result.step = "done";
     } catch (e) {

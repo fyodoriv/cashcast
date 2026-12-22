@@ -47,3 +47,20 @@ test("a short pass through /myaccount/ before a sign-in page is not signed in", 
   }, { ...wait, waitMs: 4500 });
   assert.deepEqual([r.result.status, r.result.reason], ["waiting", "session"], JSON.stringify(r.result));
 });
+
+// Seen on TD 2026-12-22: the accounts address stays for over 2 s while the app
+// loads, then the bank moves the tab to its sign-in page.
+test("a bank that moves back to its sign-in page late is waited for, not stopped", async () => {
+  const late: Site = {
+    ...site(`https://${H}/myaccount/loading`),
+    async run(s) {
+      await s.step("read balances", async () => { await s.see(s.page.getByText(/^my rows$/i)); });
+    },
+  };
+  const r = await run(late, {
+    [`${H}/myaccount/loading.html`]: html(`<p>loading</p>`, `setTimeout(() => location.replace("/signin"), 3000)`),
+    [`${H}/signin.html`]: html(`<label for=p>Password</label><input id=p type=password>`, `setTimeout(() => location.replace("/myaccount/rows"), 5000)`),
+    [`${H}/myaccount/rows.html`]: html(`<p>My rows</p>`),
+  }, { ...wait, waitMs: 20_000, stepMs: 2500 });
+  assert.equal(r.result.reason, "no-files", JSON.stringify(r.result)); // reached the end
+});
