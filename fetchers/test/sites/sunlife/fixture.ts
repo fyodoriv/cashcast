@@ -3,16 +3,16 @@ import { html, PDF, type Files } from "../../helpers.ts";
 /** The member site as seen 2026-12-22: a home page with "Workplace investments",
  * a "Manage plan" menu, the plan page with tabs, a card whose heading opens the
  * transaction history, and a documents list. Structure and control names only. */
-export function sunlife(opts: { total?: boolean } = {}): Files {
+export function sunlife(opts: { total?: boolean; rowLink?: boolean } = {}): Files {
   const h = "www.sunnet.sunlife.com";
   const row = (d: string, fund: string) =>
     `<tr><td>${d}</td><td>Group RRSP</td><td><strong>Contribution</strong><div>${fund}</div><div>1.5 units at $10.00</div></td><td>$15.00</td></tr>`;
   const home = html(
     `<h1>Workplace investments</h1>
-    ${opts.total ? `<section><h2>Total investments</h2><p>$12,345.67</p></section>` : ""}
+    ${opts.total ? `` : ""}
     <button type="button" aria-expanded="false" onclick="document.getElementById('m').hidden=!document.getElementById('m').hidden">Manage plan</button>
     <ul id="m" hidden><li><a href="/documents.html">View documents</a></li><li><a href="/beneficiaries.html">Manage beneficiaries</a></li></ul>
-    <a href="/plan.html">Registered Retirement Savings Plan (RRSP)</a>`,
+    <a href="/plan.html">Registered Retirement Savings Plan (RRSP)</a><span>$12,300.00</span>${opts.total ? `<span>Total balance</span><span>$12,345.67</span>` : ""}`,
   );
   return {
     [`${h}/signin/mysunlife/home.wca.html`]: home,
@@ -30,9 +30,9 @@ export function sunlife(opts: { total?: boolean } = {}): Files {
       ${row("02 Nov 2026", "CANARY-PAYEE Balanced Fund")}${row("01 Oct 2026", "Index Fund")}</table>`,
     ),
     [`${h}/documents.html`]: html(
-      `<h1>Documents</h1><table><tr><th>Date added</th><th>Name</th><th>Type</th></tr>
-      <tr><td>01 Dec 2026</td><td><a href="/st-nov.pdf">CANARY-DOC November</a></td><td>Statements</td></tr>
-      <tr><td>01 Nov 2026</td><td><a href="/st-nov.pdf">CANARY-DOC October</a></td><td>Statements</td></tr></table>`,
+      `<h1>Documents</h1><a href="/documents.html">Statements</a><a href="/documents.html">Tax slips</a><table><tr><th>Date added</th><th>Name</th><th>Type</th></tr>
+      <tr><td>01 Dec 2026</td><td>${opts.rowLink === false ? "CANARY-DOC November" : '<a href="/st-nov.pdf">CANARY-DOC November</a>'}</td><td>Statements</td></tr>
+      <tr><td>01 Nov 2026</td><td>${opts.rowLink === false ? "CANARY-DOC October" : '<a href="/st-nov.pdf">CANARY-DOC October</a>'}</td><td>Statements</td></tr></table>`,
     ),
     [`${h}/st-nov.pdf`]: PDF,
     [`${h}/put-money-in.html`]: "<!doctype html><html><body><p>CANARY-PUT-MONEY-IN</p></body></html>",
