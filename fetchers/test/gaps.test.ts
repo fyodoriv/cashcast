@@ -155,3 +155,16 @@ test("every bank: a saved outline masks address parts that are not plain words",
   const text = await readFile(join(r.shapes, (await ls(r.shapes))[0]), "utf8");
   assert.match(text, /^address: www\.cibconline\.cibc\.com\/my-accounts\/\*\/details$/m);
 });
+
+for (const [name, script] of [
+  ["appears late", `setTimeout(() => dl.hidden = false, 3500)`],
+  ["shows only after Account Details", `details.onclick = (e) => { e.preventDefault(); dl.hidden = false; }`],
+] as const) {
+  test(`cibc: the download link that ${name} is still used`, async () => {
+    const files = fx.cibc();
+    files[cibcHome] = String(files[cibcHome]).replace('<a href="/download.html">',
+      '<a href="#" id="details">Account Details</a><a id="dl" hidden href="/download.html">').replace("</body>", `<script>${script}</script></body>`);
+    const r = await run(cibc, files, { stepMs: 6000 });
+    assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  });
+}

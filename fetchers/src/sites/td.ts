@@ -116,7 +116,15 @@ export const td: Site = {
         let asked = false;
         let saved = false;
         const get = async () => {
+        const blocked = s.moneyBlocked;
         await s.click(p.locator(`${summary} ${accountRow} a`).nth(i));
+        // The account page replaces the rows. A link that goes straight to a money
+        // page leaves them, and My Accounts has its own Download button: a gap at once.
+        const end = Date.now() + s.opts.stepMs;
+        while (await rows.isVisible()) {
+          if (s.moneyBlocked > blocked || Date.now() > end) throw new Stop("drift", s.current);
+          await p.waitForTimeout(100);
+        }
         const none = p.getByText(/no transactions found/i).locator("visible=true").first();
         // A bank account shows a date-range filter; a card shows its statement period.
         const download = p.getByRole("button", { name: /^download$/i }).first();

@@ -169,3 +169,20 @@ for (const [name, script] of [
     assert.match(said.join(""), /blocked a page that moves money/);
   });
 }
+
+test("td: a card link that goes straight to a money page is a gap at once", async (t) => {
+  const files = td(true);
+  const path = "easyweb.td.com/index.html";
+  files[path] = String(files[path]).replace('href="/card.html"', 'href="/OCATransferInServlet.html"');
+  files["easyweb.td.com/OCATransferInServlet.html"] = "<!doctype html><html><body><p>CANARY-TRANSFER-FORM</p></body></html>";
+  const said: string[] = [];
+  const write = process.stderr.write.bind(process.stderr);
+  t.mock.method(process.stderr, "write", (m: string) => (said.push(String(m)), write(m)));
+  const started = Date.now();
+  const r = await run(SITES.td, files, { stepMs: 30_000 });
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "download activity 2"], JSON.stringify(r.result));
+  // Still on My Accounts, whose own Download button must not be taken for the card's.
+  assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
+  assert.equal(said.join("").match(/blocked a page that moves money/g)?.length, 1, "no second try");
+  assert.ok(Date.now() - started < 25_000, "no long wait");
+});

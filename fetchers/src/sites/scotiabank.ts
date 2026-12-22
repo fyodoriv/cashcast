@@ -12,6 +12,8 @@ interface Statement {
   documentDate: string;
 }
 
+const INVEST_HOST = "smart-investor-digital.scotiabank.com";
+
 export const scotiabank: Site = {
   id: "scotiabank",
   start: "https://www.scotiaonline.scotiabank.com/",
@@ -37,7 +39,17 @@ export const scotiabank: Site = {
         .filter({ hasText: /\(\s*\d{4}\s*\)/ }));
     const count = await s.step("list accounts", async () => {
       await s.see(accounts());
-      return accounts().count();
+      // The list draws in parts, behind grey placeholders (seen 2026-12-21):
+      // count only once two counts a second apart agree.
+      let seen = await accounts().count();
+      const end = Date.now() + s.opts.stepMs;
+      while (Date.now() < end) {
+        await p.waitForTimeout(1000);
+        const now = await accounts().count();
+        if (now === seen) break;
+        seen = now;
+      }
+      return seen;
     });
     const list = p.url();
     for (let i = 0; i < count; i++) {
@@ -51,7 +63,13 @@ export const scotiabank: Site = {
         const menu = p.getByRole("button", { name: /^download$/i });
         // An investment account shows tabs and has no export (its proof is the monthly statements).
         const investment = p.getByRole("tab", { name: /^overview$/i });
-        await s.see(dialogButton.or(menu).or(investment));
+        // An "invest" link opens the bank's other investment site: no export there.
+        const elsewhere = p.waitForURL((u) => u.host === INVEST_HOST, { timeout: s.opts.stepMs })
+          .then(() => true, () => new Promise<boolean>(() => {}));
+        if (await Promise.race([elsewhere, s.see(dialogButton.or(menu).or(investment)).then(() => false)])) {
+          say("scotiabank", `account ${i + 1}: investment page, no export`, false);
+          return;
+        }
         if (!(await dialogButton.or(menu).first().isVisible())) {
           say("scotiabank", `account ${i + 1}: investment account, no transaction export`, false);
           return;

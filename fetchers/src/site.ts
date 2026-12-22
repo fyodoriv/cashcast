@@ -272,6 +272,8 @@ const BLOB_HOOK = `(() => {
 })();`;
 
 export class Session {
+  /** How often the money-page guard answered with nothing. */
+  moneyBlocked = 0;
   page: Page;
   ctx: BrowserContext;
   opts: SessionOptions;
@@ -724,10 +726,12 @@ export async function runContext(
     }
     // A second line behind choosing the right button. It covers page loads (top,
     // frame, popup), not background requests: banks load lists with those.
+    let session: Session | undefined;
     const money = site.moneyPages;
     const guard = (route: Route) => {
       if (!route.request().isNavigationRequest()) return route.fallback();
       say(site.id, "blocked a page that moves money", false);
+      if (session) session.moneyBlocked++;
       // An empty 204 answer leaves the current page on screen.
       return route.fulfill({ status: 204 });
     };
@@ -750,6 +754,7 @@ export async function runContext(
     page.on("popup", onPopup);
     page.setDefaultTimeout(opts.stepMs);
     const s = new Session(site, opts, ctx, page, stage);
+    session = s;
     s.reuse = !!existing;
     // During manual sign-in the person handles login dialogs. A prompt they
     // already cleared must not mark the following account page as blocked.

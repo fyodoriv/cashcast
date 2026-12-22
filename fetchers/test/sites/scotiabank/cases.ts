@@ -55,3 +55,25 @@ test("scotiabank: a pay link that shows last four digits is not opened as an acc
   // Accounts 1 and 3 of the list: the pay link is not counted as an account.
   assert.deepEqual(await ls(r.inbox), [`scotiabank-account-1-${D}.qfx`, `scotiabank-account-3-${D}.qfx`], JSON.stringify(r.result));
 });
+
+test("scotiabank: accounts are counted only once the list stops growing", async () => {
+  const files = scotiabank();
+  const home = "www.scotiaonline.scotiabank.com/index.html";
+  // The second account draws after the first, as behind the grey placeholders.
+  files[home] = String(files[home]).replace("</body>", `<script>
+    const late = document.querySelector('a[href*="account-2"]'), at = late.nextSibling;
+    late.remove(); setTimeout(() => at.parentNode.insertBefore(late, at), 700);</script></body>`);
+  const r = await run(SITES.scotiabank, files, { stepMs: 6000 });
+  assert.equal(r.result.files.length, 2, JSON.stringify(r.result));
+});
+
+test("scotiabank: an investment link that opens the other site is named and left", async () => {
+  const files = scotiabank();
+  const home = "www.scotiaonline.scotiabank.com/index.html";
+  files[home] = String(files[home]).replace('<a href="/si.html">',
+    '<a data-trusted href="https://smart-investor-digital.scotiabank.com/dashboard.html">Open account invest</a><a href="/si.html">');
+  files["smart-investor-digital.scotiabank.com/dashboard.html"] = "<!doctype html><html><body><h1>Dashboard</h1></body></html>";
+  const r = await run(SITES.scotiabank, files, { stepMs: 6000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.equal(r.result.files.length, 2);
+});

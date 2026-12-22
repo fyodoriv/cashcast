@@ -32,7 +32,13 @@ export const cibc: Site = {
       await readAccounts(s, p.getByRole("table", { name: /credit cards/i }), "card", /^account$/i, /^balance$/i);
     });
     await s.step("open download form", async () => {
-      await s.click(p.getByRole("link", { name: /^download transactions$/i }));
+      // On the new home page the link can be missing for a while; Account Details
+      // has it too (seen 2026-12-21).
+      const link = p.getByRole("link", { name: /^download transactions$/i }).locator("visible=true").first();
+      if (!(await link.waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 10_000) }).then(() => true, () => false))) {
+        await s.click(p.getByRole("link", { name: /^account details$/i }).locator("visible=true").first());
+      }
+      await s.click(link);
       await s.see(p.getByRole("heading", { name: /^download transactions$/i }));
     });
     const accounts = await s.step("list accounts", async () => {
