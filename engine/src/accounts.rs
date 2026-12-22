@@ -141,7 +141,13 @@ pub fn read(list: &[Json]) -> Result<Vec<Entry>, String> {
         };
         // A left-out `kind` must not turn a savings account into a chequing one
         // whose money the plan moves.
-        if !savings && let Some(k) = SAVINGS_ONLY.iter().find(|k| raw.get(k).is_some()) {
+        let misplaced: Vec<&str> = SAVINGS_ONLY
+            .iter()
+            .copied()
+            .filter(|k| raw.get(k).is_some())
+            .collect();
+        if !savings && !misplaced.is_empty() {
+            let k = misplaced.join(", ");
             return Err(format!(
                 "{at}: {k} is for a savings account: add kind = \"savings\" or remove {k}"
             ));
