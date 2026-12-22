@@ -198,8 +198,10 @@ test("td: the hand-over to the older card site passes the guard and the card pag
   const said: string[] = [];
   const write = process.stderr.write.bind(process.stderr);
   t.mock.method(process.stderr, "write", (m: string) => (said.push(String(m)), write(m)));
-  const r = await run(SITES.td, files, { stepMs: 15_000 });
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-  assert.deepEqual(await ls(r.inbox), [`td-activity-2-${D}.qfx`, `td-all-accounts-${D}.qfx`]);
+  const r = await run(SITES.td, files, { stepMs: 15_000, headed: true, headless: true });
+  // The card page's own Download opens a blocked address: a named gap, never clicked.
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "download activity 2"], JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
+  assert.match(said.join(""), /card rows since the last statement: not fetched \(TD opens a blocked address\)/);
   assert.doesNotMatch(said.join(""), /moves money/);
 });

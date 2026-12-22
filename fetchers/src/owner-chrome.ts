@@ -63,6 +63,33 @@ export async function attachWithRetry<T>(
   }
 }
 
+/** The tabs of one run. A tab is counted the moment Chrome hands it over, and
+ * one that arrives after `stop` is closed at once: no signal can leave it open. */
+export function ownTabs(newPage: () => Promise<Page>) {
+  const all = new Set<Page>();
+  const opening = new Set<Promise<unknown>>();
+  let stopping = false;
+  return {
+    all,
+    open(): Promise<Page> {
+      const tab = newPage().then(async (page) => {
+        all.add(page);
+        if (!stopping) return page;
+        await page.close().catch(() => {});
+        all.delete(page);
+        throw new Error("stopping");
+      });
+      opening.add(tab.catch(() => {}));
+      return tab;
+    },
+    async stop() {
+      stopping = true;
+      await Promise.all(opening);
+      await Promise.all([...all].map((page) => page.close().catch(() => {})));
+    },
+  };
+}
+
 function blocked(service: string): Result {
   return { service, status: "stopped", step: "start", reason: "blocked", files: [], balances: 0 };
 }
@@ -100,9 +127,9 @@ export async function runOwnerBatch(sites: Site[], opts: OwnerOptions, emit: (re
     return;
   }
   // Ctrl-C or the engine's time limit: close only this run's tabs, then disconnect.
-  const tabs = new Set<Page>();
+  const tabs = ownTabs(() => ctx.newPage());
   const stop = (signal: NodeJS.Signals) => {
-    void Promise.all([...tabs].map(tab => tab.close().catch(() => {})))
+    void tabs.stop()
       .then(() => browser.close().catch(() => {}))
       .then(() => process.exit(signal === "SIGINT" ? 130 : 143));
   };
@@ -117,7 +144,7 @@ export async function runOwnerBatch(sites: Site[], opts: OwnerOptions, emit: (re
   try {
     await Promise.all(sites.map(async site => {
       const result = await runContext(site, {
-        ...opts, service: site.id, headed: true, onWait, tabs,
+        ...opts, service: site.id, headed: true, onWait, tabs: tabs.all, openTab: tabs.open,
         balances: join(opts.balances, `${site.id}-balances.json`),
       }, async () => ctx, undefined, "tab").catch(() => blocked(site.id));
       emit(result);

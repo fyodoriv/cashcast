@@ -4,7 +4,8 @@
 // statements that open as PDF blobs. connectors/playbooks/scotiabank.md has
 // the same steps by hand.
 
-import { promo, say, type Site } from "../site.ts";
+import type { Locator } from "playwright-core";
+import { parseCents, promo, say, Stop, type Session, type Site } from "../site.ts";
 import { readAccounts } from "./common.ts";
 
 interface Statement {
@@ -12,10 +13,30 @@ interface Statement {
   documentDate: string;
 }
 
-const INVEST_HOST = "smart-investor-digital.scotiabank.com";
+const INVEST_HOSTS = ["smart-investor-digital.scotiabank.com", "wealthmanagement.scotiabank.com"];
+const INVESTMENT = /\/my-accounts\/investment|\/\/wealthmanagement\.scotiabank\.com\//i;
+
+/** Bank and card balances from the account links (seen 2026-12-21). The address
+ * gives the kind. Investment rows show two currencies: they are not read. */
+async function readRows(s: Session, rows: Locator[]) {
+  let read = 0;
+  for (const row of rows) {
+    const href = (await row.getAttribute("href")) ?? "";
+    const kind = /\/my-accounts\/(chequing|savings?)\//i.test(href) ? "bank" : /\/my-accounts\/credit/i.test(href) ? "card" : undefined;
+    if (!kind) continue;
+    const text = await row.innerText();
+    const four = /\(\s*(\d{4})\s*\)/.exec(text)?.[1];
+    const amount = (await row.locator("p").allInnerTexts()).map((t) => t.trim()).find((t) => /^[-−]?\s*\$/.test(t));
+    if (!four || !amount) throw new Stop("drift", s.current);
+    s.balance(four, kind, parseCents(amount));
+    read++;
+  }
+  if (!read) throw new Stop("drift", s.current);
+}
 
 export const scotiabank: Site = {
   id: "scotiabank",
+  home: "https://secure.scotiabank.com/my-accounts",
   start: "https://www.scotiaonline.scotiabank.com/",
   signedIn: (p) => p.getByRole("heading", { name: /^accounts$/i }),
   signIn: {
@@ -27,10 +48,6 @@ export const scotiabank: Site = {
   dialogs: [/download/i],
   async run(s) {
     const p = s.page;
-    await s.soft("read balances", async () => {
-      await readAccounts(s, p.getByRole("table", { name: /banking/i }), "bank", /^account$/i, /^balance$/i);
-      await readAccounts(s, p.getByRole("table", { name: /credit cards/i }), "card", /^account$/i, /^balance$/i);
-    });
     // Two layouts seen: "Open account ..." links, and (2026-12-21) account links
     // that show the last four digits in brackets.
     const accounts = () => p.getByRole("link", { name: /open account/i })
@@ -51,8 +68,25 @@ export const scotiabank: Site = {
       }
       return seen;
     });
+    // The old page has balance tables; the new one puts each balance in its account link.
+    await s.soft("read balances", async () => {
+      const banking = p.getByRole("table", { name: /banking/i });
+      await s.see(banking.or(accounts()));
+      if (await banking.isVisible()) {
+        await readAccounts(s, banking, "bank", /^account$/i, /^balance$/i);
+        await readAccounts(s, p.getByRole("table", { name: /credit cards/i }), "card", /^account$/i, /^balance$/i);
+        return;
+      }
+      await readRows(s, await accounts().all());
+    });
     const list = p.url();
     for (let i = 0; i < count; i++) {
+      // An investment account has no export: its address says so, so leave it closed.
+      const href = (await accounts().nth(i).getAttribute("href").catch(() => null)) ?? "";
+      if (INVESTMENT.test(href)) {
+        say("scotiabank", `account ${i + 1}: investment account, no transaction export`, false);
+        continue;
+      }
       // An account with no download is named as a gap; the next one still runs.
       await s.soft(`account ${i + 1}`, async () => {
         // A real click: these links ignore element.click() from page scripts.
@@ -64,7 +98,7 @@ export const scotiabank: Site = {
         // An investment account shows tabs and has no export (its proof is the monthly statements).
         const investment = p.getByRole("tab", { name: /^overview$/i });
         // An "invest" link opens the bank's other investment site: no export there.
-        const elsewhere = p.waitForURL((u) => u.host === INVEST_HOST, { timeout: s.opts.stepMs })
+        const elsewhere = p.waitForURL((u) => INVEST_HOSTS.includes(u.host), { timeout: s.opts.stepMs })
           .then(() => true, () => new Promise<boolean>(() => {}));
         if (await Promise.race([elsewhere, s.see(dialogButton.or(menu).or(investment)).then(() => false)])) {
           say("scotiabank", `account ${i + 1}: investment page, no export`, false);

@@ -59,6 +59,8 @@ export interface Options {
   shapeDir?: string;
   /** The tabs this run opened, for the caller to close on a signal. */
   tabs?: Set<Page>;
+  /** Opens the run's tab, so the caller counts it from the first moment. */
+  openTab?: () => Promise<Page>;
   /** How long to wait for the person (passkey, 2FA, sign-in). */
   waitMs: number;
   /** How long one step may wait for its landmark. */
@@ -87,6 +89,9 @@ export interface SignIn {
 export interface Site {
   id: string;
   start: string;
+  /** A signed-in address, opened first in the owner's Chrome only: the bank's
+   * session there can still be good, and a sign-in page shows when it is not. */
+  home?: string;
   /** Landmark that shows the person is signed in. */
   signedIn: (p: Page) => Locator;
   /** A second way in, for a page without the landmark: the parsed address (exact
@@ -272,6 +277,8 @@ const BLOB_HOOK = `(() => {
 })();`;
 
 export class Session {
+  /** The address this run opens first. */
+  first = "";
   /** How often the money-page guard answered with nothing. */
   moneyBlocked = 0;
   page: Page;
@@ -542,7 +549,7 @@ async function signIn(s: Session) {
   // again can end the bank's session.
   if (!s.reuse) {
     await s.step("open sign-in", async () => {
-      await page.goto(site.start, { timeout: opts.stepMs });
+      await page.goto(s.first, { timeout: opts.stepMs });
     });
   }
   const form = site.signIn;
@@ -585,7 +592,7 @@ async function signIn(s: Session) {
     if (reloaded) throw new Stop("error", "bank error page");
     reloaded = true;
     say(site.id, "bank error page; loading the start page once more", false);
-    await page.goto(site.start, { timeout: opts.stepMs });
+    await page.goto(s.first, { timeout: opts.stepMs });
   };
   if (await waitSignedIn(page, site, Math.min(opts.stepMs, 4000), onErrorPage)) return;
   if (!opts.headed) throw new Stop("session", "sign in", "waiting");
@@ -718,7 +725,7 @@ export async function runContext(
   try {
     stage = await mkdtemp(join(tmpdir(), "cashcast-fetch-"));
     ctx = await open();
-    const page = existing ?? (scope === "tab" ? (tab = await ctx.newPage()) : (ctx.pages()[0] ?? (await ctx.newPage())));
+    const page = existing ?? (scope === "tab" ? (tab = await (opts.openTab?.() ?? ctx.newPage())) : (ctx.pages()[0] ?? (await ctx.newPage())));
     const own = scope === "tab" ? page : ctx;
     if (!existing) {
       if (opts.fixtures) await routeFixtures(own, opts.fixtures);
@@ -756,6 +763,7 @@ export async function runContext(
     const s = new Session(site, opts, ctx, page, stage);
     session = s;
     s.reuse = !!existing;
+    s.first = (scope === "tab" && site.home) || site.start;
     // During manual sign-in the person handles login dialogs. A prompt they
     // already cleared must not mark the following account page as blocked.
     const manual = opts.headed && !opts.passwordRef;

@@ -170,18 +170,16 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 - [ ] TD card: the card page sends our tab to a balance transfer form
   - **ID**: td-card-activity-servlet
   - **Tags**: fetchers, td, attended
-  - **Details**: Seen 2026-12-21 on the live pages. The card link hands over to TD's older site
-    (`TransferInFromNorthStarServlet`, then `/waw/webui/acct/`, about 5 seconds). This is not a money
-    transfer and the guard lets it pass. The card page has a Download icon beside Print. An earlier
-    run saw the page ask for `OCATransferInServlet` by itself; it did not repeat, and the guard stays.
-    The run now waits for the card page by its address. Nobody has clicked Download there live, so
-    the saved file is still unproven. Never click Pay Down Balance, the payment plan or the balance
-    transfer offer.
+  - **Details**: Seen 2026-12-21 on the live pages. The card link hands over to TD's older site and
+    the card page opens. Its one Download button loads `OCATransferInServlet` in the same tab, so our
+    own click opened the guarded address (the page does not ask for it by itself). It may be one more
+    hand-over, but nobody has proven that: the block stays, and only the owner may lift it. The run no
+    longer clicks Download on the card page; the card rows since the last statement are a named gap.
   - **Files**: `fetchers/src/site.ts`, `fetchers/src/sites/td.ts`, `fetchers/test/sites/td/cases.ts`
-  - **Hypothesis**: waiting for the card page's address before its Download icon saves the card file
-  - **Measurement**: attended TD runs, `files` count in the fetch status line
+  - **Hypothesis**: the address is a read-only hand-over that holds the card's download
+  - **Measurement**: the owner's yes to open it once, then attended TD runs, `files` in the status line
   - **Success**: 2 runs in a row save one file per account with activity, card included
-  - **Pivot**: the card still stalls in 2 runs: trace page loads again with the owner
+  - **Pivot**: the page can move money, or the owner says no: keep the card a hand export for good
   - **Anchor**: AGENTS.md rule 6 (money actions are never done)
 
 - [ ] Close the open items of the review-1220b follow-up

@@ -25,7 +25,7 @@ import { promisify } from "node:util";
 import { chromium } from "playwright-core";
 import { CANARIES, TODAY, serve } from "./helpers.ts";
 import { td } from "./site-fixtures.ts";
-import { attachWithRetry, ownerEndpoint } from "../src/owner-chrome.ts";
+import { attachWithRetry, ownerEndpoint, ownTabs } from "../src/owner-chrome.ts";
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 // The stand-in is a real Chrome: a named one when set, else the Mac app, else the
@@ -97,6 +97,10 @@ async function attachedRun(t: import("node:test").TestContext, delayed: boolean,
   if (popup) {
     for (const k of Object.keys(bank)) bank[k] = (bank[k] as string).replace("<h1>", "<script>if (!sessionStorage.opened) { sessionStorage.opened = 1; window.open('about:blank') }</script><h1>");
   }
+  // The owner's Chrome opens the signed-in address first; the start page would ask again.
+  bank["easyweb.td.com/ui/ew/fs.html"] = bank["easyweb.td.com/index.html"]!;
+  for (const k of Object.keys(bank)) bank[k] = (bank[k] as string).replaceAll('href="/index.html"', 'href="/ui/ew/fs.html"');
+  bank["easyweb.td.com/index.html"] = "<!doctype html><p>sign in here</p>";
   const fixtures = await serve(bank);
   let chrome: ChildProcess | undefined;
   t.after(async () => {
@@ -186,6 +190,22 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 test("owner mode closes a popup that its own tab opened", async t => {
   await attachedRun(t, false, undefined, true);
+});
+
+test("a signal while a tab is still opening closes that tab before the run ends", async () => {
+  const done: string[] = [];
+  let opened!: () => void;
+  const tabs = ownTabs(() => new Promise(resolve => {
+    opened = () => resolve({ close: async () => { await new Promise(r => setTimeout(r, 20)); done.push("closed"); } } as never);
+  }));
+  const tab = tabs.open().then(() => done.push("handed out"), () => done.push("refused"));
+  const stopped = tabs.stop().then(() => done.push("stopped"));
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(done.length, 0, "the stop waits for the tab in flight");
+  opened();
+  await Promise.all([tab, stopped]);
+  assert.deepEqual(done.filter(d => d !== "refused"), ["closed", "stopped"]);
+  assert.ok(done.includes("refused"));
 });
 
 test("the attach waits: refused twice, then accepted, one prompt line; gives up after the time", async () => {

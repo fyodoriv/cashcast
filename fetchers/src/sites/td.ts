@@ -35,6 +35,7 @@ async function readSummary(s: Session, title: RegExp, kind: "bank" | "card") {
 export const td: Site = {
   id: "td",
   start: "https://easyweb.td.com/",
+  home: "https://easyweb.td.com/ui/ew/fs",
   // Seen 2026-12-21: My Accounts is easyweb.td.com/ui/ew/...; its sign-in is authentication.td.com.
   signedInAddress: { host: "easyweb.td.com", path: "/ui/ew/" },
   signedIn: (p) => p.getByRole("heading", { name: /^accounts overview$/i })
@@ -129,6 +130,14 @@ export const td: Site = {
         // nothing on the way is the card page.
         if (new URL(p.url()).pathname.startsWith("/waw/ezw/")) {
           await p.waitForURL(/\/waw\/webui\/acct\//, { timeout: s.opts.stepMs });
+        }
+        // The card page's only Download loads the guarded transfer address (seen
+        // 2026-12-21). Never click it: the newest card rows are a named gap.
+        if (new URL(p.url()).pathname.startsWith("/waw/webui/acct/")) {
+          s.gaps.push(`download activity ${i + 1}`);
+          say("td", "card rows since the last statement: not fetched (TD opens a blocked address)", false);
+          await overview();
+          return;
         }
         const none = p.getByText(/no transactions found/i).locator("visible=true").first();
         // A bank account shows a date-range filter; a card shows its statement period.
