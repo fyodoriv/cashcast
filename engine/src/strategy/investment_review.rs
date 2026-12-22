@@ -361,7 +361,7 @@ fn build(
         None
     };
     let floor = match ctx.result("reserve").map(|s| &s.data) {
-        Some(Data::Reserve(r)) => Some(r.threshold),
+        Some(Data::Reserve(r)) => Some(r.gate),
         _ => None,
     };
     let forecast = match ctx.result("forecast").map(|s| &s.data) {

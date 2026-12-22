@@ -65,6 +65,12 @@ pub fn apply_opening(
 ) -> Result<(), Unported> {
     use rust_decimal::Decimal;
     use rust_decimal::prelude::FromPrimitive;
+    let floor = inputs.floor();
+    let fallback = super::forecast::f(floor);
+    if let Some(gate) = super::reserve::invest_gate(sit, Some(fallback))? {
+        let gate = Decimal::from_f64(gate).unwrap_or_default();
+        inputs.invest_margin = (gate - floor).round_dp(2);
+    }
     let Some(position) = position(sit)? else {
         return Ok(());
     };

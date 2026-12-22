@@ -433,7 +433,7 @@ pub fn gather(ctx: &Ctx) -> Result<Json, Unported> {
         (None, m) => m,
     };
     let reserve = match ctx.result("reserve").map(|s| &s.data) {
-        Some(Data::Reserve(r)) => Some(r.threshold),
+        Some(Data::Reserve(r)) => Some(r.gate),
         _ => None,
     };
     let year = sit.today.year();

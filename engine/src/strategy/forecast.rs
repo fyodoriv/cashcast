@@ -77,9 +77,9 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     sec.line(match &inputs.invest_unknown {
         Some(why) => format!("- **Can invest: unknown.** {why}"),
         None => format!(
-            "- **Can invest {}** while keeping the {} floor.",
+            "- **Can invest {}** while keeping {} in cash (the floor plus your margin).",
             money(to_invest),
-            money(f(inputs.floor()))
+            money(f(inputs.floor() + inputs.invest_margin))
         ),
     });
     sec.line(format!(

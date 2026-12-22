@@ -42,6 +42,7 @@ fn inputs() -> Inputs {
         base_currency: "CAD".into(),
         assumptions: vec![],
         kept_apart: n(0),
+        invest_margin: n(0),
         invest_unknown: None,
     }
 }

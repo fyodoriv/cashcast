@@ -43,6 +43,11 @@ a job change in 2027.
   "invest above" line, the investing gate and the Net total's cash boundary
   all read the same amount. The old formula (months of spending plus a month
   of float) is the fallback only when no floor is set.
+- **One investing gate.** The floor alone does not allow investing. The gate
+  is `[boundaries] min_cash`, else the floor, plus the `[boundaries] margin`
+  (default 5 %). `net_total::gate` computes it. The reserve section, the
+  forecast's "To invest", the investment plan, the weekly review, the web
+  headline and the Net total's cash boundary all use it.
 - **No food budgets.** Budget proposals (the strategy `budget` section and
   `moneywiz budgets`) leave out any top-level category that names food,
   dining, groceries, restaurants or eating out

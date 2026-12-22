@@ -66,8 +66,8 @@ task tax-filing-2026 | File your 2026 tax return | 2027-04-30 | Self-employed: f
 - Monthly spending: $2,450.00.
 - Emergency fund: **$7,350.00** (3 months). Keep it in cash or a high-interest account.
 - Monthly float: $2,450.00 so card payments never bounce.
-- Invest anything above **$9,800.00** of total cash.
-- Cash now: $73,447.28 (oldest balance read 2026-10-02) → **$63,647.28 can be invested**.
+- Invest anything above **$10,290.00** of total cash: your floor of $9,800.00 plus the margin.
+- Cash now: $73,447.28 (oldest balance read 2026-10-02) → **$63,157.28 can be invested**.
   - Includes Wise CAD: $75.25.
   - Includes Wise USD: 1,234.50 USD = $1,760.03 CAD (Bank of Canada 1.4257, 2026-11-13).
   - Includes Kraken CAD: $12.00.
@@ -79,7 +79,7 @@ Order for new money:
 4. Non-registered: after registered room is full.
 - Down-payment money needed within about 2 years stays in cash or GICs, not stocks. The RRSP Home Buyers' Plan needs contributions to sit 90 days before withdrawal.
 
-task sweep-cash | Invest $63,647.28 of cash above the reserve | 2026-10-18 | Follow the account order in your strategy. You make the transfer. | money |  | 
+task sweep-cash | Invest $63,157.28 of cash above the reserve | 2026-10-18 | Follow the account order in your strategy. You make the transfer. | money |  | 
 === foreign
 ## Foreign cash: Wise USD and other currencies
 
@@ -178,7 +178,7 @@ Live prices and fundamentals: run `bin/cashcast strategy --market` after the own
 === invest_plan
 ## Investment moves: ranked, with evidence
 
-**Answer: do move 1.** Move $63,647 above your reserve to a higher-rate safe account you can withdraw in time (first do the steps in move 1). Gain until you need it: $60 to $120 a year. *Not personal advice: you decide.*
+**Answer: do move 1.** Move $63,157 above your reserve to a higher-rate safe account you can withdraw in time (first do the steps in move 1). Gain until you need it: $60 to $119 a year. *Not personal advice: you decide.*
 
 *Education and arithmetic on your own data, not personal financial advice. This assistant is not a licensed financial advisor. No stock picks, no market timing: every gain below is a range from long-run planning assumptions, not a forecast. No provider pays for any recommendation. The ranking is fixed rules in code; chat explanations come from an AI model and can be wrong.*
 
@@ -186,14 +186,14 @@ Question any move: say "challenge `<id>`" (skill `invest-challenge`). Override o
 
 | # | Move | Long-run average gain a year (range, not next year) | One-time cost | Task |
 |---|---|---|---|---|
-| 1 | Keep the $63,647 above your reserve safe, at the best rate (needed in about 10 months) (`cash-drag`) | $60 to $120 a year | — | yes |
+| 1 | Keep the $63,157 above your reserve safe, at the best rate (needed in about 10 months) (`cash-drag`) | $60 to $119 a year | — | yes |
 | 2 | Move $14 from your taxable account into TFSA room (`fill-room`) | $0 to $0 a year | — | no |
 | 3 | Do nothing (`do-nothing`) | $0 (baseline) | — | no |
 
-### 1. Keep the $63,647 above your reserve safe, at the best rate (needed in about 10 months) (`cash-drag`)
+### 1. Keep the $63,157 above your reserve safe, at the best rate (needed in about 10 months) (`cash-drag`)
 
-- **Do:** Move $63,647 above your reserve to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA (First Home Savings Account), in savings you can withdraw in time inside it
-- **Gain vs. doing nothing:** $60 to $120 a year.
+- **Do:** Move $63,157 above your reserve to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA (First Home Savings Account), in savings you can withdraw in time inside it
+- **Gain vs. doing nothing:** $60 to $119 a year.
 - **Why:** You need this money within 10 months, too soon for stocks. A high-interest account, GIC (a deposit with a fixed rate and term) or cash ETF pays about 2.4% versus your 2%. If it is for a first home, up to $8,000 of it can sit in your FHSA in the same safe holdings: the contribution is deductible (about $3,473 less tax once, at your marginal rate (the tax on your next dollar of income)) and a withdrawal for the home is tax-free.
 - **Risk:** GICs lock money until maturity; cash ETFs are not CDIC (the federal deposit insurance)-insured.
 - **Assumes:** After tax at your marginal rate, earned for about 10 months, not a full year. Safe rates near 2.4% (planning assumption; low end half of the gap).
@@ -230,7 +230,7 @@ Question any move: say "challenge `<id>`" (skill `invest-challenge`). Override o
 
 - **Gain vs. doing nothing:** $0 (baseline).
 - **Why:** Zero effort, zero trading cost, no new tax. It is the baseline every move must beat.
-- **Risk:** Your money keeps today's risks: the $63,647 above your reserve earns -0.1% a year after inflation (-$64).
+- **Risk:** Your money keeps today's risks: the $63,157 above your reserve earns -0.1% a year after inflation (-$63).
 - **Strongest objection:** Idle cash and drift compound quietly; doing nothing for years has a real cost.
 - **Evidence:**
   - `pag-inflation` (verified): Long-run planning assumption for inflation: 2.1% a year. [source](https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners), as of 2026-04-16, review by 2027-04-30.
@@ -244,13 +244,13 @@ Question any move: say "challenge `<id>`" (skill `invest-challenge`). Override o
 Target mix: 80% stocks, from your risk level (growth, a rule of thumb from `risk-equity-shares`). Agents never move money: each task is yours to do.
 Made on 2026-10-18; oldest evidence as of 2016-08-01.
 
-task invest-cash-drag | Move $63,647 above your reserve to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA, in savings you can withdraw in time inside it | 2026-10-18 | From `bin/cashcast invest-plan` (cash-drag). Gain $60 to $120 a year, a long-run range, not a forecast. Cost: none known. Risk: GICs lock money until maturity; cash ETFs are not CDIC-insured. Not personal advice: you decide. You make the trade. Question it with the invest-challenge skill. | money |  | 
+task invest-cash-drag | Move $63,157 above your reserve to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA, in savings you can withdraw in time inside it | 2026-10-18 | From `bin/cashcast invest-plan` (cash-drag). Gain $60 to $119 a year, a long-run range, not a forecast. Cost: none known. Risk: GICs lock money until maturity; cash ETFs are not CDIC-insured. Not personal advice: you decide. You make the trade. Question it with the invest-challenge skill. | money |  | 
 === forecast
 ## Balance forecast
 
 - 15 months from Oct 2026: income $99,000.00, expenses $36,750.00.
-- **Can invest $128,297.28** while keeping the $7,400.00 floor.
-- Lowest month-end cash: $7,400.00 in Oct 2026.
+- **Can invest $125,407.28** while keeping $10,290.00 in cash (the floor plus your margin).
+- Lowest month-end cash: $10,290.00 in Oct 2026.
 - Full table and editable workbook: `bin/cashcast forecast`.
 
 === payments
@@ -350,8 +350,8 @@ task mortgage-reports | Pull Equifax and TransUnion reports; dispute errors | 20
 task credit-scores-monthly | Check both credit scores (Equifax and TransUnion) | 2026-11-01 |  | read |  | 
 task rrsp-deadline | Decide your RRSP contribution for 2026 (deadline 2027-03-01) | 2027-03-01 | The contribution itself is a transfer you make. | money |  | 
 task tax-filing-2026 | File your 2026 tax return | 2027-04-30 | Self-employed: file by June 15, but pay any balance by April 30. | read |  | 
-task sweep-cash | Invest $63,647.28 of cash above the reserve | 2026-10-18 | Follow the account order in your strategy. You make the transfer. | money |  | 
-task invest-cash-drag | Move $63,647 above your reserve to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA, in savings you can withdraw in time inside it | 2026-10-18 | From `bin/cashcast invest-plan` (cash-drag). Gain $60 to $120 a year, a long-run range, not a forecast. Cost: none known. Risk: GICs lock money until maturity; cash ETFs are not CDIC-insured. Not personal advice: you decide. You make the trade. Question it with the invest-challenge skill. | money |  | 
+task sweep-cash | Invest $63,157.28 of cash above the reserve | 2026-10-18 | Follow the account order in your strategy. You make the transfer. | money |  | 
+task invest-cash-drag | Move $63,157 above your reserve to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA, in savings you can withdraw in time inside it | 2026-10-18 | From `bin/cashcast invest-plan` (cash-drag). Gain $60 to $119 a year, a long-run range, not a forecast. Cost: none known. Risk: GICs lock money until maturity; cash ETFs are not CDIC-insured. Not personal advice: you decide. You make the trade. Question it with the invest-challenge skill. | money |  | 
 task downgrade-test-costly | Product-change Test Costly to a no-fee card before its annual fee posts | None | Redeem the cash back first. Call the issuer; keep the same limit. | settings |  | product-change-card
 task recurring-review-2026-10 | Review 3 recurring payments (about $7,800.00 a year) and cancel the ones you no longer use | 2026-10-18 | Your private data/review.md shows which payee each 'Payments #n' is. You cancel with each merchant. | read |  | 
 === net_total
@@ -401,5 +401,5 @@ Each option's net total is a long-run planning estimate, not a forecast; investi
 | # | Option | Net total a year | From |
 |---|---|---|---|
 | 1 | Pay each spending category with the card the cash-back section names | +$194 | cashback |
-| 2 | Keep the $63,647 above your reserve safe, at the best rate (needed in about 10 months) (range $60 to $120 a year; long-run, not a forecast) | +$90 | invest_plan |
+| 2 | Keep the $63,157 above your reserve safe, at the best rate (needed in about 10 months) (range $60 to $119 a year; long-run, not a forecast) | +$89 | invest_plan |
 

@@ -68,7 +68,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2026-10",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 655000,
    "net_salary": 900000,
    "rent": 0,
@@ -83,7 +83,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2026-11",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 355000,
    "net_salary": 600000,
    "rent": 0,
@@ -98,7 +98,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2026-12",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 355000,
    "net_salary": 600000,
    "rent": 0,
@@ -113,7 +113,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2027-01",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 355000,
    "net_salary": 600000,
    "rent": 0,
@@ -128,7 +128,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2027-02",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 355000,
    "net_salary": 600000,
    "rent": 0,
@@ -143,7 +143,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2027-03",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 355000,
    "net_salary": 600000,
    "rent": 0,
@@ -158,7 +158,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2027-04",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 655000,
    "net_salary": 900000,
    "rent": 0,
@@ -173,7 +173,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2027-05",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 355000,
    "net_salary": 600000,
    "rent": 0,
@@ -188,7 +188,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2027-06",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 355000,
    "net_salary": 600000,
    "rent": 0,
@@ -203,7 +203,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2027-07",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 355000,
    "net_salary": 600000,
    "rent": 0,
@@ -218,7 +218,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2027-08",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 355000,
    "net_salary": 600000,
    "rent": 0,
@@ -233,7 +233,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2027-09",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 355000,
    "net_salary": 600000,
    "rent": 0,
@@ -248,7 +248,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2027-10",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 655000,
    "net_salary": 900000,
    "rent": 0,
@@ -263,7 +263,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2027-11",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 355000,
    "net_salary": 600000,
    "rent": 0,
@@ -278,7 +278,7 @@ exit 0
   {
    "extra_income": 0,
    "month": "2027-12",
-   "month_end": 740000,
+   "month_end": 1029000,
    "net_cash_flow": 355000,
    "net_salary": 600000,
    "rent": 0,
@@ -306,7 +306,7 @@ exit 0
  "target_source": "your risk level (growth, a rule of thumb from `risk-equity-shares`)",
  "simplicity": 50.0,
  "cash": 73447.28,
- "reserve": 9800.0,
+ "reserve": 10290.0,
  "cash_rate": 0.02,
  "room": [
   {
@@ -853,8 +853,8 @@ exit 0
   {
    "section": "invest_plan",
    "id": "invest-plan:cash-drag",
-   "title": "Keep the $63,647 above your reserve safe, at the best rate (needed in about 10 months) (range $60 to $120 a year; long-run, not a forecast)",
-   "effect_year": 90.05,
+   "title": "Keep the $63,157 above your reserve safe, at the best rate (needed in about 10 months) (range $60 to $119 a year; long-run, not a forecast)",
+   "effect_year": 89.35,
    "cost_once": 0.0,
    "tags": [
     "invest"
@@ -2912,7 +2912,7 @@ Forecast!L2 =E2-J2+K2
 Forecast!M2 =Inputs!$B$4
 Forecast!N2 =M2+L2
 Forecast!O2 =Inputs!$B$17
-Forecast!P2 =MAX(0,N2+MIN(0,SUM(L3:L3),SUM(L3:L4),SUM(L3:L5),SUM(L3:L6),SUM(L3:L7),SUM(L3:L8),SUM(L3:L9),SUM(L3:L10),SUM(L3:L11),SUM(L3:L12),SUM(L3:L13),SUM(L3:L14),SUM(L3:L15),SUM(L3:L16))-O2)
+Forecast!P2 =MAX(0,N2+MIN(0,SUM(L3:L3),SUM(L3:L4),SUM(L3:L5),SUM(L3:L6),SUM(L3:L7),SUM(L3:L8),SUM(L3:L9),SUM(L3:L10),SUM(L3:L11),SUM(L3:L12),SUM(L3:L13),SUM(L3:L14),SUM(L3:L15),SUM(L3:L16))-O2-2890)
 Forecast!Q2 =N2-P2
 Forecast!A3 =EDATE(A2,1)
 Forecast!B3 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A3)*100+MONTH($A3)))))
@@ -2929,7 +2929,7 @@ Forecast!L3 =E3-J3+K3
 Forecast!M3 =Q2
 Forecast!N3 =M3+L3
 Forecast!O3 =Inputs!$B$17
-Forecast!P3 =MAX(0,N3+MIN(0,SUM(L4:L4),SUM(L4:L5),SUM(L4:L6),SUM(L4:L7),SUM(L4:L8),SUM(L4:L9),SUM(L4:L10),SUM(L4:L11),SUM(L4:L12),SUM(L4:L13),SUM(L4:L14),SUM(L4:L15),SUM(L4:L16))-O3)
+Forecast!P3 =MAX(0,N3+MIN(0,SUM(L4:L4),SUM(L4:L5),SUM(L4:L6),SUM(L4:L7),SUM(L4:L8),SUM(L4:L9),SUM(L4:L10),SUM(L4:L11),SUM(L4:L12),SUM(L4:L13),SUM(L4:L14),SUM(L4:L15),SUM(L4:L16))-O3-2890)
 Forecast!Q3 =N3-P3
 Forecast!A4 =EDATE(A3,1)
 Forecast!B4 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A4)*100+MONTH($A4)))))
@@ -2946,7 +2946,7 @@ Forecast!L4 =E4-J4+K4
 Forecast!M4 =Q3
 Forecast!N4 =M4+L4
 Forecast!O4 =Inputs!$B$17
-Forecast!P4 =MAX(0,N4+MIN(0,SUM(L5:L5),SUM(L5:L6),SUM(L5:L7),SUM(L5:L8),SUM(L5:L9),SUM(L5:L10),SUM(L5:L11),SUM(L5:L12),SUM(L5:L13),SUM(L5:L14),SUM(L5:L15),SUM(L5:L16))-O4)
+Forecast!P4 =MAX(0,N4+MIN(0,SUM(L5:L5),SUM(L5:L6),SUM(L5:L7),SUM(L5:L8),SUM(L5:L9),SUM(L5:L10),SUM(L5:L11),SUM(L5:L12),SUM(L5:L13),SUM(L5:L14),SUM(L5:L15),SUM(L5:L16))-O4-2890)
 Forecast!Q4 =N4-P4
 Forecast!A5 =EDATE(A4,1)
 Forecast!B5 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A5)*100+MONTH($A5)))))
@@ -2963,7 +2963,7 @@ Forecast!L5 =E5-J5+K5
 Forecast!M5 =Q4
 Forecast!N5 =M5+L5
 Forecast!O5 =Inputs!$B$17
-Forecast!P5 =MAX(0,N5+MIN(0,SUM(L6:L6),SUM(L6:L7),SUM(L6:L8),SUM(L6:L9),SUM(L6:L10),SUM(L6:L11),SUM(L6:L12),SUM(L6:L13),SUM(L6:L14),SUM(L6:L15),SUM(L6:L16))-O5)
+Forecast!P5 =MAX(0,N5+MIN(0,SUM(L6:L6),SUM(L6:L7),SUM(L6:L8),SUM(L6:L9),SUM(L6:L10),SUM(L6:L11),SUM(L6:L12),SUM(L6:L13),SUM(L6:L14),SUM(L6:L15),SUM(L6:L16))-O5-2890)
 Forecast!Q5 =N5-P5
 Forecast!A6 =EDATE(A5,1)
 Forecast!B6 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A6)*100+MONTH($A6)))))
@@ -2980,7 +2980,7 @@ Forecast!L6 =E6-J6+K6
 Forecast!M6 =Q5
 Forecast!N6 =M6+L6
 Forecast!O6 =Inputs!$B$17
-Forecast!P6 =MAX(0,N6+MIN(0,SUM(L7:L7),SUM(L7:L8),SUM(L7:L9),SUM(L7:L10),SUM(L7:L11),SUM(L7:L12),SUM(L7:L13),SUM(L7:L14),SUM(L7:L15),SUM(L7:L16))-O6)
+Forecast!P6 =MAX(0,N6+MIN(0,SUM(L7:L7),SUM(L7:L8),SUM(L7:L9),SUM(L7:L10),SUM(L7:L11),SUM(L7:L12),SUM(L7:L13),SUM(L7:L14),SUM(L7:L15),SUM(L7:L16))-O6-2890)
 Forecast!Q6 =N6-P6
 Forecast!A7 =EDATE(A6,1)
 Forecast!B7 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A7)*100+MONTH($A7)))))
@@ -2997,7 +2997,7 @@ Forecast!L7 =E7-J7+K7
 Forecast!M7 =Q6
 Forecast!N7 =M7+L7
 Forecast!O7 =Inputs!$B$17
-Forecast!P7 =MAX(0,N7+MIN(0,SUM(L8:L8),SUM(L8:L9),SUM(L8:L10),SUM(L8:L11),SUM(L8:L12),SUM(L8:L13),SUM(L8:L14),SUM(L8:L15),SUM(L8:L16))-O7)
+Forecast!P7 =MAX(0,N7+MIN(0,SUM(L8:L8),SUM(L8:L9),SUM(L8:L10),SUM(L8:L11),SUM(L8:L12),SUM(L8:L13),SUM(L8:L14),SUM(L8:L15),SUM(L8:L16))-O7-2890)
 Forecast!Q7 =N7-P7
 Forecast!A8 =EDATE(A7,1)
 Forecast!B8 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A8)*100+MONTH($A8)))))
@@ -3014,7 +3014,7 @@ Forecast!L8 =E8-J8+K8
 Forecast!M8 =Q7
 Forecast!N8 =M8+L8
 Forecast!O8 =Inputs!$B$17
-Forecast!P8 =MAX(0,N8+MIN(0,SUM(L9:L9),SUM(L9:L10),SUM(L9:L11),SUM(L9:L12),SUM(L9:L13),SUM(L9:L14),SUM(L9:L15),SUM(L9:L16))-O8)
+Forecast!P8 =MAX(0,N8+MIN(0,SUM(L9:L9),SUM(L9:L10),SUM(L9:L11),SUM(L9:L12),SUM(L9:L13),SUM(L9:L14),SUM(L9:L15),SUM(L9:L16))-O8-2890)
 Forecast!Q8 =N8-P8
 Forecast!A9 =EDATE(A8,1)
 Forecast!B9 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A9)*100+MONTH($A9)))))
@@ -3031,7 +3031,7 @@ Forecast!L9 =E9-J9+K9
 Forecast!M9 =Q8
 Forecast!N9 =M9+L9
 Forecast!O9 =Inputs!$B$17
-Forecast!P9 =MAX(0,N9+MIN(0,SUM(L10:L10),SUM(L10:L11),SUM(L10:L12),SUM(L10:L13),SUM(L10:L14),SUM(L10:L15),SUM(L10:L16))-O9)
+Forecast!P9 =MAX(0,N9+MIN(0,SUM(L10:L10),SUM(L10:L11),SUM(L10:L12),SUM(L10:L13),SUM(L10:L14),SUM(L10:L15),SUM(L10:L16))-O9-2890)
 Forecast!Q9 =N9-P9
 Forecast!A10 =EDATE(A9,1)
 Forecast!B10 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A10)*100+MONTH($A10)))))
@@ -3048,7 +3048,7 @@ Forecast!L10 =E10-J10+K10
 Forecast!M10 =Q9
 Forecast!N10 =M10+L10
 Forecast!O10 =Inputs!$B$17
-Forecast!P10 =MAX(0,N10+MIN(0,SUM(L11:L11),SUM(L11:L12),SUM(L11:L13),SUM(L11:L14),SUM(L11:L15),SUM(L11:L16))-O10)
+Forecast!P10 =MAX(0,N10+MIN(0,SUM(L11:L11),SUM(L11:L12),SUM(L11:L13),SUM(L11:L14),SUM(L11:L15),SUM(L11:L16))-O10-2890)
 Forecast!Q10 =N10-P10
 Forecast!A11 =EDATE(A10,1)
 Forecast!B11 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A11)*100+MONTH($A11)))))
@@ -3065,7 +3065,7 @@ Forecast!L11 =E11-J11+K11
 Forecast!M11 =Q10
 Forecast!N11 =M11+L11
 Forecast!O11 =Inputs!$B$17
-Forecast!P11 =MAX(0,N11+MIN(0,SUM(L12:L12),SUM(L12:L13),SUM(L12:L14),SUM(L12:L15),SUM(L12:L16))-O11)
+Forecast!P11 =MAX(0,N11+MIN(0,SUM(L12:L12),SUM(L12:L13),SUM(L12:L14),SUM(L12:L15),SUM(L12:L16))-O11-2890)
 Forecast!Q11 =N11-P11
 Forecast!A12 =EDATE(A11,1)
 Forecast!B12 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A12)*100+MONTH($A12)))))
@@ -3082,7 +3082,7 @@ Forecast!L12 =E12-J12+K12
 Forecast!M12 =Q11
 Forecast!N12 =M12+L12
 Forecast!O12 =Inputs!$B$17
-Forecast!P12 =MAX(0,N12+MIN(0,SUM(L13:L13),SUM(L13:L14),SUM(L13:L15),SUM(L13:L16))-O12)
+Forecast!P12 =MAX(0,N12+MIN(0,SUM(L13:L13),SUM(L13:L14),SUM(L13:L15),SUM(L13:L16))-O12-2890)
 Forecast!Q12 =N12-P12
 Forecast!A13 =EDATE(A12,1)
 Forecast!B13 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A13)*100+MONTH($A13)))))
@@ -3099,7 +3099,7 @@ Forecast!L13 =E13-J13+K13
 Forecast!M13 =Q12
 Forecast!N13 =M13+L13
 Forecast!O13 =Inputs!$B$17
-Forecast!P13 =MAX(0,N13+MIN(0,SUM(L14:L14),SUM(L14:L15),SUM(L14:L16))-O13)
+Forecast!P13 =MAX(0,N13+MIN(0,SUM(L14:L14),SUM(L14:L15),SUM(L14:L16))-O13-2890)
 Forecast!Q13 =N13-P13
 Forecast!A14 =EDATE(A13,1)
 Forecast!B14 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A14)*100+MONTH($A14)))))
@@ -3116,7 +3116,7 @@ Forecast!L14 =E14-J14+K14
 Forecast!M14 =Q13
 Forecast!N14 =M14+L14
 Forecast!O14 =Inputs!$B$17
-Forecast!P14 =MAX(0,N14+MIN(0,SUM(L15:L15),SUM(L15:L16))-O14)
+Forecast!P14 =MAX(0,N14+MIN(0,SUM(L15:L15),SUM(L15:L16))-O14-2890)
 Forecast!Q14 =N14-P14
 Forecast!A15 =EDATE(A14,1)
 Forecast!B15 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A15)*100+MONTH($A15)))))
@@ -3133,7 +3133,7 @@ Forecast!L15 =E15-J15+K15
 Forecast!M15 =Q14
 Forecast!N15 =M15+L15
 Forecast!O15 =Inputs!$B$17
-Forecast!P15 =MAX(0,N15+MIN(0,SUM(L16:L16))-O15)
+Forecast!P15 =MAX(0,N15+MIN(0,SUM(L16:L16))-O15-2890)
 Forecast!Q15 =N15-P15
 Forecast!A16 =EDATE(A15,1)
 Forecast!B16 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A16)*100+MONTH($A16)))))
@@ -3150,7 +3150,7 @@ Forecast!L16 =E16-J16+K16
 Forecast!M16 =Q15
 Forecast!N16 =M16+L16
 Forecast!O16 =Inputs!$B$17
-Forecast!P16 =MAX(0,N16+MIN(0)-O16)
+Forecast!P16 =MAX(0,N16+MIN(0)-O16-2890)
 Forecast!Q16 =N16-P16
 Forecast!A17 "Total"
 Forecast!B17 =SUM(B2:B16)
@@ -3216,7 +3216,7 @@ Each option's net total is a long-run planning estimate, not a forecast; investi
 | # | Option | Net total a year | From |
 |---|---|---|---|
 | 1 | Pay each spending category with the card the cash-back section names | +$194 | cashback |
-| 2 | Keep the $63,647 above your reserve safe, at the best rate (needed in about 10 months) (range $60 to $120 a year; long-run, not a forecast) | +$90 | invest_plan |
+| 2 | Keep the $63,157 above your reserve safe, at the best rate (needed in about 10 months) (range $60 to $119 a year; long-run, not a forecast) | +$89 | invest_plan |
 
 ## Tax: rates and moves
 
@@ -3246,9 +3246,9 @@ Next review: **Mon, Nov 2**.
 
 - [ ] 2026-10-15: Confirm the TD rent charge landed
 - [ ] 2026-10-16: Pay Test Costly down to $50.00 — you do this (moves money)
-- [ ] 2026-10-18: Move $63,647 above your reserve to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA, in savings you can withdraw in time inside it — you do this (moves money)
+- [ ] 2026-10-18: Move $63,157 above your reserve to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA, in savings you can withdraw in time inside it — you do this (moves money)
 - [ ] 2026-10-18: Review 3 recurring payments (about $7,800.00 a year) and cancel the ones you no longer use
-- [ ] 2026-10-18: Invest $63,647.28 of cash above the reserve — you do this (moves money)
+- [ ] 2026-10-18: Invest $63,157.28 of cash above the reserve — you do this (moves money)
 - [ ] 2026-10-19: Use cashcast for the month
 - [ ] 2026-10-20: Pay the canary card — you do this (moves money)
 - [ ] 2026-10-23: Pay Test Flat 2% down to $750.00 — you do this (moves money)

@@ -679,10 +679,13 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
         let later: String = (rr + 1..=last)
             .map(|j| format!(",SUM({net}{}:{net}{j})", rr + 1))
             .collect();
-        let apart = if inp.kept_apart.is_zero() {
+        let held = inp.kept_apart + inp.invest_margin;
+        let apart = if held.is_zero() {
             String::new()
+        } else if held.is_sign_negative() {
+            format!("+{}", held.abs().normalize())
         } else {
-            format!("-{}", inp.kept_apart.normalize())
+            format!("-{}", held.normalize())
         };
         put(
             "To invest",

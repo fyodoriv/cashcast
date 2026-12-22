@@ -323,6 +323,24 @@ pub fn own_entries(profile: &str) -> Result<(Vec<Item>, Vec<Opt>), String> {
     Ok((items, ideas))
 }
 
+impl Boundaries {
+    /// Cash above this can be spent or invested: the floor plus the margin.
+    pub fn gate(&self) -> Option<f64> {
+        self.min_cash
+            .map(|m| m * (1.0 + f64::from(self.margin) / 100.0))
+    }
+}
+
+/// The one investing gate: `[boundaries] min_cash`, else the reserve's floor,
+/// plus the margin. Every view that says what can be invested reads this.
+pub fn gate(profile: &str, reserve: Option<f64>) -> Result<Option<f64>, String> {
+    let input = Input {
+        reserve,
+        ..Input::default()
+    };
+    Ok(boundaries(profile, &input)?.gate())
+}
+
 fn risk_rank(r: &str) -> usize {
     RISKS.iter().position(|x| *x == r).unwrap_or(RISKS.len())
 }
@@ -333,7 +351,7 @@ fn risk_rank(r: &str) -> usize {
 pub fn check(o: &Opt, b: &Boundaries, cash: f64) -> Ranked {
     let mut o = o.clone();
     let mut why = Vec::new();
-    let floor = b.min_cash.map(|m| m * (1.0 + f64::from(b.margin) / 100.0));
+    let floor = b.gate();
     if o.cash_out > 0.0 {
         match floor {
             None => why.push(

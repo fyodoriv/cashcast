@@ -187,7 +187,7 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
         _ => (Json::Null, Json::Bool(false)),
     };
     let (emergency, above) = match ctx.result("reserve").map(|x| &x.data) {
-        Some(Data::Reserve(r)) => (num(Some(r.emergency)), num(Some(r.threshold))),
+        Some(Data::Reserve(r)) => (num(Some(r.emergency)), num(Some(r.gate))),
         _ => (Json::Null, Json::Null),
     };
     let forecast_floor = match ctx.result("forecast").map(|x| &x.data) {
