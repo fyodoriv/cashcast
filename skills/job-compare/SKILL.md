@@ -51,6 +51,8 @@ Never copy a pay row into cashcast, and never redo the tax by hand or in a new s
 3. What flips the result, then what blocks the move.
 4. Warnings where they apply: startup stock may never be sellable; self-reported
    pay; few reports; one source; a model instead of a real pay stub.
+   Use pay with stock only from a page or service you read, never from a search
+   summary. With none, leave it out and give the break-even pay instead.
 5. What is not counted: moving costs, stock lost on leaving, tax on leaving the
    country, children.
 6. One source link per main claim. Quote forum comments as opinions, with the year.

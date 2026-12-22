@@ -49,6 +49,12 @@ For an existing user's investment decision or feedback on their plan, follow
 `skills/money-strategy/references/investment-plan.md` after the privacy checks. Skip unrelated
 onboarding. A revision request alone does not start a weekly sync.
 
+## Job and offer questions
+
+For "how much would I save as an AI engineer in San Francisco?" or "is this offer
+better than my job?", follow `skills/job-compare/SKILL.md` after the privacy
+checks. Skip unrelated onboarding.
+
 ## Weekly session (the Sunday reminder)
 
 When the user says "weekly", "weekly session", `/cashcast-weekly`,
