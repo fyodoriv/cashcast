@@ -2806,14 +2806,13 @@ fn gate_error(u: &UserHome) -> String {
 
 #[test]
 fn r4_can_invest_leaves_out_never_cash() {
-    let env = Env::new();
-    let apart = can_invest(&four_accounts(&env, SAVINGS_PROFILE)).unwrap();
-    let other = Env::new();
-    let used = can_invest(&four_accounts(
-        &other,
-        &SAVINGS_PROFILE.replace("use = \"never\"", "use = \"reserve\""),
-    ))
-    .unwrap();
+    // `Env` holds a process-wide lock: drop one before making the next.
+    let invest = |profile: &str| {
+        let env = Env::new();
+        can_invest(&four_accounts(&env, profile)).unwrap()
+    };
+    let apart = invest(SAVINGS_PROFILE);
+    let used = invest(&SAVINGS_PROFILE.replace("use = \"never\"", "use = \"reserve\""));
     assert!(approx(used - apart, 5000.0), "{used} {apart}");
 }
 
