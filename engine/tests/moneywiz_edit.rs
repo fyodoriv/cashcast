@@ -2413,4 +2413,42 @@ mod transfer_join {
         assert_eq!(adds, 0, "the sync must not add either side again");
         let _ = std::fs::remove_dir_all(&home);
     }
+
+    #[test]
+    fn a_partner_account_outside_the_totals_is_refused() {
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 2, "2026-04-02", -30_000),
+        ]);
+        let blocked: std::collections::HashSet<i64> = [2].into_iter().collect();
+        let r = moneywiz_edit::resolve_with(&s, &file(PICK), None, &blocked);
+        assert!(r.plan.to_transfers.is_empty());
+        assert!(
+            r.problems[0].contains("not counted in your totals"),
+            "{:?}",
+            r.problems
+        );
+        // The same pick with nothing blocked links.
+        let ok = moneywiz_edit::resolve_with(&s, &file(PICK), None, &Default::default());
+        assert_eq!(ok.plan.to_transfers.len(), 1, "{:?}", ok.problems);
+    }
+
+    #[test]
+    fn a_later_pass_never_reads_a_transfers_gid_as_a_row_index() {
+        // The pick uses g1 and g2. A recategorize block that also matches g1 used to find
+        // g1 in the map at index 0 of an empty `plan.rows` and panic.
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 2, "2026-04-03", -30_000),
+        ]);
+        let text = format!(
+            "{PICK}\n[[category]]\nadd = \"Fun\"\n\n[[recategorize]]\nwords = [\"canaryjoin\"]\nsince = \"2026-01-01\"\nset_category = \"Fun\"\n"
+        );
+        let r = moneywiz_edit::resolve(&s, &file(&text), None);
+        assert_eq!(r.plan.to_transfers.len(), 1, "{:?}", r.problems);
+        assert!(
+            r.plan.rows.iter().all(|e| e.gid != "g1" && e.gid != "g2"),
+            "the two rows of the transfer get no second edit"
+        );
+    }
 }

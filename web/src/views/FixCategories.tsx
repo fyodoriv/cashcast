@@ -44,7 +44,15 @@ const realApi: FixCategoriesApi = {
 export type Decision =
   | { kind: "set"; category: string }
   | { kind: "leave"; reason: string }
-  | { kind: "transfer"; account: string; other_gid?: string; pair?: number; partner?: boolean };
+  | {
+      kind: "transfer";
+      account: string;
+      other_gid?: string;
+      pair?: number;
+      partner?: boolean;
+      /** The pick this link replaced on the partner row: undo gives it back. */
+      was?: Decision;
+    };
 
 /** Short tab names, and the order that settles the most rows per minute comes from `ease`. */
 export const SHORT: Record<string, string> = {
@@ -625,20 +633,31 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   };
   /** One pick links the row with `o`. When `o` is itself a row on this page, both rows settle together. */
   const linkRow = (r: FixRow, o: FixMatch) => {
-    const mate = rows.find((x) => x.gid === o.gid && x.pk !== r.pk && !decisions[key(x)]);
+    // A partner that already has a pick: the link replaces it, and undo gives it back.
+    // A partner already in another link is not touched: the writer refuses the second use.
+    const mate = rows.find((x) => x.gid === o.gid && x.pk !== r.pk && decisions[key(x)]?.kind !== "transfer");
     decide(r, { kind: "transfer", account: o.account, other_gid: o.gid, pair: mate?.pk });
     if (mate) {
+      const was = decisions[key(mate)];
       setDecisions((all) => ({
         ...all,
-        [key(mate)]: { kind: "transfer", account: r.account, partner: true, pair: r.pk },
+        [key(mate)]: { kind: "transfer", account: r.account, partner: true, pair: r.pk, ...(was ? { was } : {}) },
       }));
     }
   };
   const undo = (r: FixRow) => {
     setDecisions((all) => {
       const { [key(r)]: mine, ...rest } = all;
-      // A linked pair is one decision: undoing one row takes back both.
-      if (mine?.kind === "transfer" && mine.pair !== undefined) delete rest[String(mine.pair)];
+      if (mine?.kind === "transfer") {
+        // A pick the link replaced comes back.
+        if (mine.was) rest[key(r)] = mine.was;
+        // A linked pair is one decision: undoing one row takes back both.
+        if (mine.pair !== undefined) {
+          const other = rest[String(mine.pair)];
+          delete rest[String(mine.pair)];
+          if (other?.kind === "transfer" && other.was) rest[String(mine.pair)] = other.was;
+        }
+      }
       return rest;
     });
     touch();
@@ -658,6 +677,11 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     keepFocus();
   };
   const sameCount = (r: FixRow) => sameRows(r).length;
+  /** True when the link took the place of a pick on the partner row. */
+  const replaced = (d: Decision) => {
+    const other = d.kind === "transfer" && d.pair !== undefined ? decisions[String(d.pair)] : undefined;
+    return other?.kind === "transfer" && !!other.was;
+  };
 
   const openPicker = (r: FixRow, transfer = false) => {
     setPicker({ pk: r.pk, query: "", at: 0, transfer });
@@ -723,15 +747,25 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     const found: Record<string, string> = {};
     const forget: NonNullable<FixStageRequest["forget"]> = [];
     const drop: string[] = [];
+    const unplaced: string[] = [];
     for (const m of output.matchAll(/row #(\d+): (.+)/g)) {
-      const pick = edits[Number(m[1]) - 1 - stagedBefore.current];
-      const row = pick && rows.find((x) => x.gid === pick.gid && pick.transfer_with);
-      if (!pick || !row) continue;
-      found[key(row)] = m[2].trim().replace(/\.$/, "");
+      const reason = m[2].trim().replace(/\.$/, "");
+      const at = Number(m[1]) - 1 - stagedBefore.current;
+      const pick = at >= 0 ? edits[at] : undefined;
+      const row = pick && rows.find((x) => x.gid === pick.gid);
+      if (!pick || !row) {
+        // Not a pick of this page: say so, never drop it.
+        unplaced.push(`row #${m[1]}: ${reason}`);
+        continue;
+      }
+      found[key(row)] = `${pick.transfer_with ? "Not linked" : "Not changed"}: ${reason}. The row stays open.`;
       drop.push(key(row));
       forget.push({ account: pick.account, day: pick.day, cents: pick.cents, text: pick.text });
     }
     if (forget.length === 0) return false;
+    if (unplaced.length > 0) {
+      setError(`MoneyWiz also refused ${unplaced.join("; ")}. That row is not one of this page's picks.`);
+    }
     await api.stage(user, { edits: [], accepted: [], forget });
     setDecisions((all) => {
       const next = { ...all };
@@ -1135,7 +1169,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                         <Story r={r} home={data.home} />
                         {refused[key(r)] && (
                           <div role="alert" className="fix-detail fix-refused">
-                            Not linked: {refused[key(r)]}. The row stays open.
+                            {refused[key(r)]}
                           </div>
                         )}
                         {!r.suggested && r.why && (
@@ -1165,6 +1199,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                                 : d.kind === "transfer"
                                   ? "MoneyWiz links the two rows when you apply. Until then the row still counts."
                                   : "MoneyWiz changes the category when you apply."}
+                              {d.kind === "transfer" && d.pair !== undefined && replaced(d) && (
+                                <> This replaces your pick for that row.</>
+                              )}
                             </span>
                           </div>
                         ) : picker?.pk === r.pk ? (
@@ -1297,6 +1334,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                                     {`Links this row with ${mate.account}, ${dateLabel(mate.day)}. MoneyWiz changes when you apply.`}
                                     {mate.category &&
                                       ` That row's category (${mate.category}) goes: a transfer has none.`}
+                                    {r.category && ` This row's category (${r.category}) goes too.`}
                                   </span>
                                 </>
                               ) : (
