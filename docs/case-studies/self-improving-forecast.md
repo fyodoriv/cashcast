@@ -63,6 +63,5 @@ set. A miss that is written down is a result.
 
 ## What I would take from it
 
-With 11 origins, the strongest design choice was to refuse to learn most things.
-The gate and the nested test cost more than the model, and they are what makes
-the result believable.
+With 11 origins, the design refuses to learn most things. Whether that was
+enough is what the results above will show: PENDING.

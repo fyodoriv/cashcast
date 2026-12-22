@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { NetWorthFan } from "../ForecastFan";
 import { TableWrap } from "../TableWrap";
 import { dateLabel, money, monthLabel, pct, sign } from "../format";
@@ -17,7 +18,13 @@ export function biggestPart(miss: NetWorthMiss): { part: keyof typeof PART_NAMES
   return { part: best, amount: miss.byPart[best] };
 }
 
-const signed = (x: number) => `${x < 0 ? "−" : "+"}${money(Math.abs(x))}`;
+/** `byPart` is forecast minus actual (same as `bin/cashcast backtest`). Say which way, in words. */
+export function missWords(part: keyof typeof PART_NAMES, amount: number): string {
+  const size = money(Math.abs(amount));
+  if (Math.abs(amount) < 0.5) return `${PART_NAMES[part]}: forecast was right`;
+  if (part === "debts") return `debts: forecast had ${size} too ${amount > 0 ? "much" : "little"} debt`;
+  return `${PART_NAMES[part]}: forecast ${size} too ${amount > 0 ? "high" : "low"}`;
+}
 
 export function assumptionValue(a: NetWorthAssumption): string {
   if (a.unit === "per_year") return `${pct(a.value, 1)} a year`;
@@ -43,7 +50,6 @@ export function NetWorthForecastView({ data }: { data: NetWorthForecast }) {
     <div className="networth">
       <div className="page-head">
         <h2>Net worth by month</h2>
-        <p className="lead">These are planning numbers, not predictions of the market.</p>
         {data.warnings.map((w) => (
           <p className="banner" key={w}>
             {w}
@@ -109,8 +115,26 @@ function Lead({ data, noRange }: { data: NetWorthForecast; noRange: boolean }) {
         </>
       )}{" "}
       In today's dollars that is about <b>{money(last.realNetWorth)}</b>. Doing nothing would give{" "}
-      <b>{money(last.doNothing)}</b>.
+      <b>{money(last.doNothing)}</b>. {investSentence(data)}
     </p>
+  );
+}
+
+function investSentence(data: NetWorthForecast): ReactNode {
+  const total = data.months.reduce((a, m) => a + m.toInvest, 0);
+  const payroll = data.months.reduce((a, m) => a + m.payroll, 0);
+  const next = data.months.find((m) => m.toInvest > 0);
+  if (!next) return "No investing from cash is forecast in these months.";
+  return (
+    <>
+      Over these months you are expected to invest <b>{money(total)}</b> from cash
+      {payroll !== 0 && (
+        <>
+          , and <b>{money(payroll)}</b> more through payroll
+        </>
+      )}
+      . Next month to invest: <b>{monthLabel(next.month)}</b> ({money(next.toInvest)}).
+    </>
   );
 }
 
@@ -212,6 +236,21 @@ function MonthTable({ data, noRange }: { data: NetWorthForecast; noRange: boolea
                 <td className="num">{m.low != null && m.high != null ? `${money(m.low)} to ${money(m.high)}` : "—"}</td>
               </tr>
             ))}
+            <tr className="total">
+              <td>
+                <b>Total</b>
+              </td>
+              <td className="num">
+                <b>{money(data.months.reduce((a, m) => a + m.toInvest, 0))}</b>
+              </td>
+              <td className="num">
+                <b>{money(data.months.reduce((a, m) => a + m.payroll, 0))}</b>
+              </td>
+              <td className="num">
+                <b>{money(data.months.reduce((a, m) => a + m.growth, 0))}</b>
+              </td>
+              <td colSpan={6} />
+            </tr>
           </tbody>
         </table>
       </TableWrap>
@@ -307,9 +346,7 @@ function Learning({ learning: l, firstMonth }: { learning: NetWorthLearning; fir
                         {m.low != null && m.high != null ? `${money(m.low)} to ${money(m.high)}` : "—"}
                       </td>
                       <td>{m.inside == null ? "No range" : m.inside ? "Yes, inside" : "No, outside"}</td>
-                      <td>
-                        {PART_NAMES[w.part]}, off by {signed(w.amount)}
-                      </td>
+                      <td>{missWords(w.part, w.amount)}</td>
                     </tr>
                   );
                 })}
