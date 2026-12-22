@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TableWrap } from "../TableWrap";
-import { fetchCategories, fetchFixRows, runAction, stageFixes } from "../api";
+import { fetchCategories, fetchFixRows, fetchOpenTransfers, runAction, stageFixes } from "../api";
 import { dateLabel } from "../format";
 import type {
   ActionResult,
@@ -11,11 +11,14 @@ import type {
   FixStageRequest,
   FixStageResult,
   MoneyWizCategories,
+  OpenTransfers,
+  TransferPair,
 } from "../types";
 
 export interface FixCategoriesApi {
   load: (user: string) => Promise<FixRows>;
   categories: (user: string) => Promise<MoneyWizCategories>;
+  transfers: (user: string) => Promise<OpenTransfers>;
   stage: (user: string, req: FixStageRequest) => Promise<FixStageResult>;
   run: (
     user: string,
@@ -28,6 +31,7 @@ export interface FixCategoriesApi {
 const realApi: FixCategoriesApi = {
   load: fetchFixRows,
   categories: fetchCategories,
+  transfers: fetchOpenTransfers,
   stage: stageFixes,
   run: runAction,
 };
@@ -37,6 +41,9 @@ export type Decision =
   | { kind: "set"; category: string }
   | { kind: "leave"; reason: string }
   | { kind: "transfer"; account: string };
+
+/** The group tab for open transfer pairs; it has no rows of its own. */
+export const TRANSFERS = "transfers-to-check";
 
 const BACKUP = /Backup of the database before the change: (.+)/;
 const VERIFIED = /Verified \d+ of \d+[^\n]*/;
@@ -133,6 +140,92 @@ function Btn(props: {
   );
 }
 
+/** What the page knows about the pair list: it is being read, failed, or ready. */
+export type TransferState =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; pairs: TransferPair[] };
+
+/** One card per open account pair: why it is open, its rows, and one action. What a card says comes from the server. */
+export function TransferCards({
+  state,
+  busy,
+  onLeave,
+  onUndo,
+}: {
+  state: TransferState;
+  busy: string;
+  onLeave: (p: TransferPair) => void;
+  onUndo: (p: TransferPair) => void;
+}) {
+  if (state.status === "loading") {
+    return (
+      <output className="fix-loading" aria-label="loading transfers">
+        <span className="fix-spin" aria-hidden="true" />
+        Reading your transfer pairs…
+      </output>
+    );
+  }
+  if (state.status === "error") return <p role="alert">Could not read the transfer pairs: {state.message}</p>;
+  const shown = state.pairs.filter((p) => p.open || p.accepted);
+  if (shown.length === 0) return <p className="muted">No transfer pairs are open.</p>;
+  return (
+    <ul className="transfer-cards" aria-label="Transfers to check">
+      {shown.map((p) => (
+        <li key={p.key} className="panel transfer-card">
+          <h4>
+            {p.a} ↔ {p.b}
+          </h4>
+          <p>
+            {p.open
+              ? `Open because ${p.reason || "the bank files cannot settle it"}.`
+              : p.ours
+                ? "Left as it is. MoneyWiz did not change."
+                : `Left as it is, with your own note: ${p.accepted}`}
+          </p>
+          <p className="muted">
+            {p.rows} {p.rows === 1 ? "row" : "rows"} in {p.months.join(", ")}.
+          </p>
+          <ul className="transfer-rows" aria-label={`Rows of ${p.key}`}>
+            {p.lines.map((l, i) => (
+              // Two identical bank rows are possible, so the position is part of the key.
+              <li key={`${i}|${l.day}|${l.account}|${l.cents}|${l.text}`}>
+                {dateLabel(l.day)} · {l.account} · {money(l.cents, l.currency)} · {l.text}
+                {l.trace && <span className="muted"> · MoneyWiz: {l.trace}</span>}
+                {l.linked && (
+                  <span className="muted">
+                    {" "}
+                    · linked to {l.linked.account}
+                    {l.linked.day && ` · ${dateLabel(l.linked.day)}`}
+                    {l.linked.cents !== null && ` · ${money(l.linked.cents, l.linked.currency || l.currency)}`}
+                    {l.linked.text && ` · ${l.linked.text}`}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          {p.open ? (
+            <Btn
+              onClick={() => onLeave(p)}
+              busy={busy === p.key}
+              disabled={busy !== ""}
+              label={`Leave as it is: ${p.key}`}
+            >
+              Leave as it is
+            </Btn>
+          ) : (
+            p.ours && (
+              <Btn onClick={() => onUndo(p)} busy={busy === p.key} disabled={busy !== ""} label={`Undo: ${p.key}`}>
+                Undo
+              </Btn>
+            )
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Rows that need a category decision, one pick each, applied in one batch through `moneywiz edit`. */
 export function FixCategories({ user, api = realApi }: { user: string; api?: FixCategoriesApi }) {
   const [data, setData] = useState<FixRows | null>(null);
@@ -152,6 +245,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [result, setResult] = useState<ActionResult | null>(null);
   const [accountPicks, setAccountPicks] = useState<Record<string, "count" | "leave">>({});
   const [accountsFile, setAccountsFile] = useState("");
+  const [transfers, setTransfers] = useState<TransferState>({ status: "loading" });
+  const [tBusy, setTBusy] = useState("");
+  const [tError, setTError] = useState("");
   const box = useRef<HTMLFieldSetElement>(null);
 
   const load = useCallback(() => {
@@ -168,6 +264,20 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       .catch(() => setCats([]));
   }, [user, api]);
   useEffect(() => load(), [load]);
+  const readTransfers = useCallback(
+    () =>
+      api
+        .transfers(user)
+        .then(
+          (t): TransferState => (t.error ? { status: "error", message: t.error } : { status: "ready", pairs: t.pairs }),
+        )
+        .catch((e): TransferState => ({ status: "error", message: e instanceof Error ? e.message : String(e) }))
+        .then(setTransfers),
+    [user, api],
+  );
+  useEffect(() => {
+    readTransfers();
+  }, [readTransfers]);
 
   const rows = data?.rows ?? [];
   const inGroup = useMemo(() => rows.filter((r) => r.group === group), [rows, group]);
@@ -378,7 +488,45 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       load();
     });
 
-  const ranked = data.groups.filter((g) => g.status === "needs-decision");
+  /** Saves or takes back "leave as it is" for one pair, through the same action an agent runs. The card then shows what the server says. */
+  const settleTransfer = async (p: TransferPair, undo: boolean) => {
+    setTBusy(p.key);
+    setTError("");
+    try {
+      const r = await api.run(
+        user,
+        "moneywiz",
+        { action: "leave-transfer", pair: p.key, ...(undo ? { undo: true } : {}) },
+        true,
+      );
+      if (r.exit !== 0) throw new Error(r.output.trim() || `exit ${r.exit}`);
+      const fresh = await api.transfers(user);
+      if (fresh.error) throw new Error(fresh.error);
+      setTransfers({ status: "ready", pairs: fresh.pairs });
+      const now = fresh.pairs.find((x) => x.key === p.key);
+      if (!undo && now?.open) throw new Error("The check still counts this pair, so nothing was saved for it.");
+    } catch (e) {
+      setTError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setTBusy("");
+    }
+  };
+
+  const shownTransfers = transfers.status === "ready" ? transfers.pairs.filter((p) => p.open || p.accepted).length : 1;
+  const ranked = [
+    ...data.groups.filter((g) => g.status === "needs-decision"),
+    ...(shownTransfers > 0
+      ? [
+          {
+            word: TRANSFERS,
+            title: "Transfers to check",
+            count: transfers.status === "ready" ? transfers.pairs.filter((p) => p.open).length : 0,
+            status: "needs-decision" as const,
+            note: "The bank files cannot settle these pairs. Read the rows. If they look right, leave the pair as it is. Nothing changes in MoneyWiz.",
+          },
+        ]
+      : []),
+  ];
   const explained = data.groups.filter((g) => g.status === "explained");
   const current = ranked.find((g) => g.word === group);
   const spanOf = (g: { years?: Record<string, number> }, fallback: string[]) =>
@@ -519,6 +667,19 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         </div>
       )}
 
+      {group === TRANSFERS && (
+        <div className="panel cat-panel">
+          <h3>Transfers to check</h3>
+          {tError && <p role="alert">{tError}</p>}
+          <TransferCards
+            state={transfers}
+            busy={tBusy}
+            onLeave={(p) => settleTransfer(p, false)}
+            onUndo={(p) => settleTransfer(p, true)}
+          />
+        </div>
+      )}
+
       {pairs.some(([a, b]) => !decisions[key(a)] && !decisions[key(b)]) && (
         <div className="panel cat-panel">
           <h3>Rows that look like one move between your accounts</h3>
@@ -565,7 +726,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         Keys: ↑ ↓ move · Enter accepts the suggestion · C category · L leave as is · N not a refund · T transfer · U
         undo
       </p>
-      {current && group !== "off-net-worth" && (
+      {current && group !== "off-net-worth" && group !== TRANSFERS && (
         <>
           <h3 className="fix-head">
             {current.title}{" "}
@@ -612,7 +773,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: one keyboard region for the row shortcuts (WCAG 2.1.1) */}
       <fieldset aria-label="Fix rows" className="fix-box" tabIndex={0} ref={box} onKeyDown={onKey}>
         {shown.length === 0 ? (
-          group !== "off-net-worth" && <p className="muted">Nothing left in this group.</p>
+          group !== "off-net-worth" && group !== TRANSFERS && <p className="muted">Nothing left in this group.</p>
         ) : (
           <TableWrap>
             <table aria-label="Rows to fix">

@@ -257,6 +257,8 @@ pub struct Mw {
     payroll: bool,
     list: bool,
     record_since: Option<String>,
+    pair: Option<String>,
+    undo: bool,
     category: Option<String>,
     cut: Option<String>,
     since: Option<String>,
@@ -579,6 +581,8 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             payroll: ns.flag("payroll"),
             list: ns.flag("list"),
             record_since: s("record_since"),
+            pair: s("pair"),
+            undo: ns.flag("undo"),
             category: s("category"),
             cut: s("cut"),
             since: s("since"),
@@ -2855,6 +2859,20 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
                 a.push("--check");
             }
             a.extend(&extra);
+            a
+        }
+        "transfers" => vec!["moneywiz", "transfers"],
+        "leave-transfer" => {
+            let mut a = vec!["moneywiz", "leave-transfer"];
+            if let Some(p) = &mw.pair {
+                a.extend(["--pair", p.as_str()]);
+            }
+            if mw.undo {
+                a.push("--undo");
+            }
+            if mw.dry_run {
+                a.push("--dry-run");
+            }
             a
         }
         "categorize" => {

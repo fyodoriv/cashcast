@@ -4,14 +4,15 @@ usage: bin/cashcast moneywiz [-h] [--dry-run] [--name NAME] [--ops OPS]
                              [--net-worth {yes,no}]
                              [--accounts-file ACCOUNTS_FILE] [--from FROM]
                              [--to TO] [--check] [--payroll] [--fix] [--list]
-                             [--resend] [--record-since RECORD_SINCE]
+                             [--resend] [--pair PAIR] [--undo]
+                             [--record-since RECORD_SINCE]
                              [--category CATEGORY] [--cut CUT] [--since SINCE]
                              [--by {year,month}] [--large LARGE]
-                             {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income,budgets,history}
+                             {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income,budgets,history,transfers,leave-transfer}
                              [{list,suggest,new,migrate,rollback}]
 
 positional arguments:
-  {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income,budgets,history}
+  {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income,budgets,history,transfers,leave-transfer}
   {list,suggest,new,migrate,rollback}
                         categories: what to do
 
@@ -53,6 +54,10 @@ options:
                         (private: day, account, amount, payee)
   --resend              sync: send again the rows MoneyWiz held once and lacks
                         now (deleted there?)
+  --pair PAIR           leave-transfer: the pair to leave as it is, as
+                        "Account A / Account B" (see `moneywiz transfers`)
+  --undo                leave-transfer: take the saved entry back, so the pair
+                        counts again
   --record-since RECORD_SINCE
                         categorize: note the rows categorized since this
                         backup folder as cashcast's

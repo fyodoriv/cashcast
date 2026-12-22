@@ -1151,6 +1151,23 @@ nav button:active {
   margin: var(--space-xs) 0;
   padding-left: var(--space-lg);
 }
+.transfer-cards {
+  display: grid;
+  gap: var(--space-md);
+  list-style: none;
+  padding: 0;
+  margin: var(--space-xs) 0;
+}
+.transfer-card h4 {
+  margin: 0 0 var(--space-xs);
+}
+.transfer-rows {
+  margin: var(--space-xs) 0 var(--space-sm);
+  padding-left: var(--space-lg);
+}
+.transfer-rows li {
+  overflow-wrap: anywhere;
+}
 .cat-check {
   display: inline-flex;
   align-items: center;

@@ -189,7 +189,7 @@ const TERMINAL_ONLY: [(&str, &str); 7] = [
     ),
 ];
 
-const CONFIRM: [(&str, &str); 16] = [
+const CONFIRM: [(&str, &str); 17] = [
     ("reminders.sync", "writes your tasks to Apple Reminders"),
     (
         "calendar.sync",
@@ -197,6 +197,10 @@ const CONFIRM: [(&str, &str); 16] = [
     ),
     ("moneywiz.sync", "adds rows to MoneyWiz"),
     ("moneywiz.edit", "changes rows in MoneyWiz"),
+    (
+        "moneywiz.leave-transfer",
+        "saves a decision in cashcast.toml (it never changes MoneyWiz)",
+    ),
     ("sync.sheets", "writes the forecast to your Google Sheet"),
     (
         "sync.all",
@@ -539,6 +543,8 @@ fn command_args(name: &str) -> Vec<Arg> {
                 "income",
                 "budgets",
                 "history",
+                "transfers",
+                "leave-transfer",
             ]),
             Arg::switch("--dry-run").help("show what would change, change nothing"),
             Arg::positional("step")
@@ -583,6 +589,11 @@ fn command_args(name: &str) -> Vec<Arg> {
             Arg::switch("--resend").help(
                 "sync: send again the rows MoneyWiz held once and lacks now (deleted there?)",
             ),
+            Arg::option("--pair").help(
+                "leave-transfer: the pair to leave as it is, as \"Account A / Account B\" (see `moneywiz transfers`)",
+            ),
+            Arg::switch("--undo")
+                .help("leave-transfer: take the saved entry back, so the pair counts again"),
             Arg::option("--record-since").help(
                 "categorize: note the rows categorized since this backup folder as cashcast's",
             ),

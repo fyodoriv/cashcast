@@ -17,7 +17,8 @@ use crate::money::fmt_cents;
 use crate::text::Hint;
 
 mod statistics;
-use statistics::{Left, join_and, parse_accepted, rows_text};
+use statistics::{Left, join_and, parse_accepted};
+pub use statistics::{PairItem, rows_text};
 
 #[derive(Serialize)]
 pub struct Summary {
@@ -50,6 +51,10 @@ pub struct Summary {
     /// indexes only. Never written to JSON.
     #[serde(skip)]
     pub left_over: Vec<((String, String), Vec<usize>)>,
+    /// Each own-account pair that does not net to zero, with its reason and
+    /// whether the owner accepted it. Counts and names only. Never written to JSON.
+    #[serde(skip)]
+    pub pair_items: Vec<statistics::PairItem>,
 }
 
 /// One spending row in the base currency: positive is spent, negative a refund.
@@ -887,6 +892,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let mut open_gap = 0i64;
     let mut unbalanced_pairs: Vec<String> = Vec::new();
     let mut left_rows: Vec<((String, String), Vec<usize>)> = Vec::new();
+    let mut pair_items: Vec<statistics::PairItem> = Vec::new();
     for (k, v) in pair_net.iter().filter(|(_, v)| **v != 0) {
         let gap = v.abs();
         let (rows, month_list, reason) = left_over
@@ -903,6 +909,14 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             open_pairs += 1;
             open_gap += gap;
         }
+        pair_items.push(statistics::PairItem {
+            key: k.clone(),
+            gap_cents: gap,
+            rows,
+            months: month_list.clone(),
+            reason: reason.clone(),
+            open,
+        });
         unbalanced_pairs.push(format!(
             "{} / {}: gap {}, {} in {}, {}{note}",
             k.0,
@@ -1102,6 +1116,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
 
     Ok(Summary {
         left_over: left_rows,
+        pair_items,
         generated_on: today.to_string(),
         base_currency: base,
         suggested_extra_income: detect::suggest_income(&months, &sources),

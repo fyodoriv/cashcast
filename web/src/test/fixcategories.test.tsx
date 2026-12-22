@@ -1,6 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import type { ActionResult, FixRow, FixRows, FixStageRequest, MoneyWizCategories } from "../types";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type {
+  ActionResult,
+  FixRow,
+  FixRows,
+  FixStageRequest,
+  MoneyWizCategories,
+  OpenTransfers,
+  TransferPair,
+} from "../types";
 import { FixCategories, type FixCategoriesApi, monthBuckets, pairMoves, summarize } from "../views/FixCategories";
 import fixture from "./fixture.json";
 
@@ -57,6 +65,7 @@ function setup(over: Partial<FixCategoriesApi> = {}) {
   const api: FixCategoriesApi = {
     load: async () => data,
     categories: async () => cats,
+    transfers: async () => ({ pairs: [] }),
     stage: async (_u, req) => {
       calls.stage.push(req);
       return { edits: req.edits.length, remembered: req.accepted.length };
@@ -406,5 +415,171 @@ describe("detail, year filter, sort, paging and speed", () => {
     const ms = performance.now() - start;
     console.info(`first paint, 2000 rows: ${Math.round(ms)} ms`);
     expect(ms).toBeLessThan(1000);
+  });
+});
+
+const pair = (over: Partial<TransferPair> = {}): TransferPair => ({
+  key: `Bank ${CANARY} / Card ${CANARY}`,
+  a: `Bank ${CANARY}`,
+  b: `Card ${CANARY}`,
+  gap_cents: 20000,
+  rows: 1,
+  months: ["2026-03"],
+  reason: "the other half is a plain row in Card (counted as spending)",
+  open: true,
+  accepted: null,
+  ours: false,
+  lines: [
+    {
+      day: "2026-03-01",
+      account: `Bank ${CANARY}`,
+      cents: 20000,
+      currency: "CAD",
+      text: `MOVE ${CANARY}77`,
+      trace: "MoneyWiz links it to a row with another amount.",
+      linked: { account: `Card ${CANARY}`, day: "2026-03-03", cents: -19000, currency: "USD", text: `PAY ${CANARY}88` },
+    },
+  ],
+  ...over,
+});
+
+const LEFT = "2026-10-18: gap=200.00 rows=1 months=2026-03 left as it is";
+
+describe("Transfers to check", () => {
+  /** A server that keeps its own state: leave and undo change what the next read says. */
+  const server = (pairs: TransferPair[], over: Partial<FixCategoriesApi> = {}, saves = true) => {
+    let current = pairs;
+    const runs: { values: Record<string, string | boolean>; confirm: boolean }[] = [];
+    setup({
+      transfers: async (): Promise<OpenTransfers> => ({ pairs: current }),
+      run: async (_u, _n, values, confirm) => {
+        runs.push({ values, confirm });
+        if (saves)
+          current = current.map((p) =>
+            p.key === values.pair
+              ? { ...p, open: !!values.undo, accepted: values.undo ? null : LEFT, ours: !values.undo }
+              : p,
+          );
+        return { action: "moneywiz", argv: [], exit: 0, output: "ok" };
+      },
+      ...over,
+    });
+    return { run: runs, stage: [] as FixStageRequest[] };
+  };
+  const tab = () => screen.findByRole("button", { name: /Transfers to check/ });
+
+  it("adds one group with one card per pair: reason, rows, plain MoneyWiz words and the linked row", async () => {
+    server([pair(), pair({ key: "X / Y", a: "X", b: "Y", lines: [] })]);
+    fireEvent.click(await tab());
+    const cards = await screen.findByRole("list", { name: "Transfers to check" });
+    expect(cards.querySelectorAll(".transfer-card")).toHaveLength(2);
+    const text = cards.textContent ?? "";
+    expect(text).toMatch(/Open because the other half is a plain row in Card/);
+    expect(text).toMatch(/Mar 1, 2026/);
+    expect(text).toMatch(/\$200\.00/);
+    expect(text).toContain(`MOVE ${CANARY}77`);
+    expect(text).toMatch(/MoneyWiz: MoneyWiz links it to a row with another amount\./);
+    expect(text).toMatch(/linked to Card .*Mar 3, 2026.*US\$190\.00.*PAY CANARY88/);
+  });
+
+  it("has no group when no pair is open or left", async () => {
+    server([]);
+    await table();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Transfers to check/ })).toBeNull());
+  });
+
+  it("shows a loading state while the pairs are read", async () => {
+    server([], { transfers: () => new Promise(() => undefined) });
+    fireEvent.click(await tab());
+    expect(await screen.findByLabelText("loading transfers")).toBeTruthy();
+  });
+
+  it("says so when the pairs cannot be read, never 'no open pairs'", async () => {
+    server([], { transfers: async () => ({ error: "disk gone", pairs: [] }) });
+    fireEvent.click(await tab());
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Could not read the transfer pairs: disk gone/);
+    expect(screen.queryByText(/No transfer pairs are open/)).toBeNull();
+  });
+
+  it("Leave as it is runs the registry action with a confirm, then the server's state offers Undo", async () => {
+    const p = pair();
+    const calls = server([p]);
+    fireEvent.click(await tab());
+    fireEvent.click(await screen.findByRole("button", { name: `Leave as it is: ${p.key}` }));
+    const undo = await screen.findByRole("button", { name: `Undo: ${p.key}` });
+    expect(calls.run).toEqual([{ values: { action: "leave-transfer", pair: p.key }, confirm: true }]);
+    expect(calls.stage).toHaveLength(0);
+    expect(screen.getByRole("list", { name: "Transfers to check" }).textContent).toMatch(/MoneyWiz did not change/);
+    fireEvent.click(undo);
+    await screen.findByRole("button", { name: `Leave as it is: ${p.key}` });
+    expect(calls.run[1]).toEqual({ values: { action: "leave-transfer", pair: p.key, undo: true }, confirm: true });
+  });
+
+  it("after a reload a pair the owner left still shows, with Undo", async () => {
+    const p = pair({ open: false, accepted: LEFT, ours: true });
+    server([p]);
+    fireEvent.click(await tab());
+    expect(await screen.findByRole("button", { name: `Undo: ${p.key}` })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Leave as it is/ })).toBeNull();
+  });
+
+  it("a note the owner wrote by hand shows without an Undo", async () => {
+    const p = pair({ open: false, accepted: "2026-01-01: my own reason", ours: false });
+    server([p]);
+    fireEvent.click(await tab());
+    const cards = await screen.findByRole("list", { name: "Transfers to check" });
+    expect(cards.textContent).toMatch(/your own note: 2026-01-01: my own reason/);
+    expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
+  });
+
+  it("a save the server does not keep is an error, never 'Saved'", async () => {
+    const p = pair();
+    server([p], {}, false);
+    fireEvent.click(await tab());
+    fireEvent.click(await screen.findByRole("button", { name: `Leave as it is: ${p.key}` }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/still counts this pair/);
+    expect(screen.queryByRole("button", { name: `Undo: ${p.key}` })).toBeNull();
+    expect(screen.queryByText(/Left as it is\./)).toBeNull();
+  });
+
+  it("shows the action's error and keeps the card open", async () => {
+    const p = pair();
+    server([p], { run: async () => ({ action: "moneywiz", argv: [], exit: 1, output: "cannot be left yet" }) });
+    fireEvent.click(await tab());
+    fireEvent.click(await screen.findByRole("button", { name: `Leave as it is: ${p.key}` }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/cannot be left yet/);
+    expect(screen.queryByRole("button", { name: `Undo: ${p.key}` })).toBeNull();
+  });
+
+  it("while one save runs, every card's button is disabled and only its own shows busy", async () => {
+    const a = pair();
+    const b = pair({ key: "X / Y", a: "X", b: "Y" });
+    let release: (r: ActionResult) => void = () => undefined;
+    server([a, b], {
+      run: () =>
+        new Promise<ActionResult>((res) => {
+          release = res;
+        }),
+    });
+    fireEvent.click(await tab());
+    const first = await screen.findByRole("button", { name: `Leave as it is: ${a.key}` });
+    const second = screen.getByRole("button", { name: `Leave as it is: ${b.key}` });
+    fireEvent.click(first);
+    await waitFor(() => expect(first.getAttribute("aria-busy")).toBe("true"));
+    expect((second as HTMLButtonElement).disabled).toBe(true);
+    expect(second.getAttribute("aria-busy")).toBeNull();
+    release({ action: "moneywiz", argv: [], exit: 0, output: "ok" });
+    await waitFor(() => expect((second as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("two identical rows draw twice without a duplicate-key warning", async () => {
+    const line = pair().lines[0];
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    server([pair({ rows: 2, lines: [line, line] })]);
+    fireEvent.click(await tab());
+    const rows = await screen.findByRole("list", { name: /Rows of/ });
+    expect(rows.querySelectorAll("li")).toHaveLength(2);
+    expect(spy.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
+    spy.mockRestore();
   });
 });

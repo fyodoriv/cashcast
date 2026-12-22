@@ -1476,7 +1476,9 @@
      "categories",
      "income",
      "budgets",
-     "history"
+     "history",
+     "transfers",
+     "leave-transfer"
     ],
     "required": true,
     "help": "",
@@ -1666,6 +1668,24 @@
     "default": null
    },
    {
+    "name": "pair",
+    "flag": "--pair",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "leave-transfer: the pair to leave as it is, as \"Account A / Account B\" (see `moneywiz transfers`)",
+    "default": null
+   },
+   {
+    "name": "undo",
+    "flag": "--undo",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "leave-transfer: take the saved entry back, so the pair counts again",
+    "default": null
+   },
+   {
     "name": "record_since",
     "flag": "--record-since",
     "kind": "text",
@@ -1729,7 +1749,8 @@
   "confirm": null,
   "confirm_choices": {
    "sync": "adds rows to MoneyWiz",
-   "edit": "changes rows in MoneyWiz"
+   "edit": "changes rows in MoneyWiz",
+   "leave-transfer": "saves a decision in cashcast.toml (it never changes MoneyWiz)"
   },
   "agent_note": null
  },

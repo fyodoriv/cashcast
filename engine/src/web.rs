@@ -833,6 +833,27 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
                 .and_then(|v| pyjson::loads(&v.to_string()))
                 .unwrap_or_else(|| obj(vec![("error", s("bad JSON from the engine"))])))
         }
+        "/api/open-transfers" => {
+            let u = who()?;
+            // Rows and bank text: only here, behind the token. Kept like the
+            // Fix categories read, under a key of its own.
+            let run = || {
+                crate::open_transfers::web_payload(&u.home, today)
+                    .map(|v| v.to_string())
+                    .map_err(|e| serde_json::json!({ "error": e }).to_string())
+            };
+            let read = match crate::web_fix::read_key(&u, today) {
+                Some(k) => crate::web_reports::cache::get_or_run(
+                    &format!("open-transfers|{k}"),
+                    crate::web_fix::KEPT_SECS,
+                    run,
+                ),
+                None => run(),
+            };
+            let raw = read.unwrap_or_else(|text| text);
+            Ok(pyjson::loads(&raw)
+                .unwrap_or_else(|| obj(vec![("error", s("bad JSON from the engine"))])))
+        }
         "/api/moneywiz-sync" => {
             let u = who()?;
             let day = today.to_string();
