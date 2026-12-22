@@ -1755,6 +1755,24 @@ fn drop_card_checks(store: &Store, amounts: &HashMap<i64, i64>, pks: &mut Vec<i6
 /// drops the held accounts, then calls `drop_unsafe_pairs` itself.
 pub fn plan(store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) -> Result<Plan, String> {
     let mut p = plan_unchecked(store, inbox, cfg)?;
+    // `edit --fixes` leaves the held accounts out (`drop_held`), so a pair
+    // with a side in one is no repair: nothing waits for it.
+    if let Ok(mode) = mode(cfg) {
+        let mut probe = plan_unchecked(store, inbox, cfg)?;
+        let held: HashSet<String> = drop_held(&mut probe, store, inbox, mode)
+            .into_iter()
+            .map(|(account, _)| account)
+            .collect();
+        if !held.is_empty() {
+            for (a, b) in find_moves(store, &inbox.txns, &p, None).pairs {
+                let (i, j) = (a.bank(), b.bank());
+                if held.contains(&inbox.txns[i].account) || held.contains(&inbox.txns[j].account) {
+                    p.skip_repair.insert(i);
+                    p.skip_repair.insert(j);
+                }
+            }
+        }
+    }
     drop_unsafe_pairs(&mut p, store, inbox, cfg);
     Ok(p)
 }
