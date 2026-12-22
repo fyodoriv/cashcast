@@ -46,6 +46,10 @@ pub struct Summary {
     /// Spending rows in the window, for `cards` cap counting. Never written to JSON.
     #[serde(skip)]
     pub charges: Vec<SpendRow>,
+    /// The duplicate groups the statistics check leaves open, with what the
+    /// MoneyWiz balance proof (`duplicate_balance`) needs. Never written to JSON.
+    #[serde(skip)]
+    pub open_duplicates: Vec<OpenDuplicate>,
     /// Per own-account pair that does not net to zero: the inbox rows left
     /// over after the certain matches (the rows the check counts). Row
     /// indexes only. Never written to JSON.
@@ -155,6 +159,28 @@ pub struct RecurringPayment {
     /// Links the label to the owner's private review file. Not written out.
     #[serde(skip)]
     pub payee_key: u64,
+}
+
+/// A group of equal rows (one fingerprint) in one account that no bank proof
+/// of the file closed.
+#[derive(Clone, Debug)]
+pub struct OpenDuplicate {
+    pub account: String,
+    pub date: NaiveDate,
+    pub fingerprint: u64,
+    pub rows: usize,
+}
+
+/// The name of the check that counts the open duplicate groups.
+pub const DUPLICATE_CHECK: &str = "possible duplicate groups inside one file";
+
+/// The check's detail: months, and the accounts when a group is open.
+pub fn duplicate_detail(months: &BTreeSet<String>, accounts: &BTreeSet<String>) -> String {
+    if accounts.is_empty() {
+        format!("months: {}", join(months))
+    } else {
+        format!("months: {}; accounts: {}", join(months), join(accounts))
+    }
 }
 
 #[derive(Serialize)]
@@ -774,7 +800,8 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let mut duplicate_months = BTreeSet::new();
     let mut duplicate_accounts = BTreeSet::new();
     let mut duplicate_groups = 0;
-    for (count, date, account, proofs) in fingerprints.values() {
+    let mut open_duplicates: Vec<OpenDuplicate> = Vec::new();
+    for (fingerprint, (count, date, account, proofs)) in &fingerprints {
         if *count > 1 {
             // Only the bank's own data closes a group: every row's running balance
             // follows from its neighbour in the file, and no two rows share one.
@@ -783,6 +810,12 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
                 continue;
             }
             duplicate_groups += 1;
+            open_duplicates.push(OpenDuplicate {
+                account: account.clone(),
+                date: *date,
+                fingerprint: *fingerprint,
+                rows: *count,
+            });
             duplicate_months.insert(date.format("%Y-%m").to_string());
             duplicate_accounts.insert(account.clone());
         }
@@ -1006,17 +1039,9 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         check("future-dated rows skipped", future, String::new()),
         check("rows before the window", before, String::new()),
         check(
-            "possible duplicate groups inside one file",
+            DUPLICATE_CHECK,
             duplicate_groups,
-            if duplicate_groups == 0 {
-                format!("months: {}", join(&duplicate_months))
-            } else {
-                format!(
-                    "months: {}; accounts: {}",
-                    join(&duplicate_months),
-                    join(&duplicate_accounts)
-                )
-            },
+            duplicate_detail(&duplicate_months, &duplicate_accounts),
         ),
         check(
             "rows left uncategorized (no category, no rule, no keyword)",
@@ -1137,6 +1162,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
 
     Ok(Summary {
         left_over: left_rows,
+        open_duplicates,
         pair_items,
         generated_on: today.to_string(),
         base_currency: base,

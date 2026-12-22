@@ -18,6 +18,7 @@ pub mod config;
 pub mod core;
 pub mod detect;
 pub mod digest;
+pub mod duplicate_balance;
 pub mod docs;
 pub mod export;
 pub mod fetch_run;
