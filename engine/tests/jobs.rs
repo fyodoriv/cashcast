@@ -477,6 +477,23 @@ fn with_private() -> Json {
 }
 
 #[test]
+fn a_private_permit_note_or_currency_never_shows_its_text() {
+    let note = "[[permits]]\nid = \"mine-l1\"\ncountry = \"US\"\nprivate = true\n\
+                fact = \"acme will move me\"\nsource = \"acme mail\"\nconfidence = \"verified\"\n";
+    let data = py::table(&format!("{FACTS}{note}").parse().unwrap());
+    let text = report(&data, &profile(), &options()).unwrap();
+    assert!(text.contains("a permit note of your own"), "{text}");
+    assert!(!text.contains("acme"), "{text}");
+
+    let row = "[[pay]]\nid = \"mine-sf\"\ncity = \"san-francisco\"\nrole = \"web\"\nlevel = \"senior\"\n\
+               private = true\nmid = 210000\ncurrency = \"CAD (acme)\"\n";
+    let data = py::table(&format!("{FACTS}{row}").parse().unwrap());
+    let err = report(&data, &profile(), &options()).unwrap_err();
+    assert!(err.contains("of your own is in another currency"), "{err}");
+    assert!(!err.contains("acme"), "{err}");
+}
+
+#[test]
 fn a_private_row_is_marked_and_never_the_other_side() {
     let text = report(&with_private(), &profile(), &options()).unwrap();
     assert!(line(&text, "| web senior, San Francisco (yours-2)").contains("(your row)"));

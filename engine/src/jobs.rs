@@ -656,10 +656,13 @@ pub fn compare(
         let city = cities.iter().find(|c| c.id == row.city);
         if let Some(city) = city.filter(|c| !row.currency.is_empty() && c.currency != row.currency)
         {
-            let named = if row.private { "of your own" } else { &row.id };
+            let (named, theirs) = match row.private {
+                true => ("of your own", "another currency"),
+                false => (row.id.as_str(), row.currency.as_str()),
+            };
             return Err(format!(
-                "pay row {named} is in {}, but {} uses {}.",
-                row.currency, city.name, city.currency
+                "pay row {named} is in {theirs}, but {} uses {}.",
+                city.name, city.currency
             ));
         }
     }
@@ -1138,8 +1141,12 @@ pub fn compare(
     Ok(out.join("\n"))
 }
 
-/// One hiring or permit fact with its confidence and source.
+/// One permit fact with its confidence and source. A private one is free text
+/// that can name an employer, so the report only says that it exists.
 fn fact_line(r: &Json) -> String {
+    if r.get("private").is_some_and(Json::truthy) {
+        return "- You have a permit note of your own in careerbrew's `jobs/market.yaml`.".into();
+    }
     format!(
         "- {} ({}: {})",
         gets(r, "fact", ""),

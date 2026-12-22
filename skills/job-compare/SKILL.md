@@ -64,7 +64,7 @@ in the repo, a task, a commit or a pull request.
   pay from a pay stub. The command uses it instead of the tax model.
 - A real offer, or Levels.fyi figures: careerbrew's private `jobs/market.yaml`
   (`careerbrew data edit jobs/market.yaml`), never in either repo. The report
-  calls these rows `yours-1`, `yours-2` in file order and hides the company name.
+  calls these rows `yours-1`, `yours-2` in careerbrew's order and hides the company name.
 - The written answer: their private `reports/` folder, named
   `jobs-<role>-<city>-<date>.md`. Read the newest one before you start again.
 - Moving is a question, not a decision. Never apply, message a recruiter or give

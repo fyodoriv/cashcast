@@ -31,3 +31,4 @@ would give two answers to one question.
   never the other side of a comparison. The report shows their pay, city, role
   and level, and calls them `yours-1`, `yours-2` in careerbrew's order. It never
   prints their company, notes, source or id, which can name an employer.
+  A private permit note is mentioned, never quoted.
