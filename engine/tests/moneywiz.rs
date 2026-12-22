@@ -5992,14 +5992,9 @@ fn leftover_lines(
     let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
     let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
     let s = summarize::summarize(&exports, cfg, today).unwrap();
-    let lines = moneywiz::leftover_report(
-        &store,
-        &exports.txns,
-        &plan,
-        &s.left_over,
-        &[],
-        &|n| n == "Visa Copy",
-    );
+    let lines = moneywiz::leftover_report(&store, &exports.txns, &plan, &s.left_over, &[], &|n| {
+        n == "Visa Copy"
+    });
     (s, lines)
 }
 
@@ -6007,6 +6002,11 @@ const LEFT_CSV_HEAD: &str = "Date,Account,Description,Amount,Transfer,Currency\n
 
 fn left_world(name: &str, rows: &str, extra: &str) -> (PathBuf, PathBuf, config::Config) {
     let (home, db, _) = setup(name);
+    // Only these rows: the shared export has no currency, which would keep
+    // the accounts out of the check's own-account pairs.
+    for e in std::fs::read_dir(home.join("inbox")).unwrap() {
+        std::fs::remove_file(e.unwrap().path()).unwrap();
+    }
     std::fs::write(
         home.join("inbox").join("moves.csv"),
         format!("{LEFT_CSV_HEAD}{rows}"),
@@ -6028,6 +6028,7 @@ fn stats_rows(s: &summarize::Summary, pair: &str) -> usize {
         .find(|c| c.name.starts_with("own-account transfer pairs"))
         .unwrap();
     let Some(at) = c.detail.find(&format!("{pair}: gap")) else {
+        assert!(c.count == 0, "pair missing from the check: {}", c.detail);
         return 0;
     };
     let rest = &c.detail[at..];
@@ -6037,7 +6038,9 @@ fn stats_rows(s: &summarize::Summary, pair: &str) -> usize {
 
 /// The count in a report line for one bucket name.
 fn bucket(line: &str, name: &str) -> usize {
-    let at = line.find(&format!("{name} ")).unwrap_or_else(|| panic!("{name}: {line}"));
+    let at = line
+        .find(&format!("{name} "))
+        .unwrap_or_else(|| panic!("{name}: {line}"));
     line[at + name.len() + 1..]
         .split(|c: char| !c.is_ascii_digit())
         .next()
@@ -6067,13 +6070,14 @@ const BUCKETS: [&str; 16] = [
 
 #[test]
 fn every_left_over_row_lands_in_one_bucket_and_the_count_matches_the_check() {
-    // One pair whose amounts differ (two left-over rows), one plain MoneyWiz
-    // row, one linked MoneyWiz transfer whose bank half has another amount.
+    // Three marked Chequing rows: one plain in MoneyWiz (the Visa half has
+    // another amount), one a MoneyWiz transfer, one MoneyWiz lacks.
     let (home, db, cfg) = left_world(
         "left-buckets",
         "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa,CAD\n\
          2026-11-03,Visa,ZQ CANARYR2,250.00,,CAD\n\
-         2026-11-10,Chequing,ZQ CANARYR3,-50.00,Visa,CAD\n",
+         2026-11-10,Chequing,ZQ CANARYR3,-50.00,Visa,CAD\n\
+         2026-11-20,Chequing,ZQ CANARYR4,-40.00,Visa,CAD\n",
         "",
     );
     plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
@@ -6089,11 +6093,29 @@ fn every_left_over_row_lands_in_one_bucket_and_the_count_matches_the_check() {
     assert_eq!(rows, 3, "the check counts three left-over rows");
     assert_eq!(lines.len(), 1, "one line per pair: {lines:?}");
     let line = &lines[0];
-    assert!(line.contains("Chequing / Visa") && line.contains("2026-11"), "{line}");
+    assert!(
+        line.contains("Chequing / Visa") && line.contains("2026-11"),
+        "{line}"
+    );
     assert!(line.contains(&format!("{rows} rows")), "{line}");
     let total: usize = BUCKETS.iter().map(|b| bucket(line, b)).sum();
     assert_eq!(total, rows, "every row in exactly one bucket: {line}");
-    assert_eq!(bucket(line, "not in MoneyWiz yet"), 1, "the Visa row: {line}");
+    // Only marked rows are left over: the unmarked Visa row is not counted.
+    assert_eq!(
+        bucket(line, "not in MoneyWiz yet"),
+        1,
+        "the row MoneyWiz lacks: {line}"
+    );
+    assert_eq!(bucket(line, "amount differs"), 1, "the plain row: {line}");
+    assert_eq!(
+        bucket(line, "linked, other half has another amount"),
+        1,
+        "the MoneyWiz transfer: {line}"
+    );
+    assert!(
+        line.contains("Withdraw 1") && line.contains("TransferWithdraw 1"),
+        "{line}"
+    );
     for secret in ["CANARY", "310", "250", "50.00"] {
         assert!(!line.contains(secret), "no row text or amount: {line}");
     }

@@ -844,6 +844,20 @@ fn run() -> Result<(), String> {
                             ) {
                                 println!("{line}");
                             }
+                            // The rows the statistics check leaves open, each in
+                            // one bucket (read-only; counts and names only).
+                            if let Ok(s) = summarize::summarize(&exports, &cfg, today) {
+                                for line in moneywiz::leftover_report(
+                                    &store,
+                                    &exports.txns,
+                                    &full,
+                                    &s.left_over,
+                                    &names,
+                                    &excluded,
+                                ) {
+                                    println!("{line}");
+                                }
+                            }
                         }
                         for (account, reason) in held {
                             eprintln!("Held, no edits: {account}: {reason}");

@@ -2857,6 +2857,119 @@ pub fn drop_unsafe_pairs(
     skipped
 }
 
+/// What the gate checks need: the plan's accounts by name, the bank rows a
+/// plan keeps, the held accounts and the excluded ones.
+struct GateCx<'a> {
+    store: &'a Store,
+    bank: &'a [Txn],
+    by_name: HashMap<String, &'a AccountPlan>,
+    backed: HashSet<usize>,
+    held: &'a [String],
+    excluded: &'a dyn Fn(&str) -> bool,
+}
+
+fn low(s: &str) -> String {
+    s.trim().to_lowercase()
+}
+
+impl<'a> GateCx<'a> {
+    fn new(
+        store: &'a Store,
+        bank: &'a [Txn],
+        full: &'a Plan,
+        held: &'a [String],
+        excluded: &'a dyn Fn(&str) -> bool,
+    ) -> Self {
+        // Export or MoneyWiz account name (lowercase) -> its plan account.
+        let mut by_name: HashMap<String, &AccountPlan> = HashMap::new();
+        for ap in full.accounts.iter().filter(|ap| !ap.stock_plan) {
+            by_name.insert(low(&ap.export_account), ap);
+            if let Some(a) = store.account(ap.mw) {
+                by_name.entry(low(&a.name)).or_insert(ap);
+            }
+        }
+        let backed: HashSet<usize> = full
+            .accounts
+            .iter()
+            .flat_map(|ap| {
+                ap.add
+                    .iter()
+                    .copied()
+                    .chain(ap.pairs.iter().map(|p| p.1))
+                    .chain(ap.fix.iter().map(|p| p.1))
+            })
+            .collect();
+        GateCx {
+            store,
+            bank,
+            by_name,
+            backed,
+            held,
+            excluded,
+        }
+    }
+
+    fn is_held(&self, name: &str) -> bool {
+        self.held.iter().any(|h| low(h) == low(name))
+    }
+
+    /// The first gate (an index into `GATES`) that stops a repair of the
+    /// marked bank row `i`, or None when no gate stops it.
+    fn gate(&self, i: usize) -> Option<usize> {
+        let (bank, store) = (self.bank, self.store);
+        let t = &bank[i];
+        let a = self.by_name.get(&low(&t.account)).copied()?;
+        let b = self.by_name.get(&low(&t.transfer)).copied();
+        if !self.backed.contains(&i) {
+            return Some(0);
+        }
+        if b.is_none() && !(self.excluded)(t.transfer.trim()) {
+            return Some(1);
+        }
+        let days = move_days(t.cents);
+        let near = |j: usize| (bank[j].date - t.date).num_days().abs() <= days;
+        let in_b = |j: usize| b.is_some_and(|b| low(&bank[j].account) == low(&b.export_account));
+        let in_excluded = |j: usize| (self.excluded)(bank[j].account.trim());
+        let pool: Vec<usize> = (0..bank.len())
+            .filter(|&j| j != i && bank[j].cents == -t.cents)
+            .collect();
+        let hits: Vec<usize> = pool
+            .iter()
+            .copied()
+            .filter(|&j| in_b(j) && near(j))
+            .collect();
+        if hits.len() > 1 {
+            return Some(2);
+        }
+        if hits.is_empty() {
+            if pool.iter().any(|&j| in_excluded(j) && near(j)) {
+                return Some(5);
+            }
+            if pool.iter().any(|&j| in_b(j)) {
+                return Some(4);
+            }
+            if b.is_none() {
+                // The mark names an excluded account, and no equal row is near it.
+                return Some(5);
+            }
+            return Some(3);
+        }
+        let written = store.txns.iter().any(|m| {
+            m.entity.starts_with("Transfer")
+                && m.cents.abs() == t.cents.abs()
+                && (m.date - t.date).num_days().abs() <= MOVE_DAYS
+                && (m.account == a.mw || b.is_some_and(|b| m.account == b.mw))
+        });
+        if written {
+            return Some(6);
+        }
+        if self.is_held(&a.export_account) || b.is_some_and(|b| self.is_held(&b.export_account)) {
+            return Some(7);
+        }
+        None
+    }
+}
+
 /// Names of the gates a marked bank row can stop at, in order.
 const GATES: [&str; 8] = [
     "not bank-backed",
@@ -2884,88 +2997,14 @@ pub fn pair_gates(
     held: &[String],
     excluded: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
-    let low = |s: &str| s.trim().to_lowercase();
-    // Export or MoneyWiz account name (lowercase) -> its plan account.
-    let mut by_name: HashMap<String, &AccountPlan> = HashMap::new();
-    for ap in full.accounts.iter().filter(|ap| !ap.stock_plan) {
-        by_name.insert(low(&ap.export_account), ap);
-        if let Some(a) = store.account(ap.mw) {
-            by_name.entry(low(&a.name)).or_insert(ap);
-        }
-    }
-    let backed: HashSet<usize> = full
-        .accounts
-        .iter()
-        .flat_map(|ap| {
-            ap.add
-                .iter()
-                .copied()
-                .chain(ap.pairs.iter().map(|p| p.1))
-                .chain(ap.fix.iter().map(|p| p.1))
-        })
-        .collect();
-    let is_held = |name: &str| held.iter().any(|h| low(h) == low(name));
+    let cx = GateCx::new(store, bank, full, held, excluded);
     // pair -> (months, rows per gate, rows).
     let mut lines: BTreeMap<String, (BTreeSet<String>, [usize; 8], usize)> = BTreeMap::new();
     for (i, t) in bank.iter().enumerate() {
         if t.transfer.trim().is_empty() || t.cents == 0 {
             continue;
         }
-        let Some(a) = by_name.get(&low(&t.account)).copied() else {
-            continue;
-        };
-        let b = by_name.get(&low(&t.transfer)).copied();
-        let gate = (|| -> Option<usize> {
-            if !backed.contains(&i) {
-                return Some(0);
-            }
-            if b.is_none() && !excluded(t.transfer.trim()) {
-                return Some(1);
-            }
-            let days = move_days(t.cents);
-            let near = |j: usize| (bank[j].date - t.date).num_days().abs() <= days;
-            let in_b =
-                |j: usize| b.is_some_and(|b| low(&bank[j].account) == low(&b.export_account));
-            let in_excluded = |j: usize| excluded(bank[j].account.trim());
-            let pool: Vec<usize> = (0..bank.len())
-                .filter(|&j| j != i && bank[j].cents == -t.cents)
-                .collect();
-            let hits: Vec<usize> = pool
-                .iter()
-                .copied()
-                .filter(|&j| in_b(j) && near(j))
-                .collect();
-            if hits.len() > 1 {
-                return Some(2);
-            }
-            if hits.is_empty() {
-                if pool.iter().any(|&j| in_excluded(j) && near(j)) {
-                    return Some(5);
-                }
-                if pool.iter().any(|&j| in_b(j)) {
-                    return Some(4);
-                }
-                if b.is_none() {
-                    // The mark names an excluded account, and no equal row is near it.
-                    return Some(5);
-                }
-                return Some(3);
-            }
-            let written = store.txns.iter().any(|m| {
-                m.entity.starts_with("Transfer")
-                    && m.cents.abs() == t.cents.abs()
-                    && (m.date - t.date).num_days().abs() <= MOVE_DAYS
-                    && (m.account == a.mw || b.is_some_and(|b| m.account == b.mw))
-            });
-            if written {
-                return Some(6);
-            }
-            if is_held(&a.export_account) || b.is_some_and(|b| is_held(&b.export_account)) {
-                return Some(7);
-            }
-            None
-        })();
-        let Some(g) = gate else { continue };
+        let Some(g) = cx.gate(i) else { continue };
         let (x, y) = (t.account.trim().to_string(), t.transfer.trim().to_string());
         let key = if x <= y {
             format!("{x} / {y}")
@@ -2995,17 +3034,136 @@ pub fn pair_gates(
         .collect()
 }
 
+/// The buckets of `leftover_report`, in order. The first seven are rows with
+/// a MoneyWiz transfer or no MoneyWiz row at all; then the eight `GATES` for
+/// a row MoneyWiz holds as a plain row; the last is a row no gate stops.
+const BUCKETS: [&str; 16] = [
+    "not in MoneyWiz yet",
+    "linked, partner untracked or excluded",
+    "linked to another account than the mark",
+    "linked, other half has another amount",
+    "linked, other half has another date",
+    "linked, other half present but not settled",
+    "linked, other half not in the bank rows",
+    "not bank-backed",
+    "no transfer evidence",
+    "more than one partner",
+    "amount differs",
+    "date too far apart",
+    "other half in an excluded account",
+    "already written once",
+    "account on hold",
+    "no gate stops it",
+];
+
+/// A pair the sync reads as a transfer: days either side to look for a half.
+const LEFT_DAYS: i64 = 45;
+
 /// Read-only: one line per own-account pair the statistics check leaves
-/// open, putting every left-over row into exactly one bucket.
+/// open (`left`: the bank rows it counts, per pair). Every row lands in
+/// exactly one of `BUCKETS`, so the rows of a line add up to the row count
+/// of the check. The line also counts the MoneyWiz entity types of the rows.
+/// Counts, months, entity and account names only. It decides nothing about
+/// the cause and writes nothing.
 pub fn leftover_report(
-    _store: &Store,
-    _bank: &[Txn],
-    _full: &Plan,
-    _left: &[((String, String), Vec<usize>)],
-    _held: &[String],
-    _excluded: &dyn Fn(&str) -> bool,
+    store: &Store,
+    bank: &[Txn],
+    full: &Plan,
+    left: &[((String, String), Vec<usize>)],
+    held: &[String],
+    excluded: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
-    Vec::new()
+    let cx = GateCx::new(store, bank, full, held, excluded);
+    // Bank row -> its MoneyWiz row, from the plan's pairs and fixes.
+    let mut mw_of: HashMap<usize, i64> = HashMap::new();
+    for ap in &full.accounts {
+        for &(pk, i) in ap.pairs.iter().chain(ap.fix.iter()) {
+            mw_of.insert(i, pk);
+        }
+    }
+    let by_pk: HashMap<i64, &MwTxn> = store.txns.iter().map(|t| (t.pk, t)).collect();
+    let mut out = Vec::new();
+    for ((x, y), rows) in left {
+        if rows.is_empty() {
+            continue;
+        }
+        let mut counts = [0usize; 16];
+        let mut entities: BTreeMap<String, usize> = BTreeMap::new();
+        let mut months: BTreeSet<String> = BTreeSet::new();
+        for &i in rows {
+            let t = &bank[i];
+            months.insert(t.date.format("%Y-%m").to_string());
+            let mw = mw_of.get(&i).and_then(|pk| by_pk.get(pk)).copied();
+            let entity = mw.map_or("none".to_string(), |m| {
+                m.entity.trim_end_matches("Transaction").to_string()
+            });
+            *entities.entry(entity).or_default() += 1;
+            let bucket = match mw {
+                None => 0,
+                Some(m) if m.other_account.is_some() => cx.linked_bucket(i, m),
+                Some(_) => cx.gate(i).map_or(15, |g| 7 + g),
+            };
+            counts[bucket] += 1;
+        }
+        let n = rows.len();
+        let ents: Vec<String> = entities.iter().map(|(k, v)| format!("{k} {v}")).collect();
+        let stops: Vec<String> = BUCKETS
+            .iter()
+            .zip(counts)
+            .map(|(b, c)| format!("{b} {c}"))
+            .collect();
+        out.push(format!(
+            "Left over {x} / {y} ({}), {n} row{}; MoneyWiz rows: {}; {}",
+            months.into_iter().collect::<Vec<_>>().join(", "),
+            if n == 1 { "" } else { "s" },
+            ents.join(", "),
+            stops.join(", ")
+        ));
+    }
+    out
+}
+
+impl GateCx<'_> {
+    /// The bucket (0-6) of a left-over bank row whose MoneyWiz row `m` is a
+    /// transfer: why the statistics check did not see its other half.
+    fn linked_bucket(&self, i: usize, m: &MwTxn) -> usize {
+        let t = &self.bank[i];
+        let Some(other) = m.other_account else {
+            return 6;
+        };
+        // The partner account must be one the plan tracks.
+        if !self.by_name.values().any(|ap| ap.mw == other) {
+            return 1;
+        }
+        // The mark names another account than the link does.
+        if let Some(b) = self.by_name.get(&low(&t.transfer))
+            && b.mw != other
+        {
+            return 2;
+        }
+        let Some(b) = self.by_name.values().find(|ap| ap.mw == other) else {
+            return 1;
+        };
+        let rows_b: Vec<usize> = (0..self.bank.len())
+            .filter(|&j| j != i && low(&self.bank[j].account) == low(&b.export_account))
+            .collect();
+        let within = |j: usize, d: i64| (self.bank[j].date - t.date).num_days().abs() <= d;
+        if rows_b
+            .iter()
+            .any(|&j| self.bank[j].cents == -t.cents && within(j, LEFT_DAYS))
+        {
+            // An equal half sits in the bank rows: the check could pair it
+            // but did not settle it.
+            let near = rows_b
+                .iter()
+                .any(|&j| self.bank[j].cents == -t.cents && within(j, 7));
+            return if near { 5 } else { 4 };
+        }
+        if rows_b.iter().any(|&j| within(j, 7)) {
+            return 3;
+        }
+        6
+    }
 }
 
 /// "Own moves still plain": how many moves between the owner's accounts are

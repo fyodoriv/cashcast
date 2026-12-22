@@ -882,6 +882,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let mut open_pairs = 0usize;
     let mut open_gap = 0i64;
     let mut unbalanced_pairs: Vec<String> = Vec::new();
+    let mut left_rows: Vec<((String, String), Vec<usize>)> = Vec::new();
     for (k, v) in pair_net.iter().filter(|(_, v)| **v != 0) {
         let gap = v.abs();
         let (rows, month_list, reason) = left_over
@@ -889,6 +890,9 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             .map_or((0, Vec::new(), String::new()), |l| {
                 (l.rows, l.months.clone(), l.reason.clone())
             });
+        if let Some(l) = left_over.get(k) {
+            left_rows.push((k.clone(), l.idx.clone()));
+        }
         let months = join_and(&month_list);
         let (note, open) = decide(&format!("{} / {}", k.0, k.1), Some(gap), rows, &month_list);
         if open {
@@ -1093,7 +1097,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         .collect();
 
     Ok(Summary {
-        left_over: Vec::new(),
+        left_over: left_rows,
         generated_on: today.to_string(),
         base_currency: base,
         suggested_extra_income: detect::suggest_income(&months, &sources),
@@ -1735,7 +1739,10 @@ fn covered_until(
         .collect();
     let top = rows.iter().map(|t| t.date).max()?;
     let mut recent: HashMap<&str, (usize, NaiveDate)> = HashMap::new();
-    for t in rows.iter().filter(|t| t.date + chrono::Days::new(62) >= top) {
+    for t in rows
+        .iter()
+        .filter(|t| t.date + chrono::Days::new(62) >= top)
+    {
         let e = recent.entry(t.account.as_str()).or_insert((0, t.date));
         e.0 += 1;
         e.1 = e.1.max(t.date);
