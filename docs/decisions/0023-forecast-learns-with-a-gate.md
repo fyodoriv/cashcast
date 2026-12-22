@@ -1,0 +1,69 @@
+# 23. The forecast may switch its own cash method, behind a gate
+
+- **Status**: accepted
+- **Date**: 2026-12-22
+- **Replaces**: the line "never switch settings automatically" in [decision 0012](0012-forecast-backtest.md)
+
+## Context
+
+[Decision 0012](0012-forecast-backtest.md) kept the owner in charge of the
+forecast method. The owner now asks the net worth forecast to improve from its
+own predictions. A model that switches on a small, lucky gain gets worse, not
+better. So the switch needs a gate, an undo and an honest test.
+
+## Decision
+
+- `[forecast] method = "auto"` turns the loop on. A named method always wins.
+  The engine never edits the TOML. Its state is `data/forecasts/model-registry.json`
+  (mode 0600): `mode, champion, since, intervalScale, lastDecision, history`.
+- Every `forecast` run saves the champion's prediction and, under `shadow`,
+  every challenger's. A saved file is never edited after its day. Old files load.
+- Candidates: the 4 methods, a mean and a median of all methods, and
+  "same month last year" as the seasonal-naive baseline. New ones only through
+  the candidate list in `forecast/learn.rs`.
+- **Learned:** the cash method and the width of the range (split conformal,
+  Gibbs and Candes 2021). **Never learned from this data:** stock or crypto
+  returns. A few months of prices say almost nothing about long-run returns.
+- **Gate.** A challenger replaces the champion only when all hold:
+  1. at least 8 paired origins;
+  2. month-end WAPE at least 1.0 point lower;
+  3. monthly net WAPE not worse;
+  4. the gain is still at least 1.0 point when the single best origin is removed;
+  5. the champion has not changed in the last 60 days.
+  Else the champion stays and the log names the first condition that failed.
+- **Rollback.** After a switch, if the new champion's forward misses over 3
+  months are worse than the old champion's shadow misses, it goes back.
+- **Only the past decides.** A decision at a date reads only months that ended
+  before that date. A property test changes the future and checks the decision.
+- **Scored by part.** A matured prediction is scored for cash, investments,
+  crypto and debts against `data/net-total-history.json`: the first point from
+  month end to 7 days after. No point means "not scored". A forecast made after
+  a month began does not score that month.
+- **The headline number is the nested rolling origin.** At each origin the gate
+  picks using only earlier origins, then is scored on the next months. It is
+  reported beside "never switch" and the seasonal-naive baseline.
+
+## Pre-registration (written before any result)
+
+- **Hypothesis**: a gated loop keeps the forecast at least as accurate as the
+  fixed method, and calibrated ranges hold the real value about 8 times in 10.
+- **Measurement**: `scripts/forecast-eval.sh` (synthetic households, seeded, in
+  CI) and `bin/cashcast backtest` on real data (run by the owner's agent).
+- **Success** (synthetic): 80 % ranges cover 75 % to 85 %; the loop ends on the
+  planted better method in at least 80 % of worlds that have one; it switches
+  in at most 5 % of worlds that have none. Real data: loop month-end WAPE is not
+  above "never switch" (23.9 % on 2026-12-22).
+- **Pivot**: if the loop is worse than "never switch" by 1 point or more, ship
+  it as advice only (`mode` stays manual) and say so on the page.
+- **Anchor**: Hyndman and Athanasopoulos, FPP3 5.5, 5.8, 5.10, 13.4; Gibbs and
+  Candes 2021.
+- **Fixed before the eval ran:** the thresholds above and the five gate
+  conditions. Neither the gate nor the generator is tuned until the eval passes.
+  Condition 4 is read literally: the gain after dropping the best origin must
+  still clear 1.0 point.
+
+## Consequences
+
+- A method switch can now happen without the owner. The page and the CLI show
+  the last decision and why. `mode = "manual"` (a named method) turns it off.
+- A failed success line is written down in `docs/evals/net-worth-forecast.md`.
