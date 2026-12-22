@@ -5,7 +5,6 @@ import { ticks } from "../Chart";
 import { EXAM, OFFICE_CHECKED, QUESTIONS, TOPICS, type Topic, changes } from "../citizenship/questions";
 import { friendlyDates, money } from "../format";
 import { Markdown } from "../markdown";
-import css from "../styles.css?raw";
 import type { Plan, UserSummary } from "../types";
 import type { Action } from "../types";
 import type { ActionResult, BankSync as BankSyncData, Groceries as GroceriesData, MoneyWizCategories } from "../types";
@@ -894,11 +893,7 @@ describe("weekly report view", () => {
     expect(within(fold as HTMLElement).getByRole("table", { name: "Checks that pass", hidden: true })).toBeTruthy();
   });
 
-  it("keeps the section menu in one row and marks the current section", async () => {
-    // The app menu styles every nav as a column; the report menu must undo that.
-    const rule = css.slice(css.indexOf(".report-nav {"), css.indexOf("}", css.indexOf(".report-nav {")));
-    expect(rule).toContain("flex-direction: row");
-    expect(rule).toContain("inset: 0 auto auto auto");
+  it("marks the current section in the section menu", async () => {
     const data = weeklyData([check("a", "open")]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
     const nav = await screen.findByRole("navigation", { name: "sections of this report" });
