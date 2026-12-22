@@ -47,6 +47,32 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: every pair proven by the rule text settles; 0 pairs with two candidates settle
   - **Pivot**: if the sync would not re-add a joined pair as one transfer, hold that pair
   - **Anchor**: PR for `auto-settle-card-payments`; decision 0007
+- [ ] Show the story of each row in Fix categories
+  - **ID**: fix-row-story
+  - **Tags**: web, engine, moneywiz, ux
+  - **Details**: The owner opened Fix categories and could not decide: "it doesn't provide enough info".
+    Each row gets a story in the private rows JSON: what happened in one sentence, up to 3 possible
+    other sides (opposite sign, same amount, within 4 days, linked or not), up to 3 earlier rows with
+    the same payee and the count per category, what each pick does to the totals, a suggestion with its
+    reason (a move into a `[moneywiz.gift_accounts]` account suggests that category), the usual month
+    and the biggest rows for the two outlier groups, and the purchase a refund may undo. Short facts
+    stay visible; longer lists sit behind "Show more". The `--check` text stays counts only. Two fixes
+    on the page: "MoneyWiz stays as it is" must say what the pick really does (it only records the
+    row in `[moneywiz.accepted_rows]`; the row still counts as earned or spent), and the header shows
+    one clear pair of numbers (rows flagged in MoneyWiz, rows listed on this page).
+  - **Files**: `engine/src/moneywiz_history.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
+  - **Acceptance**: a synthetic row shows each fact; a leak test finds no canary in `--check` text;
+    keyboard shortcuts still work
+  - **Hypothesis**: with the story on the row, the owner decides a row without opening MoneyWiz or a
+    bank, so fewer rows end as "Leave as is" by default
+  - **Measurement**: `scripts/check.sh changed` engine tests `fix_row_story` and web tests
+    `FixCategories` story; the owner's next review: count of rows that end as "leave as is"
+  - **Success**: every flagged row in a synthetic set carries a story sentence; at most 3 items per
+    list; 0 canaries in `--check` output; owner settles 340 rows in one sitting
+  - **Pivot**: if the rows JSON grows more than 3x, load the story per row on demand
+  - **Anchor**: owner feedback 2026-12-22; Nielsen 1994, "visibility of system status" (show the
+    reason next to the choice)
+
 - [ ] Auto-settle outlier rows and old accounts outside net worth in `moneywiz history --check`
   - **ID**: auto-settle-outliers-and-off-net-worth
   - **Tags**: moneywiz, engine, history, fix-categories
