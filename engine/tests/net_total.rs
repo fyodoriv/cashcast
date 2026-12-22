@@ -380,3 +380,18 @@ fn a_history_without_parts_says_from_when_they_are_known() {
         "{page}"
     );
 }
+
+#[test]
+fn a_kind_the_older_point_did_not_have_is_not_a_gain() {
+    let old = point("2026-10-01", 20_000.0, 50_000.0, &[]);
+    let (page, _) = after(std::slice::from_ref(&old));
+    let lines = moved(&page).join("\n");
+    assert!(lines.contains("Crypto now counted"), "{page}");
+    assert!(!lines.contains("Crypto +"), "{page}");
+}
+
+#[test]
+fn a_min_cash_below_the_reserve_floor_does_not_lower_it() {
+    let r = net_total::compute(&input(), "[boundaries]\nmin_cash = 100\n", Vec::new()).unwrap();
+    assert_eq!(r.boundaries.min_cash, Some(10_000.0));
+}

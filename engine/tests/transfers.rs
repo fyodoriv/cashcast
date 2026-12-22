@@ -1111,8 +1111,13 @@ fn min_sweep_gain_is_read_the_same_way_in_the_plan_and_the_report() {
                 + SAVINGS),
         )
     };
-    let err = with("\"10\"").expect_err("a number in quotes");
-    assert!(err.contains("min_sweep_gain"), "{err}");
+    // A number in quotes warns and the default is used; the plan goes on.
+    let quoted = with("\"10\"").expect("a warning, not an error");
+    assert!(
+        quoted.warnings.iter().any(|w| w.contains("min_sweep_gain")),
+        "{:?}",
+        quoted.warnings
+    );
     // $600 idle at 3 % earns $18: over $12.50, under the $25 default.
     let p = with("12.5").unwrap();
     let b = balances(&[

@@ -3065,8 +3065,9 @@ fn a_typed_balance_with_no_date_still_applies_and_is_named() {
     let p = position(&u);
     assert!(approx(p.total, 111.0), "{}", p.total);
     // The bank file's date describes another number.
-    assert_eq!(p.as_of, None);
+    assert_eq!(p.as_of.as_deref(), Some("date unknown"));
     let reserve = md(&ctx, "reserve");
+    assert!(reserve.contains("oldest balance read date unknown"), "{reserve}");
     assert!(
         reserve.contains("Chequing: typed balance with no date"),
         "{reserve}"
@@ -3125,6 +3126,45 @@ fn the_forecast_invests_only_above_the_floor_plus_the_margin() {
     let reserve = md(&ctx, "reserve");
     assert!(
         reserve.contains(&format!("Invest anything above **${}**", money(floor * 1.05))),
+        "{reserve}"
+    );
+}
+
+#[test]
+fn a_bank_value_is_as_new_as_its_last_row() {
+    // The bank value is anchored before the typed day, with rows added after it.
+    let env = Env::new();
+    let u = typed_and_bank(&env, "\"111@2026-10-11\"");
+    let p = position(&u);
+    assert!(approx(p.total, 40_000.0), "{}", p.total);
+    assert_eq!(p.as_of.as_deref(), Some("2026-10-12"));
+}
+
+#[test]
+fn a_typed_date_that_cannot_be_right_is_named_and_the_bank_wins() {
+    for (value, said) in [
+        ("\"111@2099-01-01\"", "Chequing: the typed date is in the future"),
+        ("\"111@2026-13-40\"", "Chequing: the typed date is not YYYY-MM-DD"),
+    ] {
+        let env = Env::new();
+        let u = typed_and_bank(&env, value);
+        let ctx = run(&u, today());
+        let p = position(&u);
+        assert!(approx(p.total, 40_000.0), "{value}: {}", p.total);
+        let reserve = md(&ctx, "reserve");
+        assert!(reserve.contains(said), "{value}: {reserve}");
+    }
+}
+
+#[test]
+fn a_lower_min_cash_never_takes_the_gate_below_the_floor() {
+    let env = Env::new();
+    let (u, floor) = cash_at(&env, 10.0);
+    append(&u.profile(), "\n[boundaries]\nmin_cash = 1\n");
+    let ctx = run(&u, today());
+    let reserve = md(&ctx, "reserve");
+    assert!(
+        reserve.contains(&format!("Invest anything above **{}**", money(floor * 1.05))),
         "{reserve}"
     );
 }
