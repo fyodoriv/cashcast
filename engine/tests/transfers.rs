@@ -921,3 +921,118 @@ fn a_large_surplus_is_split_and_the_plan_ends() {
     assert!((85_000..=96_500).contains(&sent), "sent {sent}");
     assert!(largest <= Some(3000), "one move over the daily limit: {largest:?}");
 }
+
+// ---------- review round 4 of PR 109: the safe reading is the default ----------
+
+/// Alpha is $500 short and its own account holds plenty.
+fn short_alpha(x: u32) -> BTreeMap<String, i64> {
+    balances(&[
+        ("hub-chequing", 40000),
+        ("alpha-chequing", 6000),
+        ("x-never", i64::from(x)),
+        ("beta-chequing", 4500),
+    ])
+}
+
+fn parse_error(extra: &str) -> String {
+    match transfers::parse(&one_savings(extra)) {
+        Ok(_) => panic!("accepted: {extra}"),
+        Err(e) => e,
+    }
+}
+
+#[test]
+fn r4_a_savings_account_without_use_is_never_and_warns() {
+    let p = transfers::parse(&one_savings("kind = \"savings\"")).unwrap();
+    let out = transfers::plan(&p, &short_alpha(9000)).unwrap();
+    assert_eq!(into(&out, "x-never", "alpha-chequing"), 0, "{:?}", out.moves);
+    assert!(
+        p.warnings.iter().any(|w| w.contains("x-never")),
+        "{:?}",
+        p.warnings
+    );
+}
+
+#[test]
+fn r4_an_unknown_key_is_an_error_that_names_the_entry_and_the_key() {
+    for key in ["ues", "Use", "knd", "Status"] {
+        let e = parse_error(&format!("kind = \"savings\"\nuse = \"sweep\"\n{key} = \"never\""));
+        assert!(e.contains("x-never") && e.contains(key), "{key}: {e}");
+    }
+}
+
+#[test]
+fn r4_a_duplicate_id_is_an_error() {
+    let e = parse_error(
+        "kind = \"savings\"\nuse = \"never\"\n\n[[banking.accounts]]\nid = \"x-never\"\nkind = \"savings\"\nlink = \"alpha-chequing\"\nuse = \"sweep\"",
+    );
+    assert!(e.contains("x-never"), "{e}");
+}
+
+#[test]
+fn r4_a_wrong_type_is_an_error_that_names_the_key() {
+    for (key, value) in [
+        ("transfer_days", "\"2\""),
+        ("transfer_days", "2.0"),
+        ("withdraw_fee", "\"2.50\""),
+        ("keep", "\"6,500\""),
+        ("moneywiz", "5"),
+    ] {
+        let line = if key == "transfer_days" {
+            // one_savings already sets transfer_days = 0: use a second entry.
+            format!(
+                "kind = \"savings\"\nuse = \"never\"\n\n[[banking.accounts]]\nid = \"z-savings\"\nkind = \"savings\"\nlink = \"alpha-chequing\"\nuse = \"sweep\"\n{key} = {value}"
+            )
+        } else {
+            format!("kind = \"savings\"\nuse = \"sweep\"\n{key} = {value}")
+        };
+        let e = parse_error(&line);
+        assert!(e.contains(key), "{key} = {value}: {e}");
+    }
+}
+
+#[test]
+fn r4_a_draw_below_the_minimum_move_is_not_a_move() {
+    let p = transfers::parse(&one_savings("kind = \"savings\"\nuse = \"reserve\"")).unwrap();
+    let out = transfers::plan(&p, &short_alpha(3)).unwrap();
+    assert_eq!(into(&out, "x-never", "alpha-chequing"), 0, "{:?}", out.moves);
+}
+
+#[test]
+fn r4_no_spelling_of_a_never_account_can_move_it() {
+    let lines = [
+        "kind = \"savings\"",
+        "kind = \"savings\"\nues = \"never\"",
+        "kind = \"savings\"\nUse = \"never\"",
+        "kind = \"savings\"\nuse_ = \"never\"",
+        "knd = \"savings\"\nusee = \"never\"",
+        "kind = \"savings\"\nuse = 5",
+        "kind = \"savings\"\nuse = [\"never\"]",
+        "kind = [\"savings\"]\nuse = \"never\"",
+        "kind = \"savings\"\nuse = \"never\"\n\n[[banking.accounts]]\nid = \"x-never\"\nkind = \"savings\"\nlink = \"alpha-chequing\"\nuse = \"sweep\"\nrate = 0.05\ntransfer_days = 0",
+    ];
+    for line in lines {
+        let Ok(p) = transfers::parse(&one_savings(line)) else {
+            continue; // a config error moves nothing
+        };
+        for (alpha, held) in [(6000, 9000), (30000, 9000), (100, 50000)] {
+            let out = transfers::plan(
+                &p,
+                &balances(&[
+                    ("hub-chequing", 40000),
+                    ("alpha-chequing", alpha),
+                    ("x-never", held),
+                    ("beta-chequing", 4500),
+                ]),
+            )
+            .unwrap();
+            assert!(
+                out.moves
+                    .iter()
+                    .all(|m| m.from != "x-never" && m.to != "x-never"),
+                "{line}: {:?}",
+                out.moves
+            );
+        }
+    }
+}

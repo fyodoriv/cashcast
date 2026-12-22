@@ -2784,3 +2784,118 @@ fn finding7_can_move_leaves_out_reserve_and_never_accounts() {
         assert!(t.contains("Total that can move: **$0.00**"), "{use_}: {t}");
     }
 }
+
+// ---------- review round 4 of PR 109 ----------
+
+fn payload(u: &UserHome) -> Json {
+    cashcast_engine::web::plan_payload(u, today())
+        .map_err(|e| e.0)
+        .unwrap()
+}
+
+fn can_invest(u: &UserHome) -> Option<f64> {
+    py::num(payload(u).get("headline").and_then(|h| h.get("canInvest")))
+}
+
+fn gate_error(u: &UserHome) -> String {
+    match cashcast_engine::strategy::savings::investable_cash(&sit(u, today())) {
+        Ok(v) => panic!("accepted: {v:?}"),
+        Err(e) => e.0,
+    }
+}
+
+#[test]
+fn r4_can_invest_leaves_out_never_cash() {
+    let env = Env::new();
+    let apart = can_invest(&four_accounts(&env, SAVINGS_PROFILE)).unwrap();
+    let other = Env::new();
+    let used = can_invest(&four_accounts(
+        &other,
+        &SAVINGS_PROFILE.replace("use = \"never\"", "use = \"reserve\""),
+    ))
+    .unwrap();
+    assert!(approx(used - apart, 5000.0), "{used} {apart}");
+}
+
+#[test]
+fn r4_an_unmatched_never_account_makes_can_invest_unknown_and_drops_the_option() {
+    let env = Env::new();
+    let u = four_accounts(&env, &SAVINGS_PROFILE.replace("moneywiz = \"Kept apart\"\n", ""));
+    assert_eq!(can_invest(&u), None);
+    let p = payload(&u);
+    let text = format!("{p:?}");
+    assert!(text.contains("no balance matches"), "the page must say why");
+    let ctx = run(&u, today());
+    let n = net(&ctx);
+    let mut offered = ids(n.get("ranked"));
+    offered.extend(ids(n.get("refused")));
+    assert!(
+        !offered.contains(&"invest-cash-above-floor".to_string()),
+        "{offered:?}"
+    );
+    let t = md(&ctx, "forecast");
+    assert!(t.contains("Can invest: unknown"), "{t}");
+}
+
+#[test]
+fn r4_a_never_account_that_names_another_accounts_balance_is_an_error() {
+    let env = Env::new();
+    let u = four_accounts(
+        &env,
+        &SAVINGS_PROFILE.replace("moneywiz = \"Kept apart\"", "moneywiz = \"High saver\""),
+    );
+    assert!(gate_error(&u).contains("High saver"));
+}
+
+#[test]
+fn r4_a_never_account_is_never_named_as_a_place_for_cash() {
+    let env = Env::new();
+    let u = four_accounts(&env, &SAVINGS_PROFILE.replace("rate = 0.0\n", "rate = 0.09\n"));
+    let t = md(&run(&u, today()), "interest");
+    let advice: Vec<&str> = t
+        .lines()
+        .filter(|l| l.contains("Highest CAD rate") || l.contains("move idle cash"))
+        .collect();
+    assert!(!advice.is_empty(), "{t}");
+    assert!(advice.iter().all(|l| !l.contains("Kept apart")), "{advice:?}");
+}
+
+#[test]
+fn r4_the_report_reads_the_profile_as_strictly_as_the_plan() {
+    for (edit, word) in [
+        (("use = \"never\"", "ues = \"never\""), "ues"),
+        (("id = \"kept-savings\"", "id = \"high-savings\""), "high-savings"),
+        (("transfer_days = 0", "transfer_days = \"2\""), "transfer_days"),
+    ] {
+        let env = Env::new();
+        let u = four_accounts(&env, &SAVINGS_PROFILE.replace(edit.0, edit.1));
+        let e = gate_error(&u);
+        assert!(e.contains(word), "{edit:?}: {e}");
+    }
+    let env = Env::new();
+    let u = four_accounts(&env, &SAVINGS_PROFILE.replace("use = \"never\"\n", ""));
+    assert!(approx(gate(&u).unwrap(), 70000.0), "{:?}", gate(&u));
+}
+
+#[test]
+fn r4_the_report_names_the_savings_account_the_plan_draws_on() {
+    let env = Env::new();
+    let u = env.person(&[
+        ("Chequing", 40000.0),
+        ("Small rate", 20000.0),
+        ("Big rate", 20000.0),
+    ]);
+    let mut extra = String::new();
+    for (id, name, rate) in [
+        ("big-savings", "Big rate", "0.04"),
+        ("small-savings", "Small rate", "0.01"),
+    ] {
+        extra += &format!(
+            "\n[[banking.accounts]]\nid = \"{id}\"\nkind = \"savings\"\nlink = \"test-package\"\nbank = \"B\"\nname = \"{name}\"\nmoneywiz = \"{name}\"\nrate = {rate}\ntransfer_days = 0\nuse = \"reserve\"\n"
+        );
+    }
+    append(&u.profile(), &extra);
+    let t = md(&run(&u, today()), "reserve");
+    assert!(t.contains("B Small rate at"), "{t}");
+    assert!(!t.contains("B Big rate at"), "{t}");
+}
