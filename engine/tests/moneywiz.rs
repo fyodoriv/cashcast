@@ -6076,7 +6076,7 @@ const BUCKETS: [&str; 26] = [
     "account on hold",
     "no gate stops it",
     "MoneyWiz holds both legs, the partner bank row is equal but plain",
-    "MoneyWiz holds both legs, the partner bank row has another amount",
+    "MoneyWiz holds both legs, partner bank rows near the date but none equal",
     "MoneyWiz holds both legs, the partner bank row has another date",
     "MoneyWiz holds both legs, no partner bank row",
     "MoneyWiz leg with an empty link",
@@ -6204,8 +6204,8 @@ fn import_and_the_edit_trace_agree_on_a_left_over_moneywiz_row() {
     }
     std::fs::write(
         home.join("inbox").join("bank.csv"),
-        "Date,Account,Description,Amount,Transfer,Currency\n\
-         2026-09-05,Chequing,ZQ CANARYR1,80.00,,CAD\n",
+        "Date,Account,Description,Amount,Transfer,Currency,Category\n\
+         2026-09-05,Chequing,ZQ CANARYR1,80.00,,CAD,Misc\n",
     )
     .unwrap();
     std::fs::write(
@@ -6265,8 +6265,8 @@ fn link_world(name: &str, extra: &[&str]) -> (PathBuf, PathBuf, config::Config) 
     }
     std::fs::write(
         home.join("inbox").join("bank.csv"),
-        "Date,Account,Description,Amount,Transfer,Currency\n\
-         2026-09-05,Chequing,ZQ CANARYR1,80.00,,CAD\n",
+        "Date,Account,Description,Amount,Transfer,Currency,Category\n\
+         2026-09-05,Chequing,ZQ CANARYR1,80.00,,CAD,Misc\n",
     )
     .unwrap();
     let cfg = config::parse(&format!(
@@ -6442,7 +6442,198 @@ fn two_equal_plain_candidates_are_not_certain_and_name_the_month() {
         .iter()
         .find(|l| l.starts_with("Join proposal Cash / Chequing"))
         .unwrap_or_else(|| panic!("no proposal:\n{lines:?}"));
-    assert!(join.contains("1 row not certain (2026-09)"), "{join}");
+    assert!(join.contains("1 row not certain, two or more candidates (2026-09)"), "{join}");
     assert!(!join.contains("would join"), "{join}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+// --- Why a join is not certain, what "another amount" proves, the join's writer ops ---
+
+fn proposal(lines: &[String]) -> &str {
+    lines
+        .iter()
+        .find(|l| l.starts_with("Join proposal Cash / Chequing"))
+        .unwrap_or_else(|| panic!("no proposal:\n{lines:?}"))
+}
+
+#[test]
+fn a_leg_with_no_equal_plain_row_and_no_equal_bank_row_says_so() {
+    // The wallet leg has another amount than every Chequing row.
+    let (home, db, cfg) = link_world(
+        "why-none",
+        &["UPDATE ZSYNCOBJECT SET ZAMOUNT1 = -75.0 WHERE Z_PK = 800;"],
+    );
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let join = proposal(&lines);
+    assert!(
+        join.contains("1 row not certain, no equal plain row in the partner account (2026-09)"),
+        "{join}"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn two_candidates_are_named_as_such() {
+    let (home, db, cfg) = link_world("why-two", &[]);
+    plain_row(&db, 810, 1, 80.0, "2026-09-05", "ZQ CANARYMR1");
+    plain_row(&db, 811, 1, 80.0, "2026-09-06", "ZQ CANARYMR2");
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let join = proposal(&lines);
+    assert!(
+        join.contains("1 row not certain, two or more candidates (2026-09)"),
+        "{join}"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn an_equal_row_outside_the_day_window_names_the_smallest_gap() {
+    let (home, db, cfg) = link_world("why-window", &[]);
+    plain_row(&db, 810, 1, 80.0, "2026-09-12", "ZQ CANARYMR1");
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let join = proposal(&lines);
+    assert!(
+        join.contains("an equal row is outside the day window (7 days at the nearest)"),
+        "{join}"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_date_the_partner_export_does_not_cover_is_named() {
+    let (home, db, cfg) = link_world(
+        "why-cover",
+        &["UPDATE ZSYNCOBJECT SET ZDATE1 = 800000000 WHERE Z_PK = 800;"],
+    );
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let join = proposal(&lines);
+    assert!(
+        join.contains("the partner bank export does not cover the date"),
+        "{join}"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+const BOTH_LEGS: [&str; 2] = [
+    "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZSENDERTRANSACTION) VALUES (801,45,'g801',1,3,1,80.0,{TS},800);",
+    "UPDATE ZSYNCOBJECT SET ZRECIPIENTTRANSACTION = 801 WHERE Z_PK = 800;",
+];
+
+#[test]
+fn another_amount_says_which_side_disagrees_with_its_bank() {
+    let (home, db, cfg) = link_world("both-detail", &BOTH_LEGS);
+    // The Chequing bank row has another amount than the Chequing leg.
+    std::fs::write(
+        home.join("inbox").join("bank.csv"),
+        "Date,Account,Description,Amount,Transfer,Currency,Category\n\
+         2026-09-05,Chequing,ZQ CANARYR1,79.00,,CAD,Misc\n",
+    )
+    .unwrap();
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let text = lines.join("\n");
+    let line = lines
+        .iter()
+        .find(|l| l.starts_with("Both legs Cash / Chequing"))
+        .unwrap_or_else(|| panic!("no detail:\n{text}"));
+    assert!(line.contains("legs equal each other 1"), "{line}");
+    assert!(line.contains("Cash leg: no export 1"), "{line}");
+    assert!(
+        line.contains("Chequing leg: differs from its bank rows 1"),
+        "{line}"
+    );
+    assert!(line.contains("Chequing export covers the date 1"), "{line}");
+    assert!(
+        !text.contains("CANARY") && !text.contains("79") && !text.contains("80"),
+        "no text or amount: {text}"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_marked_leg_with_one_equal_unmarked_bank_row_is_no_longer_left_over() {
+    // The pairing miss: the bank row names no account and has no category, and
+    // is the only equal half of the marked wallet leg.
+    let (home, db, cfg) = link_world("both-paired", &BOTH_LEGS);
+    std::fs::write(
+        home.join("inbox").join("bank.csv"),
+        "Date,Account,Description,Amount,Transfer,Currency\n\
+         2026-09-05,Chequing,ZQ CANARYR1,80.00,,CAD\n",
+    )
+    .unwrap();
+    let (s, lines) = leftover_lines(&db, &home, &cfg);
+    assert_eq!(stats_rows(&s, "Cash / Chequing"), 0, "{lines:?}");
+    assert!(lines.iter().all(|l| !l.starts_with("Left over")), "{lines:?}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_join_never_drops_a_memo_the_leg_carries() {
+    let (home, db, cfg) = link_world(
+        "join-memo-leg",
+        &["UPDATE ZSYNCOBJECT SET ZNOTES1 = 'ZQ CANARYNOTE' WHERE Z_PK = 800;"],
+    );
+    plain_row(&db, 810, 1, 80.0, "2026-09-05", "ZQ CANARYMR1");
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let join = proposal(&lines);
+    assert!(
+        join.contains("1 row not certain, the leg has a memo the join would drop (2026-09)"),
+        "{join}"
+    );
+    assert!(!join.contains("would join"), "{join}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_join_keeps_a_memo_only_the_plain_row_carries_and_names_the_writer_ops() {
+    let (home, db, cfg) = link_world("join-memo-plain", &[]);
+    plain_row(&db, 810, 1, 80.0, "2026-09-05", "ZQ CANARYMR1");
+    Connection::open(&db)
+        .unwrap()
+        .execute_batch("UPDATE ZSYNCOBJECT SET ZNOTES1 = 'ZQ CANARYNOTE' WHERE Z_PK = 810;")
+        .unwrap();
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    let join = proposal(&lines);
+    assert!(join.contains("1 row would join an equal plain row"), "{join}");
+    assert!(join.contains("the plain row's memo kept 1"), "{join}");
+    assert!(join.contains("tags are not read"), "{join}");
+    assert!(
+        join.contains("delete the leg, then turn the plain deposit into a transfer"),
+        "{join}"
+    );
+    assert!(!join.contains("CANARY"), "{join}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn the_join_ops_keep_both_balances_and_a_second_run_proposes_nothing() {
+    let (home, db, cfg) = link_world("join-ops", &[]);
+    plain_row(&db, 810, 1, 80.0, "2026-09-05", "ZQ CANARYMR1");
+    let before = moneywiz::open(&db).unwrap();
+    let (cash, cheq) = (before.balance(3), before.balance(1));
+    let ops = moneywiz::join_ops(&before, 800, 810).unwrap();
+    assert_eq!(ops.delete_gid, "g800");
+    assert_eq!(ops.to_transfer.gid, "g810");
+    assert_eq!(ops.to_transfer.from_name, "Cash");
+    assert_eq!(ops.to_transfer.account_name, "Chequing");
+    assert_eq!(ops.to_transfer.expect_amount, 80.0);
+    assert_eq!(ops.to_transfer.expect_date, "2026-09-05");
+    // What the writer does with those ops, on the same database: the leg and
+    // the plain row go, one linked pair takes their place.
+    Connection::open(&db)
+        .unwrap()
+        .execute_batch(&format!(
+            "DELETE FROM ZSYNCOBJECT WHERE Z_PK IN (800, 810);
+             INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZRECIPIENTTRANSACTION) VALUES (820,46,'g820',3,3,1,-80.0,{ts},821);
+             INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZSENDERTRANSACTION) VALUES (821,45,'g821',1,3,1,80.0,{ts},820);",
+            ts = ts("2026-09-05")
+        ))
+        .unwrap();
+    let after = moneywiz::open(&db).unwrap();
+    assert_eq!((after.balance(3), after.balance(1)), (cash, cheq));
+    let (_, lines) = leftover_lines(&db, &home, &cfg);
+    assert!(
+        lines.iter().all(|l| !l.starts_with("Join proposal")),
+        "a second run proposes nothing: {lines:?}"
+    );
     let _ = std::fs::remove_dir_all(home);
 }
