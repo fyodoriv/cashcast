@@ -476,10 +476,16 @@ function Body({ data }: { data: WeeklyData }) {
         {f.low ? (
           <p>
             Lowest month end: <b>{money(f.low.end)}</b> in {monthLabel(f.low.month)}
-            {f.floor != null && f.low.end < f.floor ? " (under your cash floor)" : ""}.
+            {f.floor != null && f.low.end < f.floor ? " (under your floor plus margin)" : ""}.
           </p>
         ) : (
           <p className="muted">No forecast yet.</p>
+        )}
+        {f.by && (
+          <p>
+            Can invest today: <b>{f.investToday == null ? "unknown" : money(f.investToday)}</b>. Forecast to invest by{" "}
+            {monthLabel(f.by)}: <b>{f.total == null ? "unknown" : money(f.total)}</b>, if the income arrives.
+          </p>
         )}
         {f.rows.length > 0 && (
           <TableWrap>
@@ -491,7 +497,7 @@ function Body({ data }: { data: WeeklyData }) {
                     Net
                   </th>
                   <th scope="col" className="num">
-                    To invest
+                    Forecast to invest
                   </th>
                   <th scope="col" className="num">
                     Month end

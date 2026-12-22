@@ -260,7 +260,7 @@ fn table<'a>(t: &'a toml::Table, key: &str) -> Option<&'a toml::Table> {
 /// `f"{value:,.2f}"` and friends: Python's decimal format, half-even.
 pub fn fmt(v: Decimal, dp: u32, plus: bool) -> String {
     let r = v.round_dp_with_strategy(dp, RoundingStrategy::MidpointNearestEven);
-    let neg = v.is_sign_negative() && !v.is_zero();
+    let neg = v.is_sign_negative() && !r.is_zero();
     let s = format!("{:.*}", dp as usize, r.abs());
     let (int, frac) = s.split_once('.').map_or((s.as_str(), ""), |(a, b)| (a, b));
     let mut grouped = String::new();
@@ -919,7 +919,7 @@ mod tests {
     fn formats_like_python_decimal() {
         let d = |s: &str| Decimal::from_str(s).unwrap();
         assert_eq!(fmt(d("1234567.125"), 2, false), "1,234,567.12");
-        assert_eq!(fmt(d("-0.3"), 0, true), "-0");
+        assert_eq!(fmt(d("-0.3"), 0, true), "+0");
         assert_eq!(fmt(d("2.5"), 0, true), "+2");
         assert_eq!(fmt(d("0"), 0, true), "+0");
         assert_eq!(round2(d("2.345")), d("2.35"));

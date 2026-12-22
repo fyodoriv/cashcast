@@ -45,6 +45,9 @@ pub struct Item {
     /// Where the value came from: summary, api, browser, cost, profile.
     #[serde(default)]
     pub source: String,
+    /// How a market value was priced, so a later change can tell like from like.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
@@ -146,6 +149,9 @@ pub struct Part {
     /// The oldest reading behind `cad`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub as_of: Option<String>,
+    /// `Item::basis` of the sources behind `cad`; None when one has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -308,6 +314,9 @@ pub fn own_entries(profile: &str) -> Result<(Vec<Item>, Vec<Opt>), String> {
             }
             if i.source.is_empty() {
                 i.source = "profile".into();
+            }
+            if i.kind == "crypto" && i.basis.is_none() {
+                i.basis = Some("typed in your profile".into());
             }
             i
         })
@@ -481,6 +490,36 @@ fn parts_baseline<'a>(history: &'a [Point], then: &'a Point) -> Option<&'a Point
         .find(|p| p.date >= then.date && p.date < *today && !p.parts.is_empty())
 }
 
+const CRYPTO: &str = "crypto";
+
+fn may_not_be_real(cents: i64) -> &'static str {
+    if cents < 0 {
+        "may not be a real fall"
+    } else {
+        "may not be a real rise"
+    }
+}
+
+/// Why the crypto value of `then` may not compare with today's, when it may not.
+fn coin_doubt(then: &Point, now: &Point) -> Option<String> {
+    let coins = |p: &'_ Point| p.parts.iter().filter(|p| p.kind == CRYPTO).count();
+    if coins(then) == 0 {
+        return Some(format!("{} did not save how the coins were priced", then.date));
+    }
+    for old in then.parts.iter().filter(|p| p.kind == CRYPTO) {
+        let Some(new) = now.parts.iter().find(|new| same_source(old, new)) else {
+            continue;
+        };
+        if old.basis.is_none() {
+            return Some(format!("{} did not save how the coins were priced", then.date));
+        }
+        if old.basis != new.basis {
+            return Some(format!("the coins were priced another way on {}", then.date));
+        }
+    }
+    None
+}
+
 /// What moved since the 30-day point: one line by part, then one a source.
 fn moved(history: &[Point], change: Option<&Change>) -> Vec<String> {
     let (Some(now), Some(change)) = (history.last(), change) else {
@@ -501,14 +540,14 @@ fn moved(history: &[Point], change: Option<&Change>) -> Vec<String> {
         .filter(|k| !then.by_kind.contains_key(*k))
         .map(|k| format!("{} now counted", name_of(k)))
         .collect();
-    let mut by_kind: Vec<(String, i64)> = now
+    let mut by_kind: Vec<(&str, i64)> = now
         .by_kind
         .keys()
         .filter(|k| then.by_kind.contains_key(*k))
         .chain(then.by_kind.keys().filter(|k| !now.by_kind.contains_key(*k)))
         .map(|k| {
             let at = |p: &Point| cents(p.by_kind.get(k).copied().unwrap_or(0.0));
-            (name_of(k), at(now) - at(then))
+            (k.as_str(), at(now) - at(then))
         })
         .filter(|(_, d)| *d != 0)
         .collect();
@@ -517,7 +556,13 @@ fn moved(history: &[Point], change: Option<&Change>) -> Vec<String> {
     if !by_kind.is_empty() || !new_kinds.is_empty() {
         let parts: Vec<String> = by_kind
             .iter()
-            .map(|(name, d)| format!("{name} {}", signed(*d as f64 / 100.0)))
+            .map(|(kind, d)| {
+                let line = format!("{} {}", name_of(kind), signed(*d as f64 / 100.0));
+                match coin_doubt(then, now).filter(|_| *kind == CRYPTO) {
+                    Some(why) => format!("{line} ({}: {why})", may_not_be_real(*d)),
+                    None => line,
+                }
+            })
             .chain(new_kinds)
             .collect();
         lines.push(format!("By part: {}", parts.join(", ")));
@@ -547,6 +592,14 @@ fn moved(history: &[Point], change: Option<&Change>) -> Vec<String> {
                         format!("{}, reading date still {day}", signed(d as f64 / 100.0))
                     }
                     (_, None) => format!("{}, value changed", signed(d as f64 / 100.0)),
+                };
+                let doubt = new.kind == CRYPTO
+                    && d != 0
+                    && (old.basis.is_none() || old.basis != new.basis);
+                let what = if doubt {
+                    format!("{what}; {}", may_not_be_real(d))
+                } else {
+                    what
                 };
                 sources.push((d, &new.label, what));
             }
@@ -644,11 +697,12 @@ pub fn compute(input: &Input, profile: &str, mut history: Vec<Point>) -> Result<
             by_kind: by_kind.clone(),
             parts: groups(&items)
                 .into_iter()
-                .map(|((label, kind), (cad, as_of))| Part {
+                .map(|((label, kind), g)| Part {
                     label,
                     kind,
-                    cad: cents(cad) as f64 / 100.0,
-                    as_of,
+                    cad: cents(g.cad) as f64 / 100.0,
+                    as_of: g.as_of,
+                    basis: g.basis.and_then(|b| b),
                 })
                 .collect(),
         },
@@ -734,18 +788,34 @@ pub fn headline(r: &Report) -> String {
     s
 }
 
+#[derive(Default)]
+struct Group {
+    cad: f64,
+    as_of: Option<String>,
+    /// Unset until the first item; then None once any two items differ or one has none.
+    basis: Option<Option<String>>,
+}
+
 /// Items summed per (label, kind), with the oldest reading of each group.
-fn groups(items: &[Item]) -> BTreeMap<(String, String), (f64, Option<String>)> {
-    let mut out: BTreeMap<(String, String), (f64, Option<String>)> = BTreeMap::new();
+fn groups(items: &[Item]) -> BTreeMap<(String, String), Group> {
+    let mut out: BTreeMap<(String, String), Group> = BTreeMap::new();
     for i in items {
         let e = out.entry((i.label.clone(), i.kind.clone())).or_default();
-        e.0 += i.cad;
+        e.cad += i.cad;
+        match &e.basis {
+            None => e.basis = Some(i.basis.clone()),
+            Some(b) if *b != i.basis => e.basis = Some(None),
+            Some(_) => {}
+        }
         if let Some(d) = &i.as_of {
             // One source with no usable date makes the group's unknown.
             let unknown = d == UNKNOWN_DAY;
             let d = if unknown { d.as_str() } else { d.get(..10).unwrap_or(d) }.to_string();
-            if e.1.as_ref().is_none_or(|old| unknown || (old != UNKNOWN_DAY && d < *old)) {
-                e.1 = Some(d);
+            if e.as_of
+                .as_ref()
+                .is_none_or(|old| unknown || (old != UNKNOWN_DAY && d < *old))
+            {
+                e.as_of = Some(d);
             }
         }
     }
@@ -789,7 +859,7 @@ pub fn render(r: &Report) -> String {
     }
     o += &format!("| **Net total** | **{}** |\n", dollars(r.total));
     o += "\n<details><summary>Each source</summary>\n\n| Source | Part | CAD | Oldest reading |\n|---|---|---|---|\n";
-    for ((label, kind), (cad, as_of)) in groups(&r.items) {
+    for ((label, kind), Group { cad, as_of, .. }) in groups(&r.items) {
         o += &format!(
             "| {label} | {kind} | {} | {} |\n",
             dollars(cad),

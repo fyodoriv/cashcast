@@ -98,7 +98,7 @@ pub fn apply_opening(
     match super::savings::investable_cash(sit)? {
         Some(v) => {
             let apart = Decimal::from_f64(position.total - v).unwrap_or_default();
-            inputs.kept_apart = apart.round_dp(2).max(Decimal::ZERO);
+            inputs.kept_apart = apart.round_dp(2);
         }
         None => {
             let unmatched = super::savings::unmatched_never(sit)?;

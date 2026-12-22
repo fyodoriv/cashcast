@@ -69,7 +69,7 @@ export function Forecast({ plan }: { plan: Plan }) {
             {floor != null && (
               <span>
                 <span className="swatch floor" />
-                cash floor {money(floor)}
+                floor plus margin {money(floor)}
               </span>
             )}
           </p>
@@ -84,7 +84,7 @@ export function Forecast({ plan }: { plan: Plan }) {
               <th className="num">Income</th>
               <th className="num">Expenses</th>
               <th className="num">Net</th>
-              <th className="num">To invest</th>
+              <th className="num">Forecast to invest</th>
               <th className="num">Month end</th>
               {hasRange && <th className="num">Likely range (80 %)</th>}
             </tr>
@@ -100,7 +100,7 @@ export function Forecast({ plan }: { plan: Plan }) {
                 <td className="num">{money(r.toInvest)}</td>
                 <td
                   className={`num ${sign(r.end) ?? (floor != null && r.end < floor ? "low" : "")}`}
-                  title={floor != null && r.end < floor ? "under your cash floor" : undefined}
+                  title={floor != null && r.end < floor ? "under your floor plus margin" : undefined}
                 >
                   <b>{money(r.end)}</b>
                 </td>

@@ -733,7 +733,8 @@ exit 2
         "label": "Kraken BTC",
         "kind": "crypto",
         "cad": 1578.25,
-        "as_of": "2026-10-16"
+        "as_of": "2026-10-16",
+        "basis": "priced in USD"
       },
       {
         "label": "Kraken CAD",
@@ -804,7 +805,8 @@ exit 2
    "kind": "crypto",
    "cad": 1578.25,
    "as_of": "2026-10-16",
-   "source": "api"
+   "source": "api",
+   "basis": "priced in USD"
   },
   {
    "label": "Kraken CAD",

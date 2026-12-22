@@ -56,6 +56,16 @@ a job change in 2027.
   dining, groceries, restaurants or eating out
   (`budget_rules::FOOD_BUDGET_WORDS`). Spending reports still show food
   spending.
+- **Two investing facts, two labels.** "Can invest today" is the cash above
+  the gate now, never more than the forecast allows this month. "Forecast to
+  invest by MONTH" is the total over the forecast and depends on the income
+  arriving. The forecast, the invest plan, Home, Plan ahead and the weekly
+  report use these labels. Charts draw and name one line: the floor plus
+  margin.
+- **A bank tier that counts all assets is not a chequing minimum.** The
+  catalog marks it `waive_counts = "assets"`; only the owner's `keep` stays in
+  chequing, and the rule shows as a note.
+- An overdraft on a `never` account does not raise what can be invested.
 
 ## Consequences
 

@@ -191,10 +191,7 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
         _ => (Json::Null, Json::Null),
     };
     let forecast_floor = match ctx.result("forecast").map(|x| &x.data) {
-        Some(Data::Forecast(fc)) => fc
-            .rows
-            .first()
-            .map_or(Json::Null, |r| num(Some(strategy::forecast::f(r.floor)))),
+        Some(Data::Forecast(fc)) => num(Some(fc.keep)),
         _ => Json::Null,
     };
     // The one definition of cash (`strategy/cash.rs`) and the day its oldest balance was read.
@@ -249,6 +246,13 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
     ]);
     // Only when it says something: the payload is unchanged otherwise.
     let mut headline = headline;
+    if let Json::Obj(fields) = &mut headline {
+        let today = match ctx.result("forecast").map(|x| &x.data) {
+            Some(Data::Forecast(fc)) => fc.today,
+            _ => None,
+        };
+        fields.push(("investToday".into(), num(today)));
+    }
     if let (Some(why), Json::Obj(fields)) = (invest_unknown, &mut headline) {
         fields.push(("investNote".into(), Json::Str(why)));
     }

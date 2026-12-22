@@ -256,8 +256,8 @@ fn base(id: &str, kind: &str, title: String) -> Move {
 
 /// Whole dollars with thousands separators; ranges never need cents.
 pub fn dollars(x: f64) -> String {
-    let neg = x < 0.0;
     let n = x.abs().round() as i64;
+    let neg = x < 0.0 && n != 0;
     let digits = n.to_string();
     let mut out = String::new();
     for (k, ch) in digits.chars().enumerate() {

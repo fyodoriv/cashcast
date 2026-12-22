@@ -656,7 +656,9 @@ answer, edit the user's `cashcast.toml` (keep it valid TOML), then re-run
 
 Run `bin/cashcast forecast`. Relay in short bullets:
 
-- Total income, expenses and money to invest over the horizon.
+- Total income and expenses over the horizon.
+- "Can invest today" and "Forecast to invest by MONTH", as two facts. The
+  second depends on the income arriving.
 - The lowest month-end cash, and its month.
 - The three biggest sensitivities.
 - The defaults that were used.

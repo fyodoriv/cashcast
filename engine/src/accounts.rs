@@ -41,7 +41,7 @@ pub struct Entry {
 }
 
 const TEXT: &[&str] = &[
-    "id", "kind", "link", "product", "use", "status", "moneywiz", "name", "bank",
+    "id", "kind", "link", "product", "use", "status", "moneywiz", "name", "bank", "waive_counts",
 ];
 const NUMBER: &[&str] = &[
     "keep",

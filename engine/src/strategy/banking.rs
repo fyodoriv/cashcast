@@ -44,6 +44,28 @@ pub fn verdict(
     }
 }
 
+/// Some tiers count everything held at the provider.
+pub fn counts_all_assets(a: &Json) -> bool {
+    gets(a, "waive_counts", "") == "assets"
+}
+
+/// The balance chequing itself must hold to waive the fee.
+pub fn chequing_minimum(a: &Json) -> f64 {
+    if counts_all_assets(a) {
+        0.0
+    } else {
+        getf(a, "waive_min_balance", 0.0)
+    }
+}
+
+/// The tier rule of an account whose minimum is not a chequing balance.
+pub fn assets_note(a: &Json, label: &str) -> String {
+    format!(
+        "- {label}: {} It is not a chequing balance. Only your `keep` stays in chequing.",
+        gets(a, "min_balance_rule", "The tier counts everything you hold there.")
+    )
+}
+
 /// Python `str.title()`.
 pub fn title(s: &str) -> String {
     let mut out = String::new();
@@ -187,11 +209,10 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     sec.line("| Account | Fee/month | Minimum | Keep | Interest | Holding costs | Fee + rebate lost | Break-even | Verdict |");
     sec.line("|---|---|---|---|---|---|---|---|---|");
     let mut total_kept = 0.0;
+    let mut notes = Vec::new();
     for a in &held {
-        let (fee, minimum) = (
-            getf(a, "monthly_fee", 0.0),
-            getf(a, "waive_min_balance", 0.0),
-        );
+        let (fee, minimum) = (getf(a, "monthly_fee", 0.0), chequing_minimum(a));
+        let assets = counts_all_assets(a);
         let keep = getf(
             a,
             "keep",
@@ -199,33 +220,43 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         );
         total_kept += keep;
         let own = getf(a, "interest_rate", 0.0);
-        let v = verdict(
-            fee,
-            minimum,
-            getf(a, "card_fee_rebate", 0.0),
-            cash_rate,
-            own,
+        let rebate = if assets {
+            0.0
+        } else {
+            getf(a, "card_fee_rebate", 0.0)
+        };
+        let v = verdict(fee, minimum, rebate, cash_rate, own);
+        let label = format!(
+            "{} {}",
+            gets(a, "bank", ""),
+            a.get("name")
+                .or_else(|| a.get("id"))
+                .map_or("None".into(), Json::py_str)
         );
+        if assets {
+            notes.push(assets_note(a, &label));
+        }
         sec.line(format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} |",
-            format!(
-                "{} {}",
-                gets(a, "bank", ""),
-                a.get("name")
-                    .or_else(|| a.get("id"))
-                    .map_or("None".into(), Json::py_str)
-            ),
+            "| {label} | {} | {} | {} | {} | {} | {} | {} | {} |",
             money(fee),
-            money(minimum),
+            if assets {
+                "all assets".into()
+            } else {
+                money(minimum)
+            },
             money(keep),
             pct(own),
             money(v.hold_cost),
             money(v.yearly_fee),
             pct(v.breakeven),
-            v.choice
+            if assets {
+                "counts all assets, see the note"
+            } else {
+                v.choice
+            }
         ));
         // The minimum to keep stays in this table, never a task: a daily duty cannot be ticked done (owner rule).
-        if v.choice != "hold the minimum" && fee != 0.0 {
+        if !assets && v.choice != "hold the minimum" && fee != 0.0 {
             let mut t = Task::new(
                 format!(
                     "bank-package-{}",
@@ -247,6 +278,9 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         }
     }
     sec.line("");
+    for note in notes {
+        sec.line(note);
+    }
     sec.line(format!(
         "- Cash held at bank minimums: {} (counts toward the emergency fund).",
         money(total_kept)

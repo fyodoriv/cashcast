@@ -244,13 +244,17 @@ pub(super) fn items_and_cash(
                 as_of: Some(r.fetched_on.py_str()),
             });
         }
-        out.push(Json::Obj(vec![
+        let mut item = vec![
             ("label".into(), Json::Str(label)),
             ("kind".into(), Json::Str(r.kind.clone())),
             ("cad".into(), Json::Float(cad)),
             ("as_of".into(), r.fetched_on.clone()),
             ("source".into(), r.source.clone()),
-        ]));
+        ];
+        if let Some(quote) = &r.quote {
+            item.push(("basis".into(), Json::Str(format!("priced in {quote}"))));
+        }
+        out.push(Json::Obj(item));
     }
     if !rows.iter().any(|r| r.kind == "investment") {
         let coins: Vec<&str> = rows

@@ -14,6 +14,10 @@ pub struct ForecastData {
     pub first_month: Option<NaiveDate>,
     pub low: f64,
     pub to_invest: f64,
+    /// The cash the forecast keeps: the floor plus your margin.
+    pub keep: f64,
+    /// What can be invested today, from the reserve's gate. None when unknown.
+    pub today: Option<f64>,
     /// Set when what can be invested is unknown: the reason.
     pub invest_unknown: Option<String>,
     pub next_month_spending: f64,
@@ -74,14 +78,39 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         money(py::sum(rows.iter().map(|r| f(r.income)))),
         money(py::sum(rows.iter().map(|r| f(r.expenses))))
     ));
-    sec.line(match &inputs.invest_unknown {
-        Some(why) => format!("- **Can invest: unknown.** {why}"),
+    let today = match &inputs.invest_unknown {
+        Some(_) => None,
+        // Never more than the forecast allows this month: a later dip stays covered.
+        None => spare_today(ctx)?.map(|s| s.min(rows.first().map_or(0.0, |r| f(r.to_invest)))),
+    };
+    let by = rows
+        .last()
+        .map_or_else(String::new, |r| model::month_label(r.month));
+    let now = match (today, &inputs.invest_unknown) {
+        (Some(x), _) => format!(
+            "- **Can invest today: {}**, the cash above your floor plus your margin.",
+            money(x)
+        ),
+        (None, Some(why)) => format!("- **Can invest today: unknown.** {why}"),
+        (None, None) => {
+            "- **Can invest today: unknown.** Record your balances and set your cash floor.".into()
+        }
+    };
+    let later = match &inputs.invest_unknown {
+        Some(_) => format!("- **Forecast to invest by {by}: unknown.**"),
         None => format!(
-            "- **Can invest {}** while keeping {} in cash (the floor plus your margin).",
+            "- **Forecast to invest by {by}: {}**, only if the forecast income arrives. It keeps {} in cash (the floor plus your margin).",
             money(to_invest),
             money(f(inputs.floor() + inputs.invest_margin))
         ),
-    });
+    };
+    // The invest plan states the same two facts first.
+    if let Some(plan) = ctx.results.iter_mut().find(|s| s.id == "invest_plan") {
+        plan.lines
+            .splice(0..0, [now.clone(), later.clone(), String::new()]);
+    }
+    sec.line(now);
+    sec.line(later);
     sec.line(format!(
         "- Lowest month-end cash: {} in {}.",
         money(f(low.month_end)),
@@ -144,6 +173,8 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         first_month: rows.first().map(|r| r.month),
         low: f(low.month_end),
         to_invest,
+        keep: f(inputs.floor() + inputs.invest_margin),
+        today,
         invest_unknown: inputs.invest_unknown.clone(),
         next_month_spending: rows.first().map_or(0.0, |r| f(r.expenses)),
         rows: rows.clone(),
@@ -151,6 +182,16 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         accuracy,
     });
     Ok(sec)
+}
+
+/// The cash above the investing gate today. None when either side is unknown.
+fn spare_today(ctx: &Ctx) -> Result<Option<f64>, Unported> {
+    let gate = match ctx.result("reserve").map(|s| &s.data) {
+        Some(Data::Reserve(r)) => Some(r.gate),
+        _ => super::reserve::invest_gate(&ctx.sit, None)?,
+    };
+    let cash = super::savings::investable_cash(&ctx.sit)?;
+    Ok(cash.zip(gate).map(|(c, g)| py::round((c - g).max(0.0), 2)))
 }
 
 /// The reserve section runs first and only knows cash now. Cap its "invest now"

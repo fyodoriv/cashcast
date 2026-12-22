@@ -200,7 +200,8 @@ pub fn never_total(sit: &Situation) -> Result<f64, Unported> {
         .iter()
         .filter(|h| h.use_ == "never" && !h.moneywiz.is_empty())
         .filter_map(|h| position.lines.iter().find(|l| l.name == h.moneywiz))
-        .map(|l| l.cad)
+        // An overdraft on a kept-apart account never adds to what can be invested.
+        .map(|l| l.cad.max(0.0))
         .sum();
     Ok(super::py::round(total, 2))
 }
@@ -435,7 +436,9 @@ fn capacity(
     all: &[Held],
     floor: f64,
 ) -> Result<(Vec<String>, Vec<(f64, f64)>), Unported> {
-    use super::banking::{accounts, verdict};
+    use super::banking::{
+        accounts, assets_note, chequing_minimum, counts_all_assets, verdict,
+    };
     let usable = |h: &&Held| h.quick();
     let best = all
         .iter()
@@ -454,6 +457,7 @@ fn capacity(
     }
     let mut rows: Vec<Row> = Vec::new();
     let mut stay_rows: Vec<String> = Vec::new();
+    let mut stay_notes: Vec<String> = Vec::new();
     // (idle cash, the rate it earns today) per bank, for the planned-account comparison.
     let mut idle_rates: Vec<(f64, f64)> = Vec::new();
     for a in accounts(sit)? {
@@ -461,7 +465,8 @@ fn capacity(
         let label = format!("{} {}", gets(&a, "bank", ""), gets(&a, "name", &id))
             .trim()
             .to_string();
-        let minimum = getf(&a, "waive_min_balance", 0.0);
+        let minimum = chequing_minimum(&a);
+        let assets = counts_all_assets(&a);
         let keep = getf(
             &a,
             "keep",
@@ -544,11 +549,15 @@ fn capacity(
             id: id.clone(),
         });
         let fee = getf(&a, "monthly_fee", 0.0);
-        if fee != 0.0 || minimum != 0.0 {
+        if fee != 0.0 || minimum != 0.0 || assets {
             let v = verdict(
                 fee,
                 minimum,
-                getf(&a, "card_fee_rebate", 0.0),
+                if assets {
+                    0.0
+                } else {
+                    getf(&a, "card_fee_rebate", 0.0)
+                },
                 best.max(own),
                 own,
             );
@@ -558,8 +567,15 @@ fn capacity(
                 money(fee),
                 money(v.yearly_fee),
                 money(v.hold_cost),
-                v.choice
+                if assets {
+                    "counts all assets, see the note"
+                } else {
+                    v.choice
+                }
             ));
+            if assets {
+                stay_notes.push(assets_note(&a, &label));
+            }
         }
     }
     if rows.iter().all(|r| r.now.is_none()) {
@@ -592,7 +608,7 @@ fn capacity(
     let in_savings: f64 = all.iter().filter(usable).filter_map(|h| h.balance).sum();
     out.push(String::new());
     out.push(format!(
-        "- Total that can move: **{}**, earning about **{} more a year** at the rates above (a banks' rate can change; check it first).",
+        "- Total that can move: **{}**, earning about **{} more a year** at the rates above (a bank's rate can change; check it first).",
         money(total),
         money(earn)
     ));
@@ -614,6 +630,10 @@ fn capacity(
         out.push("| Chequing | Stays | Fee it waives | Fee a year (with rebate lost) | Interest lost holding it | Verdict |".into());
         out.push("|---|---|---|---|---|---|".into());
         out.extend(stay_rows);
+        if !stay_notes.is_empty() {
+            out.push(String::new());
+            out.extend(stay_notes);
+        }
     }
     Ok((out, idle_rates))
 }

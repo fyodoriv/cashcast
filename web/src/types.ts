@@ -153,6 +153,7 @@ export interface Plan {
   headline: {
     netCashBack: number | null;
     canInvest: number | null;
+    investToday?: number | null;
     investNote?: string | null;
     lowestMonthEnd: number | null;
     lowestMonth: string | null;
@@ -613,6 +614,9 @@ export interface Weekly {
   calendar: CalendarStep[];
   forecast: {
     rows: ForecastRow[];
+    investToday?: number | null;
+    total?: number | null;
+    by?: string | null;
     low: { month: string; end: number } | null;
     floor: number | null;
     accuracy: ForecastAccuracy | null;

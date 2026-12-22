@@ -115,12 +115,17 @@ export function PlanAhead({ plan }: { plan: Plan }) {
           </button>
         )}
         <output className="whatif-result">
-          You can invest <strong>{plan.headline.investNote ? "unknown" : money(result.canInvest)}</strong> over{" "}
-          {plan.forecast.length} months
+          Can invest today: <strong>{plan.headline.investNote ? "unknown" : money(plan.headline.investToday)}</strong>.
+          Forecast to invest by {monthLabel(plan.forecast[plan.forecast.length - 1]?.month ?? first)}, over{" "}
+          {plan.forecast.length} months:{" "}
+          <strong>{plan.headline.investNote ? "unknown" : money(result.canInvest)}</strong>, if the income arrives
           {changed && diff !== 0 && <span className={`delta${diff > 0 ? " up" : ""}`}>{money(diff)}</span>}
           {changed ? ` (now ${money(base)})` : ""}.
           {result.firstShortfall && (
-            <span className="neg"> Your cash would dip under your floor in {monthLabel(result.firstShortfall)}.</span>
+            <span className="neg">
+              {" "}
+              Your cash would dip under your floor plus margin in {monthLabel(result.firstShortfall)}.
+            </span>
           )}
           {!result.firstShortfall && (plan.headline.lowestMonthEnd ?? 0) < 0 && plan.headline.lowestMonth && (
             <span className="neg">
@@ -135,14 +140,14 @@ export function PlanAhead({ plan }: { plan: Plan }) {
       {plan.forecast.length > 0 && (
         <div className="panel">
           <div className="panel-head">
-            <h3>Cash above your floor at each month's end</h3>
+            <h3>Cash above your floor plus margin at each month's end</h3>
           </div>
           <Chart
             months={result.months.map((m) => m.month)}
             line={result.months.map((m) => m.headroom)}
             base={changed ? baseline : undefined}
             markers={result.months.map((m) => (byMonth.get(m.month) ?? []).length > 0)}
-            label="Investable cash above your floor, month by month, with the months that have tasks"
+            label="Investable cash above your floor plus margin, month by month, with the months that have tasks"
             height={190}
             tooltip={(i) => {
               const m = result.months[i];
@@ -170,7 +175,7 @@ export function PlanAhead({ plan }: { plan: Plan }) {
           <p className="legend">
             <span>
               <span className="swatch end" />
-              investable cash{result.firstShortfall ? " (red: under your floor)" : ""}
+              investable cash{result.firstShortfall ? " (red: under your floor plus margin)" : ""}
             </span>
             {changed && (
               <span>

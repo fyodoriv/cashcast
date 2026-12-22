@@ -9,6 +9,7 @@ fn item(label: &str, kind: &str, cad: f64) -> Item {
         cad,
         as_of: Some("2026-10-30".into()),
         source: "summary".into(),
+        basis: None,
     }
 }
 
@@ -394,4 +395,46 @@ fn a_kind_the_older_point_did_not_have_is_not_a_gain() {
 fn a_min_cash_below_the_reserve_floor_does_not_lower_it() {
     let r = net_total::compute(&input(), "[boundaries]\nmin_cash = 100\n", Vec::new()).unwrap();
     assert_eq!(r.boundaries.min_cash, Some(10_000.0));
+}
+
+/// The `moved` lines for a 5,000 coin value that was 9,000 at the older point.
+fn crypto_moved(now_basis: &str, old_parts: &str) -> String {
+    let mut now = serde_json::to_value(input()).unwrap();
+    now["items"][2]["basis"] = now_basis.into();
+    let old = format!(
+        r#"{{"date": "2026-10-01", "total": 9000, "by_kind": {{"crypto": 9000}}{old_parts}}}"#
+    );
+    let history = format!("[{old}]");
+    let (out, _) = net_total::run(&now.to_string(), "", Some(history.as_str())).unwrap();
+    let out: serde_json::Value = serde_json::from_str(&out).unwrap();
+    moved(out["markdown"].as_str().unwrap()).join("\n")
+}
+
+fn old_coin(basis: &str) -> String {
+    format!(
+        r#", "parts": [{{"label": "CANARY-BTC", "kind": "crypto", "cad": 9000, "as_of": "2026-10-01"{basis}}}]"#
+    )
+}
+
+#[test]
+fn a_crypto_change_on_an_unknown_basis_is_not_a_plain_fall() {
+    for old in [String::new(), old_coin("")] {
+        let lines = crypto_moved("priced in CAD", &old);
+        assert!(lines.contains("Crypto -$4,000 (may not be a real fall"), "{lines}");
+    }
+}
+
+#[test]
+fn a_crypto_change_on_another_basis_is_not_a_plain_fall() {
+    let lines = crypto_moved("priced in CAD", &old_coin(r#", "basis": "priced in USD""#));
+    assert!(lines.contains("Crypto -$4,000 (may not be a real fall"), "{lines}");
+    let coin = lines.lines().find(|l| l.contains("CANARY-BTC:")).unwrap();
+    assert!(coin.contains("may not be a real fall"), "{lines}");
+}
+
+#[test]
+fn a_crypto_change_on_the_same_basis_stays_plain() {
+    let lines = crypto_moved("priced in CAD", &old_coin(r#", "basis": "priced in CAD""#));
+    assert!(lines.contains("Crypto -$4,000"), "{lines}");
+    assert!(!lines.contains("may not be"), "{lines}");
 }

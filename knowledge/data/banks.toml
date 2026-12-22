@@ -1,6 +1,7 @@
 # Chequing accounts and packages: fee waivers by balance and credit-card fee rebates.
 # monthly_fee: CAD per month before any waiver.
 # waive_min_balance: balance that waives the fee (0 = no balance waiver).
+# waive_counts: "assets" when the minimum counts everything held at the provider, not the chequing balance.
 # card_fee_rebate: max yearly credit-card annual-fee rebate in CAD (0 = none).
 # rebate_card_ids: ids from credit_cards.toml that get the rebate (only cards in that file).
 # interest_rate: annual rate as a decimal (0 = none or negligible).
@@ -137,6 +138,7 @@ name = "Smart Account (Tier 2, 40,000 to 99,999 total balances)"
 monthly_fee = 0
 waive_min_balance = 40000
 min_balance_rule = "Average monthly balance of 40,000+ across personal CIBC deposits and investments."
+waive_counts = "assets"
 card_fee_rebate = 50
 rebate_card_ids = ["cibc-dividend-visa-infinite"]
 interest_rate = 0
@@ -151,6 +153,7 @@ name = "Smart Account (Tier 3, 100,000+ total balances)"
 monthly_fee = 0
 waive_min_balance = 100000
 min_balance_rule = "Average monthly balance of 100,000+ across personal CIBC deposits and investments."
+waive_counts = "assets"
 card_fee_rebate = 139
 rebate_card_ids = ["cibc-dividend-visa-infinite"]
 interest_rate = 0
@@ -241,6 +244,7 @@ name = "Chequing (Premium, 100,000+ assets)"
 monthly_fee = 0
 waive_min_balance = 100000
 min_balance_rule = "100,000+ total assets with Wealthsimple (all accounts)."
+waive_counts = "assets"
 card_fee_rebate = 240
 rebate_card_ids = ["wealthsimple-visa-infinite-plus", "wealthsimple-visa-infinite-privilege"]
 interest_rate = 0.0175
@@ -255,6 +259,7 @@ name = "Chequing (Generation, 500,000+ assets)"
 monthly_fee = 0
 waive_min_balance = 500000
 min_balance_rule = "500,000+ total assets with Wealthsimple."
+waive_counts = "assets"
 card_fee_rebate = 240
 rebate_card_ids = ["wealthsimple-visa-infinite-plus", "wealthsimple-visa-infinite-privilege"]
 interest_rate = 0.0225
