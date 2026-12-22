@@ -115,6 +115,22 @@ struct Purchase<'a> {
     words: BTreeSet<String>,
 }
 
+/// Accounts whose rows are no evidence: the owner does not track them
+/// (`[moneywiz.not_tracked]`) or they hold money for someone else
+/// (`[moneywiz.gift_accounts]`).
+pub fn no_evidence_accounts(store: &Store, cfg: Option<&crate::config::MoneyWiz>) -> HashSet<i64> {
+    store
+        .accounts
+        .iter()
+        .filter(|a| {
+            cfg.is_some_and(|c| {
+                c.not_tracked.contains_key(&a.name) || c.gift_accounts.contains_key(&a.name)
+            })
+        })
+        .map(|a| a.pk)
+        .collect()
+}
+
 /// The data the rules read, built once per store. One matcher serves the
 /// check's suggestions, the automatic fixes and the `[[refund_match]]` rule.
 pub struct Evidence<'a> {
@@ -577,14 +593,22 @@ pub fn edits(
     plan: &mut WriterPlan,
     by_gid: &mut HashMap<String, usize>,
 ) -> Counts {
-    // A purchase this plan deletes or recategorizes is no evidence.
+    // Rows the card payment rule turns into a transfer (either side) take no
+    // category edit, and are no evidence.
+    let transfer_gids: HashSet<&str> = plan
+        .to_transfers
+        .iter()
+        .flat_map(|e| std::iter::once(e.gid.as_str()).chain(e.from_gid.as_deref()))
+        .collect();
+    // A purchase this plan deletes, recategorizes or turns into a transfer is no evidence.
     let skip: HashSet<i64> = store
         .txns
         .iter()
         .filter(|t| {
-            by_gid
-                .get(&t.gid)
-                .is_some_and(|&j| plan.rows[j].delete || plan.rows[j].category.is_some())
+            transfer_gids.contains(t.gid.as_str())
+                || by_gid
+                    .get(&t.gid)
+                    .is_some_and(|&j| plan.rows[j].delete || plan.rows[j].category.is_some())
         })
         .map(|t| t.pk)
         .collect();
@@ -599,6 +623,10 @@ pub fn edits(
                     continue;
                 };
                 if t.category == path {
+                    continue;
+                }
+                if transfer_gids.contains(t.gid.as_str()) {
+                    out.already_planned += 1;
                     continue;
                 }
                 match by_gid.get(&t.gid) {

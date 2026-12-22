@@ -907,7 +907,12 @@ fn run() -> Result<(), String> {
                     } else {
                         None
                     };
-                    let mut resolved = moneywiz_edit::resolve(&store, &file, fixes);
+                    let no_evidence = cashcast_engine::moneywiz_refund_fix::no_evidence_accounts(
+                        &store,
+                        cfg.moneywiz.as_ref(),
+                    );
+                    let mut resolved =
+                        moneywiz_edit::resolve_with(&store, &file, fixes, &no_evidence);
                     if args.iter().any(|a| a == "--fixes") {
                         if let (Ok(h), Some(m)) =
                             (ledger::load_dir(&inbox_dir, &cfg), cfg.moneywiz.as_ref())

@@ -1231,3 +1231,39 @@ fn a_purchase_the_same_plan_deletes_or_recategorizes_is_no_evidence() {
         assert_eq!(category_of(&plan, "g3"), None);
     }
 }
+
+// --- third review of PR 140 -------------------------------------------------
+
+fn to_transfer(gid: &str, from_gid: Option<&str>) -> cashcast_engine::moneywiz_edit::ToTransfer {
+    cashcast_engine::moneywiz_edit::ToTransfer {
+        gid: gid.into(),
+        expect_amount: 25.0,
+        expect_date: "2026-03-09".into(),
+        from_name: "CANARYCHEQUING".into(),
+        account_name: "CANARYCARD".into(),
+        from_gid: from_gid.map(str::to_string),
+        from_expect_amount: None,
+        from_expect_date: None,
+    }
+}
+
+#[test]
+fn a_row_the_card_payment_rule_turns_into_a_transfer_gets_no_category() {
+    let s = store(vec![
+        gadget(1, "2026-03-01", -2_500, "GADGETSHOP", &["Gadgets"], 1),
+        gadget(3, "2026-03-09", 2_500, "REFUND GADGETSHOP", &["Return"], 2),
+    ]);
+    // The row is the transfer's deposit side, or its withdrawal side (from_gid).
+    for (to, from) in [("g3", None), ("gother", Some("g3"))] {
+        let mut plan = WriterPlan::default();
+        plan.to_transfers.push(to_transfer(to, from));
+        let c = run(&s, &mut plan);
+        assert_eq!((c.set, c.already_planned), (0, 1), "{to}: {c:?}");
+        assert!(plan.rows.is_empty());
+    }
+    // A purchase that becomes a transfer is no evidence either.
+    let mut plan = WriterPlan::default();
+    plan.to_transfers.push(to_transfer("g1", None));
+    let c = run(&s, &mut plan);
+    assert_eq!(c.set, 0, "{c:?}");
+}

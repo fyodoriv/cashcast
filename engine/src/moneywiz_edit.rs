@@ -593,6 +593,17 @@ fn cents(x: f64) -> i64 {
 /// The plan for the writer: the owner's edits, plus with `fixes` the wrong
 /// amounts and opening balances one sync found.
 pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) -> Resolved {
+    resolve_with(store, file, fixes, &HashSet::new())
+}
+
+/// `resolve` with the accounts whose rows are no evidence for a refund match
+/// (untracked and gift accounts, `moneywiz_refund_fix::no_evidence_accounts`).
+pub fn resolve_with(
+    store: &Store,
+    file: &EditsFile,
+    fixes: Option<(&[Txn], &Plan)>,
+    no_evidence: &HashSet<i64>,
+) -> Resolved {
     let mut problems = Vec::new();
     let mut plan = WriterPlan {
         contract: CONTRACT,
@@ -918,7 +929,7 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
             None,
             spec.window_days,
             Box::new(text_of),
-            &Default::default(),
+            no_evidence,
             &Default::default(),
         );
         let mut rec = RefundCount {

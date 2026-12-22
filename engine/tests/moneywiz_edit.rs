@@ -1788,6 +1788,19 @@ fn refund_match_ignores_a_word_many_purchases_share() {
     );
 }
 
+/// A purchase in a gift or untracked account is no evidence for a refund.
+#[test]
+fn refund_match_ignores_purchases_of_gift_and_untracked_accounts() {
+    let s = refund_store("noevidence");
+    let toml = "[[refund_match]]\nfrom_category = \"Return\"\nwindow_days = 120\n";
+    let with = moneywiz_edit::resolve(&s, &file(toml), None);
+    assert!(with.plan.rows.iter().any(|e| e.gid == "r400"));
+    // Account 2 holds the one purchase r400 follows.
+    let barred: std::collections::HashSet<i64> = [2].into();
+    let without = moneywiz_edit::resolve_with(&s, &file(toml), None, &barred);
+    assert!(without.plan.rows.iter().all(|e| e.gid != "r400"));
+}
+
 #[test]
 fn refund_match_window_and_unknown_category_are_checked() {
     let s = refund_store("window");
