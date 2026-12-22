@@ -1133,6 +1133,67 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P2
 
+- [ ] `columns` names every file the import can read as recognized
+  - **ID**: columns-false-not-recognized
+  - **Tags**: engine, import, tests
+  - **Details**: Found 2026-12-21 in the weekly. `bin/cashcast columns` prints "not recognized" for bank
+    files that the import reads without a problem. It looks for header words only, so it misses files
+    that a dedicated reader handles (`find_header` in `engine/src/ledger.rs`, seen on a broker statement).
+    Fix: ask the same readers the import uses, in the same order, and print the reader's name.
+  - **Files**: `engine/src/ledger.rs`, `engine/src/export.rs`
+  - **Acceptance**: a file has the same answer in `columns` and in `import`
+  - **Hypothesis**: one shared lookup leaves 0 files that `import` reads and `columns` rejects
+  - **Measurement**: a new engine test that runs both on every synthetic fixture format
+  - **Success**: 0 disagreements over all fixture formats
+  - **Pivot**: if a reader needs the full file to decide, print "read by import, header unknown" instead
+  - **Anchor**: Nielsen 1994, heuristic 9 (help users recognize and diagnose errors)
+
+- [ ] The hub hint skips accounts that cannot act as a hub
+  - **ID**: hub-hint-only-capable-accounts
+  - **Tags**: engine, strategy, tests
+  - **Details**: Found 2026-12-21. `engine/src/strategy/interest.rs` proposes the CAD account with the
+    highest rate as the transfer hub. It does not check that the account can send the daily moves or
+    pay the bills, so it can name a multi-currency wallet or a savings account. Only propose an account
+    that the profile lists as a chequing account with a `keep`. For the others, keep only the "move idle
+    cash there" half of the sentence.
+  - **Files**: `engine/src/strategy/interest.rs`, `engine/tests/app_strategy_sections.rs`
+  - **Acceptance**: a wallet or savings account with the best rate is never called a hub
+  - **Hypothesis**: one capability check removes every hub hint that the owner cannot follow
+  - **Measurement**: a new test with a chequing hub at 1 % and a wallet at 3 %
+  - **Success**: the text has no "as the hub" for the wallet, and still has it for a chequing account
+  - **Pivot**: if the profile cannot tell the account kinds apart, remove the hub half of the hint
+  - **Anchor**: Nielsen 1994, heuristic 2 (match between the system and the real world)
+
+- [ ] A relocation save names a disk error instead of "an update is running"
+  - **ID**: relocation-lock-io-error
+  - **Tags**: engine, relocation, tests
+  - **Details**: Found 2026-12-22 in the review of PR 131. The save waits for its lock in
+    `engine/src/relocation/mod.rs` with `try_lock().is_err()`. That treats a real disk error like a
+    busy lock, so the user reads "Try again shortly" and it never works. Match `WouldBlock` for the
+    wait, and return the lock error at once for `Error`.
+  - **Files**: `engine/src/relocation/mod.rs`
+  - **Acceptance**: a disk error returns at once with its own message; a busy lock still waits
+  - **Hypothesis**: telling the two cases apart gives 0 misleading retry messages
+  - **Measurement**: a unit test on the function that maps the two lock errors to a result
+  - **Success**: both cases have their own message and the existing lock test still passes
+  - **Pivot**: if a disk error cannot be made in a test, test the mapping function alone
+  - **Anchor**: Rust `std::fs::TryLockError` docs (https://doc.rust-lang.org/std/fs/enum.TryLockError.html)
+
+- [ ] The engine passes `cargo fmt --check`, and the gate keeps it so
+  - **ID**: engine-format-gate
+  - **Tags**: engine, ci, hygiene
+  - **Details**: Counted 2026-12-22 on 2a38d269: `cargo fmt --check` reports 107 differences in 30 files, and
+    `scripts/check.sh` has no format check. An agent that formats one file changes lines it did not
+    mean to touch. Format everything in one PR with no other change, on a day with no open engine PR,
+    then add the check to the gate.
+  - **Files**: `engine/src/`, `engine/tests/`, `scripts/check.sh`
+  - **Acceptance**: `cargo fmt --manifest-path engine/Cargo.toml --check` exits 0 in the gate
+  - **Hypothesis**: a format gate takes the count from 107 to 0 and keeps it there
+  - **Measurement**: `cargo fmt --manifest-path engine/Cargo.toml --check | grep -c '^Diff in'`
+  - **Success**: 0, and the gate gets less than 5 seconds slower
+  - **Pivot**: if more than 2 open PRs conflict with it, format file by file as each one is changed
+  - **Anchor**: Rust Style Guide (https://doc.rust-lang.org/style-guide/)
+
 - [ ] The sync warns when a card's file balance has the wrong sign
   - **ID**: card-sign-auto-check
   - **Tags**: moneywiz, sync, cards, safety
