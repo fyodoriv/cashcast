@@ -125,6 +125,10 @@ fn kraken_balances_use_plain_symbols_and_save_prices() {
     kraken_env();
     let calls = fake(vec![
         (
+            "private/OpenOrders",
+            j(serde_json::json!({"error": [], "result": {"open": {}}})),
+        ),
+        (
             "private/Balance",
             j(
                 serde_json::json!({"error": [], "result": {"XXBT": "0.5", "XBT.F": "0.1", "ZCAD": "20", "DOT": "0", "ETH2.S": "1"}}),
@@ -471,4 +475,152 @@ fn etrade_transactions_skip_an_empty_page_and_a_repeated_marker() {
     );
     http::set_transport(None);
     etrade_unset();
+}
+
+// ---------- Kraken open orders close the five-day orders check ----------
+
+/// A person whose one checked account is Kraken, with fresh holdings and
+/// balance dates and no orders date of its own.
+fn kraken_person(env: &Env) -> cashcast_engine::core::paths::UserHome {
+    let u = env.person(&[("Chequing", 40000.0)]);
+    app::append(
+        &u.profile(),
+        &format!(
+            "\n[investment_strategy]\nenabled = true\nyear = 2026\naccount_checks = [\n  {{ account = \"CANARY Kraken\", holdings_as_of = \"{day}\", balance_as_of = \"{day}\" }},\n]\n",
+            day = today()
+        ),
+    );
+    u
+}
+
+/// A Kraken that holds only cash and answers `orders` to the open-orders call.
+fn kraken_with_orders(orders: serde_json::Value) -> Calls {
+    kraken_env();
+    fake(vec![
+        (
+            "private/Balance",
+            j(serde_json::json!({"error": [], "result": {"ZCAD": "20"}})),
+        ),
+        ("private/OpenOrders", j(orders)),
+    ])
+}
+
+fn five_day(u: &cashcast_engine::core::paths::UserHome) -> serde_json::Value {
+    http::set_transport(None);
+    let s = cashcast_engine::web_reports::status::build(u, today());
+    s["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "five-day")
+        .unwrap()
+        .clone()
+}
+
+fn saved_orders(u: &cashcast_engine::core::paths::UserHome) -> Option<serde_json::Value> {
+    std::fs::read_to_string(u.data().join("kraken-orders.json"))
+        .ok()
+        .map(|t| serde_json::from_str(&t).unwrap())
+}
+
+fn one_order() -> serde_json::Value {
+    serde_json::json!({"error": [], "result": {"open": {"CANARY-TXID": {
+        "status": "open", "vol": "7.7777",
+        "descr": {"pair": "CANARYPAIR", "price": "4444.4444", "order": "CANARY buy"}
+    }}}})
+}
+
+#[test]
+fn a_kraken_open_orders_read_saves_a_date_and_a_count_and_verifies_the_account() {
+    let env = Env::new();
+    let u = kraken_person(&env);
+    let calls = kraken_with_orders(serde_json::json!({"error": [], "result": {"open": {}}}));
+    api::kraken_balances(&u, today()).unwrap();
+    assert_eq!(
+        saved_orders(&u).expect("an orders date"),
+        serde_json::json!({"orders_as_of": today().to_string(), "open_orders": 0})
+    );
+    let private: Vec<String> = calls
+        .borrow()
+        .iter()
+        .filter(|c| c.1.contains("/private/"))
+        .map(|c| c.1.rsplit('/').next().unwrap().to_string())
+        .collect();
+    assert_eq!(private, ["Balance", "OpenOrders"], "no other private method");
+    let c = five_day(&u);
+    assert_eq!(c["state"], "pass", "{c}");
+    assert!(!c.to_string().contains("open order"), "{c}");
+}
+
+#[test]
+fn an_open_kraken_order_is_said_without_its_details() {
+    let env = Env::new();
+    let u = kraken_person(&env);
+    kraken_with_orders(one_order());
+    api::kraken_balances(&u, today()).unwrap();
+    let saved = saved_orders(&u).expect("an orders date");
+    assert_eq!(saved["open_orders"], 1);
+    let c = five_day(&u);
+    assert!(c["value"].as_str().unwrap().contains("1 open order"), "{c}");
+    let ctx = cashcast_engine::strategy::plan::run(&u, today())
+        .map_err(|e| e.0)
+        .unwrap()
+        .0;
+    let review = cashcast_engine::strategy::investment_review::refresh(&u, &ctx, true, false)
+        .unwrap()
+        .unwrap();
+    assert!(
+        review
+            .text
+            .contains(&format!("{} (1 open order)|Verified|", today())),
+        "{}",
+        review.text
+    );
+    for text in [saved.to_string(), c.to_string(), review.text.clone()] {
+        for secret in ["CANARY-TXID", "CANARYPAIR", "4444", "7.7777", "CANARY buy"] {
+            assert!(!text.contains(secret), "{secret}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_refused_kraken_orders_read_keeps_the_balances_and_records_no_date() {
+    let env = Env::new();
+    let u = kraken_person(&env);
+    let refused = || serde_json::json!({"error": ["EGeneral:Permission denied"]});
+    kraken_with_orders(refused());
+    api::kraken_balances(&u, today()).expect("the balances are still read");
+    assert_eq!(saved_balances(&u)["kraken"]["balances"]["CAD"], 20.0);
+    assert_eq!(saved_orders(&u), None);
+    let c = five_day(&u);
+    assert_eq!(c["state"], "open", "{c}");
+    assert!(c["why"].as_str().unwrap().contains("pending orders date"), "{c}");
+    // A later refusal leaves the last real read as it was.
+    kraken_with_orders(serde_json::json!({"error": [], "result": {"open": {}}}));
+    api::kraken_balances(&u, today()).unwrap();
+    kraken_with_orders(refused());
+    api::kraken_balances(&u, today()).unwrap();
+    assert_eq!(
+        saved_orders(&u).expect("the earlier date")["orders_as_of"],
+        today().to_string()
+    );
+    http::set_transport(None);
+}
+
+#[test]
+fn a_stale_kraken_orders_read_does_not_verify_the_account() {
+    let env = Env::new();
+    let u = kraken_person(&env);
+    kraken_with_orders(serde_json::json!({"error": [], "result": {"open": {}}}));
+    let old = today() - chrono::Duration::days(6);
+    api::kraken_balances(&u, old).unwrap();
+    let c = five_day(&u);
+    assert_eq!(c["state"], "open", "{c}");
+    assert!(
+        c["why"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("pending orders date {old}")),
+        "{c}"
+    );
 }
