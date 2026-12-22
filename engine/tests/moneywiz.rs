@@ -5570,6 +5570,67 @@ fn a_held_account_holds_back_only_its_own_pairs() {
 }
 
 #[test]
+fn a_bank_row_is_not_withheld_for_a_pair_whose_plain_row_sits_in_a_held_account() {
+    // Cash is held (a 6,000.00 row and no bank balance) and holds the plain
+    // +80.00 row; the equal Chequing row is missing in MoneyWiz. `edit --fixes`
+    // leaves the held account out, so it never repairs that pair: the sync
+    // must add the Chequing row now.
+    let csv = "2026-11-04,Chequing,ZQ CANARYR3,-80.00,Cash\n\
+               2026-11-04,Cash,ZQ CANARYR4,80.00,\n\
+               2026-11-05,Cash,ZQ CANARYR5,6000.00,\n";
+    let extra = "\n[moneywiz.accounts]\n\"Cash\" = \"Cash\"\n";
+    let (home, db, cfg) = repair_world("repair-held-wait", csv, extra);
+    plain_row(&db, 703, 3, 80.0, "2026-11-04", "ZQ CANARYMR4");
+    let (store, exports, _, _) = world_moves(&db, &home, &cfg, None);
+    let cheq = exports
+        .txns
+        .iter()
+        .position(|t| {
+            t.account == "Chequing" && t.cents == -8_000 && t.date.to_string() == "2026-11-04"
+        })
+        .expect("the Chequing row");
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    assert!(
+        links.iter().any(|l| l.rows.contains(&cheq)),
+        "the Chequing row is added: {:?}",
+        links
+            .iter()
+            .map(|l| (l.kind, l.rows.clone()))
+            .collect::<Vec<_>>()
+    );
+    let _ = std::fs::remove_dir_all(home);
+
+    // The row is not a duplicate once the hold ends: MoneyWiz now holds it as
+    // a plain row, the bank matches it, and the pair is an ordinary repair.
+    let csv = "2026-11-04,Chequing,ZQ CANARYR3,-80.00,Cash\n\
+               2026-11-04,Cash,ZQ CANARYR4,80.00,\n";
+    let (home, db, cfg) = repair_world("repair-held-ends", csv, extra);
+    plain_row(&db, 703, 3, 80.0, "2026-11-04", "ZQ CANARYMR4");
+    plain_row(&db, 704, 1, -80.0, "2026-11-04", "ZQ CANARYMR5");
+    let (store, exports, _, _) = world_moves(&db, &home, &cfg, None);
+    let plan = moneywiz::plan_unchecked(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    assert_eq!(
+        moneywiz::split_transfers(&store, &exports.txns, &plan).len(),
+        1,
+        "the two plain rows are one repair"
+    );
+    let cheq = exports
+        .txns
+        .iter()
+        .position(|t| {
+            t.account == "Chequing" && t.cents == -8_000 && t.date.to_string() == "2026-11-04"
+        })
+        .expect("the Chequing row");
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    assert!(
+        links.iter().all(|l| !l.rows.contains(&cheq)),
+        "no second Chequing row is added"
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
 fn a_hand_entered_wallet_amount_that_differs_stays_the_owners_decision() {
     // The wallet row was typed as 45.00; the bank moved 50.00.
     let (home, db, cfg) = repair_world(
