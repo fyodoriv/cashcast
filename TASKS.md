@@ -189,6 +189,19 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: the bank refuses 2 runs: stop scripting Scotiabank and export by hand
   - **Anchor**: decision 0022; AGENTS.md rule 6
 
+- [ ] Fetch report: name every account a run skipped, not only one cause
+  - **ID**: fetch-report-all-gaps
+  - **Tags**: fetchers, report
+  - **Details**: Review of PR 111 (2026-12-22), no must-fix. A money-word skip is not said when a
+    later step stops the bank; `money-word` also hides an earlier `drift` or TD card gap; and its
+    advice says "that account" even when the refused control stopped the whole bank.
+  - **Files**: `fetchers/src/site.ts`, `engine/src/fetch_run.rs`, `fetchers/test/money-guard.test.ts`
+  - **Hypothesis**: naming each gap means the owner exports every missing account by hand
+  - **Measurement**: a test with one drift gap, one money-word gap and a later stop
+  - **Success**: all three causes are in the report
+  - **Pivot**: the status line cannot carry more than one cause without account text: keep one
+  - **Anchor**: decision 0022; AGENTS.md rule 8
+
 - [ ] TD card: the card page sends our tab to a balance transfer form
   - **ID**: td-card-activity-servlet
   - **Tags**: fetchers, td, attended
