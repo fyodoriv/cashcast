@@ -186,3 +186,20 @@ test("td: a card link that goes straight to a money page is a gap at once", asyn
   assert.equal(said.join("").match(/blocked a page that moves money/g)?.length, 1, "no second try");
   assert.ok(Date.now() - started < 25_000, "no long wait");
 });
+
+test("td: the hand-over to the older card site passes the guard and the card page is waited for", async (t) => {
+  const files = td(true);
+  const path = "easyweb.td.com/index.html";
+  files[path] = String(files[path]).replace('href="/card.html"', 'href="/waw/ezw/servlet/TransferInFromNorthStarServlet.html"');
+  // The hand-over takes a moment and is not the card page yet, whatever it shows.
+  files["easyweb.td.com/waw/ezw/servlet/TransferInFromNorthStarServlet.html"] =
+    `<!doctype html><html><body><button type="button">Download</button><script>setTimeout(() => location.href = "/waw/webui/acct/card.html", 7000)</script></body></html>`;
+  files["easyweb.td.com/waw/webui/acct/card.html"] = files["easyweb.td.com/card.html"]!;
+  const said: string[] = [];
+  const write = process.stderr.write.bind(process.stderr);
+  t.mock.method(process.stderr, "write", (m: string) => (said.push(String(m)), write(m)));
+  const r = await run(SITES.td, files, { stepMs: 15_000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`td-activity-2-${D}.qfx`, `td-all-accounts-${D}.qfx`]);
+  assert.doesNotMatch(said.join(""), /moves money/);
+});

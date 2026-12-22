@@ -125,6 +125,11 @@ export const td: Site = {
           if (s.moneyBlocked > blocked || Date.now() > end) throw new Stop("drift", s.current);
           await p.waitForTimeout(100);
         }
+        // A card goes through a hand-over to TD's older site (seen 2026-12-21):
+        // nothing on the way is the card page.
+        if (new URL(p.url()).pathname.startsWith("/waw/ezw/")) {
+          await p.waitForURL(/\/waw\/webui\/acct\//, { timeout: s.opts.stepMs });
+        }
         const none = p.getByText(/no transactions found/i).locator("visible=true").first();
         // A bank account shows a date-range filter; a card shows its statement period.
         const download = p.getByRole("button", { name: /^download$/i }).first();
