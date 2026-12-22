@@ -1,4 +1,4 @@
-// The owner's own running Chrome (decision 0021). Only for `fetch.browser = "owner"`.
+// The owner's own running Chrome (decision 0022). Only for `fetch.browser = "owner"`.
 //
 // The owner turns on "Allow remote debugging for this browser instance" at
 // chrome://inspect/#remote-debugging. Chrome then writes DevToolsActivePort in

@@ -7,7 +7,7 @@ use super::consent;
 use super::pyjson::Json;
 
 /// One line per command, in parser order.
-pub const SUMMARY: [(&str, &str); 50] = [
+pub const SUMMARY: [(&str, &str); 51] = [
     (
         "start",
         "set up, start the web app, refresh, and print what matters now (also: no command)",
@@ -106,6 +106,10 @@ pub const SUMMARY: [(&str, &str); 50] = [
     (
         "charges",
         "unexpected charges on every account: duplicate subscriptions, new recurring charges, price rises, charges after a pause; find WORD lists one merchant's charges",
+    ),
+    (
+        "jobs",
+        "compare a job in two cities: what you would save a year after tax and living costs; pay facts come from careerbrew, or pass one offer with --pay and --city",
     ),
     (
         "grocery",
@@ -394,6 +398,30 @@ fn command_args(name: &str) -> Vec<Arg> {
             Arg::positional("word")
                 .maybe()
                 .help("find: a merchant name or billing word, for example anthropic"),
+        ],
+        "jobs" => vec![
+            Arg::positional("action")
+                .maybe()
+                .default(s("compare"))
+                .choices(&["compare"]),
+            Arg::option("--role").help("for example web or ai-engineer"),
+            Arg::option("--level").help("for example senior or staff"),
+            Arg::option("--pay").help(
+                "one offer: yearly pay before tax, in that city's currency (needs --city; careerbrew is not used)",
+            ),
+            Arg::option("--city").help("with --pay: the offer's city id, for example toronto"),
+            Arg::switch("--salary-only").help("with --pay: the offer has no bonus or stock figure"),
+            Arg::option("--home").help(
+                "a pay row id to compare with (default: your [job]); `market` ignores your job and compares market rows",
+            ),
+            Arg::option("--rent").help("your monthly rent in CAD (default: rent.monthly)"),
+            Arg::option("--spending")
+                .help("all monthly spending in CAD, rent included (default: goals.monthly_spending)"),
+            Arg::option("--rent-away").help("monthly rent in the other city, in its currency"),
+            Arg::option("--fx").help("CAD per USD (default: the rate cashcast uses)"),
+            Arg::option("--filing")
+                .choices(&["single", "joint"])
+                .help("US filing status (default single)"),
         ],
         "grocery" => vec![
             Arg::positional("action")

@@ -1,4 +1,5 @@
 - banks: Canadian chequing packages, fee waivers and card rebates (checked 2026-10-19, review by 2027-01-31)
+- city_costs: Living costs by city (checked 2026-12-21, review by 2027-06-30)
 - corporate_stock: Employer stock: RSUs, ESPP, options, US-listed shares (checked 2026-10-19, review by 2027-04-30)
 - credit_cards: Canadian credit cards (cash back focus) (checked 2026-11-15, review by 2027-01-31)
 - credit_score: Credit score rules (Canada) (checked 2026-10-19, review by 2027-10-31)
@@ -12,6 +13,7 @@
 - payment_services: Payment services: rent by card, FX, transfers, crypto funding (checked 2026-10-19, review by 2027-01-31)
 - tax_ca_2026: Canada personal income tax 2026 (checked 2026-10-19, review by 2027-01-31)
 - tax_deductions: Canadian deductions and credits checklist (2026) (checked 2026-10-19, review by 2027-01-31)
+- tax_us_2026: US federal and California tax 2026 (checked 2026-12-21, review by 2027-01-31)
 exit 0
 == users/alex/data/api-balances.json
 {

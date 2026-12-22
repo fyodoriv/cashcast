@@ -165,7 +165,7 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Measurement**: attended runs, the `status`, `step`, `files` and `balances` of the fetch status line
   - **Success**: 2 runs in a row end `ok` with a file per account with activity and balances above 0
   - **Pivot**: the bank refuses 2 runs: stop scripting Scotiabank and export by hand
-  - **Anchor**: decision 0021; AGENTS.md rule 6
+  - **Anchor**: decision 0022; AGENTS.md rule 6
 
 - [ ] TD card: the card page sends our tab to a balance transfer form
   - **ID**: td-card-activity-servlet

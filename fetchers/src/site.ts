@@ -699,7 +699,7 @@ export async function runContext(
   existing?: Page,
   /** "tab": the context is the owner's own browser. Fixtures, the blob hook and
    * the close apply to the one new tab this run opens, never to the context,
-   * so no other tab of that browser is touched (decision 0021). */
+   * so no other tab of that browser is touched (decision 0022). */
   scope: "context" | "tab" = "context",
 ): Promise<Result> {
   const result: Result = { service: site.id, status: "ok", step: "start", files: [], balances: 0 };

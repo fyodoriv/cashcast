@@ -9,7 +9,7 @@
 // Success: the fixture bank downloads through the attached browser, 2 foreign
 // tabs keep their URL and load once, 0 canaries reach any output or file, the
 // stand-in Chrome is still running. Pivot: any foreign-tab read, reload or
-// canary leak means the route is dropped for the next best (decision 0021).
+// canary leak means the route is dropped for the next best (decision 0022).
 // Anchor: Chrome DevTools "auto connect" (Chrome 144+); playwright-core 1.65.1
 // channelSessions (DevToolsActivePort).
 import assert from "node:assert/strict";

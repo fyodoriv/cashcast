@@ -1,4 +1,4 @@
-# 21. Scripts may drive the owner's own Chrome, one new tab per bank
+# 22. Scripts may drive the owner's own Chrome, one new tab per bank
 
 - **Status**: proposed (route B of three; the owner decides, 2026-12-21)
 - **Date**: 2026-12-21

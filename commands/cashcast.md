@@ -49,7 +49,9 @@ Groceries ("order groceries", "where is oat milk cheapest delivered?", "how much
 follow `skills/grocery-cart` (`bin/cashcast grocery compare --items "oat milk,eggs"`, `bin/cashcast grocery orders`);
 it fills carts in the person's Chrome and they check out. Buying anything else ("find me the best rain jacket",
 "which monitor stand fits?"): follow `skills/purchase` (3-5 options, one options page, the card to pay with).
-For a move, guide the owner to **Relocation** next to Tax. Use [the comparison guide](../docs/relocation.md) to explain assumptions. Keep salary and scenario details in the local view.
+"How much would I save as an AI engineer in San Francisco?", "is this offer better than my job?": follow `skills/job-compare`
+(`bin/cashcast jobs compare --role ai-engineer`; pay facts come from careerbrew, tax and living costs from cashcast; one offer: `--pay N --city C`). The person's own pay and results stay private.
+For a move on the same salary, guide the owner to **Relocation** next to Tax. Use [the comparison guide](../docs/relocation.md) to explain assumptions. Keep salary and scenario details in the local view.
 
 Citizenship test practice ("quiz me for the citizenship test", "practice the citizenship test"): open the web app's
 **Citizenship test** view (a timed 20-question mock test, practice by topic, missed questions to repeat). It holds

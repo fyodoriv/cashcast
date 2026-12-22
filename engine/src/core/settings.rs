@@ -113,7 +113,7 @@ pub const SETTINGS: [Setting; 14] = [
         key: "fetch.browser",
         kind: Kind::Str,
         default: || Value::Str("own".into()),
-        help: "which Chrome `fetch run` drives: own (a window cashcast starts) or owner (your running Chrome; each bank opens in a new tab, no other tab is touched; needs remote debugging switched on at chrome://inspect/#remote-debugging; decision 0021)",
+        help: "which Chrome `fetch run` drives: own (a window cashcast starts) or owner (your running Chrome; each bank opens in a new tab, no other tab is touched; needs remote debugging switched on at chrome://inspect/#remote-debugging; decision 0022)",
     },
     Setting {
         key: "telemetry.enabled",

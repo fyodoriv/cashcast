@@ -1,0 +1,66 @@
+{
+  "schema": "careerbrew.jobs-market/1",
+  "as_of": "2026-12-21",
+  "review_by": "2027-06-30",
+  "pay": [
+    {
+      "role": "web",
+      "level": "senior",
+      "currency": "CAD",
+      "confidence": "estimate",
+      "salary_only": false,
+      "id": "to-web-senior",
+      "city": "toronto",
+      "mid": 200000,
+      "basis": "postings",
+      "source": "https://example.com/toronto",
+      "reports": 12,
+      "notes": "Synthetic note."
+    },
+    {
+      "role": "web",
+      "level": "senior",
+      "currency": "USD",
+      "confidence": "estimate",
+      "salary_only": false,
+      "id": "sf-web-senior",
+      "city": "san-francisco",
+      "low": 220000,
+      "mid": 252500,
+      "high": 285000,
+      "base_mid": 222500,
+      "basis": "recruiter",
+      "source": "https://example.com/sf",
+      "company": null,
+      "reports": 12,
+      "notes": "Synthetic note."
+    },
+    {
+      "role": "web",
+      "level": "senior",
+      "currency": "USD",
+      "confidence": "verified",
+      "salary_only": false,
+      "id": "mine-offer",
+      "city": "san-francisco",
+      "mid": 260000,
+      "basis": "offer",
+      "company": "CANARYco",
+      "private": true,
+      "source": "CANARY letter",
+      "reports": 1,
+      "notes": "CANARY note"
+    }
+  ],
+  "postings": [],
+  "hiring": [],
+  "permits": [
+    {
+      "id": "tn",
+      "country": "US",
+      "fact": "Synthetic permit fact.",
+      "source": "https://example.com/permit",
+      "confidence": "verified"
+    }
+  ]
+}
