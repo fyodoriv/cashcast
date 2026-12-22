@@ -340,6 +340,8 @@ fn command_args(name: &str) -> Vec<Arg> {
             Arg::switch("--market").help(MARKET),
         ],
         "invest" => vec![Arg::switch("--market").help(MARKET)],
+        "forecast" => vec![Arg::switch("--json-net-worth")
+            .help("print only the net worth by month, as JSON")],
         "weekly" => vec![
             Arg::switch("--after-fetch")
                 .help("continue after checking sites individually; skip only the browser downloads"),

@@ -307,12 +307,69 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
         ("forecastAccuracy", accuracy),
         ("tasks", Json::List(tasks)),
         ("netTotal", net_total.unwrap_or(Json::Null)),
+        ("netWorthForecast", net_worth_forecast(user, &ctx)),
         ("cashback", cashback.unwrap_or(Json::Null)),
         ("holdings", sit.holdings.clone().unwrap_or(Json::Null)),
         ("connectors", connectors_json()?),
         ("knowledge", knowledge_json(sit.today)?),
         ("consent", consent_json(user, sit.today)?),
     ]))
+}
+
+/// `plan.netWorthForecast`: the same object as `forecast --json-net-worth`
+/// (the learning fields are added by the learning lane).
+fn net_worth_forecast(user: &UserHome, ctx: &strategy::Ctx) -> Json {
+    use crate::forecast::net_worth_run;
+    use rust_decimal::Decimal;
+    use rust_decimal::prelude::FromPrimitive;
+    let sit = &ctx.sit;
+    let Some(Data::Forecast(fc)) = ctx.result("forecast").map(|x| &x.data) else {
+        let report = crate::forecast::net_worth::report(
+            sit.today,
+            None,
+            None,
+            &[],
+            &crate::forecast::net_worth::assumptions(&Json::Obj(Vec::new()), "growth", None),
+            None,
+            &[],
+            1.0,
+        );
+        return report.to_json();
+    };
+    let kinds: Option<std::collections::BTreeMap<String, f64>> =
+        match ctx.result("net_total").map(|x| &x.data) {
+            Some(Data::NetTotal(nd)) => match nd.get("by_kind") {
+                Some(Json::Obj(items)) => Some(
+                    items
+                        .iter()
+                        .filter_map(|(k, v)| as_f(v).map(|x| (k.clone(), x)))
+                        .collect(),
+                ),
+                _ => None,
+            },
+            _ => None,
+        };
+    let evidence = sit
+        .knowledge("invest_evidence")
+        .unwrap_or(Json::Obj(Vec::new()));
+    let risk = sit.goal("risk").map_or("growth".to_string(), Json::py_str);
+    let today = fc
+        .today
+        .and_then(Decimal::from_f64)
+        .map(|d| d.round_dp(2));
+    net_worth_run::build(
+        &user.home,
+        sit.today,
+        &evidence,
+        &risk,
+        net_worth_run::payroll_json(&sit.config),
+        kinds.as_ref(),
+        Some(fc.opening_cash),
+        &fc.rows,
+        today,
+        &fc.origin_misses,
+    )
+    .to_json()
 }
 
 fn net_total_json(nd: &Json) -> Json {

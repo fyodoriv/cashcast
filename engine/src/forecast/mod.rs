@@ -17,6 +17,8 @@ pub mod book;
 pub mod build;
 pub mod formula;
 pub mod model;
+pub mod net_worth;
+pub mod net_worth_run;
 pub mod verify;
 
 use crate::core::pyjson::{self, Json};
@@ -30,6 +32,8 @@ use std::path::{Path, PathBuf};
 struct Out {
     text: String,
     code: i32,
+    /// `--json-net-worth`: print only the net worth object.
+    json_nw: bool,
 }
 
 macro_rules! say {
@@ -41,11 +45,13 @@ pub fn main(args: &[String]) -> i32 {
     let mut cmd = None;
     let mut home = None;
     let mut today = None;
+    let mut json_nw = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--home" => home = it.next().cloned(),
             "--today" => today = it.next().cloned(),
+            "--json-net-worth" => json_nw = true,
             c if cmd.is_none()
                 && ["status", "forecast", "backtest", "verify-numbers"].contains(&c) =>
             {
@@ -77,6 +83,7 @@ pub fn main(args: &[String]) -> i32 {
     let mut o = Out {
         text: String::new(),
         code: 0,
+        json_nw,
     };
     let result = match cmd.as_str() {
         "status" => cmd_status(&home, today, &mut o),
@@ -524,7 +531,10 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
             hi.low_month
         );
     }
+    let nw = net_worth_for_cli(home, today, &inputs, &hist, &base.rows)?;
+    say!(o, "\n{}", nw.render());
     let snap = backtest::save_snapshot(home, &inputs, &base.rows, today)?;
+    net_worth_run::attach_to_snapshot(&snap, &nw);
     let rel = |p: &Path| p.strip_prefix(home).unwrap_or(p).display().to_string();
     say!(o, "\nWorkbook: {}. Formula check: {check}.", rel(&xlsx));
     say!(
@@ -536,7 +546,63 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
         say!(o, "{d}");
     }
     o.code = if diffs.is_empty() { 0 } else { 1 };
+    if o.json_nw {
+        o.text = pyjson::dumps(&nw.to_json(), Some(1), false) + "\n";
+    }
     Ok(())
+}
+
+/// The net worth table's report: the same net total and cash as the app prints.
+fn net_worth_for_cli(
+    home: &Path,
+    today: NaiveDate,
+    inputs: &Inputs,
+    hist: &History,
+    rows: &[Row],
+) -> Result<net_worth::Report, Failure> {
+    use crate::strategy::{reserve, savings, situation};
+    let un = |e: situation::Unported| Failure(e.0);
+    let evidence = situation::knowledge("invest_evidence", Some(home)).map_err(un)?;
+    let profile = read_toml(&home.join("profile.toml"))?;
+    let risk = profile
+        .get("goals")
+        .and_then(|g| g.get("risk"))
+        .and_then(|r| r.as_str())
+        .unwrap_or("growth")
+        .to_string();
+    let cfg = read_toml(&home.join("cashcast.toml"))?;
+    let payroll = cfg
+        .get("forecast")
+        .and_then(|f| f.get("payroll_contribution_month"))
+        .and_then(|v| match v {
+            toml::Value::Integer(i) => Some(Decimal::from(*i)),
+            toml::Value::Float(f) => Decimal::try_from(*f).ok().map(|d| d.round_dp(2)),
+            _ => None,
+        })
+        .filter(|d| *d >= ZERO);
+    let sit = situation::Situation::load_for_cash(home, today).map_err(un)?;
+    let spare = match (
+        savings::investable_cash(&sit).map_err(un)?,
+        reserve::invest_gate(&sit, None).map_err(un)?,
+    ) {
+        (Some(c), Some(g)) if inputs.invest_unknown.is_none() => {
+            Decimal::try_from((c - g).max(0.0)).ok().map(|d| d.round_dp(2))
+        }
+        _ => None,
+    };
+    let misses = net_worth::miss_matrix(&backtest::backtest(inputs, hist).unwrap_or_default());
+    Ok(net_worth_run::build(
+        home,
+        today,
+        &evidence,
+        &risk,
+        payroll,
+        net_worth_run::saved_kinds(home).as_ref(),
+        Some(inputs.opening_cash()),
+        rows,
+        spare,
+        &misses,
+    ))
 }
 
 fn pct(v: Option<Decimal>) -> String {
