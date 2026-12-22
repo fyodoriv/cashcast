@@ -3046,7 +3046,7 @@ const BUCKETS: [&str; 26] = [
     "account on hold",
     "no gate stops it",
     "MoneyWiz holds both legs, the partner bank row is equal but plain",
-    "MoneyWiz holds both legs, the partner bank row has another amount",
+    "MoneyWiz holds both legs, partner bank rows near the date but none equal",
     "MoneyWiz holds both legs, the partner bank row has another date",
     "MoneyWiz holds both legs, no partner bank row",
     "MoneyWiz leg with an empty link",
@@ -3163,6 +3163,56 @@ fn plain_mw_row(t: &MwTxn) -> bool {
         && t.cents != 0
 }
 
+/// The writer ops a join would run, from existing operations: delete the
+/// one-sided transfer leg, then turn the plain deposit into a transfer from
+/// the leg's account (`to_transfers`). The deposit keeps its day, amount and
+/// memo; the leg's memo, any category and any tag go. Both accounts keep
+/// their balance: the leg and the plain row are equal and opposite.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JoinOps {
+    pub delete_gid: String,
+    pub to_transfer: crate::moneywiz_edit::ToTransfer,
+}
+
+/// The ops for joining the transfer leg `leg` with the plain deposit `plain`.
+/// Refuses what the ops cannot do without dropping the owner's category.
+pub fn join_ops(store: &Store, leg: i64, plain: i64) -> Result<JoinOps, String> {
+    let find = |pk: i64| {
+        store
+            .txns
+            .iter()
+            .find(|t| t.pk == pk)
+            .ok_or_else(|| "a row to join is not in MoneyWiz".to_string())
+    };
+    let (l, p) = (find(leg)?, find(plain)?);
+    if !l.entity.starts_with("Transfer") || !plain_mw_row(p) || p.entity != "DepositTransaction" {
+        return Err("a join needs a transfer leg and a plain deposit".into());
+    }
+    if l.cents != -p.cents || l.account == p.account {
+        return Err("the rows are not equal and opposite in two accounts".into());
+    }
+    if !p.category.is_empty() || !l.category.is_empty() {
+        return Err("a category would be dropped".into());
+    }
+    let unique = |pk: i64| {
+        let a = store.account(pk)?;
+        (store.accounts.iter().filter(|x| x.name == a.name).count() == 1).then(|| a.name.clone())
+    };
+    let (Some(from), Some(to)) = (unique(l.account), unique(p.account)) else {
+        return Err("an account name is not unique".into());
+    };
+    Ok(JoinOps {
+        delete_gid: l.gid.clone(),
+        to_transfer: crate::moneywiz_edit::ToTransfer {
+            gid: p.gid.clone(),
+            expect_amount: p.cents as f64 / 100.0,
+            expect_date: p.date.to_string(),
+            from_name: from,
+            account_name: to,
+        },
+    })
+}
+
 /// Read-only: one line per own-account pair the statistics check leaves
 /// open. `left` holds the rows it counts, per pair, as indexes into `dir`:
 /// the inbox `import` reads (bank files plus the MoneyWiz database).
@@ -3227,6 +3277,8 @@ pub fn leftover_report(
         let mut months: BTreeSet<String> = BTreeSet::new();
         // One-sided MoneyWiz legs of this pair, for the join proposals.
         let mut one_sided: Vec<&MwTxn> = Vec::new();
+        // Legs whose other leg MoneyWiz holds, with that other leg.
+        let mut both: Vec<(&MwTxn, &MwTxn)> = Vec::new();
         for &i in rows {
             months.insert(dir[i].date.format("%Y-%m").to_string());
             let (mw, bucket) = if let Some(m) = from_mw
@@ -3237,6 +3289,12 @@ pub fn leftover_report(
                 let b = cx.mw_row_bucket(m, links);
                 if matches!(b, 20 | 23..=25) {
                     one_sided.push(m);
+                }
+                if let Some(LinkState::To(q)) = links.get(&m.pk)
+                    && let Some(q) = by_pk.get(q)
+                    && matches!(b, 16..=19)
+                {
+                    both.push((m, q));
                 }
                 (Some(m), b)
             } else if let Some(j) = export_row[i] {
@@ -3272,6 +3330,9 @@ pub fn leftover_report(
             ents.join(", "),
             stops.join("; ")
         ));
+        if !both.is_empty() {
+            out.push(cx.both_legs_detail(x, y, &both, full));
+        }
         if let Some(line) = cx.join_proposals(x, y, &one_sided, full) {
             out.push(line);
         }
@@ -3333,31 +3394,34 @@ impl GateCx<'_> {
         }
     }
 
-    /// Dry run only: for each one-sided leg, what would settle it. Joined
-    /// with the equal plain row in the partner account when that row is the
-    /// only candidate and a bank row backs it; the partner half added when
-    /// the partner's bank row is the only candidate and MoneyWiz lacks it;
-    /// otherwise not certain, with the months. Both keep both accounts at
-    /// the bank's balance: the rows involved are equal and opposite. The
-    /// leg's category, memo and tags stay; the plain row's go. Counts and
-    /// months only.
+    /// Dry run only: for each one-sided leg, what would settle it, or why
+    /// that is not certain. Joined with the equal plain row in the partner
+    /// account when that row is the only candidate, a bank row backs it, and
+    /// the join drops nothing the owner typed; the partner half added when
+    /// the partner's bank row is the only one and MoneyWiz lacks it; otherwise
+    /// not certain, with one reason and the months. A join keeps both
+    /// accounts at the bank's balance: the rows are equal and opposite. The
+    /// ops are `join_ops`: they keep the plain row's memo and drop the
+    /// leg's, a category on either, and any tag (tags are not read). Counts,
+    /// months and day gaps only.
     fn join_proposals(&self, x: &str, y: &str, legs: &[&MwTxn], full: &Plan) -> Option<String> {
         if legs.is_empty() {
             return None;
         }
-        let candidates = |m: &MwTxn| -> Vec<&MwTxn> {
+        let in_partner = |m: &MwTxn| -> Vec<&MwTxn> {
             let Some(other) = m.other_account else {
                 return Vec::new();
             };
             self.store
                 .txns
                 .iter()
-                .filter(|p| {
-                    plain_mw_row(p)
-                        && p.account == other
-                        && p.cents == -m.cents
-                        && (p.date - m.date).num_days().abs() <= move_days(m.cents)
-                })
+                .filter(|p| plain_mw_row(p) && p.account == other && p.cents == -m.cents)
+                .collect()
+        };
+        let candidates = |m: &MwTxn| -> Vec<&MwTxn> {
+            in_partner(m)
+                .into_iter()
+                .filter(|p| (p.date - m.date).num_days().abs() <= move_days(m.cents))
                 .collect()
         };
         // A plain row two legs both want is not certain for either.
@@ -3367,8 +3431,9 @@ impl GateCx<'_> {
                 *wanted.entry(p.pk).or_default() += 1;
             }
         }
-        let (mut join, mut add, mut unsure) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-        let (mut nj, mut na, mut nu) = (0, 0, 0);
+        let (mut join, mut add) = (BTreeSet::new(), BTreeSet::new());
+        let (mut nj, mut na, mut memo_kept) = (0, 0, 0);
+        let mut unsure: BTreeMap<String, (usize, BTreeSet<String>)> = BTreeMap::new();
         for m in legs {
             let month = m.date.format("%Y-%m").to_string();
             let cands = candidates(m);
@@ -3376,14 +3441,29 @@ impl GateCx<'_> {
                 .other_account
                 .and_then(|o| full.accounts.iter().find(|ap| ap.mw == o));
             let backed = |pk: i64| ap_b.is_some_and(|ap| ap.pairs.iter().any(|p| p.0 == pk));
-            match cands.as_slice() {
+            let verdict: Result<Option<bool>, String> = match cands.as_slice() {
                 [p] if wanted[&p.pk] == 1 && backed(p.pk) => {
-                    nj += 1;
-                    join.insert(month);
+                    // What the join would drop (`join_ops`).
+                    if p.cents < 0 {
+                        Err("the join needs the plain row to be a deposit".to_string())
+                    } else if !p.category.is_empty() {
+                        Err("the plain row has a category the join would drop".to_string())
+                    } else if !m.category.is_empty() {
+                        Err("the leg has a category the join would drop".to_string())
+                    } else if !m.memo.is_empty() && m.memo != p.memo {
+                        Err("the leg has a memo the join would drop".to_string())
+                    } else {
+                        Ok(Some(!p.memo.is_empty() && m.memo.is_empty()))
+                    }
+                }
+                [p] if wanted[&p.pk] == 1 => {
+                    Err("an equal row exists but is not bank-backed".to_string())
                 }
                 [] => {
-                    // The partner's bank row, when it is the only one and
-                    // MoneyWiz lacks it.
+                    let near = in_partner(m)
+                        .iter()
+                        .map(|p| (p.date - m.date).num_days().abs())
+                        .min();
                     let rows: Vec<usize> = ap_b
                         .map(|ap| {
                             (0..self.bank.len())
@@ -3396,20 +3476,44 @@ impl GateCx<'_> {
                                 .collect()
                         })
                         .unwrap_or_default();
-                    match (rows.as_slice(), ap_b) {
-                        ([j], Some(ap)) if ap.add.contains(j) => {
-                            na += 1;
-                            add.insert(month);
-                        }
-                        _ => {
-                            nu += 1;
-                            unsure.insert(month);
+                    let covers = ap_b.is_some_and(|ap| self.covers(&ap.export_account, m.date));
+                    if let Some(g) = near {
+                        // An equal plain row sits further off: adding the
+                        // half could duplicate it.
+                        Err(format!(
+                            "an equal row is outside the day window ({g} days at the nearest)"
+                        ))
+                    } else {
+                        match (rows.as_slice(), ap_b) {
+                            ([j], Some(ap)) if ap.add.contains(j) => Ok(None),
+                            ([_], _) => Err(
+                                "the equal bank row is already matched to another MoneyWiz row"
+                                    .to_string(),
+                            ),
+                            ([_, ..], _) => Err("two or more candidates".to_string()),
+                            ([], _) if !covers => {
+                                Err("the partner bank export does not cover the date".to_string())
+                            }
+                            ([], _) => Err("no equal plain row in the partner account".to_string()),
                         }
                     }
                 }
-                _ => {
-                    nu += 1;
-                    unsure.insert(month);
+                _ => Err("two or more candidates".to_string()),
+            };
+            match verdict {
+                Ok(Some(kept)) => {
+                    nj += 1;
+                    memo_kept += usize::from(kept);
+                    join.insert(month);
+                }
+                Ok(None) => {
+                    na += 1;
+                    add.insert(month);
+                }
+                Err(reason) => {
+                    let e = unsure.entry(reason).or_default();
+                    e.0 += 1;
+                    e.1.insert(month);
                 }
             }
         }
@@ -3417,11 +3521,16 @@ impl GateCx<'_> {
         let row = |n: usize| format!("{n} row{}", if n == 1 { "" } else { "s" });
         let mut parts = Vec::new();
         if nj > 0 {
-            parts.push(format!(
-                "{} would join an equal plain row ({})",
+            let mut p = format!(
+                "{} would join an equal plain row ({}); writer ops: delete the leg, then turn the plain deposit into a transfer from the leg's account",
                 row(nj),
                 list(&join)
-            ));
+            );
+            if memo_kept > 0 {
+                p.push_str(&format!("; the plain row's memo kept {memo_kept}"));
+            }
+            p.push_str("; tags are not read");
+            parts.push(p);
         }
         if na > 0 {
             parts.push(format!(
@@ -3430,10 +3539,93 @@ impl GateCx<'_> {
                 list(&add)
             ));
         }
-        if nu > 0 {
-            parts.push(format!("{} not certain ({})", row(nu), list(&unsure)));
+        for (reason, (n, months)) in &unsure {
+            parts.push(format!(
+                "{} not certain, {reason} ({})",
+                row(*n),
+                list(months)
+            ));
         }
         Some(format!("Join proposal {x} / {y}: {}", parts.join("; ")))
+    }
+
+    /// The partner export has rows on both sides of `day`.
+    fn covers(&self, export_account: &str, day: NaiveDate) -> bool {
+        let mut dates = self
+            .bank
+            .iter()
+            .filter(|t| low(&t.account) == low(export_account))
+            .map(|t| t.date);
+        let Some(first) = dates.next() else {
+            return false;
+        };
+        let (lo, hi) = dates.fold((first, first), |(lo, hi), d| (lo.min(d), hi.max(d)));
+        lo <= day && day <= hi
+    }
+
+    /// For a leg whose other leg MoneyWiz holds: whether the bank rows prove
+    /// the pairing. "Another amount" alone proves nothing: it says only that
+    /// some other bank row sits near the date. Per leg: do the two legs equal
+    /// each other, does each equal a row of its own bank export (and which
+    /// side differs), does the export cover the date. Counts, months and
+    /// account names only.
+    fn both_legs_detail(&self, x: &str, y: &str, legs: &[(&MwTxn, &MwTxn)], full: &Plan) -> String {
+        let name = |pk: i64| {
+            self.store
+                .account(pk)
+                .map_or("?".to_string(), |a| a.name.clone())
+        };
+        let side = |account: i64, cents: i64, date: NaiveDate| -> &'static str {
+            let Some(ap) = full.accounts.iter().find(|ap| ap.mw == account) else {
+                return "no export";
+            };
+            let near: Vec<&Txn> = self
+                .bank
+                .iter()
+                .filter(|t| {
+                    low(&t.account) == low(&ap.export_account)
+                        && (t.date - date).num_days().abs() <= 7
+                })
+                .collect();
+            if near.iter().any(|t| t.cents == cents) {
+                "equal to its bank row"
+            } else if near.is_empty() {
+                "no bank row near"
+            } else {
+                "differs from its bank rows"
+            }
+        };
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut months = BTreeSet::new();
+        for (m, q) in legs {
+            months.insert(m.date.format("%Y-%m").to_string());
+            let equal = if q.cents == -m.cents {
+                "legs equal each other"
+            } else {
+                "legs differ"
+            };
+            *counts.entry(equal.to_string()).or_default() += 1;
+            for (leg, other) in [(m, m.account), (q, q.account)] {
+                let key = format!("{} leg: {}", name(other), side(other, leg.cents, leg.date));
+                *counts.entry(key).or_default() += 1;
+            }
+            let partner = full.accounts.iter().find(|ap| ap.mw == q.account);
+            let covered = partner.is_some_and(|ap| self.covers(&ap.export_account, m.date));
+            let key = format!(
+                "{} export {} the date",
+                name(q.account),
+                if covered { "covers" } else { "does not cover" }
+            );
+            *counts.entry(key).or_default() += 1;
+        }
+        let n = legs.len();
+        let body: Vec<String> = counts.iter().map(|(k, v)| format!("{k} {v}")).collect();
+        format!(
+            "Both legs {x} / {y} ({}), {n} row{}; {}",
+            months.into_iter().collect::<Vec<_>>().join(", "),
+            if n == 1 { "" } else { "s" },
+            body.join("; ")
+        )
     }
 
     /// The bucket (0-6) of a left-over bank row whose MoneyWiz row `m` is a

@@ -6442,7 +6442,10 @@ fn two_equal_plain_candidates_are_not_certain_and_name_the_month() {
         .iter()
         .find(|l| l.starts_with("Join proposal Cash / Chequing"))
         .unwrap_or_else(|| panic!("no proposal:\n{lines:?}"));
-    assert!(join.contains("1 row not certain, two or more candidates (2026-09)"), "{join}");
+    assert!(
+        join.contains("1 row not certain, two or more candidates (2026-09)"),
+        "{join}"
+    );
     assert!(!join.contains("would join"), "{join}");
     let _ = std::fs::remove_dir_all(home);
 }
@@ -6562,7 +6565,10 @@ fn a_marked_leg_with_one_equal_unmarked_bank_row_is_no_longer_left_over() {
     .unwrap();
     let (s, lines) = leftover_lines(&db, &home, &cfg);
     assert_eq!(stats_rows(&s, "Cash / Chequing"), 0, "{lines:?}");
-    assert!(lines.iter().all(|l| !l.starts_with("Left over")), "{lines:?}");
+    assert!(
+        lines.iter().all(|l| !l.starts_with("Left over")),
+        "{lines:?}"
+    );
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -6593,7 +6599,10 @@ fn a_join_keeps_a_memo_only_the_plain_row_carries_and_names_the_writer_ops() {
         .unwrap();
     let (_, lines) = leftover_lines(&db, &home, &cfg);
     let join = proposal(&lines);
-    assert!(join.contains("1 row would join an equal plain row"), "{join}");
+    assert!(
+        join.contains("1 row would join an equal plain row"),
+        "{join}"
+    );
     assert!(join.contains("the plain row's memo kept 1"), "{join}");
     assert!(join.contains("tags are not read"), "{join}");
     assert!(
