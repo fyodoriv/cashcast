@@ -97,6 +97,8 @@ pub struct Context {
     /// MoneyWiz account to its `[moneywiz.out_of_scope]` reason. A reason that
     /// says "not in use" settles the account's off-net-worth question.
     pub account_notes: std::collections::HashMap<i64, String>,
+    /// Accounts a link must not name (`moneywiz_edit::link_blocked`): the page never offers them.
+    pub link_blocked: HashSet<i64>,
     pub rates: Rates,
 }
 
@@ -278,6 +280,7 @@ pub fn context(
         accepted_accounts,
         gift_accounts,
         account_notes,
+        link_blocked: crate::moneywiz_edit::link_blocked(store, cfg),
         rates: Rates::default(),
     })
 }
@@ -1357,6 +1360,7 @@ fn other_sides<'a>(
     store: &'a Store,
     by_amount: &HashMap<i64, Vec<&'a MwTxn>>,
     t: &MwTxn,
+    blocked: &HashSet<i64>,
 ) -> Vec<&'a MwTxn> {
     let cur = store.account(t.account).map(|a| a.currency.as_str());
     let mut found: Vec<&MwTxn> = by_amount
@@ -1368,6 +1372,7 @@ fn other_sides<'a>(
         .filter(|o| {
             o.account != t.account
                 && o.pk != t.pk
+                && !blocked.contains(&o.account)
                 && o.cents == -t.cents
                 && (o.date - t.date).num_days().abs() <= OTHER_SIDE_DAYS
                 && store.account(o.account).map(|a| a.currency.as_str()) == cur
@@ -1896,7 +1901,7 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         if !t.memo.trim().is_empty() && t.memo.trim() != t.text.trim() {
             what.push_str(&format!(" The original text was: {}.", t.memo.trim()));
         }
-        let sides = other_sides(store, &by_amount, t);
+        let sides = other_sides(store, &by_amount, t, &ctx.link_blocked);
         let others: Vec<FixMatch> = sides.iter().map(|o| matched_of(o)).collect();
         let no_other = if others.is_empty() {
             stale_accounts(store, &last_day, t)

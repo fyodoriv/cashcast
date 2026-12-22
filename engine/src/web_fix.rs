@@ -311,6 +311,9 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
         if p.category.trim().is_empty() && !link {
             return Err("every pick needs a category or an account to link with".into());
         }
+        if link && p.other_gid.as_deref().is_none_or(|g| g.trim().is_empty()) {
+            return Err("a link must name the exact other row (other_gid)".into());
+        }
         if NaiveDate::parse_from_str(&p.day, "%Y-%m-%d").is_err() {
             return Err("every pick needs a day as YYYY-MM-DD".into());
         }

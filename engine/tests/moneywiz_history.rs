@@ -1038,3 +1038,22 @@ fn the_story_of_ten_thousand_rows_is_built_in_reasonable_time() {
     assert!(r.rows_total > 1_000);
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }
+
+#[test]
+fn an_account_outside_the_totals_is_never_offered_as_the_other_side() {
+    let rows = || {
+        vec![
+            txn(1, 1, "2026-04-01", -30_000, &["Fun"], 1),
+            txn(2, 2, "2026-04-02", 30_000, &["Misc"], 2),
+        ]
+    };
+    let open = check(&store(rows()), &ctx(), &opts("2026-01-01", By::Year));
+    assert_eq!(story_row(&open, 1).story.others.len(), 1, "a tracked account is offered");
+    let mut c = ctx();
+    c.link_blocked.insert(2);
+    let r = check(&store(rows()), &c, &opts("2026-01-01", By::Year));
+    assert!(
+        story_row(&r, 1).story.others.is_empty(),
+        "an untracked, gift or left-out account is not offered: a transfer there is spending"
+    );
+}

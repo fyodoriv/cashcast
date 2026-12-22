@@ -641,7 +641,40 @@ fn cents(x: f64) -> i64 {
 
 /// The plan for the writer: the owner's edits, plus with `fixes` the wrong
 /// amounts and opening balances one sync found.
+/// The value `by_gid` holds for a row a transfer pick uses: the row is taken, but no
+/// `plan.rows` entry belongs to it, so it is never an index.
+const IN_TRANSFER: usize = usize::MAX;
+
+/// Accounts a link must not name: the owner does not track them, they are gift accounts,
+/// or MoneyWiz leaves them out of net worth and the owner did not choose to count them. A
+/// transfer there would be spending that the page calls "neither income nor spending".
+pub fn link_blocked(store: &Store, cfg: Option<&crate::config::MoneyWiz>) -> HashSet<i64> {
+    let Some(c) = cfg else {
+        return store.accounts.iter().filter(|a| !a.net_worth).map(|a| a.pk).collect();
+    };
+    store
+        .accounts
+        .iter()
+        .filter(|a| {
+            c.not_tracked.contains_key(&a.name)
+                || c.gift_accounts.contains_key(&a.name)
+                || (!a.net_worth && !c.accepted_accounts.contains_key(&a.name))
+        })
+        .map(|a| a.pk)
+        .collect()
+}
+
 pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) -> Resolved {
+    resolve_with(store, file, fixes, &HashSet::new())
+}
+
+/// `resolve`, refusing a link whose accounts are in `blocked` (`link_blocked`).
+pub fn resolve_with(
+    store: &Store,
+    file: &EditsFile,
+    fixes: Option<(&[Txn], &Plan)>,
+    blocked: &HashSet<i64>,
+) -> Resolved {
     let mut problems = Vec::new();
     let mut plan = WriterPlan {
         contract: CONTRACT,
@@ -743,7 +776,7 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
     for (n, spec) in file.row.iter().enumerate() {
         let n = n + 1;
         if spec.transfer_with.is_some() {
-            match transfer_join(store, spec) {
+            match transfer_join(store, spec, blocked) {
                 Ok(to) => {
                     let gone = to.from_gid.clone().unwrap_or_default();
                     if by_gid.contains_key(&to.gid) || by_gid.contains_key(&gone) {
@@ -751,8 +784,8 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
                             "row #{n}: the other row is already used by another edit"
                         ));
                     } else {
-                        by_gid.insert(to.gid.clone(), plan.rows.len());
-                        by_gid.insert(gone, plan.rows.len());
+                        by_gid.insert(to.gid.clone(), IN_TRANSFER);
+                        by_gid.insert(gone, IN_TRANSFER);
                         plan.to_transfers.push(to);
                     }
                 }
@@ -918,8 +951,11 @@ pub fn resolve(store: &Store, file: &EditsFile, fixes: Option<(&[Txn], &Plan)>) 
             // An earlier edit of the row wins: a [[row]] category or an
             // earlier [[recategorize]] block. One with no category takes it.
             if let Some(&j) = by_gid.get(&t.gid) {
-                if plan.rows[j].category.is_none() && t.category != path {
-                    plan.rows[j].category = Some(path.clone());
+                if let Some(e) = plan.rows.get_mut(j)
+                    && e.category.is_none()
+                    && t.category != path
+                {
+                    e.category = Some(path.clone());
                 }
                 continue;
             }
@@ -1215,7 +1251,8 @@ fn transfer_edits(
                 unlink: false,
             };
             match by_gid.get(&t.gid) {
-                Some(&j) => plan.rows[j] = edit,
+                Some(&j) if j < plan.rows.len() => plan.rows[j] = edit,
+                Some(_) => {}
                 None => {
                     by_gid.insert(t.gid.clone(), plan.rows.len());
                     plan.rows.push(edit);
@@ -1263,9 +1300,11 @@ fn gift_edits(
             let kind = (kinds.len() > 1).then_some(want);
             match by_gid.get(&t.gid) {
                 Some(&j) => {
-                    if !plan.rows[j].delete {
-                        plan.rows[j].category = Some(path.clone());
-                        plan.rows[j].category_kind = kind;
+                    if let Some(e) = plan.rows.get_mut(j)
+                        && !e.delete
+                    {
+                        e.category = Some(path.clone());
+                        e.category_kind = kind;
                     }
                 }
                 None => {
@@ -1298,7 +1337,11 @@ fn gift_edits(
 /// and the plain withdrawal (`from_gid`) is rebuilt as the transfer's own
 /// withdrawal side, so each balance changes once. Nothing is
 /// planned when no such row exists: the owner's row stays open.
-fn transfer_join(store: &Store, spec: &RowSpec) -> Result<ToTransfer, String> {
+fn transfer_join(
+    store: &Store,
+    spec: &RowSpec,
+    blocked: &HashSet<i64>,
+) -> Result<ToTransfer, String> {
     if spec.delete
         || spec.set_amount.is_some()
         || spec.set_category.is_some()
@@ -1349,6 +1392,12 @@ fn transfer_join(store: &Store, spec: &RowSpec) -> Result<ToTransfer, String> {
     }
     if mine.currency != other.currency {
         return Err("a transfer is made only between accounts of one currency".into());
+    }
+    if blocked.contains(&mine.pk) || blocked.contains(&other.pk) {
+        return Err(format!(
+            "{} is not counted in your totals (untracked, a gift account, or left out of net worth), so a transfer there would be spending: the row stays open",
+            if blocked.contains(&other.pk) { &other.name } else { &mine.name }
+        ));
     }
     let mut closest: Vec<&MwTxn> = store
         .txns
@@ -1677,7 +1726,9 @@ fn fix_edits(
             }
             let amount = Some(dollars(bank[i].cents));
             match by_gid.get(&t.gid) {
-                Some(&j) if plan.rows[j].amount.is_none() => plan.rows[j].amount = amount,
+                Some(&j) if plan.rows.get(j).is_some_and(|e| e.amount.is_none()) => {
+                    plan.rows[j].amount = amount
+                }
                 Some(_) => {}
                 None => {
                     by_gid.insert(t.gid.clone(), plan.rows.len());
@@ -1709,7 +1760,11 @@ fn fix_edits(
             }
             let day = Some(bank[i].date.to_string());
             match by_gid.get(&t.gid) {
-                Some(&j) => plan.rows[j].date = day,
+                Some(&j) => {
+                    if let Some(e) = plan.rows.get_mut(j) {
+                        e.date = day;
+                    }
+                }
                 None => {
                     by_gid.insert(t.gid.clone(), plan.rows.len());
                     plan.rows.push(RowEdit {

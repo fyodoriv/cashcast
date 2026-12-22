@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   ActionResult,
+  FixMatch,
   FixRow,
   FixRows,
   FixStageRequest,
@@ -1032,3 +1033,104 @@ function partner(r: FixRow) {
     category: "",
   };
 }
+
+describe("linking over a pick, and refusals that are not links", () => {
+  const st = (others: FixMatch[] = []) => ({
+    what: "",
+    others,
+    no_other: null,
+    before: [],
+    before_counts: [],
+    effects: [],
+    usual: null,
+  });
+  const a = () =>
+    row(31, {
+      group: "uncategorized",
+      category: "",
+      category_kind: null,
+      account: "Savings",
+      cents: -20000,
+      day: "2026-03-01",
+      text: `OUT ${CANARY}`,
+      story: st([partner(b0())]),
+    });
+  const b0 = () =>
+    row(32, {
+      group: "uncategorized",
+      category: "",
+      category_kind: null,
+      account: "Chequing",
+      cents: 20000,
+      day: "2026-03-02",
+      text: `IN ${CANARY}`,
+    });
+  const b = () => ({ ...b0(), story: st([partner(a())]) });
+  const view = (): FixRows => ({
+    decisions: 2,
+    groups: [grp("uncategorized", 2, "No category")],
+    rows: [a(), b()],
+  });
+
+  it("replaces the partner's own pick, says so, and gives it back on undo", async () => {
+    const calls = setup({ load: async () => view() });
+    await table();
+    // Row B (second in the list, older) is left as is first.
+    fireEvent.click(screen.getAllByRole("button", { name: "Leave as is" })[0]);
+    expect(counter()).toMatch(/1 done/);
+    fireEvent.click(screen.getByRole("button", { name: /^It is a transfer: link with Chequing/ }));
+    expect(counter()).toMatch(/2 done/);
+    expect(screen.getByText(/This replaces your pick for that row/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    await waitFor(() => expect(calls.stage.length).toBe(1));
+    expect(calls.stage[0].edits).toHaveLength(1);
+    expect(calls.stage[0].accepted).toEqual([]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Undo pick" })[0]);
+    expect(counter()).toMatch(/1 done/);
+    expect(screen.getByText("leave as is")).toBeTruthy();
+  });
+
+  it("shows a refused category pick at its row and keeps the row open", async () => {
+    const r = row(40, { group: "uncategorized", category: "", category_kind: null, suggested: "Food/Coffee" });
+    const calls = setup({
+      load: async () => ({ decisions: 1, groups: [grp("uncategorized", 1, "No category")], rows: [r] }),
+      run: async () => ({
+        action: "moneywiz",
+        argv: [],
+        exit: 1,
+        output: "row #1: the row changed in MoneyWiz since the check",
+      }),
+    });
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: "Use Food/Coffee" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(await screen.findByText(/Not changed: the row changed in MoneyWiz since the check/)).toBeTruthy();
+    expect(counter()).toMatch(/1 left/);
+    await waitFor(() => expect(calls.stage.at(-1)?.forget).toHaveLength(1));
+  });
+
+  it("says so when a refusal names a row that is not in this batch", async () => {
+    const r = row(41, { group: "uncategorized", category: "", category_kind: null, suggested: "Food/Coffee" });
+    setup({
+      load: async () => ({ decisions: 1, groups: [grp("uncategorized", 1, "No category")], rows: [r] }),
+      stage: async () => ({ edits: 3, remembered: 0 }),
+      run: async () => ({ action: "moneywiz", argv: [], exit: 1, output: "row #1: an earlier pick was refused" }),
+    });
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: "Use Food/Coffee" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    expect(await screen.findByText(/an earlier pick was refused/)).toBeTruthy();
+  });
+
+  it("says when the row's own category goes, before the pick", async () => {
+    const o = row(42, {
+      group: "refund-in-income",
+      category: "Salary",
+      category_kind: 2,
+      story: st([partner(b0())]),
+    });
+    setup({ load: async () => ({ decisions: 1, groups: [grp("refund-in-income", 1, "Refunds")], rows: [o] }) });
+    const t = (await table()).textContent ?? "";
+    expect(t).toMatch(/This row's category \(Salary\) goes too/);
+  });
+});

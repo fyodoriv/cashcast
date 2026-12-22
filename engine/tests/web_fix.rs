@@ -370,7 +370,19 @@ fn transfer_pick(gid: &str, with: &str) -> Value {
     json!({
         "gid": gid, "account": format!("Acct {CANARY}"), "day": "2026-03-04",
         "cents": 1234, "text": format!("Move {CANARY}"), "transfer_with": with,
+        "other_gid": "gOTHER",
     })
+}
+
+#[test]
+fn a_transfer_pick_without_the_exact_other_row_is_refused() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let mut p = transfer_pick("g1", "Other");
+    p.as_object_mut().unwrap().remove("other_gid");
+    let err = web_fix::stage(&u, &body(vec![p], vec![]), today()).unwrap_err();
+    assert!(err.contains("other row"), "{err}");
+    assert!(!u.inbox().join(moneywiz_edit::EDITS_FILE).exists(), "nothing is staged");
 }
 
 #[test]
