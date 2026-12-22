@@ -6165,13 +6165,18 @@ fn engine(home: &Path, args: &[&str]) -> String {
     let stdout = String::from_utf8(out.stdout).unwrap();
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(out.status.success(), "{args:?} failed: {stderr}");
-    assert!(!stdout.contains("CANARY") && !stderr.contains("CANARY"), "private text");
+    assert!(
+        !stdout.contains("CANARY") && !stderr.contains("CANARY"),
+        "private text"
+    );
     stdout
 }
 
 /// The open pair `import` reports: "N row" after the pair's gap.
 fn import_rows(text: &str, pair: &str) -> usize {
-    let at = text.find(&format!("{pair}: gap")).unwrap_or_else(|| panic!("{pair} not open:\n{text}"));
+    let at = text
+        .find(&format!("{pair}: gap"))
+        .unwrap_or_else(|| panic!("{pair} not open:\n{text}"));
     text[at..]
         .split(", ")
         .nth(1)
@@ -6234,7 +6239,10 @@ fn import_and_the_edit_trace_agree_on_a_left_over_moneywiz_row() {
     assert_eq!(total, rows, "every row in exactly one bucket: {line}");
     assert!(line.contains("2026-09"), "{line}");
     assert_eq!(
-        bucket(line, "MoneyWiz holds both legs; the partner bank row is equal but plain"),
+        bucket(
+            line,
+            "MoneyWiz holds both legs; the partner bank row is equal but plain"
+        ),
         1,
         "{line}"
     );

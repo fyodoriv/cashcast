@@ -3067,21 +3067,25 @@ const BUCKETS: [&str; 23] = [
 const LEFT_DAYS: i64 = 45;
 
 /// Read-only: one line per own-account pair the statistics check leaves
-/// open (`left`: the bank rows it counts, per pair). Every row lands in
-/// exactly one of `BUCKETS`, so the rows of a line add up to the row count
-/// of the check. The line also counts the MoneyWiz entity types of the rows.
-/// Counts, months, entity and account names only. It decides nothing about
-/// the cause and writes nothing.
+/// open. `left` holds the rows it counts, per pair, as indexes into `dir`:
+/// the inbox `import` reads (bank files plus the MoneyWiz database).
+/// `exports` is the bank files alone, the rows `full` (the plan) indexes.
+/// A row from the MoneyWiz database is joined to the store by the identity
+/// the import gave it; a bank-file row is joined to the plan through its
+/// bank row. Every row lands in exactly one of `BUCKETS`, so the rows of a
+/// line add up to the row count of the check. The line also counts the
+/// MoneyWiz entity types of the rows. Counts, months, entity and account
+/// names only. It decides nothing about the cause and writes nothing.
 pub fn leftover_report(
     store: &Store,
-    bank: &[Txn],
-    _exports: &[Txn],
+    dir: &[Txn],
+    exports: &[Txn],
     full: &Plan,
     left: &[((String, String), Vec<usize>)],
     held: &[String],
     excluded: &dyn Fn(&str) -> bool,
 ) -> Vec<String> {
-    let cx = GateCx::new(store, bank, full, held, excluded);
+    let cx = GateCx::new(store, exports, full, held, excluded);
     // Bank row -> its MoneyWiz row, from the plan's pairs and fixes.
     let mut mw_of: HashMap<usize, i64> = HashMap::new();
     for ap in &full.accounts {
@@ -3090,6 +3094,31 @@ pub fn leftover_report(
         }
     }
     let by_pk: HashMap<i64, &MwTxn> = store.txns.iter().map(|t| (t.pk, t)).collect();
+    // The identity of a row the import made from the MoneyWiz database.
+    let from_mw: HashMap<u64, i64> = store
+        .txns
+        .iter()
+        .map(|t| (mw_fingerprint(t.pk), t.pk))
+        .collect();
+    // A bank-file row of `dir` -> the same row of `exports`: by fingerprint,
+    // the nth repeat of a fingerprint to the nth repeat.
+    let mut in_exports: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (j, t) in exports.iter().enumerate() {
+        in_exports.entry(t.fingerprint).or_default().push(j);
+    }
+    let mut seen: HashMap<u64, usize> = HashMap::new();
+    let export_row: Vec<Option<usize>> = dir
+        .iter()
+        .map(|t| {
+            let n = seen.entry(t.fingerprint).or_default();
+            let j = in_exports
+                .get(&t.fingerprint)
+                .and_then(|v| v.get(*n))
+                .copied();
+            *n += 1;
+            j
+        })
+        .collect();
     let mut out = Vec::new();
     for ((x, y), rows) in left {
         if rows.is_empty() {
@@ -3099,18 +3128,28 @@ pub fn leftover_report(
         let mut entities: BTreeMap<String, usize> = BTreeMap::new();
         let mut months: BTreeSet<String> = BTreeSet::new();
         for &i in rows {
-            let t = &bank[i];
-            months.insert(t.date.format("%Y-%m").to_string());
-            let mw = mw_of.get(&i).and_then(|pk| by_pk.get(pk)).copied();
+            months.insert(dir[i].date.format("%Y-%m").to_string());
+            let (mw, bucket) = if let Some(m) = from_mw
+                .get(&dir[i].fingerprint)
+                .and_then(|pk| by_pk.get(pk))
+                .copied()
+            {
+                (Some(m), cx.mw_row_bucket(m))
+            } else if let Some(j) = export_row[i] {
+                let mw = mw_of.get(&j).and_then(|pk| by_pk.get(pk)).copied();
+                let bucket = match mw {
+                    None => 0,
+                    Some(m) if m.other_account.is_some() => cx.linked_bucket(j, m),
+                    Some(_) => cx.gate(j).map_or(15, |g| 7 + g),
+                };
+                (mw, bucket)
+            } else {
+                (None, 22)
+            };
             let entity = mw.map_or("none".to_string(), |m| {
                 m.entity.trim_end_matches("Transaction").to_string()
             });
             *entities.entry(entity).or_default() += 1;
-            let bucket = match mw {
-                None => 0,
-                Some(m) if m.other_account.is_some() => cx.linked_bucket(i, m),
-                Some(_) => cx.gate(i).map_or(15, |g| 7 + g),
-            };
             counts[bucket] += 1;
         }
         let n = rows.len();
@@ -3132,6 +3171,47 @@ pub fn leftover_report(
 }
 
 impl GateCx<'_> {
+    /// The bucket (16-21) of a left-over row that came from the MoneyWiz
+    /// database: a transfer row of an account no bank file follows. Why the
+    /// check still counts it: where its other half is.
+    fn mw_row_bucket(&self, m: &MwTxn) -> usize {
+        let Some(other) = m.other_account else {
+            return 20;
+        };
+        let Some(b) = self.by_name.values().find(|ap| ap.mw == other) else {
+            return 21;
+        };
+        let leg = self.store.txns.iter().any(|p| {
+            p.entity.starts_with("Transfer")
+                && p.account == other
+                && p.other_account == Some(m.account)
+                && p.cents == -m.cents
+                && (p.date - m.date).num_days().abs() <= MOVE_DAYS
+        });
+        if !leg {
+            return 20;
+        }
+        let rows_b: Vec<usize> = (0..self.bank.len())
+            .filter(|&j| low(&self.bank[j].account) == low(&b.export_account))
+            .collect();
+        let within = |j: usize, d: i64| (self.bank[j].date - m.date).num_days().abs() <= d;
+        if rows_b
+            .iter()
+            .any(|&j| self.bank[j].cents == -m.cents && within(j, 7))
+        {
+            16
+        } else if rows_b.iter().any(|&j| within(j, 7)) {
+            17
+        } else if rows_b
+            .iter()
+            .any(|&j| self.bank[j].cents == -m.cents && within(j, LEFT_DAYS))
+        {
+            18
+        } else {
+            19
+        }
+    }
+
     /// The bucket (0-6) of a left-over bank row whose MoneyWiz row `m` is a
     /// transfer: why the statistics check did not see its other half.
     fn linked_bucket(&self, i: usize, m: &MwTxn) -> usize {
@@ -4895,6 +4975,14 @@ fn fresher_than_csv(cfg: &Config, mw: &MoneyWiz, files: &mut Vec<Export>) -> Opt
     Some(to_export(&store, |a| accounts.contains(&a.name)))
 }
 
+/// The fingerprint of the inbox row `to_export` makes from a MoneyWiz row:
+/// the row's identity in the import (`leftover_report` joins on it).
+fn mw_fingerprint(pk: i64) -> u64 {
+    let mut h = DefaultHasher::new();
+    ("moneywiz", pk).hash(&mut h);
+    h.finish()
+}
+
 fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
     let mut export = Export::empty("MoneyWiz database", "MoneyWiz database");
     let keep: HashMap<i64, &Account> = store
@@ -4908,8 +4996,6 @@ fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
             continue;
         };
         let derived = text::derive(&t.text, t.cents);
-        let mut h = DefaultHasher::new();
-        ("moneywiz", t.pk).hash(&mut h);
         let transfer = t
             .other_account
             .and_then(|o| store.account(o))
@@ -4933,7 +5019,7 @@ fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
             date: t.date,
             cents: t.cents,
             currency: a.currency.clone(),
-            fingerprint: h.finish(),
+            fingerprint: mw_fingerprint(t.pk),
             text: t.text.clone(),
         });
     }
