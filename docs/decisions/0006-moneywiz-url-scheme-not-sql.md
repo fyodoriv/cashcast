@@ -28,7 +28,9 @@ MoneyWiz has no public API.
   both sides becomes one transfer.
 - Amounts that differ get a correction row (memo `cashcast fix #<id>`), and
   a remaining balance gap gets one balance correction, so one command leaves
-  MoneyWiz equal to the bank (the owner's flow). `fixes = "list"` only lists
+  MoneyWiz equal to the bank (the owner's flow). A gap after an older bank
+  balance that matched gets none: the opening is right, and the bank has rows
+  it does not list yet (pending purchases). `fixes = "list"` only lists
   them. MoneyWiz rows the bank does not have are listed in
   `out/moneywiz-fixes.md`, never removed.
 - Nothing writes the database file. The new exit has its own consent scope,

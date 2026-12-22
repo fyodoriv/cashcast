@@ -43,9 +43,97 @@ pub const ALIAS_COVERED: &str = "alias rows on days the account's own files hold
 pub const PDF_OVERLAP: &str = "PDF rows on days a CSV or QFX holds";
 pub const CARD_CHECK: &str = "$1 card check and its reversal";
 
+type Day = chrono::NaiveDate;
+
+/// Finds OFX rows that a later download repeats under new ids (Scotia cards),
+/// where the id in the fingerprint no longer tells a repeat. A CSV has no
+/// ids: its rows already fold by day, amount and text.
+struct Reissued {
+    /// Per row (account, day, cents, text): its copies in each OFX file.
+    copies: HashMap<(String, Day, i64, String), HashMap<usize, usize>>,
+    /// First and last day of each (account, file).
+    spans: HashMap<(String, usize), (Day, Day)>,
+}
+
+impl Reissued {
+    /// Reads the rows before any repeat is dropped.
+    fn new(files: &[Export], all: &[Txn]) -> Reissued {
+        let mut out = Reissued {
+            copies: HashMap::new(),
+            spans: HashMap::new(),
+        };
+        for t in all.iter().filter(|t| files[t.file].format == "OFX") {
+            let key = (t.account.clone(), t.date, t.cents, t.text.clone());
+            *out.copies
+                .entry(key)
+                .or_default()
+                .entry(t.file)
+                .or_default() += 1;
+            let span = out
+                .spans
+                .entry((t.account.clone(), t.file))
+                .or_insert((t.date, t.date));
+            *span = (span.0.min(t.date), span.1.max(t.date));
+        }
+        out
+    }
+
+    /// Both files cover `day`. Two "since the last download" files only meet
+    /// on one day, and each may hold a part of it.
+    fn overlap(&self, account: &str, day: Day, a: usize, b: usize) -> bool {
+        let span = |f: usize| self.spans[&(account.to_string(), f)];
+        let ((a0, a1), (b0, b1)) = (span(a), span(b));
+        a0.max(b0) < a1.min(b1) || (a0 < day && day < a1) || (b0 < day && day < b1)
+    }
+
+    /// Keeps as many copies of a row as the one file with the most holds.
+    fn drop_from(&self, all: &mut Vec<Txn>) {
+        let mut left: HashMap<(&str, Day, i64, &str), Vec<usize>> = HashMap::new();
+        for (i, t) in all.iter().enumerate() {
+            left.entry((&t.account, t.date, t.cents, &t.text))
+                .or_default()
+                .push(i);
+        }
+        let mut gone = vec![false; all.len()];
+        for ((account, day, cents, text), per_file) in &self.copies {
+            if per_file.len() < 2 {
+                continue;
+            }
+            let Some((&best, &most)) = per_file
+                .iter()
+                .max_by_key(|&(&file, &n)| (n, std::cmp::Reverse(file)))
+            else {
+                continue;
+            };
+            let Some(rows) = left.get(&(account.as_str(), *day, *cents, text.as_str())) else {
+                continue;
+            };
+            // The best file's rows come first, so a repeat is what goes.
+            let mut rows: Vec<usize> = rows
+                .iter()
+                .copied()
+                .filter(|&i| {
+                    let f = all[i].file;
+                    f == best || (per_file.contains_key(&f) && self.overlap(account, *day, f, best))
+                })
+                .collect();
+            rows.sort_by_key(|&i| (all[i].file != best, all[i].file));
+            for i in rows.into_iter().skip(most) {
+                gone[i] = true;
+            }
+        }
+        let mut n = 0;
+        all.retain(|_| {
+            n += 1;
+            !gone[n - 1]
+        });
+    }
+}
+
 impl Inbox {
     /// Merges files. A transaction that appears in several overlapping
-    /// exports is kept from the one file that has the most copies of it.
+    /// exports is kept from the one file that has the most copies of it,
+    /// also when the bank gives its row a new id in each download.
     pub fn merge(mut files: Vec<Export>, failed: Vec<(String, String)>) -> Inbox {
         let file_accounts = files
             .iter()
@@ -70,7 +158,9 @@ impl Inbox {
             }
         }
         let before = all.len();
+        let reissued = Reissued::new(&files, &all);
         all.retain(|t| owner[&t.fingerprint].0 == t.file);
+        reissued.drop_from(&mut all);
         let duplicates_dropped = before - all.len();
         Inbox {
             files,

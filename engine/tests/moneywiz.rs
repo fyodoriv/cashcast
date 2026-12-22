@@ -329,6 +329,59 @@ fn a_moneywiz_row_after_the_export_makes_no_balance_correction() {
 }
 
 #[test]
+fn a_gap_after_a_balance_that_matched_makes_no_balance_correction() {
+    // A card's newest balance held purchases its rows did not list yet. The
+    // sync wanted a correction before the first row, though the balance of
+    // the download before had matched: the opening balance was right.
+    let card = |balance: &str, day: &str| {
+        format!(
+            "OFXHEADER:100\n<OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>CAD\n\
+             <CCACCTFROM><ACCTID>4500123412349876</CCACCTFROM><BANKTRANLIST>\n\
+             <STMTTRN><DTPOSTED>20260908<TRNAMT>-30.00<FITID>A1<NAME>RESTAURANT CANARY06</STMTTRN>\n\
+             <STMTTRN><DTPOSTED>20260910<TRNAMT>-20.00<FITID>A2<NAME>BOOKS CANARY07</STMTTRN>\n\
+             </BANKTRANLIST><LEDGERBAL><BALAMT>{balance}<DTASOF>{day}</LEDGERBAL>\
+             </CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>\n"
+        )
+    };
+    let gaps = |name: &str, older: Option<&str>| -> usize {
+        let (home, db, _) = setup(name);
+        let cfg = config::parse(&format!(
+            "[moneywiz]\ndb = \"{}\"\n[moneywiz.accounts]\n\"Visa\" = \"Credit card …9876\"\n",
+            db.display()
+        ))
+        .unwrap();
+        let c = Connection::open(&db).unwrap();
+        for (pk, cents, day) in [(200, -30.0, "2026-09-08"), (201, -20.0, "2026-09-10")] {
+            c.execute(
+                "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2) VALUES (?1,48,2,?2,?3,'CARD CANARYMW9')",
+                rusqlite::params![pk, cents, ts(day)],
+            )
+            .unwrap();
+        }
+        drop(c);
+        let dir = home.join("inbox");
+        std::fs::remove_file(dir.join("bank.csv")).unwrap();
+        if let Some(balance) = older {
+            std::fs::write(dir.join("card-1.qfx"), card(balance, "20260912")).unwrap();
+        }
+        std::fs::write(dir.join("card-2.qfx"), card("-65.00", "20260930")).unwrap();
+        let store = moneywiz::open(&db).unwrap();
+        let exports = inbox::load_exports(&dir, &cfg).unwrap();
+        let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+        let links = moneywiz::links_for(&store, &exports, &plan, "adjust");
+        let _ = std::fs::remove_dir_all(home);
+        links.iter().filter(|l| l.kind == "balance").count()
+    };
+    assert_eq!(
+        gaps("gap-proven", Some("-50.00")),
+        0,
+        "the opening is right"
+    );
+    assert_eq!(gaps("gap-opening", Some("-65.00")), 1, "a wrong opening");
+    assert_eq!(gaps("gap-first", None), 1, "no older balance to go by");
+}
+
+#[test]
 fn import_leaves_out_unlinked_bank_accounts() {
     // A MoneyWiz bank account whose export goes by another name would be counted twice.
     let (home, db, cfg) = setup("import-bank");

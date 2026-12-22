@@ -2950,7 +2950,8 @@ fn fix_links_where(
 /// In "adjust" mode: when the balance still differs from the bank after the
 /// adds and corrections, and no MoneyWiz row lacks a bank row (which would
 /// explain it), one correction the day before the period makes it match.
-/// This is how a wrong opening balance gets fixed.
+/// This is how a wrong opening balance gets fixed. An older bank balance
+/// that matched proves the opening, so a newer gap gets no correction.
 pub fn balance_links(store: &Store, inbox: &Inbox, plan: &Plan) -> Vec<Link> {
     let amounts = corrected(store);
     plan.accounts
@@ -2959,6 +2960,29 @@ pub fn balance_links(store: &Store, inbox: &Inbox, plan: &Plan) -> Vec<Link> {
         .filter(|ap| ap.note.is_none() && ap.only_in_moneywiz.is_empty() && !ap.stock_plan)
         .filter_map(|ap| balance_link(store, inbox, ap, &amounts))
         .collect()
+}
+
+/// An older download's balance in the period equals MoneyWiz's on that day.
+/// The opening balance is right then, and a newer gap comes from rows the
+/// bank has not listed yet, such as a card's pending purchases.
+fn opening_proven(
+    store: &Store,
+    inbox: &Inbox,
+    ap: &AccountPlan,
+    amounts: &HashMap<i64, i64>,
+    from: NaiveDate,
+    before: NaiveDate,
+) -> bool {
+    inbox
+        .files
+        .iter()
+        .filter_map(|f| f.balances.get(&ap.export_account))
+        .filter_map(|b| Some((b.as_of?, b.cents)))
+        .filter(|&(day, _)| from <= day && day < before)
+        .any(|(day, cents)| {
+            let (diff, added) = sums_upto(store, inbox, ap, amounts, day);
+            cents == store.balance_on(ap.mw, day) + added + diff + ap.trades_upto(Some(day))
+        })
 }
 
 fn balance_link(
@@ -2985,7 +3009,7 @@ fn balance_link(
     }
     let gap =
         bank.cents - (store.balance_on(ap.mw, day) + added + diff + ap.trades_upto(Some(day)));
-    if gap == 0 {
+    if gap == 0 || opening_proven(store, inbox, ap, amounts, from, day) {
         return None;
     }
     let mut row = inbox.txns[shape].clone();
