@@ -47,6 +47,8 @@ test("wealthsimple: Home without a Home heading or the account landmark is signe
   const files = wealthsimple();
   const home = "my.wealthsimple.com/app/home.html";
   files[home] = String(files[home]).replace('<button type="button">Add account</button>', "");
+  // The start page signs in on its own, then lands on Home (the passkey was approved).
+  files["my.wealthsimple.com/app/login.html"] = `<!doctype html><h1>Welcome</h1><script>setTimeout(() => location.replace("/app/home"), 100)</script>`;
   const r = await run(site, files, OK);
   assert.equal((await ls(r.inbox)).length, 3, JSON.stringify(r.result));
 });

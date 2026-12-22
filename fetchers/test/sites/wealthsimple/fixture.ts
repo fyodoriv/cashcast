@@ -82,8 +82,8 @@ export function wealthsimple(l: Layout = {}): Files {
     <button type="button">Add money</button><a href="/app/transfer">Interac e-Transfer</a>`,
   );
   return {
-    // The start page signs in by itself, then lands on Home.
-    [`${H}/app/login.html`]: html(`<h1>Welcome</h1>`, `setTimeout(() => location.replace("/app/home"), 100)`),
+    // The start page already shows Home (the person's session is good).
+    [`${H}/app/login.html`]: home,
     [`${H}/app/home.html`]: home,
     ...pages,
     // A money page that starts a download when it loads: if the run ever opens it, an extra file shows.
@@ -93,12 +93,12 @@ export function wealthsimple(l: Layout = {}): Files {
       <button type="button" onclick="document.getElementById('dl').hidden=false">Download activities</button>
       <div role="dialog" id="dl" aria-modal="true" hidden>
         <div id="s1"><h2>Download activities</h2>
-          <label><input type="radio" name="f" value="csv" checked>CSV</label>
-          <label><input type="radio" name="f" value="pdf">PDF</label>
+          <input type="radio" id="f-csv" name="f" value="csv" checked><label for="f-csv">CSV</label>
+          <input type="radio" id="f-pdf" name="f" value="pdf"><label for="f-pdf">PDF</label>
           <button type="button" onclick="s1.hidden=true;s2.hidden=false">Next</button></div>
         <div id="s2" hidden><button type="button" onclick="s2.hidden=true;s1.hidden=false">Back</button>
-          <label><input type="checkbox" id="all" onchange="document.querySelectorAll('.acct').forEach(c => c.checked = this.checked)">All accounts</label>
-          ${dialogAccounts.map((n, i) => `<label>${n}<input type="checkbox" class="acct" id="a${i}"></label>`).join("")}
+          <input type="checkbox" id="all" onchange="document.querySelectorAll('.acct').forEach(c => c.checked = this.checked)"><label for="all">All accounts</label>
+          ${dialogAccounts.map((n, i) => `<input type="checkbox" class="acct" id="a${i}"><label for="a${i}">${n}</label>`).join("")}
           <button type="button" id="go">Download CSV</button></div>
       </div>
       <a href="/app/transfer">Send money</a>`,
