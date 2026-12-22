@@ -151,6 +151,22 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     stop and write a decision note on which design wins
   - **Anchor**: decision 0018 (scripted downloads); PR 94
 
+- [ ] Scotiabank: prove the last account and read balances on the new layout
+  - **ID**: scotiabank-live-gaps
+  - **Tags**: fetchers, scotiabank, attended
+  - **Details**: Seen 2026-12-21. Account 5 (an investment account) is not proven live. Later runs met
+    the browser's network error page on the bank's host; the cause is not proven (a stale session or
+    the bank refusing after many page loads; never work around a refusal). The run now goes back to
+    the list through history with a 3 s gap. The new accounts page has no balance tables, so the run
+    ends `stopped` at `read balances` even when every file saves. CIBC's grouped layout reads no
+    balances either.
+  - **Files**: `fetchers/src/sites/scotiabank.ts`, `fetchers/src/sites/cibc.ts`, `fetchers/test/gaps.test.ts`
+  - **Hypothesis**: fewer page loads keep the bank reachable, and the list rows hold the balances
+  - **Measurement**: attended runs, the `status`, `step`, `files` and `balances` of the fetch status line
+  - **Success**: 2 runs in a row end `ok` with a file per account with activity and balances above 0
+  - **Pivot**: the bank refuses 2 runs: stop scripting Scotiabank and export by hand
+  - **Anchor**: decision 0021; AGENTS.md rule 6
+
 - [ ] TD card: the card page sends our tab to a balance transfer form
   - **ID**: td-card-activity-servlet
   - **Tags**: fetchers, td, attended

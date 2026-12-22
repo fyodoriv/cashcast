@@ -3,6 +3,8 @@
 // Also: the masked shape reads child frames (an old page can be only a frameset).
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 import { maskedShape } from "../src/shape.ts";
@@ -143,4 +145,13 @@ test("every bank: an unknown dialog is still caught when a known one shows first
     `<body><div role="dialog" aria-label="Download transactions">d</div><div role="dialog" aria-label="Unlisted thing">CANARY-THING</div>`);
   const r = await run(scotiabank, files, { stepMs: 3000 });
   assert.equal(r.result.reason, "unknown-popup", JSON.stringify(r.result));
+});
+
+test("every bank: a saved outline masks address parts that are not plain words", async () => {
+  const files = fx.cibc();
+  files[cibcHome] = html(`<p>Sign on</p><script>history.replaceState(null, "", "/my-accounts/Ab3CANARYKEY9/details")</script>`);
+  const r = await run(cibc, files, { stepMs: 2000 });
+  assert.equal(r.result.status, "stopped", JSON.stringify(r.result));
+  const text = await readFile(join(r.shapes, (await ls(r.shapes))[0]), "utf8");
+  assert.match(text, /^address: www\.cibconline\.cibc\.com\/my-accounts\/\*\/details$/m);
 });

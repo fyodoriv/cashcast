@@ -596,7 +596,7 @@ export const ADDRESS_HOLD_MS = 2000;
 
 const UNREACHABLE = "site not reachable";
 /** The browser's own network error page: no sign-in or retry can happen there. */
-const onNetworkError = (page: Page) => page.url().startsWith("chrome-error:");
+const onNetworkError = (page?: Page) => page?.url().startsWith("chrome-error:") ?? false;
 
 /** The page's parsed address matches the site's signed-in rule (never the query or text). */
 export function onSignedInAddress(page: Page, site: Site): boolean {
@@ -752,7 +752,7 @@ export async function runContext(
         await mkdir(opts.shapeDir, { recursive: true, mode: 0o700 });
         const shape = await maskedShape(page).catch(() => "");
         if (shape) {
-          const at = (() => { try { const u = new URL(page.url()); return `${u.host}${u.pathname}`; } catch { return "?"; } })();
+          const at = (() => { try { const u = new URL(page.url()); const path = u.pathname.split("/").map((p) => (/^[a-z-]*$/.test(p) ? p : "*")).join("/"); return `${u.host}${path}`; } catch { return "?"; } })();
           await writeFile(join(opts.shapeDir, `${site.id}-${opts.today}.txt`), `step: ${stop.step}\naddress: ${at}\n${shape}`, {
             mode: 0o600,
           });
