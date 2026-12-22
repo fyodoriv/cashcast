@@ -3072,3 +3072,59 @@ fn a_typed_balance_with_no_date_still_applies_and_is_named() {
         "{reserve}"
     );
 }
+
+// ---------- one investing gate: the cash floor plus the margin ----------
+
+fn floor_of(ctx: &Ctx) -> f64 {
+    match &ctx.result("reserve").unwrap().data {
+        Data::Reserve(r) => r.threshold,
+        _ => panic!("no reserve: {}", md(ctx, "reserve")),
+    }
+}
+
+/// A person whose cash is `times` the floor, and that floor.
+fn cash_at(env: &Env, times: f64) -> (UserHome, f64) {
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let floor = floor_of(&run(&u, today()));
+    let path = summary_path(&u);
+    let mut s: serde_json::Value = serde_json::from_str(&read(&path)).unwrap();
+    s["accounts"][0]["balance_cents"] = ((floor * times * 100.0) as i64).into();
+    write_json(&path, &s);
+    (u, floor)
+}
+
+#[test]
+fn cash_inside_the_margin_is_not_invested_by_any_view() {
+    let env = Env::new();
+    let (u, _) = cash_at(&env, 1.02);
+    let ctx = run(&u, today());
+    let reserve = md(&ctx, "reserve");
+    assert!(!reserve.contains("can be invested"), "{reserve}");
+    assert!(task(&ctx, "reserve", "sweep-cash").is_none(), "{reserve}");
+}
+
+#[test]
+fn the_forecast_invests_only_above_the_floor_plus_the_margin() {
+    let env = Env::new();
+    let (u, floor) = cash_at(&env, 10.0);
+    let ctx = run(&u, today());
+    let Data::Forecast(f) = &ctx.result("forecast").unwrap().data else {
+        panic!("no forecast: {}", md(&ctx, "forecast"))
+    };
+    let n = |d: rust_decimal::Decimal| cashcast_engine::strategy::forecast::f(d);
+    let first = f
+        .rows
+        .iter()
+        .position(|r| n(r.to_invest) > 0.0)
+        .expect("something to invest");
+    let lowest = f.rows[first..]
+        .iter()
+        .map(|r| n(r.month_end))
+        .fold(f64::INFINITY, f64::min);
+    assert!(lowest >= floor * 1.05 - 0.5, "{lowest} under {floor} + 5 %");
+    let reserve = md(&ctx, "reserve");
+    assert!(
+        reserve.contains(&format!("Invest anything above **${}**", money(floor * 1.05))),
+        "{reserve}"
+    );
+}
