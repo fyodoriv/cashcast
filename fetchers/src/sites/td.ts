@@ -56,6 +56,8 @@ export const td: Site = {
   async run(s) {
     const p = s.page;
     await s.step("read balances", async () => {
+      // The address alone can count as signed in before the rows are drawn.
+      await s.see(p.locator(`${summary} ${accountRow}`).or(p.getByRole("table", { name: /banking/i })));
       if (await p.locator(`${summary} ${accountRow}`).first().isVisible()) {
         await readSummary(s, /^banking\s*$/i, "bank");
         await readSummary(s, /^credit cards\s*$/i, "card");

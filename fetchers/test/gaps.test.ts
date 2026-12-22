@@ -8,6 +8,7 @@ import { chromium } from "playwright-core";
 import { maskedShape } from "../src/shape.ts";
 import { cibc } from "../src/sites/cibc.ts";
 import { scotiabank } from "../src/sites/scotiabank.ts";
+import { td } from "../src/sites/td.ts";
 import { balances, html, ls, run } from "./helpers.ts";
 import * as fx from "./site-fixtures.ts";
 
@@ -89,4 +90,16 @@ test("cibc: the card form that replaces the account form is waited for", async (
   const r = await run(cibc, files, { stepMs: 2500 });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.equal(r.result.files.length, 2, JSON.stringify(r.result));
+});
+
+test("td: signed in by address before the overview draws, it waits for the accounts", async () => {
+  const files = fx.td(true);
+  // Seen 2026-12-21: under /ui/ew/ the address counts before the account rows exist.
+  const page = String(files["easyweb.td.com/index.html"])
+    .replace("<body>", `<body><template id="late">`)
+    .replace("</body>", `</template><script>setTimeout(() => document.body.append(document.getElementById("late").content), 3500)</script></body>`);
+  files["easyweb.td.com/ui/ew/index.html"] = page;
+  const r = await run({ ...td, start: "https://easyweb.td.com/ui/ew/index.html" }, files, { stepMs: 8000 });
+  assert.notEqual(r.result.step, "read balances", JSON.stringify(r.result));
+  assert.ok(r.result.files.length >= 1, JSON.stringify(r.result));
 });
