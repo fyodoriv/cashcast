@@ -7,6 +7,24 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] A proper loading status for every feature in the web app
+  - **ID**: loading-status
+  - **Tags**: web, engine, ux, a11y
+  - **Details**: Owner, 2026-12-22: "implement proper loading statuses for each feature". One shared
+    `web/src/LoadStatus.tsx` (hook and components) shows six states on every read: nothing under 0.3 s,
+    loading, seconds and the engine's real step over 3 s, "slower than usual" and Cancel over 20 s,
+    refreshing with the old content, failed with Try again; plus a clear empty state. A read
+    `/api/progress` (token and host checked; step names and counts only) reports real steps for the
+    slow routes. PR 1: the component, `/api/progress` and every view except two. PR 2: `Weekly.tsx`
+    after lane H (`weekly-speed`) merges, and `FixCategories.tsx` after lane D merges.
+  - **Files**: `web/src/LoadStatus.tsx`, `web/src/api.ts`, `web/src/views/*.tsx`, `engine/src/web_progress.rs`, `engine/src/web.rs`
+  - **Acceptance**: a parity test lists every view and every engine-calling action; each uses the shared status
+  - **Hypothesis**: one shared status shows on every read what is loading and what to do if it fails
+  - **Measurement**: `cd web && pnpm test -- loadparity` lists every view and every action that calls the engine
+  - **Success**: 100 % of them handle all six states
+  - **Pivot**: if a view cannot use the shared part, fix the shared part, not a copy
+  - **Anchor**: Nielsen's response time limits (0.1 / 1 / 10 s); WCAG 2.2 success criterion 4.1.3 (status messages)
+
 - [ ] `moneywiz edit --fixes` settles the card payments the bank proves
   - **ID**: auto-settle-card-payments
   - **Tags**: moneywiz, engine, tests, auto-settle
