@@ -238,7 +238,7 @@ pub fn load_dir(dir: &Path, cfg: &Config) -> Result<Inbox, String> {
 
 /// The exports only, without MoneyWiz (what `moneywiz sync` compares).
 pub fn load_exports(dir: &Path, cfg: &Config) -> Result<Inbox, String> {
-    load(dir, cfg, false)
+    crate::profile::timed("load exports (inbox)", || load(dir, cfg, false))
 }
 
 fn load(dir: &Path, cfg: &Config, with_moneywiz: bool) -> Result<Inbox, String> {

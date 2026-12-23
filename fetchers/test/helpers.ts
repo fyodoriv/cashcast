@@ -93,7 +93,7 @@ export async function ls(dir: string): Promise<string[]> {
   }
 }
 
-export async function balances(path: string): Promise<{ key: string; kind: string; amount: number }[]> {
+export async function balances(path: string): Promise<{ key: string; kind: string; amount: number; signed?: false }[]> {
   return JSON.parse(await readFile(path, "utf8"));
 }
 

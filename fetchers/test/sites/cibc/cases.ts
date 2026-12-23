@@ -12,7 +12,7 @@ test("cibc: balances and one QFX per account, past a promotion", async () => {
   assert.deepEqual(await ls(r.inbox), [`cibc-account-1-${D}.qfx`, `cibc-account-2-${D}.qfx`]);
   assert.deepEqual(await balances(r.balances), [
     { key: "7890", kind: "bank", amount: 100000 },
-    { key: "1234", kind: "card", amount: 5025 },
+    { key: "1234", kind: "card", amount: 5025, signed: false },
   ]);
   assert.match(await readFile(join(r.inbox, `cibc-account-2-${D}.qfx`), "utf8"), /<ACCTID>0001234/);
 });

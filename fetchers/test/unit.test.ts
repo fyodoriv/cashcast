@@ -95,3 +95,15 @@ test("an attended step reports a stop before diagnostics without page text", asy
   assert.match(messages.join(""), /starting open download form.*stopped at open download form/s);
   assert.doesNotMatch(messages.join(""), /CANARY/);
 });
+
+test("a card balance with no sign on its page is written as a size with signed:false", () => {
+  const s = Object.assign(Object.create(Session.prototype) as Session, { balances: [], current: "read balances" });
+  s.balance("4321", "card", -2000, false);
+  s.balance("4322", "card", 7510);
+  s.balance("8901", "bank", -500);
+  assert.deepEqual(s.balances, [
+    { key: "4321", kind: "card", amount: 2000, signed: false },
+    { key: "4322", kind: "card", amount: 7510 },
+    { key: "8901", kind: "bank", amount: -500 },
+  ]);
+});

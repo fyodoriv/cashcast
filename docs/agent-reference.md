@@ -24,6 +24,7 @@ Run from the repo root.
 | Full gate with e2e (before "done"; cached by input hash) | `scripts/check.sh` (`NO_CACHE=1` reruns all) |
 | E2E only (arguments pick stories by file name) | `scripts/e2e.sh` · `scripts/e2e.sh us29` |
 | Speed report | `scripts/metrics.sh` |
+| Weekly page speed (cold, kept, warm) | `scripts/weekly-speed.sh [ROWS] [FILES]`; `CASHCAST_PROFILE=1` prints a part / seconds / calls table |
 | Parity with the frozen Python outputs (0 mismatches; `--record` after an intended change) | `scripts/rust-parity.sh` · `--runs 5` for medians · `--only WORD` · test: `tests/parity/harness-test.sh` |
 | Python lines left (must stay 0) | `scripts/python-lines.sh --by-dir` |
 | README Proof numbers (saves `docs/proof/metrics.json`, rewrites the section; `engine/tests/proof.rs` fails when stale) | `engine/target/release/cashcast-engine proof measure --events <main checkout>/.metrics/events.jsonl` · `field --private <main checkout>/private` (this machine's real-use totals, local only) · `render` |

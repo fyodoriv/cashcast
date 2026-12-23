@@ -11,7 +11,7 @@ test("scotiabank: real clicks open each account and download its QFX", async () 
   assert.deepEqual(await balances(r.balances), [
     { key: "3456", kind: "bank", amount: 1000 },
     { key: "1122", kind: "bank", amount: 1000 },
-    { key: "6789", kind: "card", amount: -2000 },
+    { key: "6789", kind: "card", amount: 2000, signed: false },
   ]);
 });
 
