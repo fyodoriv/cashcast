@@ -93,6 +93,7 @@ fn ctx() -> Context {
     Context {
         home: "CAD".into(),
         bank_backed: Some(HashSet::new()),
+        bank_proof: Default::default(),
         rates: rates(),
         ..Default::default()
     }

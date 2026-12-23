@@ -85,6 +85,10 @@ pub struct Context {
     /// Rows a bank file or a statement backs, from `coverage`. None: coverage
     /// was not computed, so no period can be called bank-backed.
     pub bank_backed: Option<HashSet<i64>>,
+    /// What the own-move rule reads: the rows with an equal bank row, their
+    /// marks and text, and the accounts the rule bars. The page uses the same
+    /// value, so the two agree.
+    pub bank_proof: crate::moneywiz_auto_pairs::PairEvidence,
     /// Row GIDs the owner decided in the Fix categories view
     /// (`[moneywiz.accepted_rows]`): the check no longer asks about them.
     pub accepted_rows: HashSet<String>,
@@ -236,6 +240,15 @@ pub fn context(
             .map(|t| t.pk)
             .collect()
     });
+    // The rows the own-move rule treats as bank-proven, with the same barred
+    // accounts (gift, untracked, pension, employer plan).
+    let bank_proof = crate::moneywiz_auto_pairs::PairEvidence::from_plan(
+        &inbox.txns,
+        &plan,
+        store,
+        cfg,
+        &employer_accounts,
+    );
     let accepted_rows = cfg
         .map(|c| c.accepted_rows.keys().cloned().collect())
         .unwrap_or_default();
@@ -289,6 +302,7 @@ pub fn context(
         not_tracked,
         employer_accounts,
         bank_backed,
+        bank_proof,
         accepted_rows,
         accepted_accounts,
         bank_category,
@@ -1613,13 +1627,23 @@ pub fn check_with_cap(
         if decided_row(ctx, &items[*a].t.gid) || decided_row(ctx, &items[*b].t.gid) {
             continue;
         }
+        // A proven pair the rules left for the owner: one click settles it
+        // (`moneywiz_auto_pairs::strong_suggestion`).
+        let strong = {
+            let (o, n) = if items[*a].t.cents < 0 {
+                (items[*a].t, items[*b].t)
+            } else {
+                (items[*b].t, items[*a].t)
+            };
+            crate::moneywiz_auto_pairs::strong_suggestion(store, &ctx.bank_proof, o, n)
+        };
         for (i, other) in [(*a, *b), (*b, *a)] {
             cand.add(items[i].t.date);
             flagged.push((
                 "own-move-candidate",
                 i,
-                None,
-                None,
+                strong.as_ref().map(|_| "transfer".to_string()),
+                strong.clone(),
                 Some(matched_of(items[other].t)),
             ));
         }
