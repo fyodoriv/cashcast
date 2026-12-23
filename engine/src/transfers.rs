@@ -178,7 +178,11 @@ pub fn fill_from_records(
 ) -> (Vec<(String, NaiveDate)>, Vec<String>) {
     let mut used = Vec::new();
     let mut notes = Vec::new();
-    for r in records.iter().filter(|r| !balances.contains_key(&r.id)) {
+    let missing: Vec<&Record> = records
+        .iter()
+        .filter(|r| !balances.contains_key(&r.id))
+        .collect();
+    for r in missing {
         match r.date {
             Some(d) if d <= today && (today - d).num_days() <= MAX_RECORD_DAYS => {
                 balances.insert(r.id.clone(), r.cents);
@@ -655,6 +659,7 @@ fn sweep(p: &Profile, chequing: &str, idle: u32) -> Option<Move> {
         dollars,
         same_bank: true,
         gain_cents,
+        wait: false,
     })
 }
 

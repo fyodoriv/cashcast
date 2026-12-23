@@ -1246,8 +1246,6 @@ fn a_move_out_of_a_short_account_waits_for_pay() {
 #[test]
 fn a_hard_fee_line_keeps_the_move_in_todays_steps() {
     // beta would fall under the line its bank charges a fee below: not a wait.
-    let p = with("\n").clone();
-    let _ = p;
     let fee = PROFILE.replace(
         "id = \"beta-chequing\"\nkeep = 4500",
         "id = \"beta-chequing\"\nkeep = 4500\nmonthly_fee = 10\nwaive_min_balance = 3000",
