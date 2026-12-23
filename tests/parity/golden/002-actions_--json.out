@@ -142,7 +142,17 @@
   "name": "forecast",
   "command": "bin/cashcast forecast",
   "help": "import, then the month-by-month forecast",
-  "args": [],
+  "args": [
+   {
+    "name": "json_net_worth",
+    "flag": "--json-net-worth",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "print only the net worth by month, as JSON",
+    "default": null
+   }
+  ],
   "ui": true,
   "terminal_only": null,
   "terminal_only_choices": {},

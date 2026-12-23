@@ -35,6 +35,11 @@ Spending, last 12 months: 2,450.00 per month on average. Baseline set: 0.00.
 - Extra income: +0 | +0; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
 - Opening cash: -7,345 | +7,345; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
 
+## Net worth by month
+
+- No net total yet: record your balances so the projection has a start.
+
+
 Workbook: out/Cashcast.xlsx. Formula check: formulas match the Python model to the cent (15 months x 8 columns).
 Saved this forecast for later scoring: data/forecasts/2026-10-18.json. Score it later with: bin/cashcast backtest
 exit 0

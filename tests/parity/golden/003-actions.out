@@ -7,7 +7,7 @@
 - `bin/cashcast init`: create your data folder
 - `bin/cashcast import`: read the exports in your inbox
 - `bin/cashcast status`: import, then the forecast summary
-- `bin/cashcast forecast`: import, then the month-by-month forecast
+- `bin/cashcast forecast [--json-net-worth]`: import, then the month-by-month forecast
 - `bin/cashcast backtest`: import, then the last forecast vs actual, a backtest per line, and the spending methods learned
 - `bin/cashcast numbers`: make an Apple Numbers copy of the forecast workbook
 - `bin/cashcast totals`: totals per category and month
