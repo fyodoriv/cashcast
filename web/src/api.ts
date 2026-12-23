@@ -1,3 +1,4 @@
+import type { Step } from "./LoadStatus";
 import type {
   Action,
   ActionResult,
@@ -35,8 +36,8 @@ export function token(): string {
   return sessionStorage.getItem(KEY) ?? "";
 }
 
-async function raw(path: string): Promise<Response> {
-  const res = await fetch(path, { headers: { "X-Cashcast-Token": token() } });
+async function raw(path: string, signal?: AbortSignal): Promise<Response> {
+  const res = await fetch(path, { headers: { "X-Cashcast-Token": token() }, signal });
   if (!res.ok) {
     const text = await res.text();
     throw new Error(
@@ -46,26 +47,40 @@ async function raw(path: string): Promise<Response> {
   return res;
 }
 
-async function get<T>(path: string): Promise<T> {
-  return (await (await raw(path)).json()) as T;
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return (await (await raw(path, signal)).json()) as T;
 }
 
-export const fetchUsers = () => get<UserSummary[]>("/api/users");
-export const fetchPlan = (user: string) => get<Plan>(`/api/plan?user=${encodeURIComponent(user)}`);
+/** The step a slow read is on, as the engine reports it; undefined when it reports none. */
+export async function fetchProgress(route: string, signal?: AbortSignal): Promise<Step | undefined> {
+  const p = await get<{ active?: boolean; step?: number; of?: number; label?: string }>(
+    `/api/progress?route=${encodeURIComponent(route)}`,
+    signal,
+  );
+  return p.active && p.label && typeof p.step === "number"
+    ? { step: p.step, of: p.of ?? 0, label: p.label }
+    : undefined;
+}
+
+export const fetchUsers = (signal?: AbortSignal) => get<UserSummary[]>("/api/users", signal);
+export const fetchPlan = (user: string, signal?: AbortSignal) =>
+  get<Plan>(`/api/plan?user=${encodeURIComponent(user)}`, signal);
 
 const q = (user: string) => `user=${encodeURIComponent(user)}`;
-export const fetchDocs = (user: string, search = "") =>
-  get<DocEntry[]>(`/api/docs?${q(user)}${search ? `&q=${encodeURIComponent(search)}` : ""}`);
-export const fetchDoc = (user: string, path: string) =>
-  get<Doc>(`/api/doc?${q(user)}&path=${encodeURIComponent(path)}`);
+export const fetchDocs = (user: string, search = "", signal?: AbortSignal) =>
+  get<DocEntry[]>(`/api/docs?${q(user)}${search ? `&q=${encodeURIComponent(search)}` : ""}`, signal);
+export const fetchDoc = (user: string, path: string, signal?: AbortSignal) =>
+  get<Doc>(`/api/doc?${q(user)}&path=${encodeURIComponent(path)}`, signal);
 /** An image from the owner's documents, as a blob: URL (the token cannot ride on an <img> request). */
 export async function fetchDocFile(user: string, path: string): Promise<string> {
   const res = await raw(`/api/doc-file?${q(user)}&path=${encodeURIComponent(path)}`);
   return URL.createObjectURL(await res.blob());
 }
 
-export const fetchBankSync = (user: string) => get<BankSync>(`/api/moneywiz-sync?${q(user)}`);
-export const fetchCategories = (user: string) => get<MoneyWizCategories>(`/api/moneywiz-categories?${q(user)}`);
+export const fetchBankSync = (user: string, signal?: AbortSignal) =>
+  get<BankSync>(`/api/moneywiz-sync?${q(user)}`, signal);
+export const fetchCategories = (user: string, signal?: AbortSignal) =>
+  get<MoneyWizCategories>(`/api/moneywiz-categories?${q(user)}`, signal);
 
 export const fetchFixRows = (user: string) => get<FixRows>(`/api/fix-categories?${q(user)}`);
 /** Open transfer pairs with their rows and bank text: the owner's page only. */
@@ -82,10 +97,14 @@ export async function stageFixes(user: string, req: FixStageRequest): Promise<Fi
   return body;
 }
 
-export const fetchGroceries = (user: string, items: string[] = []) =>
-  get<Groceries>(`/api/groceries?${q(user)}${items.length ? `&items=${encodeURIComponent(items.join(","))}` : ""}`);
+export const fetchGroceries = (user: string, items: string[] = [], signal?: AbortSignal) =>
+  get<Groceries>(
+    `/api/groceries?${q(user)}${items.length ? `&items=${encodeURIComponent(items.join(","))}` : ""}`,
+    signal,
+  );
 
-export const fetchRelocation = (user: string) => get<RelocationData>(`/api/relocation?${q(user)}`);
+export const fetchRelocation = (user: string, signal?: AbortSignal) =>
+  get<RelocationData>(`/api/relocation?${q(user)}`, signal);
 
 export async function runRelocation(
   user: string,
@@ -102,7 +121,7 @@ export async function runRelocation(
   return body as RelocationData;
 }
 
-export const fetchActions = () => get<Action[]>("/api/actions");
+export const fetchActions = (signal?: AbortSignal) => get<Action[]>("/api/actions", signal);
 /** Runs one CLI action as the owner. A 400 carries the reason (a missing field, a needed confirm). */
 export async function runAction(
   user: string,
@@ -125,4 +144,5 @@ export const fetchWeekly = (user: string, week?: string, refresh?: boolean) =>
 /** The status table alone: it paints first while the rest of the report loads. */
 export const fetchWeeklyStatus = (user: string) =>
   get<{ status: SyncStatus }>(`/api/weekly-status?${q(user)}`).then((r) => r.status);
-export const fetchStrategy = (user: string) => get<StrategyReport>(`/api/strategy?${q(user)}`);
+export const fetchStrategy = (user: string, signal?: AbortSignal) =>
+  get<StrategyReport>(`/api/strategy?${q(user)}`, signal);
