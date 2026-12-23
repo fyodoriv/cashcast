@@ -128,3 +128,29 @@ or an account name. The code is `engine/src/moneywiz_pair_reasons.rs`.
   owner, or the text names a person.
 
 Nothing in these lists writes a row. A new rule needs these counts first.
+
+## Moves in two currencies (rule 2b)
+
+`moneywiz edit --fixes` joins a withdrawal in one currency and a deposit in
+another when bank evidence proves one move. The code is
+`engine/src/moneywiz_auto_fx_pairs.rs`, with one call from `main.rs`.
+
+- **Same evidence as an own move in one currency.** A transfer mark or text on
+  a side, an equal bank row on both rows, no shop, person, income or category
+  you chose, no gift, untracked, pension or plan account, no other fix on a row.
+- **The sizes agree.** Both rows are at most 3 days apart. Converted to the home
+  currency at the day's rate, they are within 3 % of each other. Each row is
+  the other's only candidate, both ways, and no equal row of the same currency
+  competes. With no rate for a day, nothing is joined.
+- **The writer keeps both amounts.** Each side keeps its own day, payee, notes
+  and ids. The withdrawal holds a sent, the deposit holds b received, and both
+  legs hold the rate b / a and both currencies, as your own transfers do.
+- **Checked on the copy.** `moneywiz verify-edits`, so also `edit --copy-only`,
+  reads the raw columns back and names a column that is not as planned
+  (`engine/src/moneywiz_fx_verify.rs`). Counts and column names only.
+- **The probe cut by year.** `moneywiz probe --transfers` also prints the
+  two-currency patterns per year of the withdrawal leg: a year, counts and
+  patterns, no other date.
+
+The live write stays with the owner. Run `moneywiz edit --fixes --dry-run`,
+then `moneywiz edit --copy-only`, then the real run.

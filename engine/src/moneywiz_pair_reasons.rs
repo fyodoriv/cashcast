@@ -17,7 +17,7 @@ use crate::moneywiz_auto_pairs::{self as ap, PairEvidence};
 use crate::moneywiz_auto_settle::Evidence;
 use crate::moneywiz_outliers::{FEE_CENTS, FEE_PER_MILLE, OWN_MOVE_DAYS};
 
-const P_CURRENCIES: &str = "two currencies (the writer cannot join them yet)";
+const P_CURRENCIES: &str = "two currencies (the two-currency rule decides: see its line)";
 const P_BARRED: &str = "an account no rule touches (gift, untracked, pension or plan)";
 const P_LEG: &str = "a row is already a transfer leg with a partner";
 const P_PLAIN: &str = "a row is not a plain row (another kind, pending or Employer)";

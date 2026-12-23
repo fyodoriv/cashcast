@@ -1244,6 +1244,7 @@ fn to_transfer(gid: &str, from_gid: Option<&str>) -> cashcast_engine::moneywiz_e
         from_gid: from_gid.map(str::to_string),
         from_expect_amount: None,
         from_expect_date: None,
+        fx: None,
     }
 }
 

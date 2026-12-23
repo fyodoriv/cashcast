@@ -29,7 +29,7 @@ use crate::moneywiz_edit::{ToTransfer, WriterPlan, dollars};
 const GENERIC: [&str; 4] = ["return", "returns", "refund", "refunds"];
 
 /// What the rules need to know about the bank and the config.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Evidence {
     /// MoneyWiz row pk -> the category the bank file gave its equal bank row
     /// (empty when the file gave none). A row is here only when it matches
@@ -231,6 +231,7 @@ pub fn apply(store: &Store, settled: &Settled, plan: &mut WriterPlan) -> Vec<Str
             from_gid: Some(j.leg.gid.clone()),
             from_expect_amount: Some(dollars(j.leg.cents)),
             from_expect_date: Some(j.leg.date.to_string()),
+            fx: None,
         });
     }
     report(settled)

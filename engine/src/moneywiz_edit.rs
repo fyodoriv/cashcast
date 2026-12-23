@@ -248,6 +248,22 @@ pub struct ToTransfer {
     pub from_expect_amount: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_expect_date: Option<String>,
+    /// Two currencies: the writer keeps `from_expect_amount` (a, sent) and
+    /// `expect_amount` (b, received) and fills MoneyWiz's two-currency fields.
+    /// Needs `from_gid`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fx: Option<FxLayout>,
+}
+
+/// The two-currency transfer layout the owner's own transfers use: a sent in
+/// `from_currency`, b received in `to_currency`, `rate` = b / a.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FxLayout {
+    pub from_currency: String,
+    pub to_currency: String,
+    pub from_amount: f64,
+    pub to_amount: f64,
+    pub rate: f64,
 }
 
 /// One budget, found by name: tick these category paths, or delete it.
@@ -1376,6 +1392,7 @@ fn transfer_join(
         from_gid: Some(wd.gid.clone()),
         from_expect_amount: Some(dollars(wd.cents)),
         from_expect_date: Some(wd.date.to_string()),
+        fx: None,
     })
 }
 
@@ -2435,7 +2452,7 @@ pub fn is_empty(p: &WriterPlan) -> bool {
 /// save: in the sender's account, on the planned day, with the planned
 /// amount, naming the receiving account. A reused leg keeps its id; a rebuilt
 /// one has a new id, so the id is not asked for.
-fn sent_legs<'a>(store: &'a Store, e: &'a ToTransfer) -> impl Iterator<Item = &'a MwTxn> {
+pub(crate) fn sent_legs<'a>(store: &'a Store, e: &'a ToTransfer) -> impl Iterator<Item = &'a MwTxn> {
     let pk_of = |name: &str| {
         let mut named = store.accounts.iter().filter(|a| a.name == name);
         match (named.next(), named.next()) {
@@ -2818,6 +2835,7 @@ pub fn payroll_edits(
                     from_gid: None,
                     from_expect_amount: None,
                     from_expect_date: None,
+                    fx: None,
                 });
             }
         }

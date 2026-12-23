@@ -1252,6 +1252,24 @@ let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                                     &mut by_gid,
                                 );
                                 print!("{}", cashcast_engine::moneywiz_refund_fix::render(&c));
+                                // Rule 2b: the same move in two currencies.
+                                if let Some((ev, pe, links)) = pair_state.as_ref() {
+                                    let mut ev = ev.clone();
+                                    ev.taken.extend(resolved.plan.rows.iter().map(|r| r.gid.clone()));
+                                    ev.taken.extend(resolved.plan.to_transfers.iter().flat_map(|t| {
+                                        std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
+                                    }));
+                                    let fx = cashcast_engine::moneywiz_auto_fx_pairs::fx_pairs(
+                                        &store, &ev, pe, links, &i.ctx.rates,
+                                    );
+                                    for line in cashcast_engine::moneywiz_auto_fx_pairs::apply(
+                                        &store,
+                                        &fx,
+                                        &mut resolved.plan,
+                                    ) {
+                                        println!("{line}");
+                                    }
+                                }
                                 // Why each own-move candidate pair and each outlier
                                 // row that reads like a move is not settled. Counts
                                 // and fixed sentences only.
@@ -1366,7 +1384,13 @@ let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                     for line in &unlinked {
                         println!("{line}");
                     }
-                    let missing = missing + unlinked.len();
+                    let fx_bad = cashcast_engine::moneywiz_fx_verify::verify(
+                        &target, &after, &plan, &links,
+                    );
+                    for line in &fx_bad {
+                        println!("{line}");
+                    }
+                    let missing = missing + unlinked.len() + fx_bad.len();
                     let (budget_report, budget_missing) =
                         cashcast_engine::moneywiz_budgets::verify_fix(&target, &plan.budgets);
                     print!("{budget_report}");

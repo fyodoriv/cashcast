@@ -549,6 +549,7 @@ pub fn apply(store: &Store, paired: &Paired, plan: &mut WriterPlan) -> Vec<Strin
             from_gid: Some(j.out.gid.clone()),
             from_expect_amount: Some(dollars(j.out.cents)),
             from_expect_date: Some(j.out.date.to_string()),
+            fx: None,
         });
     }
     report(paired)
