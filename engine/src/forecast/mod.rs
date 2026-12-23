@@ -531,7 +531,7 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
             hi.low_month
         );
     }
-    let nw = net_worth_for_cli(home, today)?;
+    let nw = net_worth_for_cli(home, today);
     say!(o, "\n{}", nw.render());
     let snap = backtest::save_snapshot(home, &inputs, &base.rows, today)?;
     net_worth_run::attach_to_snapshot(&snap, &nw);
@@ -553,13 +553,17 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
 }
 
 /// The net worth report: one plan run, the same function the web plan uses.
-fn net_worth_for_cli(home: &Path, today: NaiveDate) -> Result<net_worth::Report, Failure> {
+/// The cash forecast needs no profile and the plan does, so a plan that cannot
+/// run gives a report with the reason, never a failed forecast.
+fn net_worth_for_cli(home: &Path, today: NaiveDate) -> net_worth::Report {
     let name = home
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().to_string());
     let user = crate::core::paths::UserHome::new(&name, home.to_path_buf());
-    let (ctx, _) = crate::strategy::plan::run(&user, today).map_err(|e| Failure(e.0))?;
-    Ok(net_worth_run::from_ctx(home, &ctx))
+    match crate::strategy::plan::run(&user, today) {
+        Ok((ctx, _)) => net_worth_run::from_ctx(home, &ctx),
+        Err(e) => net_worth::Report::unavailable(today, &e.0),
+    }
 }
 
 fn pct(v: Option<Decimal>) -> String {

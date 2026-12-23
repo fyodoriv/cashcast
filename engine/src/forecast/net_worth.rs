@@ -711,6 +711,17 @@ pub fn report(
 }
 
 impl Report {
+    /// No projection, only the reason: the plan it starts from could not run.
+    pub fn unavailable(as_of: NaiveDate, reason: &str) -> Report {
+        Report {
+            as_of,
+            start: None,
+            months: Vec::new(),
+            assumptions: Vec::new(),
+            warnings: vec![format!("Net worth by month needs your plan, and it could not run: {reason}.")],
+        }
+    }
+
     pub fn status(&self) -> &'static str {
         match (&self.start, self.months.is_empty()) {
             (None, _) => "no-net-total",
