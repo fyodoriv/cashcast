@@ -201,6 +201,8 @@ pub struct AccountFlags<'a> {
     pub archived: Option<&'a str>,
     pub net_worth: Option<&'a str>,
     pub accounts_file: Option<&'a str>,
+    /// Apply only the files with this digest (the web page's preview).
+    pub expect_edits: Option<&'a str>,
     /// `budgets --fix`: plan the budget ticks and deletes.
     pub budgets: bool,
     /// `edit --payroll`: plan the payroll rows as transfers.
@@ -249,6 +251,9 @@ fn edit_run(
     }
     if let Some(f) = flags.accounts_file {
         args.extend(["--accounts-file", f]);
+    }
+    if let Some(d) = flags.expect_edits {
+        args.extend(["--expect-edits", d]);
     }
     if flags.budgets {
         args.push("--budgets");

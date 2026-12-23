@@ -99,6 +99,16 @@ the engine, tested on a copy, backed up and verified after the write:
   model has no "hidden" flag; `edit --account NAME --archived yes` hides it.
 - **Plain deposit to transfer** (`to_transfers`): a `DepositTransaction`
   becomes a `TransferDepositTransaction` paired with a
-  `TransferWithdrawTransaction` on a named account. Date, amount, text and
-  status are kept, the category assignments go (a transfer has none), and
+  `TransferWithdrawTransaction` on a named account. Date, amount, text,
+  status, payee and tags are kept (a holding and pictures stay on their own
+  side), the category assignments go (a transfer has none), and
   the receiving account's balance does not change.
+- **Move a wrong transfer link** (`relinks`): a plain deposit becomes the
+  deposit side of a withdrawal that is linked to another account, and that
+  false deposit is deleted. The other account's balance drops by the amount;
+  the two real accounts do not change. The engine asks for bank proof here,
+  proof of absence there (its files must cover the day) and all three row ids.
+  Payee and tags are kept. The writer refuses an investment or forex account
+  (a coin account is one) and a row with a holding; the engine refuses the
+  same at preview. The writer names the edits file row it refuses (`numbers`
+  in the plan).

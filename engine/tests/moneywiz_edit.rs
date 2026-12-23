@@ -2340,7 +2340,11 @@ mod transfer_join {
         ]);
         let r = moneywiz_edit::resolve(&s, &file(&pick_usd), None);
         assert!(r.plan.to_transfers.is_empty());
-        assert!(r.problems[0].contains("two currencies needs the exact other row"), "{:?}", r.problems);
+        assert!(
+            r.problems[0].contains("two currencies needs the exact other row"),
+            "{:?}",
+            r.problems
+        );
         let mut done = row(2, 2, "2026-04-02", -30_000);
         done.entity = "TransferWithdrawTransaction".into();
         done.other_account = Some(3);
@@ -2349,7 +2353,10 @@ mod transfer_join {
             &file(PICK),
             None,
         );
-        assert!(r.plan.to_transfers.is_empty(), "already linked: not a plain row");
+        assert!(
+            r.plan.to_transfers.is_empty(),
+            "already linked: not a plain row"
+        );
         assert!(!r.problems.is_empty());
     }
 
@@ -2369,13 +2376,22 @@ mod transfer_join {
         assert!(r.problems.is_empty(), "{:?}", r.problems);
         let t = &r.plan.to_transfers[0];
         assert_eq!((t.gid.as_str(), t.from_gid.as_deref()), ("g1", Some("g2")));
-        assert_eq!((t.expect_amount, t.from_expect_amount), (300.0, Some(-217.39)));
+        assert_eq!(
+            (t.expect_amount, t.from_expect_amount),
+            (300.0, Some(-217.39))
+        );
         let fx = t.fx.as_ref().expect("two currencies: an fx layout");
-        assert_eq!((fx.from_currency.as_str(), fx.to_currency.as_str()), ("USD", "CAD"));
+        assert_eq!(
+            (fx.from_currency.as_str(), fx.to_currency.as_str()),
+            ("USD", "CAD")
+        );
         assert_eq!((fx.from_amount, fx.to_amount), (217.39, 300.0));
         assert!((fx.rate - 300.0 / 217.39).abs() < 1e-9);
         // A row of the same sign is no other half.
-        let same = store(vec![row(1, 1, "2026-04-01", 30_000), row(2, 3, "2026-04-02", 21_739)]);
+        let same = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 3, "2026-04-02", 21_739),
+        ]);
         let r = moneywiz_edit::resolve(&same, &file(&pick), None);
         assert!(r.plan.to_transfers.is_empty() && !r.problems.is_empty());
     }
@@ -2392,7 +2408,11 @@ mod transfer_join {
         );
         let r = moneywiz_edit::resolve(&s, &file(&two), None);
         assert_eq!(r.plan.to_transfers.len(), 1, "{:?}", r.problems);
-        assert!(r.problems.iter().any(|p| p.contains("already")), "{:?}", r.problems);
+        assert!(
+            r.problems.iter().any(|p| p.contains("already")),
+            "{:?}",
+            r.problems
+        );
     }
 
     #[test]
@@ -2419,7 +2439,11 @@ mod transfer_join {
         );
         let r = moneywiz_edit::resolve(&s, &file(&wrong), None);
         assert!(r.plan.to_transfers.is_empty());
-        assert!(r.problems[0].contains("no equal and opposite row"), "{:?}", r.problems);
+        assert!(
+            r.problems[0].contains("no equal and opposite row"),
+            "{:?}",
+            r.problems
+        );
     }
     #[test]
     fn after_a_pick_with_days_between_the_rows_the_next_sync_adds_nothing() {
@@ -2486,5 +2510,178 @@ mod transfer_join {
             r.plan.rows.iter().all(|e| e.gid != "g1" && e.gid != "g2"),
             "the two rows of the transfer get no second edit"
         );
+    }
+
+    const MOVE: &str = r#"
+        [[row]]
+        account = "CANARYA"
+        date = "2026-04-01"
+        amount = 300.00
+        relink_from = "CANARYB"
+        gid = "g1"
+        other_gid = "g2"
+        false_gid = "g3"
+    "#;
+
+    /// Row 1 in A; row 2 left B into account 3 (row 3), here all in CAD.
+    fn wrong_link() -> Store {
+        let mut sent = row(2, 2, "2026-04-01", -30_000);
+        sent.entity = "TransferWithdrawTransaction".into();
+        sent.other_account = Some(3);
+        let mut far = row(3, 3, "2026-04-01", 30_000);
+        far.entity = "TransferDepositTransaction".into();
+        far.other_account = Some(2);
+        let mut s = store(vec![row(1, 1, "2026-04-01", 30_000), sent, far]);
+        s.accounts[2] = account(3, "CANARYC", "CAD");
+        s
+    }
+
+    fn move_file(here: &[i64], gone: &[i64]) -> EditsFile {
+        let mut f = file(MOVE);
+        f.relink_proof.proven = here.iter().copied().collect();
+        f.relink_proof.absent = gone.iter().copied().collect();
+        f
+    }
+
+    #[test]
+    fn a_wrong_link_moves_only_with_bank_proof_and_exact_rows() {
+        let s = wrong_link();
+        let r = moneywiz_edit::resolve(&s, &move_file(&[1], &[3]), None);
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        let m = &r.plan.relinks[0];
+        assert_eq!(
+            (m.gid.as_str(), m.sender_gid.as_str(), m.false_gid.as_str()),
+            ("g1", "g2", "g3")
+        );
+        assert!(r.plan.rows.is_empty() && r.plan.to_transfers.is_empty());
+        assert!(moneywiz_edit::render(&r, "plan").contains("1 wrong transfer links to move"));
+        assert!(moneywiz_edit::render_by_account(&s, &r.plan).contains("CANARYC | 1 |"));
+        // No proof here, or no proof of absence there: refused.
+        for (here, gone) in [(&[][..], &[3][..]), (&[1], &[]), (&[1, 3], &[])] {
+            let r = moneywiz_edit::resolve(&s, &move_file(here, gone), None);
+            assert!(r.plan.relinks.is_empty(), "{:?}", r.plan.relinks.len());
+            assert!(r.problems[0].contains("no bank proof"), "{:?}", r.problems);
+        }
+        for (from, to) in [
+            ("g3", "g9"),
+            ("g2", "g9"),
+            ("\"g1\"", "\"g9\""),
+            ("300.00", "299.00"),
+        ] {
+            let mut f = move_file(&[1], &[3]);
+            f.row = toml::from_str::<EditsFile>(&MOVE.replace(from, to))
+                .unwrap()
+                .row;
+            let r = moneywiz_edit::resolve(&s, &f, None);
+            assert!(
+                r.plan.relinks.is_empty() && !r.problems.is_empty(),
+                "{from}"
+            );
+        }
+        let mut late = wrong_link();
+        late.txns[1].date = "2026-03-01".parse().unwrap();
+        let r = moneywiz_edit::resolve(&late, &move_file(&[1], &[3]), None);
+        assert!(r.plan.relinks.is_empty(), "outside the day limit");
+    }
+
+    const COPY: &str = r#"
+        [[row]]
+        account = "CANARYA"
+        date = "2026-04-01"
+        amount = 300.00
+        delete = true
+        gid = "g1"
+        copy_of = "g2"
+    "#;
+
+    /// Row 1 is a plain copy of row 2, the far side of a transfer from B.
+    fn second_copy() -> Store {
+        let mut kept = row(2, 1, "2026-04-01", 30_000);
+        kept.entity = "TransferDepositTransaction".into();
+        kept.other_account = Some(2);
+        let mut sent = row(3, 2, "2026-04-01", -30_000);
+        sent.entity = "TransferWithdrawTransaction".into();
+        sent.other_account = Some(1);
+        store(vec![row(1, 1, "2026-04-01", 30_000), kept, sent])
+    }
+
+    fn moved(s: &Store) -> moneywiz_edit::Resolved {
+        let mut f = file(MOVE);
+        f.relink_proof.proven = [1].into();
+        f.relink_proof.absent = [3].into();
+        moneywiz_edit::resolve(s, &f, None)
+    }
+
+    #[test]
+    fn a_move_is_refused_for_an_investment_account_or_a_holding() {
+        assert_eq!(moved(&wrong_link()).plan.relinks.len(), 1);
+        for i in 0..3 {
+            for kind in ["InvestmentAccount", "ForexAccount"] {
+                let mut s = wrong_link();
+                s.accounts[i].kind = kind.into();
+                let r = moved(&s);
+                assert!(r.plan.relinks.is_empty(), "account {i} {kind}");
+                assert!(r.problems[0].contains("investment"), "{:?}", r.problems);
+            }
+            let mut s = wrong_link();
+            s.txns[i].holding = Some(String::new());
+            let r = moved(&s);
+            assert!(r.plan.relinks.is_empty(), "holding on row {i}");
+            assert!(r.problems[0].contains("holding"), "{:?}", r.problems);
+        }
+    }
+
+    #[test]
+    fn the_plan_numbers_each_page_row_for_the_writer() {
+        let number = |r: moneywiz_edit::Resolved, gid: &str| {
+            serde_json::to_value(&r.plan).unwrap()["numbers"][gid].clone()
+        };
+        assert_eq!(number(moved(&wrong_link()), "g1"), 1);
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 2, "2026-04-01", -30_000),
+        ]);
+        assert_eq!(number(moneywiz_edit::resolve(&s, &file(PICK), None), "g1"), 1);
+    }
+
+    #[test]
+    fn a_page_delete_is_refused_once_its_proof_no_longer_holds() {
+        let s = second_copy();
+        let run = |proven: &[i64], absent: &[i64]| {
+            let mut f = file(COPY);
+            f.relink_proof.proven = proven.iter().copied().collect();
+            f.relink_proof.absent = absent.iter().copied().collect();
+            moneywiz_edit::resolve(&s, &f, None)
+        };
+        let ok = run(&[2], &[1]);
+        assert!(ok.problems.is_empty(), "{:?}", ok.problems);
+        assert!(ok.plan.rows[0].delete);
+        // A new bank file holds the row, or nothing proves the kept one.
+        for (proven, absent) in [(&[1, 2][..], &[1][..]), (&[2], &[]), (&[], &[1])] {
+            let r = run(proven, absent);
+            assert!(r.plan.rows.is_empty(), "{proven:?} {absent:?}");
+            assert!(r.problems[0].contains("no bank proof"), "{:?}", r.problems);
+        }
+        // A delete written by hand keeps working as before.
+        let by_hand = file(&COPY.replace("copy_of = \"g2\"", ""));
+        let r = moneywiz_edit::resolve(&s, &by_hand, None);
+        assert!(r.plan.rows[0].delete, "{:?}", r.problems);
+    }
+
+    #[test]
+    fn a_moved_link_is_verified_and_then_already_done() {
+        let plan = moneywiz_edit::resolve(&wrong_link(), &move_file(&[1], &[3]), None).plan;
+        assert_eq!(moneywiz_edit::verify(&wrong_link(), &plan).1, 1);
+        // What the writer leaves: rows 1 and 3 gone, a new deposit in A.
+        let mut s = wrong_link();
+        s.txns[1].other_account = Some(1);
+        let mut new = s.txns[2].clone();
+        (new.pk, new.gid, new.account) = (4, "g4".into(), 1);
+        s.txns = vec![s.txns[1].clone(), new];
+        assert_eq!(moneywiz_edit::verify(&s, &plan).1, 0);
+        let again = moneywiz_edit::resolve(&s, &move_file(&[], &[]), None);
+        assert!(again.problems.is_empty(), "{:?}", again.problems);
+        assert!(moneywiz_edit::is_empty(&again.plan));
+        assert_eq!(again.rows_already, 1);
     }
 }

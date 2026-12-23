@@ -166,8 +166,13 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
    set_amount = -45.00          # any of: set_amount, set_category, set_payee, set_memo
    set_category = "Food/Groceries"
    # delete = true               # instead of set_*: remove a row no bank row backs (never a transfer)
+   # copy_of = "…"               # with delete (the web page writes it): the gid of the row that stays.
+   #                             # The bank proof is computed again; no proof, no delete.
    # transfer_with = "Savings"   # instead of set_*: join this row with its equal and opposite plain row
    # other_gid = "…"             # with transfer_with: join exactly this row (not the closest one)
+   # relink_from = "Savings"     # this row is the real other side of a transfer out of that account:
+   # gid = "…"                   # this row, other_gid = the withdrawal, false_gid = the deposit
+   # false_gid = "…"             # it is linked to now (removed). Needs bank proof; else refused.
    #                             # in that account (same currency, at most 4 days apart) into one real
    #                             # transfer. No such row: the edit is refused and nothing changes.
 
@@ -189,6 +194,8 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
    move_to_path = ["Food", "Dining/Out"]
    move_kind = "expense"
    ```
+
+   `moneywiz edit --expect-edits <digest>` applies only the files the web page previewed (the page passes it); any other file changes nothing.
 
    The sync never names a category with a slash in a link, or a category of the other type (an expense category on a deposit): MoneyWiz would read each slash as a level and make new categories. Such a row comes in uncategorized, and `moneywiz categorize` sets it with exact parts. A `set_category` edit with no `text` that matches two rows picks the one with no category yet. `set_category_kind = "expense"` (or `"income"`) picks between two categories that share a path. To keep the edits file out of the inbox (an agent may not write there), point `CASHCAST_MONEYWIZ_EDITS=<path>` at it.
 

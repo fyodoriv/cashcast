@@ -1626,6 +1626,15 @@
     "default": null
    },
    {
+    "name": "expect_edits",
+    "flag": "--expect-edits",
+    "kind": "text",
+    "choices": null,
+    "required": false,
+    "help": "edit: change nothing unless the edits files still have this digest (the web page's preview)",
+    "default": null
+   },
+   {
     "name": "from",
     "flag": "--from",
     "kind": "text",

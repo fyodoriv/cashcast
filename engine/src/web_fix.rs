@@ -43,6 +43,18 @@ pub struct EditPick {
     /// The exact other row's id: the edit uses it or is refused.
     #[serde(default)]
     pub other_gid: Option<String>,
+    /// Remove this row: a second copy that the bank files do not hold.
+    #[serde(default)]
+    pub delete: bool,
+    /// Move a wrong transfer link to this row: the account the money left.
+    /// Needs `gid`, `other_gid` (the withdrawal) and `false_gid`.
+    #[serde(default)]
+    pub relink_from: Option<String>,
+    #[serde(default)]
+    pub false_gid: Option<String>,
+    /// With `delete`: the row this one is a second copy of.
+    #[serde(default)]
+    pub copy_of: Option<String>,
 }
 
 /// A staged pick to take back out of the edits file (a refused link).
@@ -92,6 +104,9 @@ struct Stage {
     accounts: Vec<AccountPick>,
     #[serde(default)]
     accepted_accounts: Vec<RememberAccount>,
+    /// This batch is all the page holds: with no edits, the file goes.
+    #[serde(default)]
+    replace: bool,
     /// Staged picks to remove: links the writer refused stay open.
     #[serde(default)]
     forget: Vec<Forget>,
@@ -116,12 +131,28 @@ pub fn edits_toml(picks: &[EditPick]) -> String {
             t.insert("date".into(), p.day.clone().into());
             t.insert("amount".into(), (p.cents as f64 / 100.0).into());
             t.insert("text".into(), p.text.clone().into());
-            match &p.transfer_with {
-                Some(other) => t.insert("transfer_with".into(), other.trim().to_string().into()),
-                None => t.insert("set_category".into(), p.category.trim().to_string().into()),
-            };
-            if let Some(g) = p.other_gid.as_ref().filter(|_| p.transfer_with.is_some()) {
-                t.insert("other_gid".into(), g.clone().into());
+            if p.delete {
+                t.insert("delete".into(), true.into());
+                t.insert("gid".into(), p.gid.clone().into());
+                if let Some(g) = &p.copy_of {
+                    t.insert("copy_of".into(), g.clone().into());
+                }
+            } else if let Some(from) = &p.relink_from {
+                t.insert("relink_from".into(), from.trim().to_string().into());
+                t.insert("gid".into(), p.gid.clone().into());
+                if let Some(g) = &p.other_gid {
+                    t.insert("other_gid".into(), g.clone().into());
+                }
+                if let Some(g) = &p.false_gid {
+                    t.insert("false_gid".into(), g.clone().into());
+                }
+            } else if let Some(other) = &p.transfer_with {
+                t.insert("transfer_with".into(), other.trim().to_string().into());
+                if let Some(g) = &p.other_gid {
+                    t.insert("other_gid".into(), g.clone().into());
+                }
+            } else {
+                t.insert("set_category".into(), p.category.trim().to_string().into());
             }
             toml::Value::Table(t)
         })
@@ -152,8 +183,10 @@ fn accepted_keys(user: &UserHome, table: &str) -> BTreeSet<String> {
 
 /// The rows payload without the rows the owner already decided.
 pub fn visible(mut raw: Value, seen: &BTreeSet<String>) -> Value {
-    let Some(rows) = raw.get("rows").and_then(Value::as_array).cloned() else {
-        return raw;
+    // Taken, not copied: a copy of thousands of rows cost most of a kept read.
+    let rows = match raw.get_mut("rows") {
+        Some(Value::Array(rows)) => std::mem::take(rows),
+        _ => return raw,
     };
     let (keep, gone): (Vec<Value>, Vec<Value>) = rows
         .into_iter()
@@ -373,7 +406,7 @@ fn earlier_picks(path: &std::path::Path) -> Vec<EditPick> {
         .filter_map(|r| {
             let r = r.as_table()?;
             Some(EditPick {
-                gid: String::new(),
+                gid: str_of(r, "gid").unwrap_or_default(),
                 account: str_of(r, "account")?,
                 day: str_of(r, "date")?,
                 cents: (r.get("amount")?.as_float()? * 100.0).round() as i64,
@@ -381,8 +414,17 @@ fn earlier_picks(path: &std::path::Path) -> Vec<EditPick> {
                 category: str_of(r, "set_category").unwrap_or_default(),
                 transfer_with: str_of(r, "transfer_with"),
                 other_gid: str_of(r, "other_gid"),
+                delete: r.get("delete").and_then(|v| v.as_bool()).unwrap_or(false),
+                relink_from: str_of(r, "relink_from"),
+                false_gid: str_of(r, "false_gid"),
+                copy_of: str_of(r, "copy_of"),
             })
-            .filter(|p| !p.category.is_empty() || p.transfer_with.is_some())
+            .filter(|p| {
+                !p.category.is_empty()
+                    || p.transfer_with.is_some()
+                    || p.delete
+                    || p.relink_from.is_some()
+            })
         })
         .collect()
 }
@@ -393,12 +435,23 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
     let req: Stage =
         serde_json::from_str(body).map_err(|_| "the request is not a valid batch".to_string())?;
     for p in &req.edits {
-        let link = p.transfer_with.as_deref().is_some_and(|a| !a.trim().is_empty());
-        if p.category.trim().is_empty() && !link {
-            return Err("every pick needs a category or an account to link with".into());
+        let named = |v: &Option<String>| v.as_deref().is_some_and(|x| !x.trim().is_empty());
+        let link = named(&p.transfer_with);
+        let moved = named(&p.relink_from);
+        let kinds = [!p.category.trim().is_empty(), link, p.delete, moved];
+        match kinds.iter().filter(|k| **k).count() {
+            0 => return Err("every pick needs a category or an account to link with".into()),
+            1 => {}
+            _ => return Err("a pick can do one thing only".into()),
         }
-        if link && p.other_gid.as_deref().is_none_or(|g| g.trim().is_empty()) {
+        if link && !named(&p.other_gid) {
             return Err("a link must name the exact other row (other_gid)".into());
+        }
+        if p.delete && (p.gid.trim().is_empty() || !named(&p.copy_of)) {
+            return Err("a delete must name the exact row (gid) and what it copies (copy_of)".into());
+        }
+        if moved && (p.gid.trim().is_empty() || !named(&p.other_gid) || !named(&p.false_gid)) {
+            return Err("a moved link must name all three rows (gid, other_gid, false_gid)".into());
         }
         if NaiveDate::parse_from_str(&p.day, "%Y-%m-%d").is_err() {
             return Err("every pick needs a day as YYYY-MM-DD".into());
@@ -413,7 +466,9 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
             .collect();
         let kept: Vec<EditPick> = earlier_picks(&path)
             .into_iter()
-            .filter(|p| !gone.contains(&(p.account.clone(), p.day.clone(), p.cents, p.text.clone())))
+            .filter(|p| {
+                !gone.contains(&(p.account.clone(), p.day.clone(), p.cents, p.text.clone()))
+            })
             .collect();
         if kept.is_empty() {
             let _ = std::fs::remove_file(&path);
@@ -456,10 +511,10 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
     if !req.edits.is_empty() || !req.accounts.is_empty() {
         std::fs::create_dir_all(user.inbox()).map_err(|e| e.to_string())?;
     }
-    // Picks staged earlier and not applied yet stay, unless the same row is
-    // picked again (account, day, cents, text): the newest category wins.
+    // `replace`: the file holds exactly the picks the page shows. Without it,
+    // another caller's earlier picks stay and a row picked again is updated.
     let mut all = req.edits;
-    if !all.is_empty() {
+    if !req.replace && !all.is_empty() {
         let key = |p: &EditPick| (p.account.clone(), p.day.clone(), p.cents, p.text.clone());
         let fresh: BTreeSet<_> = all.iter().map(key).collect();
         let mut kept: Vec<EditPick> = earlier_picks(&path)
@@ -468,7 +523,14 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
             .collect();
         kept.append(&mut all);
         all = kept;
+    }
+    if !all.is_empty() {
         crate::write_private(&path, &edits_toml(&all))?;
+    } else if req.replace && path.exists() && writable(&path) {
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    if req.replace && req.accounts.is_empty() && accounts_path.exists() && writable(&accounts_path) {
+        std::fs::remove_file(&accounts_path).map_err(|e| e.to_string())?;
     }
     let mut out = json!({ "edits": all.len(), "remembered": remembered, "reopened": reopened });
     if !req.accounts.is_empty() {
@@ -476,6 +538,9 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
         out["accounts"] = json!(req.accounts.len());
         out["accounts_file"] = json!(accounts_path.to_string_lossy());
     }
+    // The preview and the apply name these exact files.
+    let flags = (!req.accounts.is_empty()).then_some(accounts_path.as_path());
+    out["digest"] = json!(crate::moneywiz_edit::file_digest(&path, flags));
     Ok(out)
 }
 
@@ -579,7 +644,10 @@ pub fn rows_payload(user: &UserHome, raw: &str) -> Option<Value> {
     }
     // Accounts the owner decided: "stop asking" or "remove from totals".
     let mut accounts: Vec<Value> = Vec::new();
-    for (table, how) in [(ACCOUNTS, "stop asking"), (NOT_TRACKED, "removed from totals")] {
+    for (table, how) in [
+        (ACCOUNTS, "stop asking"),
+        (NOT_TRACKED, "removed from totals"),
+    ] {
         for (name, line) in accepted_values(user, table) {
             let (day, reason) = line.split_once(": ").unwrap_or(("", line.as_str()));
             accounts.push(json!({"account": name, "how": how, "decided": day, "reason": reason}));

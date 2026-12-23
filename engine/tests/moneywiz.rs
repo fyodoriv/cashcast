@@ -7255,3 +7255,109 @@ fn an_engine_test_without_a_db_setting_never_finds_the_owners_database() {
     assert!(err.contains("no MoneyWiz database found"), "{err}");
     let _ = std::fs::remove_dir_all(home);
 }
+
+// --- A moved link: the proof leaves out what the owner settled -----------
+
+/// A transfer from B linked to C, the plain deposit in A, and bank files that
+/// show the money in A and cover C without it.
+fn wrong_link_world(name: &str, config: &str) -> PathBuf {
+    let home = scratch(name);
+    let db = home.join("ipadMoneyWiz.sqlite");
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch(
+        "CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER PRIMARY KEY, Z_NAME VARCHAR, Z_SUPER INTEGER, Z_MAX INTEGER);
+         CREATE TABLE ZSYNCOBJECT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, ZGID VARCHAR, ZNAME VARCHAR,
+           ZCURRENCYNAME VARCHAR, ZOPENINGBALANCE FLOAT, ZAMOUNT1 FLOAT, ZDATE1 TIMESTAMP, ZDESC2 VARCHAR,
+           ZACCOUNT2 INTEGER, ZRECIPIENTACCOUNT1 INTEGER, ZSENDERACCOUNT INTEGER);
+         INSERT INTO Z_PRIMARYKEY VALUES (10,'Account',0,0),(11,'BankChequeAccount',10,0),
+           (37,'Transaction',0,0),(41,'DepositTransaction',37,0),(44,'TransferDepositTransaction',37,0),
+           (46,'TransferWithdrawTransaction',37,0);
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZNAME,ZCURRENCYNAME,ZOPENINGBALANCE) VALUES
+           (1,11,'ga','CANARYA','CAD',0),(2,11,'gb','CANARYB','CAD',0),(3,11,'gc','CANARYC','CAD',0);",
+    )
+    .unwrap();
+    // Noon on the row day, in Core Data seconds.
+    let day = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+    let at = (day("2026-04-08") - day("2001-01-01")).num_seconds() + 43_200;
+    for (pk, ent, account, amount, to, from) in [
+        (100, 41, 1, 300.0, None, None),
+        (101, 46, 2, -300.0, Some(3), None),
+        (102, 44, 3, 300.0, None, Some(2)),
+    ] {
+        c.execute(
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2,ZRECIPIENTACCOUNT1,ZSENDERACCOUNT)
+             VALUES (?1,?2,?3,?4,?5,?6,'CANARYMOVE',?7,?8)",
+            rusqlite::params![pk, ent, format!("g{pk}"), account, amount, at, to, from],
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        home.join("inbox").join("bank.csv"),
+        "Date,Account,Description,Amount,Balance\n\
+         2026-03-01,CANARYC,CANARYFIRST,-1.00,\n\
+         2026-04-08,CANARYA,CANARYMOVE,300.00,\n\
+         2026-04-08,CANARYB,CANARYMOVE,-300.00,\n\
+         2026-05-30,CANARYC,CANARYLAST,-2.00,\n",
+    )
+    .unwrap();
+    std::fs::write(
+        home.join("cashcast.toml"),
+        format!("[moneywiz]\ndb = \"{}\"\nsince = \"2026-01-01\"\n{config}", db.display()),
+    )
+    .unwrap();
+    std::fs::write(
+        home.join("inbox").join("moneywiz-edits.toml"),
+        "[[row]]\naccount = \"CANARYA\"\ndate = \"2026-04-08\"\namount = 300.00\n\
+         relink_from = \"CANARYB\"\ngid = \"g100\"\nother_gid = \"g101\"\nfalse_gid = \"g102\"\n",
+    )
+    .unwrap();
+    home
+}
+
+#[test]
+fn a_link_is_not_moved_off_a_row_the_owner_accepted() {
+    let edits = |home: &Path| {
+        let o = engine_output(home, &["moneywiz", "edits"]);
+        String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).into_owned()
+    };
+    let open = wrong_link_world("relink-open", "");
+    let text = edits(&open);
+    assert!(text.contains("1 wrong transfer links to move"), "{text}");
+    let settled = wrong_link_world(
+        "relink-settled",
+        "[moneywiz.accepted]\n\"CANARYC\" = \"2026-04-30: checked\"\n",
+    );
+    let text = edits(&settled);
+    assert!(text.contains("no bank proof"), "{text}");
+    let _ = std::fs::remove_dir_all(open);
+    let _ = std::fs::remove_dir_all(settled);
+}
+
+#[test]
+fn edits_refuses_a_file_that_is_not_the_previewed_one() {
+    let home = wrong_link_world("expect-edits", "");
+    let file = home.join("inbox").join("moneywiz-edits.toml");
+    let run = || {
+        let o = engine_output(
+            &home,
+            &["moneywiz", "edits", "--expect-edits", "0000000000000000"],
+        );
+        let text = String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).into_owned();
+        (o.status.success(), text)
+    };
+    let refused = |what: &str| {
+        let (ok, text) = run();
+        assert!(!ok && text.contains("not the one you previewed"), "{what}: {text}");
+    };
+    refused("different");
+    std::fs::write(&file, "").unwrap();
+    refused("empty");
+    std::fs::remove_file(&file).unwrap();
+    refused("missing");
+    // The previewed file itself is taken.
+    std::fs::write(&file, "").unwrap();
+    let digest = cashcast_engine::moneywiz_edit::file_digest(&file, None);
+    let o = engine_output(&home, &["moneywiz", "edits", "--expect-edits", &digest]);
+    assert!(o.status.success(), "{o:?}");
+    let _ = std::fs::remove_dir_all(home);
+}

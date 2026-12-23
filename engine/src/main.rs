@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cashcast_engine::{
-    bills, cards, charges, config, inbox, inspect, invest_plan, knowledge, ledger, money, moneywiz, duplicate_balance,
-    moneywiz_categorize, moneywiz_coverage, moneywiz_diagnose, moneywiz_edit, moneywiz_ledger,
-    net_total, summarize, transfers, write_private,
+    bills, cards, charges, config, duplicate_balance, inbox, inspect, invest_plan, knowledge,
+    ledger, money, moneywiz, moneywiz_categorize, moneywiz_coverage, moneywiz_diagnose,
+    moneywiz_edit, moneywiz_ledger, net_total, summarize, transfers, write_private,
 };
 
 const USAGE: &str = "\
@@ -249,7 +249,10 @@ fn run() -> Result<(), String> {
             let typed = std::fs::read_to_string(home.join("cashcast.toml"))
                 .ok()
                 .and_then(|t| t.parse::<toml::Table>().ok())
-                .and_then(|t| t.get("balances").map(cashcast_engine::strategy::py::from_toml))
+                .and_then(|t| {
+                    t.get("balances")
+                        .map(cashcast_engine::strategy::py::from_toml)
+                })
                 .unwrap_or(cashcast_engine::core::pyjson::Json::Obj(Vec::new()));
             let summary = std::fs::read_to_string(home.join("data").join("summary.json"))
                 .ok()
@@ -843,7 +846,15 @@ fn run() -> Result<(), String> {
                     let edits_path = std::env::var_os("CASHCAST_MONEYWIZ_EDITS")
                         .map(PathBuf::from)
                         .unwrap_or_else(|| inbox_dir.join(moneywiz_edit::EDITS_FILE));
-                    let mut file = moneywiz_edit::load(&edits_path)?;
+                    // `--expect-edits`: apply only the files a preview read.
+                    let (mut file, previewed_accounts) = match flag("--expect-edits") {
+                        Some(want) => moneywiz_edit::load_previewed(
+                            &edits_path,
+                            flag("--accounts-file").as_deref().map(Path::new),
+                            &want,
+                        )?,
+                        None => (moneywiz_edit::load(&edits_path)?, None),
+                    };
                     if !file.recategorize.is_empty() {
                         // Match a typed row by the bank's name for it too.
                         // No exports or no plan: match MoneyWiz's own text only.
@@ -852,6 +863,20 @@ fn run() -> Result<(), String> {
                         {
                             file.bank_text = moneywiz_edit::bank_text(&ex.txns, &p);
                         }
+                    }
+                    // A moved link or a delete from the page needs bank proof,
+                    // read the way the page reads it.
+                    if file
+                        .row
+                        .iter()
+                        .any(|r| r.relink_from.is_some() || r.copy_of.is_some())
+                    {
+                        let dir = flag("--connectors").map(PathBuf::from).unwrap_or_else(|| {
+                            PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../connectors"))
+                        });
+                        file.relink_proof = cashcast_engine::moneywiz_history::edit_proof(
+                            &home, &cfg, &store, &dir, today,
+                        )?;
                     }
                     let exports;
                     let sync_plan;
@@ -941,7 +966,7 @@ fn run() -> Result<(), String> {
                     } else {
                         None
                     };
-let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
+                    let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                     let no_evidence = cashcast_engine::moneywiz_refund_fix::no_evidence_accounts(
                         &store,
                         cfg.moneywiz.as_ref(),
@@ -1178,8 +1203,9 @@ let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                                 &Default::default(),
                             );
                             let links = moneywiz::transfer_links(&db, &store).unwrap_or_default();
-                            let paired =
-                                cashcast_engine::moneywiz_auto_pairs::pairs(&store, &ev, &pe, &links);
+                            let paired = cashcast_engine::moneywiz_auto_pairs::pairs(
+                                &store, &ev, &pe, &links,
+                            );
                             for line in cashcast_engine::moneywiz_auto_pairs::apply(
                                 &store,
                                 &paired,
@@ -1262,9 +1288,11 @@ let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                                     fx_ev
                                         .taken
                                         .extend(resolved.plan.rows.iter().map(|r| r.gid.clone()));
-                                    fx_ev.taken.extend(resolved.plan.to_transfers.iter().flat_map(|t| {
-                                        std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
-                                    }));
+                                    fx_ev
+                                        .taken
+                                        .extend(resolved.plan.to_transfers.iter().flat_map(|t| {
+                                            std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
+                                        }));
                                     let fx = cashcast_engine::moneywiz_auto_fx_pairs::fx_pairs(
                                         &store,
                                         &fx_ev.backed,
@@ -1335,7 +1363,10 @@ let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                         if flag("--account").is_some() {
                             return Err("use --accounts-file or --account, not both".into());
                         }
-                        let file = moneywiz_edit::load_accounts(Path::new(&path))?;
+                        let file = match previewed_accounts {
+                            Some(file) => file,
+                            None => moneywiz_edit::load_accounts(Path::new(&path))?,
+                        };
                         let (archive, net_worth, already) =
                             moneywiz_edit::account_flag_edits(&store, &file)?;
                         resolved.plan.archive.extend(archive);
@@ -1405,9 +1436,8 @@ let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                     for line in &unlinked {
                         println!("{line}");
                     }
-                    let fx_bad = cashcast_engine::moneywiz_fx_verify::verify(
-                        &target, &after, &plan, &links,
-                    );
+                    let fx_bad =
+                        cashcast_engine::moneywiz_fx_verify::verify(&target, &after, &plan, &links);
                     for line in &fx_bad {
                         println!("{line}");
                     }

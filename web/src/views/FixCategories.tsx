@@ -1,10 +1,11 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LoadLine, useRead } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchCategories, fetchFixRows, fetchOpenTransfers, runAction, stageFixes } from "../api";
 import { dateLabel } from "../format";
 import type {
   ActionResult,
+  FixChoice,
   FixDecidedAccount,
   FixEdit,
   FixMatch,
@@ -18,7 +19,9 @@ import type {
   TransferLine,
   TransferPair,
 } from "../types";
-import { forgetPicks, restorePicks, savePicks } from "./fixPicks";
+import { CategoryPicker } from "./CategoryPicker";
+import { FixCards } from "./FixCards";
+import { forgetPicks, markStaged, restorePicks, savePicks, takeStaged } from "./fixPicks";
 
 export interface FixCategoriesApi {
   load: (user: string, signal?: AbortSignal) => Promise<FixRows>;
@@ -49,10 +52,13 @@ const realApi: FixCategoriesApi = {
 export type Decision =
   | { kind: "set"; category: string }
   | { kind: "leave"; reason: string }
+  | { kind: "delete"; copy_of: string }
   | {
       kind: "transfer";
       account: string;
       other_gid?: string;
+      /** A moved link: the row in the wrong account. `account` then names where the money left. */
+      false_gid?: string;
       pair?: number;
       partner?: boolean;
       /** The pick this link replaced on the partner row: undo gives it back. */
@@ -600,6 +606,7 @@ const TRANSFER_LIKE = /transfer|xfer|payment|e-?transfer|deposit to|withdrawal t
  */
 export function headline(r: FixRow, home = "CAD"): string {
   const s = r.story;
+  if (s?.card) return s.card.sentence;
   if (!s) {
     if (r.suggested !== "transfer" || !r.why) return "";
     const w = r.why.trim().replace(/\.$/, "");
@@ -633,6 +640,10 @@ export function headline(r: FixRow, home = "CAD"): string {
       : `Probably ${r.suggested}${r.why ? `: ${r.why}` : ""}.`;
   }
   if (r.why) return `Held: ${r.why}.`;
+  const elsewhere = s.others.find((o) => o.linked);
+  if (total === 0 && elsewhere) {
+    return `${abs$(elsewhere.cents, elsewhere.currency)} ${elsewhere.cents < 0 ? "left" : "came into"} ${elsewhere.account} on ${dateLabel(elsewhere.day)}. MoneyWiz already links that money to ${elsewhere.linked}.`;
+  }
   if (total === 0) {
     return "cashcast cannot tell what this is: no earlier row from this payee and no matching row in another account.";
   }
@@ -657,7 +668,10 @@ export function Story({ r, home = "CAD" }: { r: FixRow; home?: string }) {
   const mentioned = r.suggested && s.before_counts.some((c) => c.category === r.suggested);
   const looksLikeMove = TRANSFER_LIKE.test(r.text);
   const nothingToSuggest = !r.suggested && known.length === 0;
-  const more = s.others.length > 0 || s.before.length > 0 || s.effects.length > 0 || (u?.biggest.length ?? 0) > 0;
+  const effects = s.card
+    ? s.card.choices.map((c) => ({ choice: `${c.label}|${c.other_gid ?? ""}`, text: `${c.label}: ${c.effect}` }))
+    : (s.effects ?? []);
+  const more = s.others.length > 0 || s.before.length > 0 || effects.length > 0 || (u?.biggest.length ?? 0) > 0;
   return (
     <div className="fix-story">
       <div className="fix-headline">{headline(r, home)}</div>
@@ -708,7 +722,7 @@ export function Story({ r, home = "CAD" }: { r: FixRow; home?: string }) {
             </ul>
           )}
           <ul aria-label="What each choice does">
-            {s.effects.map((e) => (
+            {effects.map((e) => (
               <li key={e.choice}>{e.text}</li>
             ))}
           </ul>
@@ -735,10 +749,13 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [limit, setLimit] = useState(PAGE);
   const [active, setActive] = useState(0);
   const [review, setReview] = useState(false);
+  /** False: one card at a time. True: the table of every row. */
+  const [allRows, setAllRows] = useState(false);
+  const batch = useRef<HTMLDivElement>(null);
   const [acceptOpen, setAcceptOpen] = useState(false);
   const [unticked, setUnticked] = useState<Set<number>>(new Set());
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
-  const [picker, setPicker] = useState<{ pk: number; query: string; at: number; transfer: boolean } | null>(null);
+  const [picker, setPicker] = useState<{ pk: number; transfer: boolean } | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [yes, setYes] = useState(false);
@@ -753,7 +770,21 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [refused, setRefused] = useState<Record<string, string>>({});
   const [cardLinks, setCardLinks] = useState<Record<string, CardLink>>({});
   const [cardRefused, setCardRefused] = useState<Record<string, string>>({});
-  const stagedBefore = useRef(0);
+  /** The digest of the files the preview read; apply changes nothing else. */
+  const previewed = useRef<string | undefined>(undefined);
+  /** True while Apply writes: no pick, undo or preview may change the batch. */
+  const applying = useRef(false);
+  /** Counts pick changes: a preview that a change overtook is thrown away. */
+  const version = useRef(0);
+  const clearing = useRef<Promise<unknown>>(Promise.resolve());
+  /** The staged file must never hold a pick the page no longer shows: empty it after any change. */
+  const clearStaged = useCallback(() => {
+    if (!takeStaged(user)) return;
+    clearing.current = api.stage(user, { edits: [], accepted: [], replace: true }).catch((e) => {
+      markStaged(user);
+      setError(e instanceof Error ? e.message : String(e));
+    });
+  }, [user, api]);
   /** The person whose picks were restored: picks are saved only for that person. */
   const restoredFor = useRef("");
   const [keptNote, setKeptNote] = useState("");
@@ -765,6 +796,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     if (!d) return;
     if (restoredFor.current !== user && !d.error) {
       restoredFor.current = user;
+      // A file staged before a reload can hold picks this page does not show.
+      clearStaged();
       const kept = restorePicks(user, d.rows);
       setDecisions(kept.decisions);
       const many = (n: number) => `${n} ${n === 1 ? "pick" : "picks"}`;
@@ -786,7 +819,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         )[0]?.word ||
         "",
     );
-  }, [read.data, user]);
+  }, [read.data, user, clearStaged]);
   useEffect(() => {
     api
       .categories(user)
@@ -852,6 +885,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     const d = decisions[key(r)];
     const base = { gid: r.gid, account: r.account, day: r.day, cents: r.cents, text: r.text };
     if (d?.kind === "set") return [{ ...base, category: d.category }];
+    if (d?.kind === "delete") return [{ ...base, category: "", delete: true, copy_of: d.copy_of }];
+    if (d?.kind === "transfer" && d.false_gid) {
+      return [{ ...base, category: "", relink_from: d.account, other_gid: d.other_gid, false_gid: d.false_gid }];
+    }
     if (d?.kind === "transfer" && !d.partner) {
       return [{ ...base, category: "", transfer_with: d.account, ...(d.other_gid ? { other_gid: d.other_gid } : {}) }];
     }
@@ -896,6 +933,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   /** Draw enough rows to include row number `i`. */
   const reveal = (i: number) => setLimit((l) => (i >= l ? Math.ceil((i + 1) / PAGE) * PAGE : l));
   const touch = () => {
+    version.current += 1;
+    clearStaged();
     setPreview(null);
     setConfirming(false);
     setYes(false);
@@ -903,10 +942,12 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   };
   /** Takes saved decisions back: the rows or accounts ask again. The list is read again from the server. */
   const forgetDecision = async (req: Pick<FixStageRequest, "reopen" | "reopen_accounts">) => {
+    if (applying.current) return;
     await api.stage(user, { edits: [], accepted: [], ...req });
     read.reload();
   };
   const pickAccount = (account: string, pick: "count" | "leave" | "remove" | null) => {
+    if (applying.current) return;
     setAccountPicks((all) => {
       const { [account]: _gone, ...rest } = all;
       return pick ? { ...rest, [account]: pick } : rest;
@@ -914,6 +955,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     touch();
   };
   const decideMany = (list: FixRow[], d: (r: FixRow) => Decision) => {
+    if (applying.current) return;
     setDecisions((all) => {
       const next = { ...all };
       for (const r of list) if (!next[key(r)]) next[key(r)] = d(r);
@@ -926,6 +968,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     setTimeout(() => box.current?.focus(), 0);
   };
   const decide = (r: FixRow, d: Decision) => {
+    if (applying.current) return;
     setDecisions((all) => ({ ...all, [key(r)]: d }));
     setRefused(({ [key(r)]: _gone, ...rest }) => rest);
     setPicker(null);
@@ -940,6 +983,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   };
   /** One pick links the row with `o`. When `o` is itself a row on this page, both rows settle together. */
   const linkRow = (r: FixRow, o: FixMatch) => {
+    if (applying.current) return;
     // A partner that already has a pick: the link replaces it, and undo gives it back.
     // A partner already in another link is not touched: the writer refuses the second use.
     const mate = rows.find((x) => x.gid === o.gid && x.pk !== r.pk && decisions[key(x)]?.kind !== "transfer");
@@ -953,6 +997,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     }
   };
   const undo = (r: FixRow) => {
+    if (applying.current) return;
     setDecisions((all) => {
       const { [key(r)]: mine, ...rest } = all;
       if (mine?.kind === "transfer") {
@@ -973,8 +1018,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   // "Same for all" stays inside the group and counts only rows still open. A link is never copied: it names one row.
   const sameRows = (r: FixRow) => inGroup.filter((x) => x.pk !== r.pk && payee(x) === payee(r) && !decisions[key(x)]);
   const sameAll = (r: FixRow) => {
+    if (applying.current) return;
     const d = decisions[key(r)];
-    if (!d || d.kind === "transfer") return;
+    // A delete is never copied either: each one needs its own bank proof.
+    if (!d || d.kind === "transfer" || d.kind === "delete") return;
     setDecisions((all) => {
       const next = { ...all };
       for (const x of sameRows(r)) if (!next[key(x)]) next[key(x)] = d;
@@ -991,7 +1038,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   };
 
   const openPicker = (r: FixRow, transfer = false) => {
-    setPicker({ pk: r.pk, query: "", at: 0, transfer });
+    setPicker({ pk: r.pk, transfer });
     setActive(shown.indexOf(r));
   };
   /** Categories that fit the query. With no query, the kind that fits the sign of the row comes first. */
@@ -1004,8 +1051,51 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     return [...likely, ...hit.filter((c) => catKinds[c] !== want)].slice(0, 8);
   };
 
-  /** The open rows of this group that carry a category suggestion (a link is never bulk-accepted). */
-  const suggestible = shown.filter((r) => r.suggested && r.suggested !== "transfer" && !decisions[key(r)]);
+  /** One card at a time needs the engine's card on every row of the group. */
+  const hasCards = inGroup.length > 0 && inGroup.every((r) => r.story?.card);
+  const cards = hasCards && !allRows;
+  /** A row whose card says delete or move the link: never settled in bulk. */
+  const removes = (r: FixRow) => {
+    const first = r.story?.card?.choices[0]?.action;
+    return first === "delete" || first === "relink";
+  };
+  /**
+   * The rows one click can settle together: on the cards the sure ones; in the table the rows with a
+   * category suggestion (a link is never bulk-accepted there).
+   */
+  const suggestible = cards
+    ? inGroup.filter((r) => {
+        const card = r.story?.card;
+        const first = card?.choices[0]?.action;
+        return card?.confidence === "sure" && !removes(r) && first !== "later" && !decisions[key(r)];
+      })
+    : shown.filter((r) => r.suggested && r.suggested !== "transfer" && !removes(r) && !decisions[key(r)]);
+  const proposed = (r: FixRow) => (cards ? (r.story?.card?.recommendation as string) : (r.suggested as string));
+  /** A card button becomes a pick: the same picks the table makes. */
+  const choose = (r: FixRow, c: FixChoice) => {
+    if (c.action === "category") decide(r, { kind: "set", category: c.category as string });
+    else if (c.action === "leave") decide(r, { kind: "leave", reason: c.reason as string });
+    else if (c.action === "delete") decide(r, { kind: "delete", copy_of: c.other_gid as string });
+    else if (c.action === "relink") {
+      decide(r, { kind: "transfer", account: c.account as string, other_gid: c.other_gid, false_gid: c.false_gid });
+    } else if (c.action === "link") {
+      const other = r.story?.others.find((o) => o.gid === c.other_gid);
+      if (other) linkRow(r, other);
+    }
+  };
+  /** The pick of a row in plain words, or "" when it has none. */
+  const picked = (r: FixRow) => {
+    const d = decisions[key(r)];
+    if (!d) return "";
+    if (d.kind === "set") return d.category.replace(/\//g, " > ");
+    if (d.kind === "delete") return "Delete this second copy";
+    if (d.kind === "transfer") return d.false_gid ? `Move the link from ${d.account}` : `Transfer with ${d.account}`;
+    return d.reason === "leave as is" ? "Leave as is" : d.reason;
+  };
+  const finish = () => {
+    batch.current?.scrollIntoView?.({ block: "start" });
+    void doPreview();
+  };
   const ticked = suggestible.filter((r) => !unticked.has(r.pk));
   const openAccept = () => {
     setUnticked(new Set());
@@ -1018,7 +1108,16 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       return next;
     });
   const useAccepted = () => {
-    decideMany(ticked, (r) => ({ kind: "set", category: r.suggested as string }));
+    if (cards) {
+      // A link settles two rows: the second one is not picked again.
+      const taken = new Set<string>();
+      for (const r of ticked) {
+        const c = r.story?.card?.choices[0];
+        if (!c || taken.has(r.gid)) continue;
+        if (c.other_gid) taken.add(c.other_gid);
+        choose(r, c);
+      }
+    } else decideMany(ticked, (r) => ({ kind: "set", category: r.suggested as string }));
     setAcceptOpen(false);
   };
   /** Review mode: move to the next or the previous row without deciding. */
@@ -1067,6 +1166,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     }
   };
   const payload = (final: boolean): FixStageRequest => ({
+    ...(final ? {} : { replace: true }),
     edits: final ? [] : edits,
     accepted: final ? accepted : [],
     ...(final
@@ -1091,7 +1191,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     const cardDrop: string[] = [];
     for (const m of output.matchAll(/row #(\d+): (.+)/g)) {
       const reason = m[2].trim().replace(/\.$/, "");
-      const at = Number(m[1]) - 1 - stagedBefore.current;
+      const at = Number(m[1]) - 1;
       const pick = at >= 0 ? edits[at] : undefined;
       const card = pick && cardLinks[pick.gid];
       if (card && pick) {
@@ -1131,55 +1231,79 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     return true;
   };
   const doPreview = () =>
+    !applying.current &&
     guard("preview", async () => {
       if (changes === 0) {
         setPreview("0 rows will change in MoneyWiz. Your other picks are saved when you apply.");
         return;
       }
+      const at = version.current;
+      await clearing.current;
+      markStaged(user);
       const staged = await api.stage(user, payload(false));
-      stagedBefore.current = staged.edits - edits.length;
+      // A pick changed while the file was written: the file is stale, so empty it.
+      if (version.current !== at) return clearStaged();
       const file = staged.accounts_file ?? "";
       setAccountsFile(file);
+      previewed.current = staged.digest;
+      const bound: Record<string, string> = staged.digest ? { expect_edits: staged.digest } : {};
       const r = await api.run(
         user,
         "moneywiz",
-        { action: "edit", dry_run: true, ...(file ? { accounts_file: file } : {}) },
+        { action: "edit", dry_run: true, ...(file ? { accounts_file: file } : {}), ...bound },
         false,
       );
+      if (version.current !== at) return;
       if (r.exit !== 0 && (await refuseLinks(r.output))) return;
       if (r.exit !== 0) throw new Error(r.output.trim() || `exit ${r.exit}`);
       setPreview(r.output);
     });
   const doApply = () =>
     guard("apply", async () => {
-      if (changes > 0) {
-        const r = await api.run(
-          user,
-          "moneywiz",
-          { action: "edit", ...(accountsFile ? { accounts_file: accountsFile } : {}) },
-          true,
-        );
-        setResult(r);
-        if (r.exit !== 0) {
-          await refuseLinks(r.output);
-          return;
-        }
+      applying.current = true;
+      try {
+        await apply();
+      } finally {
+        applying.current = false;
       }
-      if (accepted.length > 0 || leaveAccounts.length > 0 || removeAccounts.length > 0) {
-        await api.stage(user, payload(true));
-      }
-      setDecisions({});
-      forgetPicks(user);
-      setKeptNote("");
-      setAccountPicks({});
-      setCardLinks({});
-      setCardRefused({});
-      setPreview(null);
-      setConfirming(false);
-      setYes(false);
-      read.reload();
-      tRead.reload();
     });
+  const apply = async () => {
+    if (changes > 0) {
+      const r = await api.run(
+        user,
+        "moneywiz",
+        {
+          action: "edit",
+          ...(accountsFile ? { accounts_file: accountsFile } : {}),
+          ...(previewed.current ? { expect_edits: previewed.current } : {}),
+        },
+        true,
+      );
+      setResult(r);
+      if (r.exit !== 0) {
+        // The picks stay; the next apply needs a new preview.
+        setPreview(null);
+        setConfirming(false);
+        setYes(false);
+        await refuseLinks(r.output);
+        return;
+      }
+    }
+    if (accepted.length > 0 || leaveAccounts.length > 0 || removeAccounts.length > 0) {
+      await api.stage(user, payload(true));
+    }
+    setDecisions({});
+    forgetPicks(user);
+    setKeptNote("");
+    setAccountPicks({});
+    setCardLinks({});
+    setCardRefused({});
+    setPreview(null);
+    setConfirming(false);
+    setYes(false);
+    read.reload();
+    tRead.reload();
+  };
 
   /** Saves or takes back "leave as it is" for one pair, through the same action an agent runs. The card then shows what the server says. */
   const settleTransfer = async (p: TransferPair, undo: boolean) => {
@@ -1206,6 +1330,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   };
 
   const linkFromCard = (p: TransferPair, l: TransferLine) => {
+    if (applying.current) return;
     const g = l.join?.gid;
     if (!g) return;
     touch();
@@ -1213,6 +1338,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     setCardLinks((all) => ({ ...all, [g]: { pair: p.key, line: l } }));
   };
   const unlinkFromCard = (g: string) => {
+    if (applying.current) return;
     touch();
     setCardLinks(({ [g]: _gone, ...rest }) => rest);
   };
@@ -1240,733 +1366,782 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const spanOf = (g: { years?: Record<string, number> }, fallback: string[]) =>
     yearSpan(g.years && Object.keys(g.years).length > 0 ? Object.keys(g.years) : fallback);
   const moreLeft = shown.length - drawn.length;
-  const pickerRows = picker
-    ? matches(
-        picker.query,
-        rows.find((x) => x.pk === picker.pk),
-      )
-    : [];
   const left = rows.length + offAccounts.length - done - Object.keys(accountPicks).length;
   const doneAll = done + Object.keys(accountPicks).length + Object.keys(cardLinks).length;
-  const catEdits = edits.filter((e) => !e.transfer_with).length;
-  const cardLinkCount = Object.keys(cardLinks).length;
+  const deleteCount = edits.filter((e) => e.delete).length;
+  const moveCount = edits.filter((e) => e.relink_from).length;
+  const linkCount = edits.filter((e) => e.transfer_with).length;
+  const catEdits = edits.filter((e) => !e.transfer_with && !e.delete && !e.relink_from).length;
 
   return (
     <section className="fixcats">
       <h2>Fix categories</h2>
-      <LoadLine
-        read={read}
-        what="Reading your MoneyWiz rows"
-        failed="Could not read your MoneyWiz rows."
-        minHeight="0"
-      />
-      <p className="lead">
-        Each row below needs a category decision. Pick one answer per row, then apply them all at once. A backup comes
-        first, and you can undo.
-      </p>
-      <output className="fix-progress" aria-label="progress">
-        <strong>{left} left</strong> · {doneAll} done
-      </output>
-      {keptNote && (
-        <output className="muted fix-kept" aria-label="kept picks">
-          {keptNote}
-        </output>
-      )}
-      {data.decisions > rows.length + offAccounts.length && (
-        <details className="muted fix-details">
-          <summary>Details</summary>
-          The check counts {data.decisions} rows. {rows.length} are listed here
-          {offAccounts.length > 0 &&
-            `; the others sit in ${offAccounts.length} ${offAccounts.length === 1 ? "account" : "accounts"} you settle under "${SHORT["off-net-worth"]}"`}
-          .
-        </details>
-      )}
-      {data.rows_total !== undefined && data.rows_total > rows.length && (
-        <p className="muted">
-          Showing the newest {rows.length} of {data.rows_total}. Apply these, and the next ones appear.
+      {/* While Apply writes, the whole batch is locked. */}
+      <fieldset className="fix-lock" disabled={busy === "apply"}>
+        <LoadLine
+          read={read}
+          what="Reading your MoneyWiz rows"
+          failed="Could not read your MoneyWiz rows."
+          minHeight="0"
+        />
+        <p className="lead">
+          {cards
+            ? "Decide one row at a time. MoneyWiz changes only when you apply. A backup comes first."
+            : "Each row below needs a category decision. Pick one answer per row, then apply them all at once. A backup comes first, and you can undo."}
         </p>
-      )}
-      <fieldset className="fix-groups" aria-label="Reasons">
-        {ranked.map((g) => (
-          <button
-            key={g.word}
-            type="button"
-            className="fix-btn fix-tab"
-            aria-pressed={g.word === group}
-            onClick={() => showView({ group: g.word, year: "" })}
-          >
-            {g.title}{" "}
-            <span className="chip">
-              {Math.max(0, g.count - rows.filter((r) => r.group === g.word && decisions[key(r)]).length)}
-            </span>
-            {spanOf(g, g.word === group ? groupYears : []) && (
-              <span className="muted"> {spanOf(g, g.word === group ? groupYears : [])}</span>
-            )}
-          </button>
-        ))}
-      </fieldset>
-      {current && <p className="muted">{current.note}</p>}
-
-      {group === "off-net-worth" && (
-        <div className="panel cat-panel">
-          <h3>Accounts MoneyWiz leaves out of net worth</h3>
-          {offAccounts.length === 0 ? (
-            <p className="muted">No account needs a decision.</p>
-          ) : (
-            <TableWrap>
-              <table aria-label="Accounts left out of net worth">
-                <thead>
-                  <tr>
-                    <th scope="col">Account</th>
-                    <th scope="col">Kind</th>
-                    <th scope="col" className="num">
-                      Rows
-                    </th>
-                    <th scope="col">Your pick</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {offAccounts.map((a) => {
-                    const p = accountPicks[a.account];
-                    return (
-                      <tr key={a.account} className={p ? "fix-done" : ""}>
-                        <td>{a.account}</td>
-                        <td>{a.kind}</td>
-                        <td className="num">{a.rows}</td>
-                        <td>
-                          {p ? (
-                            <div className="fix-pick">
-                              <span className="chip cat-ok">
-                                {p === "count"
-                                  ? `Count this account in net worth (${a.rows} rows)`
-                                  : p === "remove"
-                                    ? `Removed from totals (${a.rows} rows)`
-                                    : "Stop asking, keep its rows"}
-                              </span>
-                              <Btn onClick={() => pickAccount(a.account, null)} label="Undo account pick">
-                                Undo
-                              </Btn>
-                            </div>
-                          ) : (
-                            <div className="fix-pick">
-                              <Btn onClick={() => pickAccount(a.account, "count")}>
-                                {`Count this account (${a.rows} rows)`}
-                              </Btn>
-                              <Btn onClick={() => pickAccount(a.account, "leave")}>
-                                {`Stop asking, keep its rows (${a.rows} rows)`}
-                              </Btn>
-                              <Btn onClick={() => setRemoving(a.account)}>{`Remove from totals (${a.rows} rows)`}</Btn>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              <p className="muted">
-                Either way, the rows of these accounts already count in earned and spent. "Count this account" adds the
-                account to your net worth when you apply. "Stop asking, keep its rows" changes nothing in MoneyWiz: the
-                rows still count in earned and spent, net worth stays as it is, and the check stops asking. "Remove from
-                totals" is different: the account's rows stop counting in earned and spent. Nothing changes in MoneyWiz
-                either way.
-              </p>
-              {removing && (
-                <ConfirmDialog
-                  label="confirm remove"
-                  confirmLabel="Yes, remove it"
-                  onConfirm={() => {
-                    pickAccount(removing, "remove");
-                    setRemoving("");
-                  }}
-                  onCancel={() => setRemoving("")}
-                >
-                  <p>
-                    Remove {removing} from your totals?{" "}
-                    {`${offAccounts.find((x) => x.account === removing)?.rows ?? 0} rows stop counting in earned and spent, in every year.`}{" "}
-                    Nothing changes in MoneyWiz. You can take this pick back before you save.
-                  </p>
-                </ConfirmDialog>
-              )}
-            </TableWrap>
-          )}
-        </div>
-      )}
-
-      {suggestible.length > 0 && !acceptOpen && (
-        <Btn
-          onClick={openAccept}
-        >{`Accept all ${suggestible.length} ${suggestible.length === 1 ? "suggestion" : "suggestions"}`}</Btn>
-      )}
-      {acceptOpen && (
-        <fieldset className="panel cat-panel" aria-label="accept preview">
-          <h3>These suggestions will be used</h3>
+        {!cards && (
+          <output className="fix-progress" aria-label="progress">
+            <strong>{left} left</strong> · {doneAll} done
+          </output>
+        )}
+        {keptNote && (
+          <output className="muted fix-kept" aria-label="kept picks">
+            {keptNote}
+          </output>
+        )}
+        {data.decisions > rows.length + offAccounts.length && (
+          <details className="muted fix-details">
+            <summary>Details</summary>
+            The check counts {data.decisions} rows. {rows.length} are listed here
+            {offAccounts.length > 0 &&
+              `; the others sit in ${offAccounts.length} ${offAccounts.length === 1 ? "account" : "accounts"} you settle under "${SHORT["off-net-worth"]}"`}
+            .
+          </details>
+        )}
+        {data.rows_total !== undefined && data.rows_total > rows.length && (
           <p className="muted">
-            Nothing is decided yet. Untick a row to leave it out. MoneyWiz changes only when you apply your batch.
+            Showing the newest {rows.length} of {data.rows_total}. Apply these, and the next ones appear.
           </p>
-          <ul className="cat-list" aria-label="accept summary">
-            {summarize(ticked.map((r) => ({ category: r.suggested as string }))).map((line) => (
-              <li key={line}>{line}</li>
+        )}
+        {!cards && (
+          <fieldset className="fix-groups" aria-label="Reasons">
+            {ranked.map((g) => (
+              <button
+                key={g.word}
+                type="button"
+                className="fix-btn fix-tab"
+                aria-pressed={g.word === group}
+                onClick={() => showView({ group: g.word, year: "" })}
+              >
+                {g.title}{" "}
+                <span className="chip">
+                  {Math.max(0, g.count - rows.filter((r) => r.group === g.word && decisions[key(r)]).length)}
+                </span>
+                {spanOf(g, g.word === group ? groupYears : []) && (
+                  <span className="muted"> {spanOf(g, g.word === group ? groupYears : [])}</span>
+                )}
+              </button>
             ))}
-            {ticked.length === 0 && <li className="muted">No row is ticked.</li>}
-          </ul>
-          <ul className="cat-list" aria-label="accept rows">
-            {suggestible.map((r) => (
-              <li key={r.pk}>
-                <label>
-                  <input type="checkbox" checked={!unticked.has(r.pk)} onChange={() => toggleAccept(r.pk)} />{" "}
-                  {dateLabel(r.day)} · {r.account} · {r.text} · {amount(r)} → {r.suggested}
-                </label>
-              </li>
-            ))}
-          </ul>
-          <div className="cat-buttons">
-            <Btn onClick={useAccepted} disabled={ticked.length === 0}>
-              {`Use the ${ticked.length} ${ticked.length === 1 ? "suggestion" : "suggestions"}`}
+          </fieldset>
+        )}
+        {current && !cards && <p className="muted">{current.note}</p>}
+        {hasCards && (
+          <div className="fix-review-bar">
+            {cards && (
+              <label className="fixcard-group">
+                Group{" "}
+                <select
+                  className="fix-input"
+                  value={group}
+                  onChange={(e) => showView({ group: e.target.value, year: "" })}
+                >
+                  {ranked.map((g) => (
+                    <option key={g.word} value={g.word}>
+                      {g.title} (
+                      {Math.max(0, g.count - rows.filter((r) => r.group === g.word && decisions[key(r)]).length)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <Btn
+              onClick={() => {
+                setAllRows((on) => !on);
+                setReview(false);
+                setAcceptOpen(false);
+                setPicker(null);
+              }}
+            >
+              {allRows ? "Decide one at a time" : "See all rows"}
             </Btn>
-            <Btn onClick={() => setAcceptOpen(false)}>Cancel</Btn>
+            {cards && suggestible.length > 0 && !acceptOpen && (
+              <Btn
+                onClick={openAccept}
+              >{`Accept all ${suggestible.length} sure ${suggestible.length === 1 ? "one" : "ones"}`}</Btn>
+            )}
           </div>
-        </fieldset>
-      )}
+        )}
 
-      {group === "outlier-month" &&
-        buckets.some((b) => b.rows.some((r) => !decisions[key(r)])) &&
-        !(buckets.length === 1 && buckets[0].rows.length <= 1) && (
+        {group === "off-net-worth" && (
           <div className="panel cat-panel">
-            <h3>Months far above the usual</h3>
-            <ul className="cat-list" aria-label="months">
-              {buckets
-                .filter((b) => b.rows.some((r) => !decisions[key(r)]))
-                .map((b) => (
-                  <li key={b.label}>
-                    {b.label}: {b.rows.length} {b.rows.length === 1 ? "row" : "rows"}
-                    {b.rows[0]?.story?.usual &&
-                      `, ${money(b.rows[0].story.usual.total_cents, data.home ?? "CAD")} in the month${
-                        b.rows[0].story.usual.usual_cents
-                          ? `; a usual month is ${money(b.rows[0].story.usual.usual_cents, data.home ?? "CAD")}`
-                          : ""
-                      }`}{" "}
+            <h3>Accounts MoneyWiz leaves out of net worth</h3>
+            {offAccounts.length === 0 ? (
+              <p className="muted">No account needs a decision.</p>
+            ) : (
+              <TableWrap>
+                <table aria-label="Accounts left out of net worth">
+                  <thead>
+                    <tr>
+                      <th scope="col">Account</th>
+                      <th scope="col">Kind</th>
+                      <th scope="col" className="num">
+                        Rows
+                      </th>
+                      <th scope="col">Your pick</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {offAccounts.map((a) => {
+                      const p = accountPicks[a.account];
+                      return (
+                        <tr key={a.account} className={p ? "fix-done" : ""}>
+                          <td>{a.account}</td>
+                          <td>{a.kind}</td>
+                          <td className="num">{a.rows}</td>
+                          <td>
+                            {p ? (
+                              <div className="fix-pick">
+                                <span className="chip cat-ok">
+                                  {p === "count"
+                                    ? `Count this account in net worth (${a.rows} rows)`
+                                    : p === "remove"
+                                      ? `Removed from totals (${a.rows} rows)`
+                                      : "Stop asking, keep its rows"}
+                                </span>
+                                <Btn onClick={() => pickAccount(a.account, null)} label="Undo account pick">
+                                  Undo
+                                </Btn>
+                              </div>
+                            ) : (
+                              <div className="fix-pick">
+                                <Btn onClick={() => pickAccount(a.account, "count")}>
+                                  {`Count this account (${a.rows} rows)`}
+                                </Btn>
+                                <Btn onClick={() => pickAccount(a.account, "leave")}>
+                                  {`Stop asking, keep its rows (${a.rows} rows)`}
+                                </Btn>
+                                <Btn
+                                  onClick={() => setRemoving(a.account)}
+                                >{`Remove from totals (${a.rows} rows)`}</Btn>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <p className="muted">
+                  Either way, the rows of these accounts already count in earned and spent. "Count this account" adds
+                  the account to your net worth when you apply. "Stop asking, keep its rows" changes nothing in
+                  MoneyWiz: the rows still count in earned and spent, net worth stays as it is, and the check stops
+                  asking. "Remove from totals" is different: the account's rows stop counting in earned and spent.
+                  Nothing changes in MoneyWiz either way.
+                </p>
+                {removing && (
+                  <ConfirmDialog
+                    label="confirm remove"
+                    confirmLabel="Yes, remove it"
+                    onConfirm={() => {
+                      pickAccount(removing, "remove");
+                      setRemoving("");
+                    }}
+                    onCancel={() => setRemoving("")}
+                  >
+                    <p>
+                      Remove {removing} from your totals?{" "}
+                      {`${offAccounts.find((x) => x.account === removing)?.rows ?? 0} rows stop counting in earned and spent, in every year.`}{" "}
+                      Nothing changes in MoneyWiz. You can take this pick back before you save.
+                    </p>
+                  </ConfirmDialog>
+                )}
+              </TableWrap>
+            )}
+          </div>
+        )}
+
+        {!cards && suggestible.length > 0 && !acceptOpen && (
+          <Btn onClick={openAccept}>
+            {`Accept all ${suggestible.length} ${suggestible.length === 1 ? "suggestion" : "suggestions"}`}
+          </Btn>
+        )}
+        {acceptOpen && (
+          <fieldset className="panel cat-panel" aria-label="accept preview">
+            <h3>These suggestions will be used</h3>
+            <p className="muted">
+              Nothing is decided yet. Untick a row to leave it out. MoneyWiz changes only when you apply your batch.
+            </p>
+            <ul className="cat-list" aria-label="accept summary">
+              {summarize(ticked.map((r) => ({ category: proposed(r) }))).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+              {ticked.length === 0 && <li className="muted">No row is ticked.</li>}
+            </ul>
+            <ul className="cat-list" aria-label="accept rows">
+              {suggestible.map((r) => (
+                <li key={r.pk}>
+                  <label>
+                    <input type="checkbox" checked={!unticked.has(r.pk)} onChange={() => toggleAccept(r.pk)} />{" "}
+                    {dateLabel(r.day)} · {r.account} · {r.text} · {amount(r)} → {proposed(r)}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div className="cat-buttons">
+              <Btn onClick={useAccepted} disabled={ticked.length === 0}>
+                {`Use the ${ticked.length} ${ticked.length === 1 ? "suggestion" : "suggestions"}`}
+              </Btn>
+              <Btn onClick={() => setAcceptOpen(false)}>Cancel</Btn>
+            </div>
+          </fieldset>
+        )}
+
+        {!cards &&
+          group === "outlier-month" &&
+          buckets.some((b) => b.rows.some((r) => !decisions[key(r)])) &&
+          !(buckets.length === 1 && buckets[0].rows.length <= 1) && (
+            <div className="panel cat-panel">
+              <h3>Months far above the usual</h3>
+              <ul className="cat-list" aria-label="months">
+                {buckets
+                  .filter((b) => b.rows.some((r) => !decisions[key(r)]))
+                  .map((b) => (
+                    <li key={b.label}>
+                      {b.label}: {b.rows.length} {b.rows.length === 1 ? "row" : "rows"}
+                      {b.rows[0]?.story?.usual &&
+                        `, ${money(b.rows[0].story.usual.total_cents, data.home ?? "CAD")} in the month${
+                          b.rows[0].story.usual.usual_cents
+                            ? `; a usual month is ${money(b.rows[0].story.usual.usual_cents, data.home ?? "CAD")}`
+                            : ""
+                        }`}{" "}
+                      <Btn
+                        onClick={() => decideMany(b.rows, () => ({ kind: "leave", reason: "this is real" }))}
+                        label={`This is real: ${b.label}`}
+                      >
+                        This is real
+                      </Btn>
+                    </li>
+                  ))}
+              </ul>
+              <p className="muted">Or fix the rows in the table below, one by one.</p>
+            </div>
+          )}
+
+        {group === TRANSFERS && (
+          <div className="panel cat-panel">
+            <h3>Transfers to check</h3>
+            {tError && <p role="alert">{tError}</p>}
+            <LoadLine
+              read={tRead}
+              what="Reading your transfer pairs"
+              failed="Could not read the transfer pairs."
+              minHeight="10rem"
+            />
+            <TransferCards
+              state={transfers}
+              busy={tBusy}
+              onLeave={(p) => settleTransfer(p, false)}
+              onUndo={(p) => settleTransfer(p, true)}
+              links={cardLinks}
+              linkRefused={cardRefused}
+              onLink={linkFromCard}
+              onUnlink={unlinkFromCard}
+            />
+          </div>
+        )}
+
+        {!cards && pairs.some(([a, b]) => !decisions[key(a)] && !decisions[key(b)]) && (
+          <div className="panel cat-panel">
+            <h3>Rows that look like one move between your accounts</h3>
+            <ul className="cat-list" aria-label="moves">
+              {pairs
+                .filter(([a, b]) => !decisions[key(a)] && !decisions[key(b)])
+                .slice(0, 25)
+                .map(([a, b]) => (
+                  <li key={a.pk}>
+                    {dateLabel(a.day)}: {a.account} → {b.account}, {amount(b)}{" "}
                     <Btn
-                      onClick={() => decideMany(b.rows, () => ({ kind: "leave", reason: "this is real" }))}
-                      label={`This is real: ${b.label}`}
+                      onClick={() => {
+                        decide(a, { kind: "transfer", account: b.account, other_gid: b.gid, pair: b.pk });
+                        decide(b, { kind: "transfer", account: a.account, partner: true, pair: a.pk });
+                      }}
+                      label={`Yes, one transfer: ${a.account} to ${b.account}`}
                     >
-                      This is real
+                      Yes, one transfer
+                    </Btn>{" "}
+                    <Btn
+                      onClick={() => {
+                        decide(a, { kind: "leave", reason: "two separate rows" });
+                        decide(b, { kind: "leave", reason: "two separate rows" });
+                      }}
+                      label={`No, two separate rows: ${a.account} and ${b.account}`}
+                    >
+                      No, two separate rows
                     </Btn>
                   </li>
                 ))}
             </ul>
-            <p className="muted">Or fix the rows in the table below, one by one.</p>
+            {pairs.length > 25 && (
+              <p className="muted">The first 25 of {pairs.length} pairs. Decide these, and the next ones appear.</p>
+            )}
+            <p className="muted">
+              "Yes, one transfer" links the two rows into one real transfer when you apply. MoneyWiz is backed up first.
+              If the rows are not equal and opposite, the apply says so and changes nothing.
+            </p>
           </div>
         )}
 
-      {group === TRANSFERS && (
-        <div className="panel cat-panel">
-          <h3>Transfers to check</h3>
-          {tError && <p role="alert">{tError}</p>}
-          <LoadLine
-            read={tRead}
-            what="Reading your transfer pairs"
-            failed="Could not read the transfer pairs."
-            minHeight="10rem"
-          />
-          <TransferCards
-            state={transfers}
-            busy={tBusy}
-            onLeave={(p) => settleTransfer(p, false)}
-            onUndo={(p) => settleTransfer(p, true)}
-            links={cardLinks}
-            linkRefused={cardRefused}
-            onLink={linkFromCard}
-            onUnlink={unlinkFromCard}
-          />
-        </div>
-      )}
+        {error && <p role="alert">{error}</p>}
 
-      {pairs.some(([a, b]) => !decisions[key(a)] && !decisions[key(b)]) && (
-        <div className="panel cat-panel">
-          <h3>Rows that look like one move between your accounts</h3>
-          <ul className="cat-list" aria-label="moves">
-            {pairs
-              .filter(([a, b]) => !decisions[key(a)] && !decisions[key(b)])
-              .slice(0, 25)
-              .map(([a, b]) => (
-                <li key={a.pk}>
-                  {dateLabel(a.day)}: {a.account} → {b.account}, {amount(b)}{" "}
-                  <Btn
-                    onClick={() => {
-                      decide(a, { kind: "transfer", account: b.account, other_gid: b.gid, pair: b.pk });
-                      decide(b, { kind: "transfer", account: a.account, partner: true, pair: a.pk });
-                    }}
-                    label={`Yes, one transfer: ${a.account} to ${b.account}`}
-                  >
-                    Yes, one transfer
-                  </Btn>{" "}
-                  <Btn
-                    onClick={() => {
-                      decide(a, { kind: "leave", reason: "two separate rows" });
-                      decide(b, { kind: "leave", reason: "two separate rows" });
-                    }}
-                    label={`No, two separate rows: ${a.account} and ${b.account}`}
-                  >
-                    No, two separate rows
-                  </Btn>
-                </li>
-              ))}
-          </ul>
-          {pairs.length > 25 && (
-            <p className="muted">The first 25 of {pairs.length} pairs. Decide these, and the next ones appear.</p>
-          )}
-          <p className="muted">
-            "Yes, one transfer" links the two rows into one real transfer when you apply. MoneyWiz is backed up first.
-            If the rows are not equal and opposite, the apply says so and changes nothing.
-          </p>
-        </div>
-      )}
-
-      {error && <p role="alert">{error}</p>}
-
-      {current && group !== "off-net-worth" && group !== TRANSFERS && (
-        <>
-          <h3 className="fix-head">
-            {current.title}{" "}
-            <span className="muted">
-              {current.count} {current.count === 1 ? "item" : "items"}
-              {spanOf(current, groupYears) && ` · ${spanOf(current, groupYears)}`}
-            </span>
-          </h3>
-          <div className="fix-filters">
-            <label>
-              Year{" "}
-              <select
-                aria-label="Year"
-                className="fix-input"
-                value={year}
-                onChange={(e) => showView({ year: e.target.value })}
-              >
-                <option value="">All years</option>
-                {groupYears.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Sort by date{" "}
-              <select
-                aria-label="Sort"
-                className="fix-input"
-                value={sort}
-                onChange={(e) => showView({ sort: e.target.value as "newest" | "oldest" })}
-              >
-                <option value="newest">Newest first</option>
-                <option value="oldest">Oldest first</option>
-              </select>
-            </label>
-            <span className="muted">
-              Showing {drawn.length} of {shown.length}
-            </span>
+        {!cards && current && group !== "off-net-worth" && group !== TRANSFERS && (
+          <>
+            <h3 className="fix-head">
+              {current.title}{" "}
+              <span className="muted">
+                {current.count} {current.count === 1 ? "item" : "items"}
+                {spanOf(current, groupYears) && ` · ${spanOf(current, groupYears)}`}
+              </span>
+            </h3>
+            <div className="fix-filters">
+              <label>
+                Year{" "}
+                <select
+                  aria-label="Year"
+                  className="fix-input"
+                  value={year}
+                  onChange={(e) => showView({ year: e.target.value })}
+                >
+                  <option value="">All years</option>
+                  {groupYears.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Sort by date{" "}
+                <select
+                  aria-label="Sort"
+                  className="fix-input"
+                  value={sort}
+                  onChange={(e) => showView({ sort: e.target.value as "newest" | "oldest" })}
+                >
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                </select>
+              </label>
+              <span className="muted">
+                Showing {drawn.length} of {shown.length}
+              </span>
+            </div>
+          </>
+        )}
+        {!cards && shown.length > 0 && group !== "off-net-worth" && group !== TRANSFERS && (
+          <div className="fix-review-bar">
+            <Btn onClick={() => setReview((on) => !on)}>{review ? "See all rows" : "Review one by one"}</Btn>
+            {review && (
+              <>
+                <output className="muted" aria-label="review position">
+                  {`${(row ? shown.indexOf(row) : 0) + 1} of ${shown.length}${row && shown.indexOf(row) === shown.length - 1 ? " · Last row" : ""}`}
+                </output>
+                <Btn onClick={back} disabled={!row || shown.indexOf(row) === 0}>
+                  Back
+                </Btn>
+                <Btn onClick={skip} disabled={!row || shown.indexOf(row) >= shown.length - 1}>
+                  Skip
+                </Btn>
+              </>
+            )}
           </div>
-        </>
-      )}
-      {shown.length > 0 && group !== "off-net-worth" && group !== TRANSFERS && (
-        <div className="fix-review-bar">
-          <Btn onClick={() => setReview((on) => !on)}>{review ? "See all rows" : "Review one by one"}</Btn>
-          {review && (
-            <>
-              <output className="muted" aria-label="review position">
-                {`${(row ? shown.indexOf(row) : 0) + 1} of ${shown.length}${row && shown.indexOf(row) === shown.length - 1 ? " · Last row" : ""}`}
-              </output>
-              <Btn onClick={back} disabled={!row || shown.indexOf(row) === 0}>
-                Back
-              </Btn>
-              <Btn onClick={skip} disabled={!row || shown.indexOf(row) >= shown.length - 1}>
-                Skip
-              </Btn>
-            </>
-          )}
-        </div>
-      )}
-      {review && shown.length > 0 && shown.every((r) => decisions[key(r)]) && (
-        <output className="fix-detail" aria-label="review done">
-          Every row here has an answer. Open the other groups, or press Preview changes below.
-        </output>
-      )}
-      {shown.length > 0 && group !== "off-net-worth" && group !== TRANSFERS && (
-        <p className="muted fix-keys">
-          Keys: ↑ ↓ move{review ? " · S skip · B back" : ""} · Enter accepts the suggestion · C category · L leave as is
-          · N not a refund · T link as a transfer · U undo
-        </p>
-      )}
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: one keyboard region for the row shortcuts (WCAG 2.1.1) */}
-      <fieldset aria-label="Fix rows" className="fix-box" tabIndex={0} ref={box} onKeyDown={onKey}>
-        {shown.length === 0 ? (
-          group !== "off-net-worth" && group !== TRANSFERS && <p className="muted">Nothing left in this group.</p>
-        ) : (
-          <TableWrap>
-            <table aria-label="Rows to fix">
-              <thead>
-                <tr>
-                  <th scope="col">Date</th>
-                  <th scope="col">Account</th>
-                  <th scope="col" className="fix-why">
-                    Payee and why
-                  </th>
-                  <th scope="col" className="num">
-                    Amount
-                  </th>
-                  <th scope="col">Your pick</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(review && row ? [row] : drawn).map((r) => {
-                  const d = decisions[key(r)];
-                  const isActive = r === row;
-                  return (
-                    <tr key={r.pk} className={`${isActive ? "fix-active " : ""}${d ? "fix-done" : ""}`}>
-                      <td>{dateLabel(r.day)}</td>
-                      <td>{r.account}</td>
-                      <td>
-                        <div>{r.text}</div>
-                        {r.memo && <div className="muted fix-detail">{r.memo}</div>}
-                        <div className="muted fix-detail">Now: {r.category || "none"}</div>
-                        <Story r={r} home={data.home} />
-                        {refused[key(r)] && (
-                          <div role="alert" className="fix-detail fix-refused">
-                            {refused[key(r)]}
-                          </div>
-                        )}
-                        {!r.suggested && r.why && (
-                          <div className="fix-detail">Why cashcast did not settle it: {r.why}</div>
-                        )}
-                      </td>
-                      <td className="num">
-                        {amount(r)} <span className="muted">{r.currency || "CAD"}</span>
-                      </td>
-                      <td>
-                        {d ? (
-                          <div className="fix-pick">
-                            <span className="chip cat-ok">
-                              {d.kind === "set" ? d.category : d.kind === "leave" ? d.reason : `link with ${d.account}`}
-                            </span>
-                            <Btn onClick={() => undo(r)} label="Undo pick">
-                              Undo
-                            </Btn>
-                            {d.kind !== "transfer" && sameCount(r) > 0 && (
-                              <Btn onClick={() => sameAll(r)}>
-                                {`Same answer for the ${sameCount(r)} other open ${sameCount(r) === 1 ? "row" : "rows"} from this payee in this list`}
-                              </Btn>
-                            )}
-                            <span className="muted">
-                              {d.kind === "leave"
-                                ? "Nothing changes in MoneyWiz. The row counts as before; the check stops asking."
-                                : d.kind === "transfer"
-                                  ? "MoneyWiz links the two rows when you apply. Until then the row still counts."
-                                  : "MoneyWiz changes the category when you apply."}
-                              {d.kind === "transfer" &&
-                                d.pair !== undefined &&
-                                replaced(d) &&
-                                " This replaces your pick for that row."}
-                            </span>
-                          </div>
-                        ) : picker?.pk === r.pk ? (
-                          picker.transfer ? (
-                            <div className="fix-pick">
-                              {linkables(r).length === 0 ? (
-                                <span className="muted">
-                                  No equal and opposite row in your other accounts within 4 days. The row stays open:
-                                  download the other account, then look again.
-                                </span>
-                              ) : (
-                                <>
-                                  <span className="muted">Link with this row. MoneyWiz changes when you apply.</span>
-                                  {linkables(r).map((o) => (
-                                    <div key={o.gid} className="fix-link">
-                                      <Btn
-                                        primary
-                                        label={`Link with ${o.account}, ${dateLabel(o.day)}, ${money(o.cents, o.currency)}`}
-                                        onClick={() =>
-                                          decide(r, {
-                                            kind: "transfer",
-                                            account: o.account,
-                                            other_gid: o.gid,
-                                            pair: undefined,
-                                          })
-                                        }
-                                      >
-                                        {`Link with ${o.account}, ${dateLabel(o.day)}`}
-                                      </Btn>
-                                      {o.category && (
-                                        <span className="muted">
-                                          That row's category ({o.category}) goes: a transfer has none.
-                                        </span>
-                                      )}
-                                    </div>
-                                  ))}
-                                </>
-                              )}
-                              <Btn onClick={() => setPicker(null)}>Cancel</Btn>
-                            </div>
-                          ) : (
-                            <div className="fix-picker">
-                              <input
-                                // biome-ignore lint/a11y/noAutofocus: the owner just pressed the picker key
-                                autoFocus
-                                role="combobox"
-                                aria-label="Category"
-                                aria-expanded="true"
-                                aria-controls={`fix-list-${r.pk}`}
-                                className="fix-input"
-                                value={picker.query}
-                                placeholder="Type to filter categories"
-                                onChange={(e) => setPicker({ ...picker, query: e.target.value, at: 0 })}
-                                onKeyDown={(e) => {
-                                  if (e.key === "ArrowDown")
-                                    setPicker({ ...picker, at: Math.min(pickerRows.length - 1, picker.at + 1) });
-                                  else if (e.key === "ArrowUp")
-                                    setPicker({ ...picker, at: Math.max(0, picker.at - 1) });
-                                  else if (e.key === "Enter" && pickerRows[picker.at])
-                                    decide(r, { kind: "set", category: pickerRows[picker.at] });
-                                  else if (e.key === "Escape") setPicker(null);
-                                  else return;
-                                  e.preventDefault();
-                                }}
-                              />
-                              <ul id={`fix-list-${r.pk}`} aria-label="Matching categories" className="fix-options">
-                                {pickerRows.map((c, i) => (
-                                  <li key={c}>
-                                    {picker.query === "" &&
-                                      r.cents !== 0 &&
-                                      i === 0 &&
-                                      catKinds[c] === (r.cents > 0 ? "income" : "expense") && (
-                                        <div className="muted fix-detail">
-                                          Likely for {abs$(r.cents, r.currency)}{" "}
-                                          {r.cents > 0 ? "coming in" : "going out"}
-                                        </div>
-                                      )}
-                                    <button
-                                      type="button"
-                                      className="fix-option"
-                                      aria-current={i === picker.at || undefined}
-                                      tabIndex={-1}
-                                      onClick={() => decide(r, { kind: "set", category: c })}
-                                    >
-                                      {c}
-                                    </button>
-                                  </li>
-                                ))}
-                                {pickerRows.length === 0 && <li className="muted">No category matches.</li>}
-                              </ul>
-                              <Btn onClick={() => setPicker(null)}>Cancel</Btn>
-                            </div>
-                          )
-                        ) : (
-                          <div className="fix-pick">
-                            {r.suggested && r.suggested !== "transfer" && (
-                              <div className="fix-suggest">
-                                <Btn
-                                  primary
-                                  onClick={() => decide(r, { kind: "set", category: r.suggested as string })}
-                                >
-                                  {`Use ${r.suggested}`}
-                                </Btn>
-                                {!r.story && r.why && <span className="muted">{r.why}</span>}
+        )}
+        {!cards && review && shown.length > 0 && shown.every((r) => decisions[key(r)]) && (
+          <output className="fix-detail" aria-label="review done">
+            Every row here has an answer. Open the other groups, or press Preview changes below.
+          </output>
+        )}
+        {!cards && shown.length > 0 && group !== "off-net-worth" && group !== TRANSFERS && (
+          <p className="muted fix-keys">
+            Keys: ↑ ↓ move{review ? " · S skip · B back" : ""} · Enter accepts the suggestion · C category · L leave as
+            is · N not a refund · T link as a transfer · U undo
+          </p>
+        )}
+        {cards && (
+          <FixCards
+            locked={busy === "apply"}
+            key={group}
+            rows={inGroup}
+            groupTitle={current?.title ?? ""}
+            picked={picked}
+            refused={refused}
+            catKinds={catKinds}
+            matches={matches}
+            onChoice={choose}
+            onCategory={(r, category) => decide(r, { kind: "set", category })}
+            onUndo={undo}
+            onFinish={finish}
+          />
+        )}
+        {!cards && (
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: one keyboard region for the row shortcuts (WCAG 2.1.1)
+          <fieldset aria-label="Fix rows" className="fix-box" tabIndex={0} ref={box} onKeyDown={onKey}>
+            {shown.length === 0 ? (
+              group !== "off-net-worth" && group !== TRANSFERS && <p className="muted">Nothing left in this group.</p>
+            ) : (
+              <TableWrap>
+                <table aria-label="Rows to fix">
+                  <thead>
+                    <tr>
+                      <th scope="col">Date</th>
+                      <th scope="col">Account</th>
+                      <th scope="col" className="fix-why">
+                        Payee and why
+                      </th>
+                      <th scope="col" className="num">
+                        Amount
+                      </th>
+                      <th scope="col">Your pick</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(review && row ? [row] : drawn).map((r) => {
+                      const d = decisions[key(r)];
+                      const isActive = r === row;
+                      return (
+                        <tr key={r.pk} className={`${isActive ? "fix-active " : ""}${d ? "fix-done" : ""}`}>
+                          <td>{dateLabel(r.day)}</td>
+                          <td>{r.account}</td>
+                          <td>
+                            <div>{r.text}</div>
+                            {r.memo && <div className="muted fix-detail">{r.memo}</div>}
+                            <div className="muted fix-detail">Now: {r.category || "none"}</div>
+                            <Story r={r} home={data.home} />
+                            {refused[key(r)] && (
+                              <div role="alert" className="fix-detail fix-refused">
+                                {refused[key(r)]}
                               </div>
                             )}
-                            <Btn
-                              primary={!r.suggested && !r.group.startsWith("outlier") && !moveMate(r)}
-                              onClick={() => openPicker(r)}
-                              label="Pick a category"
-                            >
-                              Pick a category
-                            </Btn>
-                            {r.group === "refund-in-income" && (
-                              <Btn onClick={() => decide(r, { kind: "leave", reason: "not a refund" })}>
-                                Not a refund
-                              </Btn>
+                            {!r.suggested && r.why && (
+                              <div className="fix-detail">Why cashcast did not settle it: {r.why}</div>
                             )}
-                            {r.group.startsWith("outlier") && (
-                              <Btn
-                                primary={r.story?.before_counts[0]?.category === r.category}
-                                onClick={() => decide(r, { kind: "leave", reason: "this is real" })}
-                              >
-                                This is real
-                              </Btn>
-                            )}
-                            {(() => {
-                              const mate = moveMate(r);
-                              return mate ? (
-                                <>
-                                  <Btn
-                                    primary
-                                    onClick={() => linkRow(r, mate)}
-                                    label={`It is a transfer: link with ${mate.account}, ${dateLabel(mate.day)}, ${money(mate.cents, mate.currency)}`}
-                                  >
-                                    It is a transfer
-                                  </Btn>
-                                  <span className="muted fix-detail">
-                                    {`Links this row with ${mate.account}, ${dateLabel(mate.day)}. MoneyWiz changes when you apply.`}
-                                    {mate.category &&
-                                      ` That row's category (${mate.category}) goes: a transfer has none.`}
-                                    {r.category && ` This row's category (${r.category}) goes too.`}
-                                  </span>
-                                </>
-                              ) : (
-                                <Btn onClick={() => openPicker(r, true)} label="It is a transfer">
-                                  It is a transfer
+                          </td>
+                          <td className="num">
+                            {amount(r)} <span className="muted">{r.currency || "CAD"}</span>
+                          </td>
+                          <td>
+                            {d ? (
+                              <div className="fix-pick">
+                                <span className="chip cat-ok">
+                                  {d.kind === "set"
+                                    ? d.category
+                                    : d.kind === "leave"
+                                      ? d.reason
+                                      : d.kind === "delete"
+                                        ? "delete this row"
+                                        : `link with ${d.account}`}
+                                </span>
+                                <Btn onClick={() => undo(r)} label="Undo pick">
+                                  Undo
                                 </Btn>
-                              );
-                            })()}
-                            {r.group.startsWith("outlier") ? null : (
-                              <Btn onClick={() => decide(r, { kind: "leave", reason: "leave as is" })}>Leave as is</Btn>
+                                {(d.kind === "set" || d.kind === "leave") && sameCount(r) > 0 && (
+                                  <Btn onClick={() => sameAll(r)}>
+                                    {`Same answer for the ${sameCount(r)} other open ${sameCount(r) === 1 ? "row" : "rows"} from this payee in this list`}
+                                  </Btn>
+                                )}
+                                <span className="muted">
+                                  {d.kind === "leave"
+                                    ? "Nothing changes in MoneyWiz. The row counts as before; the check stops asking."
+                                    : d.kind === "transfer"
+                                      ? "MoneyWiz links the two rows when you apply. Until then the row still counts."
+                                      : d.kind === "delete"
+                                        ? "MoneyWiz removes this row when you apply."
+                                        : "MoneyWiz changes the category when you apply."}
+                                  {d.kind === "transfer" &&
+                                    d.pair !== undefined &&
+                                    replaced(d) &&
+                                    " This replaces your pick for that row."}
+                                </span>
+                              </div>
+                            ) : picker?.pk === r.pk ? (
+                              picker.transfer ? (
+                                <div className="fix-pick">
+                                  {linkables(r).length === 0 ? (
+                                    <span className="muted">
+                                      No equal and opposite row in your other accounts within 4 days. The row stays
+                                      open: download the other account, then look again.
+                                    </span>
+                                  ) : (
+                                    <>
+                                      <span className="muted">
+                                        Link with this row. MoneyWiz changes when you apply.
+                                      </span>
+                                      {linkables(r).map((o) => (
+                                        <div key={o.gid} className="fix-link">
+                                          <Btn
+                                            primary
+                                            label={`Link with ${o.account}, ${dateLabel(o.day)}, ${money(o.cents, o.currency)}`}
+                                            onClick={() =>
+                                              decide(r, {
+                                                kind: "transfer",
+                                                account: o.account,
+                                                other_gid: o.gid,
+                                                pair: undefined,
+                                              })
+                                            }
+                                          >
+                                            {`Link with ${o.account}, ${dateLabel(o.day)}`}
+                                          </Btn>
+                                          {o.category && (
+                                            <span className="muted">
+                                              That row's category ({o.category}) goes: a transfer has none.
+                                            </span>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </>
+                                  )}
+                                  <Btn onClick={() => setPicker(null)}>Cancel</Btn>
+                                </div>
+                              ) : (
+                                <CategoryPicker
+                                  cents={r.cents}
+                                  currency={r.currency}
+                                  catKinds={catKinds}
+                                  matches={(q) => matches(q, r)}
+                                  onPick={(c) => decide(r, { kind: "set", category: c })}
+                                  onCancel={() => setPicker(null)}
+                                />
+                              )
+                            ) : (
+                              <div className="fix-pick">
+                                {r.suggested && r.suggested !== "transfer" && (
+                                  <div className="fix-suggest">
+                                    <Btn
+                                      primary
+                                      onClick={() => decide(r, { kind: "set", category: r.suggested as string })}
+                                    >
+                                      {`Use ${r.suggested}`}
+                                    </Btn>
+                                    {!r.story && r.why && <span className="muted">{r.why}</span>}
+                                  </div>
+                                )}
+                                <Btn
+                                  primary={!r.suggested && !r.group.startsWith("outlier") && !moveMate(r)}
+                                  onClick={() => openPicker(r)}
+                                  label="Pick a category"
+                                >
+                                  Pick a category
+                                </Btn>
+                                {r.group === "refund-in-income" && (
+                                  <Btn onClick={() => decide(r, { kind: "leave", reason: "not a refund" })}>
+                                    Not a refund
+                                  </Btn>
+                                )}
+                                {r.group.startsWith("outlier") && (
+                                  <Btn
+                                    primary={r.story?.before_counts[0]?.category === r.category}
+                                    onClick={() => decide(r, { kind: "leave", reason: "this is real" })}
+                                  >
+                                    This is real
+                                  </Btn>
+                                )}
+                                {(() => {
+                                  const mate = moveMate(r);
+                                  return mate ? (
+                                    <>
+                                      <Btn
+                                        primary
+                                        onClick={() => linkRow(r, mate)}
+                                        label={`It is a transfer: link with ${mate.account}, ${dateLabel(mate.day)}, ${money(mate.cents, mate.currency)}`}
+                                      >
+                                        It is a transfer
+                                      </Btn>
+                                      <span className="muted fix-detail">
+                                        {`Links this row with ${mate.account}, ${dateLabel(mate.day)}. MoneyWiz changes when you apply.`}
+                                        {mate.category &&
+                                          ` That row's category (${mate.category}) goes: a transfer has none.`}
+                                        {r.category && ` This row's category (${r.category}) goes too.`}
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <Btn onClick={() => openPicker(r, true)} label="It is a transfer">
+                                      It is a transfer
+                                    </Btn>
+                                  );
+                                })()}
+                                {r.group.startsWith("outlier") ? null : (
+                                  <Btn onClick={() => decide(r, { kind: "leave", reason: "leave as is" })}>
+                                    Leave as is
+                                  </Btn>
+                                )}
+                                {r.group === "refund-in-income" && (
+                                  <span className="muted">
+                                    "Leave as is" keeps it counting as income: it does not lower what you spent.
+                                  </span>
+                                )}
+                              </div>
                             )}
-                            {r.group === "refund-in-income" && (
-                              <span className="muted">
-                                "Leave as is" keeps it counting as income: it does not lower what you spent.
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </TableWrap>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </TableWrap>
+            )}
+          </fieldset>
         )}
-      </fieldset>
-      {moreLeft > 0 && !review && (
-        <Btn
-          onClick={() => setLimit((l) => l + PAGE)}
-        >{`Show ${Math.min(PAGE, moreLeft)} more (${moreLeft} left)`}</Btn>
-      )}
-
-      {explained.length > 0 && (
-        <fieldset className="panel cat-panel" aria-label="Settled by the rules">
-          <h3>Settled by the rules ({explained.reduce((n, g) => n + g.count, 0)})</h3>
-          <ul className="cat-list">
-            {explained.map((g) => (
-              <li key={g.word}>
-                {g.title}: {g.count} {g.count === 1 ? "row" : "rows"}. {g.note}
-              </li>
-            ))}
-          </ul>
-        </fieldset>
-      )}
-
-      <YourDecisions
-        rows={data.settled ?? []}
-        accounts={data.decided_accounts ?? []}
-        missing={data.decided_missing ?? 0}
-        onForget={forgetDecision}
-      />
-
-      <div className="panel cat-panel">
-        <h3>Your batch</h3>
-        {doneAll === 0 ? (
-          <p className="muted">No picks yet. Pick an answer for a row above.</p>
-        ) : (
-          <ul className="cat-list" aria-label="batch summary">
-            <li>
-              {cardLinkCount === 0
-                ? edits.length === 1
-                  ? "1 row changes category in MoneyWiz."
-                  : `${edits.length} rows change category in MoneyWiz.`
-                : `${catEdits} ${catEdits === 1 ? "row changes" : "rows change"} category in MoneyWiz.`}
-            </li>
-            {cardLinkCount > 0 && (
-              <li>
-                {cardLinkCount} {cardLinkCount === 1 ? "link joins" : "links join"} two rows each into one transfer
-                (from the pair cards).
-              </li>
-            )}
-            {countAccounts.length > 0 && (
-              <li>
-                {countAccounts.length} {countAccounts.length === 1 ? "account is" : "accounts are"} counted in net worth
-                in MoneyWiz.
-              </li>
-            )}
-            {accepted.length + leaveAccounts.length > 0 && (
-              <li>
-                {accepted.length + leaveAccounts.length} decisions are remembered and do not come back. MoneyWiz is not
-                changed for them.
-              </li>
-            )}
-            {removeAccounts.length > 0 && (
-              <li>
-                {removeAccounts.length} {removeAccounts.length === 1 ? "account is" : "accounts are"} removed from your
-                totals. MoneyWiz is not changed for {removeAccounts.length === 1 ? "it" : "them"}.
-              </li>
-            )}
-          </ul>
+        {!cards && moreLeft > 0 && !review && (
+          <Btn
+            onClick={() => setLimit((l) => l + PAGE)}
+          >{`Show ${Math.min(PAGE, moreLeft)} more (${moreLeft} left)`}</Btn>
         )}
-        <div className="cat-buttons">
-          <Btn onClick={doPreview} busy={busy === "preview"} disabled={doneAll === 0}>
-            Preview changes
-          </Btn>
-          {preview !== null && changes > 0 && (
-            <Btn primary onClick={() => setConfirming(true)} disabled={!!busy}>
-              Apply to MoneyWiz
-            </Btn>
-          )}
-          {preview !== null && changes === 0 && (
-            <Btn primary onClick={doApply} busy={busy === "apply"}>
-              Save decisions
-            </Btn>
-          )}
-        </div>
-        {preview !== null && (
-          <pre className="action-output" aria-label="preview">
-            {preview}
-          </pre>
-        )}
-        {confirming && changes > 0 && (
-          <ConfirmDialog
-            label="confirm apply"
-            confirmLabel="Back up and apply"
-            tick={{ text: "Yes, change these rows in MoneyWiz", checked: yes, onChange: setYes }}
-            busy={busy === "apply"}
-            onConfirm={doApply}
-            onCancel={() => setConfirming(false)}
-          >
-            <p>This will change MoneyWiz:</p>
+
+        {explained.length > 0 && (
+          <fieldset className="panel cat-panel" aria-label="Settled by the rules">
+            <h3>Settled by the rules ({explained.reduce((n, g) => n + g.count, 0)})</h3>
             <ul className="cat-list">
-              {summarize(edits).map((l) => (
-                <li key={l}>{l}</li>
+              {explained.map((g) => (
+                <li key={g.word}>
+                  {g.title}: {g.count} {g.count === 1 ? "row" : "rows"}. {g.note}
+                </li>
               ))}
+            </ul>
+          </fieldset>
+        )}
+
+        <YourDecisions
+          rows={data.settled ?? []}
+          accounts={data.decided_accounts ?? []}
+          missing={data.decided_missing ?? 0}
+          onForget={forgetDecision}
+        />
+
+        <div className="panel cat-panel" ref={batch} hidden={cards && doneAll === 0 && preview === null && !result}>
+          <h3>Your batch</h3>
+          {doneAll === 0 ? (
+            <p className="muted">No picks yet. Pick an answer for a row above.</p>
+          ) : (
+            <ul className="cat-list" aria-label="batch summary">
+              {catEdits > 0 && (
+                <li>{catEdits === 1 ? "1 row changes" : `${catEdits} rows change`} category in MoneyWiz.</li>
+              )}
+              {linkCount > 0 && (
+                <li>
+                  {linkCount === 1 ? "1 transfer link joins" : `${linkCount} transfer links join`} two rows
+                  {linkCount === 1 ? "" : " each"} into one transfer.
+                </li>
+              )}
+              {deleteCount > 0 && (
+                <li>
+                  <strong>
+                    {deleteCount === 1 ? "1 row is deleted" : `${deleteCount} rows are deleted`} from MoneyWiz.
+                  </strong>
+                </li>
+              )}
+              {moveCount > 0 && (
+                <li>
+                  {moveCount === 1 ? "1 wrong transfer link moves" : `${moveCount} wrong transfer links move`}. Each one
+                  removes the false row in the other account.
+                </li>
+              )}
               {countAccounts.length > 0 && (
                 <li>
-                  {countAccounts.length} {countAccounts.length === 1 ? "account" : "accounts"} counted in net worth
+                  {countAccounts.length} {countAccounts.length === 1 ? "account is" : "accounts are"} counted in net
+                  worth in MoneyWiz.
+                </li>
+              )}
+              {accepted.length + leaveAccounts.length > 0 && (
+                <li>
+                  {accepted.length + leaveAccounts.length} decisions are remembered and do not come back. MoneyWiz is
+                  not changed for them.
+                </li>
+              )}
+              {removeAccounts.length > 0 && (
+                <li>
+                  {removeAccounts.length} {removeAccounts.length === 1 ? "account is" : "accounts are"} removed from
+                  your totals. MoneyWiz is not changed for {removeAccounts.length === 1 ? "it" : "them"}.
                 </li>
               )}
             </ul>
-            <p>
-              cashcast first copies your MoneyWiz database to a backup folder, then tests the change on a copy, then
-              writes it, then checks it. MoneyWiz closes while it writes and opens again after.
-            </p>
-          </ConfirmDialog>
-        )}
-      </div>
-
-      {result && (
-        <div className="panel cat-panel" aria-label="result">
-          {result.exit === 0 ? (
-            <p>
-              <strong>{result.output.match(VERIFIED)?.[0] ?? "Done."}</strong>
-            </p>
-          ) : (
-            <p role="alert">MoneyWiz was not changed, or only in part. Read the output below.</p>
           )}
-          {result.output.match(BACKUP) && (
-            <p>
-              Undo: the backup is in <code>{result.output.match(BACKUP)?.[1]?.trim()}</code>. Quit MoneyWiz and restore
-              it as step 8 of the <code>edit-in-place</code> playbook says.
-            </p>
+          <div className="cat-buttons">
+            <Btn onClick={doPreview} busy={busy === "preview"} disabled={doneAll === 0}>
+              Preview changes
+            </Btn>
+            {preview !== null && changes > 0 && (
+              <Btn primary onClick={() => setConfirming(true)} disabled={!!busy}>
+                Apply to MoneyWiz
+              </Btn>
+            )}
+            {preview !== null && changes === 0 && (
+              <Btn primary onClick={doApply} busy={busy === "apply"}>
+                Save decisions
+              </Btn>
+            )}
+          </div>
+          {preview !== null && (
+            <pre className="action-output" aria-label="preview">
+              {preview}
+            </pre>
           )}
-          <pre className="action-output">{result.output}</pre>
+          {confirming && changes > 0 && (
+            <ConfirmDialog
+              label="confirm apply"
+              confirmLabel="Back up and apply"
+              tick={{ text: "Yes, change these rows in MoneyWiz", checked: yes, onChange: setYes }}
+              busy={busy === "apply"}
+              onConfirm={doApply}
+              onCancel={() => setConfirming(false)}
+            >
+              <p>This will change MoneyWiz:</p>
+              <ul className="cat-list">
+                {summarize(edits).map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+                {countAccounts.length > 0 && (
+                  <li>
+                    {countAccounts.length} {countAccounts.length === 1 ? "account" : "accounts"} counted in net worth
+                  </li>
+                )}
+              </ul>
+              <p>
+                cashcast first copies your MoneyWiz database to a backup folder, then tests the change on a copy, then
+                writes it, then checks it. MoneyWiz closes while it writes and opens again after.
+              </p>
+            </ConfirmDialog>
+          )}
         </div>
-      )}
+
+        {result && (
+          <div className="panel cat-panel" aria-label="result">
+            {result.exit === 0 ? (
+              <p>
+                <strong>{result.output.match(VERIFIED)?.[0] ?? "Done."}</strong>
+              </p>
+            ) : (
+              <p role="alert">MoneyWiz was not changed, or only in part. Read the output below.</p>
+            )}
+            {result.output.match(BACKUP) && (
+              <p>
+                Undo: the backup is in <code>{result.output.match(BACKUP)?.[1]?.trim()}</code>. Quit MoneyWiz and
+                restore it as step 8 of the <code>edit-in-place</code> playbook says.
+              </p>
+            )}
+            <pre className="action-output">{result.output}</pre>
+          </div>
+        )}
+        {cards && (
+          <div className="fixcard-bar">
+            <output aria-label="batch count">
+              {doneAll} decided, {left} left
+            </output>
+            <Btn primary onClick={finish} busy={busy === "preview"} disabled={doneAll === 0}>
+              Preview and apply
+            </Btn>
+          </div>
+        )}
+      </fieldset>
     </section>
   );
 }

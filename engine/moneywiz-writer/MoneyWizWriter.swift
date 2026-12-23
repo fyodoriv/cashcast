@@ -43,6 +43,23 @@ struct Plan: Decodable {
     let budgets: [BudgetEdit]?
     let new_accounts: [NewAccount]?
     let to_transfers: [ToTransfer]?
+    let relinks: [Relink]?
+    /// The edits file's row number per MoneyWiz id, to name a refused row.
+    let numbers: [String: Int]?
+}
+
+/// A transfer withdrawal linked to the wrong account: it moves to the account
+/// of the plain deposit `gid`, which becomes the deposit side. The false
+/// deposit `false_gid` goes.
+struct Relink: Decodable {
+    let gid: String
+    let expect_amount: Double
+    let expect_date: String
+    let sender_gid: String
+    let sender_expect_amount: Double
+    let sender_expect_date: String
+    let false_gid: String
+    let false_expect_date: String
 }
 
 /// A cash account to create, out of net worth. An account of that name that
@@ -618,7 +635,14 @@ func apply(_ plan: Plan, _ ctx: NSManagedObjectContext) throws -> [String: Int] 
         try requireKeys(c.entity, ["GID", "status"], ctx)
         try set(try one(c.entity, gid: c.gid, ctx), "status", 2)
     }
-    for e in plan.rows { try edit(e, ctx, cats) }
+    /// A refusal names the edits file row, so the page can mark it and keep the rest.
+    func named(_ gid: String, _ work: () throws -> Void) throws {
+        do { try work() } catch {
+            if let n = plan.numbers?[gid] { throw Fail("row #\(n): \(error)") }
+            throw error
+        }
+    }
+    for e in plan.rows { try named(e.gid) { try edit(e, ctx, cats) } }
     for tr in plan.trades ?? [] { try addTrade(tr, ctx) }
     for (holding, h) in holdings {
         try set(holding, "openningNumberOfShares", h.opening)
@@ -638,11 +662,12 @@ func apply(_ plan: Plan, _ ctx: NSManagedObjectContext) throws -> [String: Int] 
     for op in plan.categories where op.op == "delete" { try cats.delete(op.path, moveTo: op.move_to, kind: op.kind, moveKind: op.move_kind) }
     for b in plan.budgets ?? [] { try budgetEdit(b, ctx, cats) }
     for a in plan.new_accounts ?? [] { try newAccount(a, ctx) }
-    for e in plan.to_transfers ?? [] { try plainToTransfer(e, ctx) }
+    for e in plan.to_transfers ?? [] { try named(e.gid) { try plainToTransfer(e, ctx) } }
+    for r in plan.relinks ?? [] { try named(r.gid) { try relink(r, ctx) } }
     let inserted = ctx.insertedObjects.count
     try ctx.obtainPermanentIDs(for: Array(ctx.insertedObjects))
     if ctx.hasChanges { try ctx.save() }
-    return ["rows": plan.rows.count, "accounts": plan.accounts.count, "categories": plan.categories.count, "archive": (plan.archive ?? []).count, "net_worth": (plan.net_worth ?? []).count, "cleared": (plan.clear ?? []).count, "budgets": (plan.budgets ?? []).count, "new_accounts": (plan.new_accounts ?? []).count, "transfers": (plan.to_transfers ?? []).count, "inserted": inserted]
+    return ["rows": plan.rows.count, "accounts": plan.accounts.count, "categories": plan.categories.count, "archive": (plan.archive ?? []).count, "net_worth": (plan.net_worth ?? []).count, "cleared": (plan.clear ?? []).count, "budgets": (plan.budgets ?? []).count, "new_accounts": (plan.new_accounts ?? []).count, "transfers": (plan.to_transfers ?? []).count, "relinks": (plan.relinks ?? []).count, "inserted": inserted]
 }
 
 // MARK: - Budgets
@@ -720,6 +745,21 @@ func newAccount(_ a: NewAccount, _ ctx: NSManagedObjectContext) throws {
     if has(c, "openingBalance") { c.setValue(0, forKey: "openingBalance") }
     if has(c, "ballance") { c.setValue(0, forKey: "ballance") }
     if has(c, "displayOrder") { c.setValue(template.value(forKey: "displayOrder"), forKey: "displayOrder") }
+}
+
+/// Copies the named links of a row (payee, tags, images, holding) to the row
+/// that takes its place. An empty link changes nothing.
+func carry(_ keys: [String], _ from: NSManagedObject, _ to: NSManagedObject) {
+    for key in keys where has(to, key) {
+        guard let link = from.entity.relationshipsByName[key], let value = from.value(forKey: key) else { continue }
+        if !link.isToMany {
+            to.setValue(value, forKey: key)
+        } else if link.isOrdered {
+            to.mutableOrderedSetValue(forKey: key).addObjects(from: (value as? NSOrderedSet)?.array ?? [])
+        } else {
+            to.mutableSetValue(forKey: key).addObjects(from: (value as? NSSet)?.allObjects ?? [])
+        }
+    }
 }
 
 /// A plain deposit becomes a transfer deposit paired with a transfer
@@ -810,6 +850,9 @@ func plainToTransfer(_ e: ToTransfer, _ ctx: NSManagedObjectContext) throws {
         }
         try set(side, "GID", newGID())
         if has(side, "objectCreationDate") { side.setValue(Date(), forKey: "objectCreationDate") }
+        carry(["payee", "tags"], origin, side)
+        // Pictures and a holding stay with the account they came from.
+        if side === dep || source != nil { carry(["images", "investmentHolding"], origin, side) }
     }
     try set(dep, "amount", amount)
     let sent = e.fx?.from_amount ?? amount
@@ -846,6 +889,70 @@ func plainToTransfer(_ e: ToTransfer, _ ctx: NSManagedObjectContext) throws {
         for s in try assignments(of: src, ctx) { ctx.delete(s) }
         ctx.delete(src)
     }
+}
+
+/// Moves a wrong transfer link. Nothing changes unless all three rows are as
+/// the plan saw them: each balance stays, except the false deposit's account,
+/// which loses that deposit.
+func relink(_ r: Relink, _ ctx: NSManagedObjectContext) throws {
+    try requireKeys("DepositTransaction", ["GID", "amount", "date", "account"], ctx)
+    try requireKeys("TransferDepositTransaction", ["GID", "amount", "date", "account", "senderAccount", "senderTransaction"], ctx)
+    try requireKeys("TransferWithdrawTransaction", ["GID", "amount", "date", "account", "recipientAccount", "recipientTransaction"], ctx)
+    func row(_ entity: String, _ gid: String, _ amount: Double, _ day: String) throws -> NSManagedObject {
+        let t = try one(entity, gid: gid, ctx)
+        guard close(double(try get(t, "amount")), amount), let date = try get(t, "date") as? Date, localDay(date) == day else {
+            throw Fail("a row changed since the plan was made; run the edit again")
+        }
+        return t
+    }
+    let t = try row("DepositTransaction", r.gid, r.expect_amount, r.expect_date)
+    let w = try row("TransferWithdrawTransaction", r.sender_gid, r.sender_expect_amount, r.sender_expect_date)
+    let d = try row("TransferDepositTransaction", r.false_gid, r.expect_amount, r.false_expect_date)
+    guard same(try get(w, "recipientTransaction") as? NSManagedObject, d),
+          same(try get(d, "senderTransaction") as? NSManagedObject, w) else {
+        throw Fail("the two rows are not linked to each other any more")
+    }
+    guard let here = try get(t, "account") as? NSManagedObject,
+          let from = try get(w, "account") as? NSManagedObject,
+          let wrong = try get(d, "account") as? NSManagedObject else { throw Fail("a row to change has no account") }
+    guard !same(here, from), !same(here, wrong) else { throw Fail("the link already names this account") }
+    let currency = here.value(forKey: "currencyName") as? String
+    guard (from.value(forKey: "currencyName") as? String) == currency,
+          (wrong.value(forKey: "currencyName") as? String) == currency else {
+        throw Fail("a link moves only between accounts of one currency")
+    }
+    // A forex or coin account is an investment account in MoneyWiz.
+    if let investment = ctx.persistentStoreCoordinator!.managedObjectModel.entitiesByName["InvestmentAccount"],
+       [here, from, wrong].contains(where: { $0.entity.isKindOf(entity: investment) }) {
+        throw Fail("a link is not moved into or out of an investment account")
+    }
+    guard ![t, w, d].contains(where: { has($0, "investmentHolding") && $0.value(forKey: "investmentHolding") != nil }) else {
+        throw Fail("a row with a holding is not moved")
+    }
+    let splits = try assignments(of: t, ctx)
+    let falseSplits = try assignments(of: d, ctx)
+    guard splits.count <= 1, falseSplits.count <= 1 else { throw Fail("a split row cannot become a transfer") }
+    // The new side takes the transfer's own fields from the false deposit,
+    // then everything the plain row says about itself.
+    let dep = NSEntityDescription.insertNewObject(forEntityName: "TransferDepositTransaction", into: ctx)
+    for origin in [d, t] {
+        for (key, _) in dep.entity.attributesByName where origin.entity.attributesByName[key] != nil && !["GID", "objectCreationDate"].contains(key) {
+            dep.setValue(origin.value(forKey: key), forKey: key)
+        }
+        carry(["payee", "tags", "images"], origin, dep)
+    }
+    try set(dep, "GID", newGID())
+    if has(dep, "objectCreationDate") { dep.setValue(Date(), forKey: "objectCreationDate") }
+    try set(d, "senderTransaction", nil)
+    try set(w, "recipientTransaction", nil)
+    try set(dep, "account", here)
+    try set(dep, "senderAccount", from)
+    try set(dep, "senderTransaction", w)
+    try set(w, "recipientAccount", here)
+    try set(w, "recipientTransaction", dep)
+    for s in splits + falseSplits { ctx.delete(s) }
+    ctx.delete(t)
+    ctx.delete(d)
 }
 
 // MARK: - Commands

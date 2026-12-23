@@ -475,8 +475,53 @@ export interface FixStory {
   no_other: string | null;
   before: FixBefore[];
   before_counts: { category: string; count: number }[];
-  effects: { choice: "now" | "set" | "transfer" | "leave"; text: string }[];
+  /** Absent when the row has a card: its buttons say what each choice does. */
+  effects?: { choice: "now" | "set" | "transfer" | "leave"; text: string }[];
   usual: FixUsual | null;
+  /** The decision card (engine/src/moneywiz_fix_card.rs): the page and an agent read the same answer. */
+  card?: FixCard;
+}
+
+/** One button of a card: a category, a link with another row, or "leave as is". */
+export interface FixChoice {
+  action: "category" | "link" | "leave" | "relink" | "delete" | "later";
+  label: string;
+  /** What changes for the owner, in one short line. */
+  effect: string;
+  category?: string;
+  account?: string;
+  other_gid?: string;
+  /** A moved link: the row in the wrong account, which goes. */
+  false_gid?: string;
+  reason?: string;
+}
+
+/** The far side of a transfer that a possible other side belongs to. */
+export interface FixPartner {
+  day: string;
+  account: string;
+  text: string;
+  cents: number;
+  currency: string;
+  linked: string;
+}
+
+export type FixConfidence = "sure" | "likely" | "not-sure";
+
+export interface FixCard {
+  kind: string;
+  title: string;
+  /** The bank's text in plain words, when it is a known bank code. */
+  text_words: string | null;
+  added_by: string;
+  sentence: string;
+  recommendation: string;
+  confidence: FixConfidence;
+  reason: string;
+  /** The recommendation first. */
+  choices: FixChoice[];
+  /** What the possible other sides are linked to. */
+  partners: FixPartner[];
 }
 
 export interface FixRow {
@@ -524,6 +569,8 @@ export interface FixDecidedAccount {
 
 export interface FixRows {
   error?: string;
+  /** Card texts and choices that repeat; `unshareCards` puts them back on the rows. */
+  card_texts?: unknown[];
   /** Rows the owner decided earlier; they no longer ask. */
   settled?: FixSettled[];
   /** Accounts the owner decided earlier. */
@@ -615,11 +662,21 @@ export interface FixEdit {
   category: string;
   /** The other account: `moneywiz edit` joins the row with its equal and opposite row there. */
   transfer_with?: string;
-  /** With `transfer_with`: the exact other row; the edit uses it or is refused. */
+  /** With `transfer_with` or `relink_from`: the exact other row; the edit uses it or is refused. */
   other_gid?: string;
+  /** Remove the row (a second copy). */
+  delete?: boolean;
+  /** With `delete`: the row that stays. The engine checks the bank proof again, at preview and at apply. */
+  copy_of?: string;
+  /** Move a wrong link to this row: the account the money left. */
+  relink_from?: string;
+  /** With `relink_from`: the row the link points at now, which goes. */
+  false_gid?: string;
 }
 export interface FixStageRequest {
   edits: FixEdit[];
+  /** The edits and accounts files become exactly this batch: nothing staged earlier stays. */
+  replace?: boolean;
   /** Staged picks to take back out of the edits file (refused links). */
   forget?: { account: string; day: string; cents: number; text: string }[];
   accepted: { gid: string; reason: string }[];
@@ -640,6 +697,8 @@ export interface FixStageResult {
   accounts?: number;
   accounts_file?: string;
   reopened?: number;
+  /** Names the exact files staged: preview and apply refuse any other. */
+  digest?: string;
 }
 
 // GET /api/weekly and GET /api/strategy (engine/src/web_reports.rs): this week's report, from the engine.

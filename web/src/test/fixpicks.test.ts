@@ -94,3 +94,24 @@ describe("picks kept on this computer", () => {
     expect(restorePicks("alex", [r(1)])).toEqual({ decisions: {}, restored: 0, dropped: 0 });
   });
 });
+
+describe("a restored delete or move pick is checked again", () => {
+  beforeEach(() => localStorage.clear());
+  const card = (choices: object[]) => ({ story: { card: { choices } } }) as unknown as Partial<FixRow>;
+  const del = { action: "delete", label: "d", effect: "e", other_gid: "g9" };
+  const move = { action: "relink", label: "m", effect: "e", other_gid: "o1", false_gid: "f1" };
+
+  it("keeps a delete only while the row still offers it for the same kept row", () => {
+    savePicks("alex", [r(1)], { "1": { kind: "delete", copy_of: "g9" } });
+    expect(restorePicks("alex", [r(1, card([del]))]).restored).toBe(1);
+    expect(restorePicks("alex", [r(1, card([]))])).toEqual({ decisions: {}, restored: 0, dropped: 1 });
+    expect(restorePicks("alex", [r(1, card([{ ...del, other_gid: "g8" }]))]).dropped).toBe(1);
+  });
+
+  it("keeps a moved link only while the row still offers the same move", () => {
+    savePicks("alex", [r(1)], { "1": { kind: "transfer", account: "Acct B", other_gid: "o1", false_gid: "f1" } });
+    expect(restorePicks("alex", [r(1, card([move]))]).restored).toBe(1);
+    expect(restorePicks("alex", [r(1, card([]))])).toEqual({ decisions: {}, restored: 0, dropped: 1 });
+    expect(restorePicks("alex", [r(1, card([{ ...move, false_gid: "f2" }]))]).dropped).toBe(1);
+  });
+});

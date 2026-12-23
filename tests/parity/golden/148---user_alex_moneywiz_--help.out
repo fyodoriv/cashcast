@@ -2,7 +2,8 @@ usage: bin/cashcast moneywiz [-h] [--dry-run] [--name NAME] [--ops OPS]
                              [--yes] [--ui] [--fixes] [--no-download]
                              [--account ACCOUNT] [--archived {yes,no}]
                              [--net-worth {yes,no}]
-                             [--accounts-file ACCOUNTS_FILE] [--from FROM]
+                             [--accounts-file ACCOUNTS_FILE]
+                             [--expect-edits EXPECT_EDITS] [--from FROM]
                              [--to TO] [--check] [--payroll] [--transfers]
                              [--copy-only] [--fix] [--list] [--resend]
                              [--pair PAIR] [--undo]
@@ -37,6 +38,9 @@ options:
   --accounts-file ACCOUNTS_FILE
                         edit: a TOML file of [[account]] tables (name,
                         net_worth, archived) to set in one MoneyWiz write
+  --expect-edits EXPECT_EDITS
+                        edit: change nothing unless the edits files still have
+                        this digest (the web page's preview)
   --from FROM           resync: first day to check again, YYYY-MM-DD
   --to TO               resync: last day to check again, YYYY-MM-DD
   --check               categorize: hide every 5th row you categorized and

@@ -1,4 +1,5 @@
 import type { Step } from "./LoadStatus";
+import { unshareCards } from "./cardTexts";
 import type {
   Action,
   ActionResult,
@@ -84,7 +85,7 @@ export const fetchBankSync = (user: string, signal?: AbortSignal) =>
 export const fetchCategories = (user: string, signal?: AbortSignal) =>
   get<MoneyWizCategories>(`/api/moneywiz-categories?${q(user)}`, signal);
 
-export const fetchFixRows = (user: string) => get<FixRows>(`/api/fix-categories?${q(user)}`);
+export const fetchFixRows = (user: string) => get<FixRows>(`/api/fix-categories?${q(user)}`).then(unshareCards);
 /** Open transfer pairs with their rows and bank text: the owner's page only. */
 export const fetchOpenTransfers = (user: string) => get<OpenTransfers>(`/api/open-transfers?${q(user)}`);
 /** Saves the picks: the edits file for `moneywiz edit` and the rows to leave alone. Counts come back. */

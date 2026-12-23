@@ -1748,3 +1748,36 @@ describe("Remove from totals", () => {
     expect(counter()).toMatch(/0 done/);
   });
 });
+
+describe("a same-amount row that is already linked elsewhere", () => {
+  const linked: FixRow = row(9, {
+    text: "moneymovement transfer",
+    cents: 45600,
+    category: "",
+    group: "uncategorized",
+    story: {
+      what: "",
+      others: [
+        {
+          day: "2026-03-09",
+          account: `Bravo ${CANARY}`,
+          text: `Out ${CANARY}`,
+          cents: -45600,
+          currency: "CAD",
+          linked: `Charlie ${CANARY}`,
+          gid: "o1",
+          linkable: false,
+        },
+      ],
+      no_other: null,
+      before: [],
+      before_counts: [],
+      effects: [],
+      usual: null,
+    },
+  });
+  it("is named in the headline, never 'no matching row'", () => {
+    expect(headline(linked)).not.toMatch(/no matching row/);
+    expect(headline(linked)).toContain(`Charlie ${CANARY}`);
+  });
+});
