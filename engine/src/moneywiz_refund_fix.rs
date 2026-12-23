@@ -554,12 +554,9 @@ pub fn annotate(store: &Store, ctx: &Context, rows: &mut [FixRow]) {
                     .map(|&i| &store.txns[i])
                     .map(|p| fix_match(store, p));
             }
-            Decision::Hold(reason) => {
-                r.suggested = None;
-                r.why = None;
-                r.matched = None;
-                r.held = Some(reason.to_string());
-            }
+            // `check` sets no suggestion for these groups. One may come from the
+            // gift-account rule (a move into a gift account): `gift_edits` applies it.
+            Decision::Hold(reason) => r.held = Some(reason.to_string()),
             Decision::Other => {}
         }
     }
