@@ -641,6 +641,31 @@ export interface FixStageResult {
 // GET /api/weekly and GET /api/strategy (engine/src/web_reports.rs): this week's report, from the engine.
 export type CheckState = "pass" | "open" | "blocked" | "unknown";
 
+/** One open item of a check, as data: the page draws it, never parses a sentence. */
+export interface SyncCheckItem {
+  id: string;
+  kind: "transfer-pair" | "duplicate-group" | "check";
+  /** A short title: the pair "A / B", or the check name. */
+  title: string;
+  /** Same as `title` (older field). */
+  name: string;
+  /** Same as `rows` (older field). */
+  count: number;
+  rows: number;
+  months: string[];
+  /** The gap of a pair, as text without a currency sign, or null. */
+  gap: string | null;
+  /** Plain reasons, one short sentence each. */
+  reasons: string[];
+  /** What the owner has to answer, one sentence. */
+  ask: string;
+  /** The page that settles it, or null. */
+  link: string | null;
+  /** Account names of a duplicate group. */
+  accounts?: string[];
+  next: { text: string; who: string };
+}
+
 export interface SyncCheck {
   id: string;
   group: string;
@@ -654,7 +679,7 @@ export interface SyncCheck {
   link: string | null;
   baseline: string | null;
   /** What the check counts, one entry each, when it counts items. */
-  items?: { name: string; count: number; next: { text: string; who: string } }[];
+  items?: SyncCheckItem[];
 }
 
 /** The status of the latest weekly sync; `weekly --status --json` prints the same object. */

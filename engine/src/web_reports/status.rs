@@ -492,15 +492,23 @@ pub fn is_information(name: &str) -> bool {
 /// The checks whose detail names each open item, so the status can too.
 fn names_items(name: &str) -> bool {
     name.starts_with("own-account transfer pairs that do not net")
+        || name.starts_with("possible duplicate groups inside one file")
         || name.starts_with("salary rows outside cash accounts")
         || name.starts_with("statistics.accepted entries")
 }
 
-fn summary_checks(user: &UserHome) -> Result<Vec<(String, i64, String)>, String> {
+/// What `data/summary.json` holds for the statistics check: its lines
+/// (name, count, detail) and the open transfer pairs, one entry each.
+struct SummaryRead {
+    checks: Vec<(String, i64, String)>,
+    pairs: Vec<Value>,
+}
+
+fn summary_checks(user: &UserHome) -> Result<SummaryRead, String> {
     let text = std::fs::read_to_string(user.data().join("summary.json"))
         .map_err(|_| "no data/summary.json yet: run bin/cashcast import".to_string())?;
     let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    Ok(v["checks"]
+    let checks = v["checks"]
         .as_array()
         .map(|a| {
             a.iter()
@@ -512,7 +520,17 @@ fn summary_checks(user: &UserHome) -> Result<Vec<(String, i64, String)>, String>
                 })
                 .collect()
         })
-        .unwrap_or_default())
+        .unwrap_or_default();
+    let pairs = v["transfer_pairs"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|p| p["open"].as_bool().unwrap_or(false))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(SummaryRead { checks, pairs })
 }
 
 fn category_check(user: &UserHome, today: NaiveDate, _token: Option<&str>) -> Check {
@@ -553,6 +571,106 @@ fn category_check(user: &UserHome, today: NaiveDate, _token: Option<&str>) -> Ch
     }
 }
 
+const PAIRS_CHECK: &str = "own-account transfer pairs that do not net to zero";
+const DUPLICATES_CHECK: &str = "possible duplicate groups inside one file";
+
+/// Percent-encodes a value for a link query.
+fn url_encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// The months and accounts a check detail names ("months: A, B; accounts: C").
+fn detail_list(detail: &str, key: &str) -> Vec<String> {
+    detail
+        .split(';')
+        .find_map(|part| part.trim().strip_prefix(key))
+        .map(|rest| {
+            rest.trim_start_matches(':')
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// One open transfer pair as an item: a short title, the months, the rows,
+/// the gap, one plain sentence per reason, the question for the owner and a
+/// link to that pair on the Fix categories page.
+fn pair_item(p: &Value) -> Value {
+    let (a, b) = (
+        p["key"][0].as_str().unwrap_or(""),
+        p["key"][1].as_str().unwrap_or(""),
+    );
+    let title = format!("{a} / {b}");
+    let rows = p["rows"].as_i64().unwrap_or(0);
+    let reasons: Vec<String> = p["reasons"]
+        .as_array()
+        .map(|r| {
+            r.iter()
+                .filter_map(|x| x.as_str().map(sentence))
+                .collect()
+        })
+        .unwrap_or_default();
+    let gap = p["gap_cents"]
+        .as_i64()
+        .filter(|g| *g != 0)
+        .map(|g| crate::money::fmt_cents(g.abs()));
+    json!({
+        "id": format!("pair:{title}"),
+        "kind": "transfer-pair",
+        "title": title,
+        "name": title,
+        "count": rows,
+        "rows": rows,
+        "months": p["months"],
+        "gap": gap,
+        "reasons": reasons,
+        "detail": reasons.join(" "),
+        "ask": "Is each left-over row one real move between these two accounts? If yes, fix the rows in MoneyWiz. If it is right as it is, leave the pair.",
+        "link": format!("/#/fixcategories?group=transfers-to-check&pair={}", url_encode(&title)),
+        "next": {"text": "Decide this pair in Fix categories.", "who": "you"},
+    })
+}
+
+/// A reason as one sentence: first letter up, a full stop at the end.
+fn sentence(s: &str) -> String {
+    let s = s.trim().trim_end_matches('.');
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) => format!("{}{}.", c.to_uppercase(), chars.as_str()),
+        None => String::new(),
+    }
+}
+
+fn duplicate_item(count: i64, detail: &str) -> Value {
+    json!({
+        "id": "duplicates",
+        "kind": "duplicate-group",
+        "title": if count == 1 { "1 possible duplicate group in one file".to_string() } else { format!("{count} possible duplicate groups in one file") },
+        "name": "possible duplicate groups inside one file",
+        "count": count,
+        "rows": count,
+        "months": detail_list(detail, "months"),
+        "gap": Value::Null,
+        "reasons": ["A file holds rows that look the same, so one may be a double entry."],
+        "detail": detail,
+        "accounts": detail_list(detail, "accounts"),
+        "ask": "Is each of these rows a real second purchase? If one is a double, remove it.",
+        "link": "/#/fixcategories",
+        "next": {"text": "Look at the rows in the file and decide.", "who": "you"},
+    })
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
     let (id, group, label) = (
         "data-check-items",
@@ -561,13 +679,43 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
     );
     match summary_checks(user) {
         Err(e) => Check::unknown(id, group, label, "0", e),
-        Ok(list) => {
-            let open: Vec<_> = list
+        Ok(read) => {
+            let mut items: Vec<Value> = Vec::new();
+            let (mut pairs, mut dupes, mut other) = (0usize, 0usize, 0usize);
+            for (name, count, detail) in read
+                .checks
                 .iter()
                 .filter(|(name, c, _)| *c > 0 && !is_information(name))
-                .collect();
-            // One check line is one item, however many rows it counts.
-            let n = open.len() as i64;
+            {
+                if name.starts_with(PAIRS_CHECK) && !read.pairs.is_empty() {
+                    pairs += read.pairs.len();
+                    items.extend(read.pairs.iter().map(pair_item));
+                } else if name.starts_with(DUPLICATES_CHECK) {
+                    dupes += 1;
+                    items.push(duplicate_item(*count, detail));
+                } else {
+                    other += 1;
+                    items.push(json!({
+                        "id": name,
+                        "kind": "check",
+                        "title": name,
+                        "name": name,
+                        "count": count,
+                        "rows": count,
+                        "months": [],
+                        "gap": Value::Null,
+                        "reasons": if detail.is_empty() { Vec::<String>::new() } else { vec![sentence(detail)] },
+                        "detail": detail,
+                        "ask": "Read this item with bin/cashcast status, then decide it.",
+                        "link": Value::Null,
+                        "next": {
+                            "text": format!("Read this item in bin/cashcast status, then decide it: {name}."),
+                            "who": "agent",
+                        },
+                    }));
+                }
+            }
+            let n = items.len() as i64;
             let c = Check::new(
                 id,
                 group,
@@ -577,39 +725,38 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
             .value(n.to_string(), "0")
             .on(today);
             if n == 0 {
-                c
-            } else {
-                let names = open
-                    .iter()
-                    .map(|(name, c, detail)| {
-                        if detail.is_empty() {
-                            format!("{name}: {c}")
-                        } else {
-                            format!("{name}: {c} ({detail})")
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                let mut c = c.why(names).next(
-                    "Read the data check list (bin/cashcast status) and decide each item.",
-                    "agent",
-                );
-                c.items = open
-                    .iter()
-                    .map(|(name, count, detail)| {
-                        json!({
-                            "name": name,
-                            "count": count,
-                            "detail": detail,
-                            "next": {
-                                "text": format!("Read this item in bin/cashcast status, then decide it: {name}."),
-                                "who": "agent",
-                            },
-                        })
-                    })
-                    .collect();
-                c
+                return c;
             }
+            let mut parts = Vec::new();
+            if pairs > 0 {
+                parts.push(plural(pairs, "transfer pair", "transfer pairs"));
+            }
+            if dupes > 0 {
+                parts.push(plural(dupes, "duplicate group", "duplicate groups"));
+            }
+            if other > 0 {
+                parts.push(plural(other, "other item", "other items"));
+            }
+            let list = match parts.as_slice() {
+                [one] => one.clone(),
+                [init @ .., last] => format!("{} and {last}", init.join(", ")),
+                [] => String::new(),
+            };
+            let verb = if n == 1 { "needs" } else { "need" };
+            let asks_you = items.iter().any(|i| i["next"]["who"] == "you");
+            let mut c = c.why(format!("{list} {verb} a look.")).next(
+                if asks_you {
+                    "Open each item and decide it in Fix categories."
+                } else {
+                    "Read the data check list (bin/cashcast status) and decide each item."
+                },
+                if asks_you { "you" } else { "agent" },
+            );
+            if asks_you {
+                c = c.link("/#/fixcategories");
+            }
+            c.items = items;
+            c
         }
     }
 }
@@ -1511,7 +1658,7 @@ pub fn cli_text(status: &Value) -> String {
             row += &format!(", at week start {b}");
         }
         if !s("why").is_empty() {
-            row += &format!(". Why: {}", s("why"));
+            row += &format!(". Why: {}", s("why").trim_end_matches('.'));
         }
         if !s("state").eq("pass") && !c["next"]["text"].as_str().unwrap_or("").is_empty() {
             row += &format!(
@@ -1521,6 +1668,27 @@ pub fn cli_text(status: &Value) -> String {
             );
         }
         out += &(row + "\n");
+        for i in c["items"].as_array().into_iter().flatten() {
+            if i["kind"].is_null() {
+                continue;
+            }
+            let months = i["months"]
+                .as_array()
+                .map(|m| m.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", "))
+                .unwrap_or_default();
+            let reasons = i["reasons"]
+                .as_array()
+                .map(|m| m.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(" "))
+                .unwrap_or_default();
+            out += &format!(
+                "    - {}: {} row(s){}{}{}\n",
+                i["title"].as_str().unwrap_or(""),
+                i["rows"],
+                if months.is_empty() { String::new() } else { format!(" in {months}") },
+                i["gap"].as_str().map(|g| format!(", gap {g}")).unwrap_or_default(),
+                if reasons.is_empty() { String::new() } else { format!(". {reasons}") },
+            );
+        }
     }
     out
 }

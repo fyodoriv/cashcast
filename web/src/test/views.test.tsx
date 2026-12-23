@@ -957,7 +957,7 @@ describe("weekly report view", () => {
         items: [
           { name: "CANARY first item", count: 6000, next: { text: "Decide CANARY first item.", who: "agent" } },
           { name: "CANARY second item", count: 3, next: { text: "Decide CANARY second item.", who: "you" } },
-        ],
+        ] as never,
       }),
     ]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);

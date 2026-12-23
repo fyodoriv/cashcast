@@ -337,7 +337,7 @@ describe("weekly top: item cards", () => {
   it("falls back to today's text when the items have the old shape", async () => {
     const data = weeklyData([
       check("data-check-items", "Data", "open", {
-        items: [{ name: "Old item", count: 2, next: { text: "Look.", who: "you" } }],
+        items: [{ name: "Old item", count: 2, next: { text: "Look.", who: "you" } }] as never,
       }),
     ]);
     await open(data);

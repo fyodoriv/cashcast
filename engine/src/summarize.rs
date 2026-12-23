@@ -56,8 +56,9 @@ pub struct Summary {
     #[serde(skip)]
     pub left_over: Vec<((String, String), Vec<usize>)>,
     /// Each own-account pair that does not net to zero, with its reason and
-    /// whether the owner accepted it. Counts and names only. Never written to JSON.
-    #[serde(skip)]
+    /// whether the owner accepted it. Counts and names only. Written to
+    /// `summary.json` as `transfer_pairs` so the weekly status can list each pair.
+    #[serde(rename = "transfer_pairs")]
     pub pair_items: Vec<statistics::PairItem>,
 }
 
@@ -966,11 +967,10 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let mut pair_items: Vec<statistics::PairItem> = Vec::new();
     for (k, v) in pair_net.iter().filter(|(_, v)| **v != 0) {
         let gap = v.abs();
-        let (rows, month_list, reason) = left_over
-            .get(k)
-            .map_or((0, Vec::new(), String::new()), |l| {
-                (l.rows, l.months.clone(), l.reason.clone())
-            });
+        let (rows, month_list, reason, reasons) = left_over.get(k).map_or(
+            (0, Vec::new(), String::new(), Vec::new()),
+            |l| (l.rows, l.months.clone(), l.reason.clone(), l.reasons.clone()),
+        );
         if let Some(l) = left_over.get(k) {
             left_rows.push((k.clone(), l.idx.clone()));
         }
@@ -986,6 +986,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             rows,
             months: month_list.clone(),
             reason: reason.clone(),
+            reasons,
             open,
         });
         unbalanced_pairs.push(format!(

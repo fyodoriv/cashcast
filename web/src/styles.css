@@ -1158,6 +1158,9 @@ nav button:active {
   padding: 0;
   margin: var(--space-xs) 0;
 }
+.transfer-card[aria-current="true"] {
+  outline: 2px solid var(--accent, currentColor);
+}
 .transfer-card h4 {
   margin: 0 0 var(--space-xs);
 }
