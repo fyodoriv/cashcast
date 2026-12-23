@@ -69,6 +69,23 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: every pair proven by the rule text settles; 0 pairs with two candidates settle
   - **Pivot**: if the sync would not re-add a joined pair as one transfer, hold that pair
   - **Anchor**: PR for `auto-settle-card-payments`; decision 0007
+- [ ] Let the owner act from the Fix categories page
+  - **ID**: fix-page-actions
+  - **Tags**: web, engine, moneywiz, ux
+  - **Details**: Follow-up to `fix-row-story`. First the Link action on a pair card (the payload names the
+    one plain row a left-over row can join), then review one by one, accept all with a preview, picker
+    order by kind, named and forgettable "Leave" decisions, one confirm dialog, picks that survive a
+    reload, a "Settled for you" list with Undo, and the "Remove from totals" wording for accounts.
+  - **Files**: `engine/src/open_transfers.rs`, `engine/src/moneywiz.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
+  - **Acceptance**: a pair card with one candidate links in one click and applies through the same preview;
+    several candidates offer no link; a refusal shows at the card line
+  - **Hypothesis**: with the link on the card, the 6 open transfer pairs close without opening MoneyWiz
+  - **Measurement**: web tests `Link on a pair card`; engine tests `join` in `moneywiz`; the owner's next
+    review: open pairs on the page
+  - **Success**: every pair with exactly one candidate links in one click; 0 links offered for 0 or 2+ candidates
+  - **Pivot**: if the writer refuses more than 1 of 6 offered links, offer links only for proven pairs
+  - **Anchor**: owner feedback 2026-12-22; page review `fix-page-review.md` (12 findings)
+
 - [ ] Show the story of each row in Fix categories
   - **ID**: fix-row-story
   - **Tags**: web, engine, moneywiz, ux
