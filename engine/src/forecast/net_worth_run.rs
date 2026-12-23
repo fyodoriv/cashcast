@@ -75,17 +75,32 @@ pub fn from_ctx(home: &Path, ctx: &Ctx) -> Report {
                     ));
                 }
                 let today = fc.today.and_then(Decimal::from_f64).map(|d| d.round_dp(2));
-                return net_worth::report(
-                    sit.today,
-                    start,
-                    Some(fc.opening_cash),
-                    &cash_months(&fc.rows),
-                    &a,
-                    today,
-                    &fc.origin_misses,
-                    scale(home),
-                    &context,
-                );
+                let mut a = a;
+                if let Some(sp) = &fc.spending {
+                    a.add_spending(sp, sit.today);
+                }
+                let scale = scale(home);
+                let run = |rows: &[Row]| {
+                    net_worth::report(
+                        sit.today,
+                        start.clone(),
+                        Some(fc.opening_cash),
+                        &cash_months(rows),
+                        &a,
+                        today,
+                        &fc.origin_misses,
+                        scale,
+                        &context,
+                    )
+                };
+                let report = run(&fc.rows);
+                return match &fc.spending {
+                    Some(sp) => {
+                        let alt = sp.as_last_year.as_deref().map(run);
+                        report.with_spending(alt.as_ref(), sp)
+                    }
+                    None => report,
+                };
             }
             context.blocked = sec
                 .lines

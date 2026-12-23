@@ -225,6 +225,7 @@ mod tests {
             origin_misses: vec![],
             opening_cash: Decimal::ZERO,
             part_month: None,
+            spending: None,
         }
     }
 
