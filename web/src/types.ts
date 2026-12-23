@@ -785,6 +785,7 @@ export interface NetWorthAssumption {
   low: number | null;
   high: number | null;
   unit: string; // per_year, ratio, ...
+  /** Empty or null when no source page backs the value. */
   source: string | null;
   asOf: string | null;
   confidence: "verified" | "estimate" | "heuristic";
@@ -836,7 +837,8 @@ export interface NetWorthForecast {
   asOf: string;
   status: NetWorthStatus;
   warnings: string[];
-  start: { cash: number; investments: number; crypto: number; debts: number; netWorth: number };
+  /** Null when there is no net total to start from. */
+  start: { cash: number; investments: number; crypto: number; debts: number; netWorth: number } | null;
   months: NetWorthMonth[];
   assumptions: NetWorthAssumption[];
   learning: NetWorthLearning | null;

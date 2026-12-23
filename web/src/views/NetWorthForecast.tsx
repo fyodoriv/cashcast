@@ -26,15 +26,39 @@ export function missWords(part: keyof typeof PART_NAMES, amount: number): string
   return `${PART_NAMES[part]}: forecast ${size} too ${amount > 0 ? "high" : "low"}`;
 }
 
-export function assumptionValue(a: NetWorthAssumption): string {
-  if (a.unit === "per_year") return `${pct(a.value, 1)} a year`;
-  return String(a.value);
+const percent = (x: number) => `${(x * 100).toFixed(1).replace(/\.0$/, "")} %`;
+
+/** One number in its unit: a rate a year, a share (ratio) in percent, or dollars a month. */
+function inUnit(x: number, unit: string): string {
+  if (unit === "per_year") return `${percent(x)} a year`;
+  if (unit === "ratio") return percent(x);
+  if (unit === "per_month") return `${money(x)} a month`;
+  return String(x);
 }
 
-function assumptionRange(a: NetWorthAssumption): string {
+export function assumptionValue(a: NetWorthAssumption): string {
+  return inUnit(a.value, a.unit);
+}
+
+export function assumptionRange(a: NetWorthAssumption): string {
   if (a.low == null || a.high == null) return "—";
-  if (a.unit === "per_year") return `${pct(a.low, 1)} to ${pct(a.high, 1)}`;
-  return `${a.low} to ${a.high}`;
+  if (a.low === a.high) return "One value";
+  return `${inUnit(a.low, a.unit)} to ${inUnit(a.high, a.unit)}`;
+}
+
+/** Where to change it, in plain words: no assumption ids and no bare config keys. */
+export function plainWhere(where: string | null): string {
+  if (!where || /not changeable/i.test(where)) return "Not changeable yet";
+  return where
+    .replace(/,?\s*\bid [\w-]+/g, "")
+    .replace(/^[\w.]+ in your /, "Your ")
+    .replace(/^knowledge\//, "Your knowledge/")
+    .trim();
+}
+
+/** A card with a credit has a negative debt. Say who owes whom, never "$-785". */
+export function debtText(x: number): string {
+  return x < 0 ? `${money(-x)} owed to you` : money(x);
 }
 
 const SURE: Record<NetWorthAssumption["confidence"], string> = {
@@ -50,22 +74,25 @@ export function NetWorthForecastView({ data }: { data: NetWorthForecast }) {
     <div className="networth">
       <div className="page-head">
         <h2>Net worth by month</h2>
-        {data.warnings.map((w) => (
-          <p className="banner" key={w}>
-            {w}
-          </p>
-        ))}
         {data.status === "no-net-total" && (
-          <p className="banner">
+          <p className="lead">
             No net worth forecast yet: there is no net total to start from. Add your balances (run{" "}
             <code>bin/cashcast status</code> to see what is missing), then refresh.
           </p>
         )}
         {data.status === "no-forecast" && (
-          <p className="banner">
-            No net worth forecast yet: the cash forecast is blocked. Fix what the Balance forecast below says first.
+          <p className="lead">
+            No net worth forecast yet: the cash forecast is blocked. The reason is below; the Balance forecast further
+            down says how to fix it.
           </p>
         )}
+        {data.warnings
+          .filter((w) => w.trim() !== "")
+          .map((w) => (
+            <p className="banner" key={w}>
+              {w}
+            </p>
+          ))}
         {data.status === "ok" && last && <Lead data={data} noRange={noRange} />}
       </div>
       {data.status === "ok" && data.months.length > 0 && (
@@ -80,7 +107,7 @@ export function NetWorthForecastView({ data }: { data: NetWorthForecast }) {
               {!noRange && (
                 <span>
                   <span className="swatch range" />
-                  80 % range
+                  range from past misses and market swings
                 </span>
               )}
               <span>
@@ -107,15 +134,15 @@ function Lead({ data, noRange }: { data: NetWorthForecast; noRange: boolean }) {
       By <b>{monthLabel(last.month)}</b> ({n} {n === 1 ? "month" : "months"} ahead) we expect your net worth to be about{" "}
       <b>{money(last.netWorth)}</b>
       {noRange ? (
-        <>. No range yet: {rangeReason(data.learning)}</>
+        <>. There is no range yet, so no band is shown (the reason is above).</>
       ) : (
         <>
-          , likely between <b>{money(last.low)}</b> and <b>{money(last.high)}</b> (80 % range: 8 times in 10 the real
-          number should land inside).
+          , inside a range of <b>{money(last.low)}</b> to <b>{money(last.high)}</b>. That is a range from past forecast
+          misses and market swings, not a guarantee.
         </>
       )}{" "}
-      In today's dollars that is about <b>{money(last.realNetWorth)}</b>. Doing nothing would give{" "}
-      <b>{money(last.doNothing)}</b>. {investSentence(data)}
+      Amounts are nominal and before tax. After inflation that is about <b>{money(last.realNetWorth)}</b> in today's
+      dollars. Doing nothing would give <b>{money(last.doNothing)}</b>. {investSentence(data)}
     </p>
   );
 }
@@ -136,11 +163,6 @@ function investSentence(data: NetWorthForecast): ReactNode {
       . Next month to invest: <b>{monthLabel(next.month)}</b> ({money(next.toInvest)}).
     </>
   );
-}
-
-function rangeReason(l: NetWorthLearning | null): string {
-  if (!l) return "there is too little history to check the forecast against.";
-  return `it needs at least 6 past months to check against, and there ${l.origins === 1 ? "is" : "are"} ${l.origins} so far.`;
 }
 
 function Assumptions({ items }: { items: NetWorthAssumption[] }) {
@@ -185,7 +207,7 @@ function Assumptions({ items }: { items: NetWorthAssumption[] }) {
                   {a.asOf ? `, ${dateLabel(a.asOf)}` : ""}
                 </td>
                 <td>{SURE[a.confidence]}</td>
-                <td>{a.changeWhere ?? "Not changeable"}</td>
+                <td>{plainWhere(a.changeWhere)}</td>
               </tr>
             ))}
           </tbody>
@@ -213,7 +235,7 @@ function MonthTable({ data, noRange }: { data: NetWorthForecast; noRange: boolea
               <th className="num">Crypto</th>
               <th className="num">Debts</th>
               <th className="num">Net worth</th>
-              <th className="num">Range (80 %)</th>
+              <th className="num">Range</th>
             </tr>
           </thead>
           <tbody>
@@ -229,7 +251,7 @@ function MonthTable({ data, noRange }: { data: NetWorthForecast; noRange: boolea
                 <td className="num">{money(m.cash)}</td>
                 <td className="num">{money(m.investments)}</td>
                 <td className="num">{money(m.crypto)}</td>
-                <td className="num">{money(m.debts)}</td>
+                <td className="num">{debtText(m.debts)}</td>
                 <td className={`num ${sign(m.netWorth) ?? ""}`}>
                   <b>{money(m.netWorth)}</b>
                 </td>
@@ -315,7 +337,7 @@ function Learning({ learning: l, firstMonth }: { learning: NetWorthLearning; fir
             Your last {held.length === 1 ? "prediction" : `${held.length} predictions`} against what happened.{" "}
             {held.length > 0 && (
               <>
-                The 80 % range held <b>{inside}</b> of <b>{held.length}</b> times (the aim is about 8 in 10).
+                The range held <b>{inside}</b> of <b>{held.length}</b> times.
               </>
             )}
           </p>

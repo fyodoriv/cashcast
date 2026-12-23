@@ -2,7 +2,14 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { NetWorthForecast, NetWorthMonth, Plan } from "../types";
 import { Forecast } from "../views/Forecast";
-import { biggestPart, missWords } from "../views/NetWorthForecast";
+import {
+  assumptionRange,
+  assumptionValue,
+  biggestPart,
+  debtText,
+  missWords,
+  plainWhere,
+} from "../views/NetWorthForecast";
 import fixture from "./fixture.json";
 
 globalThis.ResizeObserver ??= class {
@@ -52,6 +59,30 @@ const synthetic = (over: Partial<NetWorthForecast> = {}): NetWorthForecast => ({
       asOf: "2030-01-01",
       confidence: "verified",
       changeWhere: "knowledge/invest_evidence.toml, id pag-equity",
+    },
+    {
+      id: "equity-share",
+      label: "Share of investments in stocks",
+      value: 0.8,
+      low: 0.8,
+      high: 0.8,
+      unit: "ratio",
+      source: "",
+      asOf: "",
+      confidence: "heuristic",
+      changeWhere: "goals.risk in your profile.toml",
+    },
+    {
+      id: "payroll-contributions",
+      label: "Payroll contributions a month",
+      value: 250,
+      low: 0,
+      high: 400,
+      unit: "per_month",
+      source: null,
+      asOf: null,
+      confidence: "estimate",
+      changeWhere: "payroll_contribution_month in your cashcast.toml",
     },
     {
       id: "crypto-growth",
@@ -123,21 +154,97 @@ describe("net worth by month", () => {
     expect(html.indexOf("Net worth by month")).toBeLessThan(html.indexOf("Balance forecast"));
   });
 
-  it("no-net-total: says why, shows no chart or table", () => {
-    const { container } = show(synthetic({ status: "no-net-total", months: [] }));
+  it("no-net-total: start is null, says why, shows no chart or table", () => {
+    const warn = "No net total yet: record your balances so the projection has a start.";
+    const { container } = show(synthetic({ status: "no-net-total", start: null, months: [], warnings: [warn] }));
     expect(container.textContent).toContain("there is no net total to start from");
+    expect(container.textContent).toContain(warn);
     expect(container.querySelector("figure[aria-label^='Net worth']")).toBeNull();
     expect(screen.getByText("Balance forecast")).toBeTruthy();
   });
 
-  it("no range: names the reason and prints no range", () => {
+  it("no range: shows the reason from the engine and prints no range", () => {
     const months = synthetic().months.map((m) => ({ ...m, low: null, high: null }));
-    const nw = synthetic({ months });
-    if (nw.learning) nw.learning.origins = 4;
+    const reason = "No range yet: it needs at least 6 past forecasts to learn from, and there are 4.";
+    const { container } = show(synthetic({ months, warnings: [reason] }));
+    expect(container.textContent).toContain(reason);
+    expect(container.textContent).toContain("There is no range yet, so no band is shown");
+    expect(container.textContent).not.toContain("inside a range of");
+  });
+
+  it("the range text is not a guarantee and makes no 8 in 10 claim", () => {
+    const { container } = show(synthetic());
+    const text = container.textContent ?? "";
+    expect(text).toContain("range from past forecast misses and market swings, not a guarantee");
+    expect(text).not.toMatch(/8 times in 10|8 in 10|80 % range/);
+    expect(text).toContain("Amounts are nominal and before tax");
+  });
+
+  it("formats each assumption by its unit", () => {
+    const a = synthetic().assumptions;
+    expect(assumptionValue(a[0])).toBe("6.5 % a year");
+    expect(assumptionRange(a[0])).toBe("4.5 % a year to 8.5 % a year");
+    expect(assumptionValue(a[1])).toBe("80 %");
+    expect(assumptionRange(a[1])).toBe("One value");
+    expect(assumptionValue(a[2])).toBe("$250 a month");
+    expect(assumptionRange(a[2])).toBe("$0 a month to $400 a month");
+  });
+
+  it("shows no assumption id and no bare config key", () => {
+    const { container } = show(synthetic());
+    const text = container.textContent ?? "";
+    for (const bad of [
+      "pag-equity",
+      "equity-share",
+      "payroll-contributions",
+      "goals.risk",
+      "payroll_contribution_month",
+    ]) {
+      expect(text, bad).not.toContain(bad);
+    }
+    expect(plainWhere("knowledge/invest_evidence.toml in your own folder, id pag-equity")).toBe(
+      "Your knowledge/invest_evidence.toml in your own folder",
+    );
+    expect(plainWhere("goals.risk in your profile.toml")).toBe("Your profile.toml");
+    expect(plainWhere("not changeable yet")).toBe("Not changeable yet");
+    expect(plainWhere(null)).toBe("Not changeable yet");
+  });
+
+  it("a card credit is owed to you, never a negative dollar amount", () => {
+    expect(debtText(-785)).toBe("$785 owed to you");
+    expect(debtText(1000)).toBe("$1,000");
+    const nw = synthetic();
+    nw.months[0].debts = -785;
     const { container } = show(nw);
-    expect(container.textContent).toContain("No range yet");
-    expect(container.textContent).toContain("there are 4 so far");
-    expect(container.textContent).not.toContain("80 % range: 8 times in 10");
+    expect(container.textContent).toContain("$785 owed to you");
+    expect(container.textContent).not.toMatch(/-\$785|\$-785/);
+  });
+
+  it("no-forecast: the cash forecast is blocked and its reason shows", () => {
+    const warn = "No forecast months, so there is nothing to project.";
+    const { container } = show(synthetic({ status: "no-forecast", months: [], warnings: [warn] }));
+    expect(container.textContent).toContain("the cash forecast is blocked");
+    expect(container.textContent).toContain(warn);
+    expect(container.querySelector("figure[aria-label^='Net worth']")).toBeNull();
+  });
+
+  it("shows every warning the engine can send, and no empty one", () => {
+    const warnings = [
+      "The forecast opens with 40000 cash but your net total counts 39000: the cash rows use the forecast, the start uses the net total.",
+      "Not in this forecast: other things you own or owe, worth $900 today.",
+      "Payroll contributions are not counted, so the forecast may be low.",
+      "No range yet: it needs at least 6 past forecasts to learn from, and there are 0.",
+      "",
+    ];
+    const { container } = show(synthetic({ warnings }));
+    for (const w of warnings.filter(Boolean)) expect(container.textContent, w).toContain(w);
+    expect(container.querySelectorAll(".networth .banner").length).toBe(4);
+  });
+
+  it("learning null: the page still shows net worth and assumptions", () => {
+    const { container } = show(synthetic({ learning: null }));
+    expect(container.textContent).toContain("we expect your net worth");
+    expect(container.querySelector(".learning")).toBeNull();
   });
 
   it("0 matured: says when the first prediction is scored", () => {
@@ -167,7 +274,7 @@ describe("net worth by month", () => {
     expect(container.textContent).toMatch(/investments: forecast \$1,500 too high/);
     expect(container.textContent).toContain("never switching");
     expect(container.textContent).toContain("22.0%");
-    expect(container.textContent).toMatch(/held\s*0\s*of\s*1/);
+    expect(container.textContent).toMatch(/range held\s*0\s*of\s*1/);
     expect(container.textContent).toContain("No, outside");
   });
 

@@ -64,7 +64,7 @@ export function ForecastFan({ rows, floor }: { rows: ForecastRow[]; floor?: numb
   );
 }
 
-// Net worth fan: expected line, 80 % range band, and the "do nothing" line (dashed, so
+// Net worth fan: expected line, range band, and the "do nothing" line (dashed, so
 // the two lines differ by shape and not by colour alone). The table below holds every number.
 
 export function NetWorthFan({ months }: { months: NetWorthMonth[] }) {
@@ -78,7 +78,7 @@ export function NetWorthFan({ months }: { months: NetWorthMonth[] }) {
   return (
     <figure
       className="fan"
-      aria-label="Net worth forecast by month, with an 80 percent range and a do nothing line. The table below has every number."
+      aria-label="Net worth forecast by month, with a range that is not a guarantee, and a do nothing line. The table below has every number."
     >
       <ResponsiveContainer width="100%" height={320}>
         <ComposedChart data={data} margin={{ top: 12, right: 12, bottom: 4, left: 4 }}>
@@ -93,7 +93,7 @@ export function NetWorthFan({ months }: { months: NetWorthMonth[] }) {
           <Tooltip
             contentStyle={{ background: "var(--bg)", border: "1px solid var(--line)", color: "var(--fg)" }}
             formatter={(v: number | [number, number], name: string) =>
-              Array.isArray(v) ? [`${money(v[0])} to ${money(v[1])}`, "80 % range"] : [money(v), name]
+              Array.isArray(v) ? [`${money(v[0])} to ${money(v[1])}`, "Range, not a guarantee"] : [money(v), name]
             }
           />
           {hasRange && (
@@ -102,7 +102,7 @@ export function NetWorthFan({ months }: { months: NetWorthMonth[] }) {
               stroke="none"
               fill="var(--accent)"
               fillOpacity={0.18}
-              name="80 % range"
+              name="Range, not a guarantee"
               isAnimationActive={false}
             />
           )}
