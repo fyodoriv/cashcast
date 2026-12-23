@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LoadArea, TaskButton, TaskNote, useRead, useTask } from "../LoadStatus";
+import { LoadArea, TaskButton, TaskNote, failIfExit, useRead, useTask } from "../LoadStatus";
 import { fetchActions, runAction } from "../api";
 import { Markdown } from "../markdown";
 import type { Action, ActionArg, ActionResult } from "../types";
@@ -97,10 +97,11 @@ function ActionCard({ action, user, api }: { action: Action; user: string; api: 
   const needsConfirm =
     action.confirm ?? action.confirm_choices[choice] ?? (values.yes === true ? "changes something hard to undo" : null);
   const go = async () => {
-    await task.run(
-      async () => setResult(await api.run(user, action.name, values, confirmed)),
-      `${action.name} finished.`,
-    );
+    await task.run(async () => {
+      const r = await api.run(user, action.name, values, confirmed);
+      setResult(r);
+      failIfExit(r);
+    }, `${action.name} finished.`);
     setConfirmed(false); // a yes covers one run only
   };
   return (

@@ -49,6 +49,7 @@ export interface ReadOptions {
   progress?: (route: string, signal: AbortSignal) => Promise<Step | undefined>;
 }
 
+const STOPPED = "You stopped this read.";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -80,6 +81,10 @@ export function useRead<T>(
     ctl.current = c;
     let live = true;
     setS((p) => (p.key === key ? { ...p, busy: true, error: "" } : { key, busy: true, error: "" }));
+    // Cancel settles the read here, so it works even when the loader ignores its signal.
+    c.signal.addEventListener("abort", () => {
+      if (live) setS((p) => ({ ...(p.key === key ? p : { key }), busy: false, error: STOPPED }));
+    });
     loadRef.current(c.signal).then(
       (data) => live && setS({ key, data, readAt: new Date(), busy: false, error: "" }),
       (e) =>
@@ -87,7 +92,7 @@ export function useRead<T>(
         setS((p) => ({
           ...(p.key === key ? p : { key }),
           busy: false,
-          error: c.signal.aborted ? "You stopped this read." : message(e),
+          error: c.signal.aborted ? STOPPED : message(e),
         })),
     );
     return () => {
@@ -235,6 +240,11 @@ export function LoadArea<T>({ children, isEmpty, empty = "Nothing here yet.", ..
 
 /** A reload that keeps the old content: for the "Read again" button. */
 export const reading = (r: Read<unknown>) => r.loading || r.refreshing;
+
+/** A command that exits non-zero failed: throw so a task says so. Set the output first, so it stays visible. */
+export function failIfExit(r: { exit: number }): void {
+  if (r.exit !== 0) throw new Error(`The command failed (exit ${r.exit}). See the output below.`);
+}
 
 export interface Task {
   busy: boolean;

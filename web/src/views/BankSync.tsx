@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LoadLine, TaskNote, useRead, useTask } from "../LoadStatus";
+import { LoadLine, TaskNote, failIfExit, useRead, useTask } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchBankSync, runAction } from "../api";
 import type { ActionResult, BankSync as BankSyncData, SyncAccount } from "../types";
@@ -148,7 +148,9 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
     setBusy(label);
     setResult(null);
     await task.run(async () => {
-      setResult(await api.run(user, name, values, confirm));
+      const r = await api.run(user, name, values, confirm);
+      setResult(r);
+      failIfExit(r);
       read.reload();
     }, `${done} is done.`);
     setBusy("");

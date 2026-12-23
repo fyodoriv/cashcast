@@ -5,7 +5,7 @@ import { type DocLinks, Markdown } from "../markdown";
 import type { Doc, DocEntry } from "../types";
 
 export interface DocsApi {
-  list: (user: string, q?: string) => Promise<DocEntry[]>;
+  list: (user: string, q?: string, signal?: AbortSignal) => Promise<DocEntry[]>;
   read: (user: string, path: string) => Promise<Doc>;
   file: (user: string, path: string) => Promise<string>;
 }
@@ -35,7 +35,7 @@ function DocImage({ user, path, alt, api }: { user: string; path: string; alt: s
 
 /** Your notes and records, moved out of Notion: a searchable list and a reader. Read-only, this computer only. */
 export function Documents({ user, api = realApi }: { user: string; api?: DocsApi }) {
-  const read = useRead(`docs|${user}`, () => api.list(user));
+  const read = useRead(`docs|${user}`, (signal) => api.list(user, undefined, signal));
   const list = read.data ?? null;
   const [searching, setSearching] = useState(false);
   const [opening, setOpening] = useState("");
