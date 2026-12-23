@@ -36,6 +36,13 @@ export function Forecast({ plan }: { plan: Plan }) {
             same figure as Home, Net total and Cash &amp; investing.
           </p>
         )}
+        {rows[0]?.partMonth && (
+          <p className="lead">
+            The first month counts only what is still ahead of {friendlyDates(rows[0].partMonth.asOf)}: the pay, rent
+            and spending after that day ({rows[0].partMonth.daysLeft} of {rows[0].partMonth.daysInMonth} days of
+            spending). Your opening cash already holds the rest.
+          </p>
+        )}
         {plan.headline.lowestMonthEnd != null && plan.headline.lowestMonth && (
           <p className="lead">
             Lowest month end: <b>{money(plan.headline.lowestMonthEnd)}</b> in {monthLabel(plan.headline.lowestMonth)}.{" "}
@@ -94,7 +101,10 @@ export function Forecast({ plan }: { plan: Plan }) {
           <tbody>
             {rows.map((r) => (
               <tr key={r.month}>
-                <td>{monthLabel(r.month)}</td>
+                <td>
+                  {monthLabel(r.month)}
+                  {r.partMonth && <span className="muted"> (rest of the month)</span>}
+                </td>
                 <td className="num">{r.paycheques}</td>
                 <td className="num">{money(r.income)}</td>
                 <td className="num">{money(r.expenses)}</td>

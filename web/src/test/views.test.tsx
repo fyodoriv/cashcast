@@ -503,6 +503,22 @@ describe("round-13 design notes stay fixed", () => {
     expect(screen.getByRole("main").textContent).toMatch(new RegExp(`over ${n} months`));
   });
 
+  it("the Forecast says when the first month counts only what is still ahead", () => {
+    // The fixture is made mid-month, so the engine marks its first month.
+    expect(plan.forecast[0].partMonth?.daysLeft).toBeGreaterThan(0);
+    render(<Shell plan={plan} users={users} user="alex" setUser={() => {}} initialView="forecast" />);
+    expect(screen.getByText(/counts only what is still ahead of/).textContent).toMatch(/of \d+ days of spending/);
+    expect(screen.getAllByText(/rest of the month/)).toHaveLength(1);
+    cleanup();
+    const whole = {
+      ...plan,
+      forecast: plan.forecast.map(({ partMonth: _part, ...row }) => row),
+    } as Plan;
+    render(<Shell plan={whole} users={users} user="alex" setUser={() => {}} initialView="forecast" />);
+    expect(screen.queryByText(/counts only what is still ahead of/)).toBeNull();
+    expect(screen.queryByText(/rest of the month/)).toBeNull();
+  });
+
   it("a zero net-total change is neutral, not green with a plus", () => {
     const zero = {
       ...plan,

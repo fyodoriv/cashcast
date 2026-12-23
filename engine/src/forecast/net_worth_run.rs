@@ -3,8 +3,8 @@
 //! One function, `from_ctx`, builds the report for the web plan and for
 //! `bin/cashcast forecast`, so one day gives one answer.
 
-use super::net_worth::{self, CashMonth, Context, NetTotalView, Report, Start};
 use super::model::Row;
+use super::net_worth::{self, CashMonth, Context, NetTotalView, Report, Start};
 use crate::core::pyjson::{self, Json};
 use crate::strategy::{Ctx, Data};
 use rust_decimal::Decimal;
@@ -17,6 +17,11 @@ pub fn cash_months(rows: &[Row]) -> Vec<CashMonth> {
             month: r.month,
             cash_end: r.month_end,
             to_invest: r.to_invest,
+            pay_share: if r.cheques_whole > 0 {
+                Decimal::from(r.paycheques) / Decimal::from(r.cheques_whole)
+            } else {
+                Decimal::ONE
+            },
         })
         .collect()
 }
@@ -34,8 +39,13 @@ pub fn payroll_json(cfg: &Json) -> Option<Decimal> {
 
 /// The registry's `interval_scale`, 1.0 when there is no registry.
 pub fn scale(home: &Path) -> f64 {
-    let path = home.join("data").join("forecasts").join("model-registry.json");
-    let reg = std::fs::read_to_string(path).ok().and_then(|t| pyjson::loads(&t));
+    let path = home
+        .join("data")
+        .join("forecasts")
+        .join("model-registry.json");
+    let reg = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| pyjson::loads(&t));
     net_worth::interval_scale(reg.as_ref())
 }
 
