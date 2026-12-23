@@ -15,6 +15,7 @@ import type {
   TransferLine,
   TransferPair,
 } from "../types";
+import { forgetPicks, restorePicks, savePicks } from "./fixPicks";
 
 export interface FixCategoriesApi {
   load: (user: string) => Promise<FixRows>;
@@ -539,6 +540,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [sort, setSort] = useState<"newest" | "oldest">("newest");
   const [limit, setLimit] = useState(PAGE);
   const [active, setActive] = useState(0);
+  const [review, setReview] = useState(false);
+  const [acceptOpen, setAcceptOpen] = useState(false);
+  const [unticked, setUnticked] = useState<Set<number>>(new Set());
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [picker, setPicker] = useState<{ pk: number; query: string; at: number; transfer: boolean } | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -555,6 +559,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [cardLinks, setCardLinks] = useState<Record<string, CardLink>>({});
   const [cardRefused, setCardRefused] = useState<Record<string, string>>({});
   const stagedBefore = useRef(0);
+  const restored = useRef(false);
+  const [keptNote, setKeptNote] = useState("");
   const box = useRef<HTMLFieldSetElement>(null);
 
   const load = useCallback(() => {
@@ -562,6 +568,20 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       .load(user)
       .then((d) => {
         setData(d);
+        if (!restored.current && !d.error) {
+          restored.current = true;
+          const kept = restorePicks(user, d.rows);
+          if (kept.restored > 0) setDecisions(kept.decisions);
+          const many = (n: number) => `${n} ${n === 1 ? "pick" : "picks"}`;
+          setKeptNote(
+            [
+              kept.restored > 0 ? `Restored ${many(kept.restored)} from your last visit.` : "",
+              kept.dropped > 0 ? `${many(kept.dropped)} dropped because the row changed or left the list.` : "",
+            ]
+              .filter(Boolean)
+              .join(" "),
+          );
+        }
         setGroup(
           (g) =>
             g ||
@@ -582,6 +602,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       .catch(() => setCats([]));
   }, [user, api]);
   useEffect(() => load(), [load]);
+  // Keep the picks on this computer, so a reload does not lose them.
+  useEffect(() => {
+    if (restored.current && data && !data.error) savePicks(user, data.rows, decisions);
+  }, [user, data, decisions]);
   const readTransfers = useCallback(
     () =>
       api
@@ -676,6 +700,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
 
   const showView = (next: { group?: string; year?: string; sort?: "newest" | "oldest" }) => {
     if (next.group !== undefined) setGroup(next.group);
+    setAcceptOpen(false);
     if (next.year !== undefined) setYear(next.year);
     if (next.sort !== undefined) setSort(next.sort);
     setLimit(PAGE);
@@ -788,6 +813,26 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     return [...likely, ...hit.filter((c) => catKinds[c] !== want)].slice(0, 8);
   };
 
+  /** The open rows of this group that carry a category suggestion (a link is never bulk-accepted). */
+  const suggestible = shown.filter((r) => r.suggested && r.suggested !== "transfer" && !decisions[key(r)]);
+  const ticked = suggestible.filter((r) => !unticked.has(r.pk));
+  const openAccept = () => {
+    setUnticked(new Set());
+    setAcceptOpen(true);
+  };
+  const toggleAccept = (pk: number) =>
+    setUnticked((u) => {
+      const next = new Set(u);
+      if (!next.delete(pk)) next.add(pk);
+      return next;
+    });
+  const useAccepted = () => {
+    decideMany(ticked, (r) => ({ kind: "set", category: r.suggested as string }));
+    setAcceptOpen(false);
+  };
+  /** Review mode: move to the next or the previous row without deciding. */
+  const skip = () => setActive(Math.min(shown.length - 1, (row ? shown.indexOf(row) : 0) + 1));
+  const back = () => setActive(Math.max(0, (row ? shown.indexOf(row) : 0) - 1));
   const onKey = (e: KeyboardEvent<HTMLFieldSetElement>) => {
     const t = e.target as HTMLElement;
     if (t.closest("input, select, textarea, button") || picker || !row) return;
@@ -797,6 +842,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       setActive(n);
       reveal(n);
     } else if (k === "ArrowUp" || k === "k") setActive(Math.max(0, shown.indexOf(row) - 1));
+    else if (review && (k === "s" || k === "ArrowRight")) skip();
+    else if (review && (k === "b" || k === "ArrowLeft")) back();
     else if (k === "Enter") {
       if (decisions[key(row)]) return;
       const mate = moveMate(row);
@@ -924,6 +971,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       }
       if (accepted.length > 0 || leaveAccounts.length > 0) await api.stage(user, payload(true));
       setDecisions({});
+      forgetPicks(user);
+      setKeptNote("");
       setAccountPicks({});
       setCardLinks({});
       setCardRefused({});
@@ -1014,6 +1063,11 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       <output className="fix-progress" aria-label="progress">
         <strong>{left} left</strong> · {doneAll} done
       </output>
+      {keptNote && (
+        <p className="muted" role="status" aria-label="kept picks">
+          {keptNote}
+        </p>
+      )}
       {data.decisions > rows.length + offAccounts.length && (
         <details className="muted fix-details">
           <summary>Details</summary>
@@ -1113,19 +1167,39 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         </div>
       )}
 
-      {group === "refund-in-income" &&
-        shown.some((r) => r.suggested && r.suggested !== "transfer" && !decisions[key(r)]) && (
-          <Btn
-            onClick={() =>
-              decideMany(
-                shown.filter((r) => r.suggested && r.suggested !== "transfer"),
-                (r) => ({ kind: "set", category: r.suggested as string }),
-              )
-            }
-          >
-            {`Accept all ${shown.filter((r) => r.suggested && r.suggested !== "transfer" && !decisions[key(r)]).length} suggestions`}
-          </Btn>
-        )}
+      {suggestible.length > 0 && !acceptOpen && (
+        <Btn onClick={openAccept}>{`Accept all ${suggestible.length} suggestions`}</Btn>
+      )}
+      {acceptOpen && (
+        <fieldset className="panel cat-panel" aria-label="accept preview">
+          <h3>These suggestions will be used</h3>
+          <p className="muted">
+            Nothing is decided yet. Untick a row to leave it out. MoneyWiz changes only when you apply your batch.
+          </p>
+          <ul className="cat-list" aria-label="accept summary">
+            {summarize(ticked.map((r) => ({ category: r.suggested as string }))).map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+            {ticked.length === 0 && <li className="muted">No row is ticked.</li>}
+          </ul>
+          <ul className="cat-list" aria-label="accept rows">
+            {suggestible.map((r) => (
+              <li key={r.pk}>
+                <label>
+                  <input type="checkbox" checked={!unticked.has(r.pk)} onChange={() => toggleAccept(r.pk)} />{" "}
+                  {dateLabel(r.day)} · {r.account} · {r.text} · {amount(r)} → {r.suggested}
+                </label>
+              </li>
+            ))}
+          </ul>
+          <div className="cat-buttons">
+            <Btn onClick={useAccepted} disabled={ticked.length === 0}>
+              {`Use the ${ticked.length} suggestions`}
+            </Btn>
+            <Btn onClick={() => setAcceptOpen(false)}>Cancel</Btn>
+          </div>
+        </fieldset>
+      )}
 
       {group === "outlier-month" &&
         buckets.some((b) => b.rows.some((r) => !decisions[key(r)])) &&
@@ -1262,9 +1336,32 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         </>
       )}
       {shown.length > 0 && group !== "off-net-worth" && group !== TRANSFERS && (
+        <div className="fix-review-bar">
+          <Btn onClick={() => setReview((on) => !on)}>{review ? "See all rows" : "Review one by one"}</Btn>
+          {review && (
+            <>
+              <output className="muted" aria-label="review position">
+                {`${(row ? shown.indexOf(row) : 0) + 1} of ${shown.length}`}
+              </output>
+              <Btn onClick={back} disabled={!row || shown.indexOf(row) === 0}>
+                Back
+              </Btn>
+              <Btn onClick={skip} disabled={!row || shown.indexOf(row) >= shown.length - 1}>
+                Skip
+              </Btn>
+            </>
+          )}
+        </div>
+      )}
+      {review && shown.length > 0 && shown.every((r) => decisions[key(r)]) && (
+        <output className="fix-detail" aria-label="review done">
+          Every row here has an answer. Open the other groups, or press Preview changes below.
+        </output>
+      )}
+      {shown.length > 0 && group !== "off-net-worth" && group !== TRANSFERS && (
         <p className="muted fix-keys">
-          Keys: ↑ ↓ move · Enter accepts the suggestion · C category · L leave as is · N not a refund · T link as a
-          transfer · U undo
+          Keys: ↑ ↓ move{review ? " · S skip · B back" : ""} · Enter accepts the suggestion · C category · L leave as is
+          · N not a refund · T link as a transfer · U undo
         </p>
       )}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: one keyboard region for the row shortcuts (WCAG 2.1.1) */}
@@ -1288,7 +1385,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                 </tr>
               </thead>
               <tbody>
-                {drawn.map((r) => {
+                {(review && row ? [row] : drawn).map((r) => {
                   const d = decisions[key(r)];
                   const isActive = r === row;
                   return (
@@ -1505,7 +1602,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           </TableWrap>
         )}
       </fieldset>
-      {moreLeft > 0 && (
+      {moreLeft > 0 && !review && (
         <Btn
           onClick={() => setLimit((l) => l + PAGE)}
         >{`Show ${Math.min(PAGE, moreLeft)} more (${moreLeft} left)`}</Btn>
