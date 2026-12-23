@@ -248,6 +248,22 @@ pub struct ToTransfer {
     pub from_expect_amount: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_expect_date: Option<String>,
+    /// Two currencies: the writer keeps `from_expect_amount` (a, sent) and
+    /// `expect_amount` (b, received) and fills MoneyWiz's two-currency fields.
+    /// Needs `from_gid`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fx: Option<FxLayout>,
+}
+
+/// The two-currency transfer layout the owner's own transfers use: a sent in
+/// `from_currency`, b received in `to_currency`, `rate` = b / a.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FxLayout {
+    pub from_currency: String,
+    pub to_currency: String,
+    pub from_amount: f64,
+    pub to_amount: f64,
+    pub rate: f64,
 }
 
 /// One budget, found by name: tick these category paths, or delete it.
@@ -1326,8 +1342,11 @@ fn transfer_join(
     if !plain(t) {
         return Err("this row is split or already a transfer".into());
     }
-    if mine.currency != other.currency {
-        return Err("a transfer is made only between accounts of one currency".into());
+    // Two currencies: only the owner's pick of the exact other row joins them
+    // (the page offers it for a pair whose converted sizes agree within 3 %).
+    let across = mine.currency.trim() != other.currency.trim();
+    if across && spec.other_gid.is_none() {
+        return Err("a transfer between two currencies needs the exact other row: pick it on the Fix categories page".into());
     }
     if blocked.contains(&mine.pk) || blocked.contains(&other.pk) {
         return Err(format!(
@@ -1341,7 +1360,11 @@ fn transfer_join(
         .filter(|o| {
             o.account == other.pk
                 && plain(o)
-                && o.cents == -t.cents
+                && if across {
+                    o.cents != 0 && t.cents != 0 && (o.cents > 0) != (t.cents > 0)
+                } else {
+                    o.cents == -t.cents
+                }
                 && (o.date - t.date).num_days().abs() <= LINK_DAYS
                 && spec.other_gid.as_deref().is_none_or(|g| g == o.gid)
         })
@@ -1367,6 +1390,24 @@ fn transfer_join(
     } else {
         (*o, *t, &other.name, &mine.name)
     };
+    // The writer keeps a (sent) and b (received) and fills the two-currency
+    // fields: the rate is b / a.
+    let fx = if across {
+        let (from, to) = if t.cents > 0 { (other, mine) } else { (mine, other) };
+        let (a, b) = (-dollars(wd.cents), dollars(dep.cents));
+        if a <= 0.0 || b <= 0.0 {
+            return Err("a transfer between two currencies needs a withdrawal and a deposit".into());
+        }
+        Some(FxLayout {
+            from_currency: from.currency.trim().to_string(),
+            to_currency: to.currency.trim().to_string(),
+            from_amount: a,
+            to_amount: b,
+            rate: b / a,
+        })
+    } else {
+        None
+    };
     Ok(ToTransfer {
         gid: dep.gid.clone(),
         expect_amount: dollars(dep.cents),
@@ -1376,6 +1417,7 @@ fn transfer_join(
         from_gid: Some(wd.gid.clone()),
         from_expect_amount: Some(dollars(wd.cents)),
         from_expect_date: Some(wd.date.to_string()),
+        fx,
     })
 }
 
@@ -2435,7 +2477,7 @@ pub fn is_empty(p: &WriterPlan) -> bool {
 /// save: in the sender's account, on the planned day, with the planned
 /// amount, naming the receiving account. A reused leg keeps its id; a rebuilt
 /// one has a new id, so the id is not asked for.
-fn sent_legs<'a>(store: &'a Store, e: &'a ToTransfer) -> impl Iterator<Item = &'a MwTxn> {
+pub(crate) fn sent_legs<'a>(store: &'a Store, e: &'a ToTransfer) -> impl Iterator<Item = &'a MwTxn> {
     let pk_of = |name: &str| {
         let mut named = store.accounts.iter().filter(|a| a.name == name);
         match (named.next(), named.next()) {
@@ -2818,6 +2860,7 @@ pub fn payroll_edits(
                     from_gid: None,
                     from_expect_amount: None,
                     from_expect_date: None,
+                    fx: None,
                 });
             }
         }

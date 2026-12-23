@@ -6,7 +6,7 @@ use cashcast_engine::forecast::backtest;
 use cashcast_engine::forecast::model::{
     ExtraItem, History, Inputs, add_months, inputs_from, paydays, run,
 };
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use std::os::unix::fs::PermissionsExt;
 
@@ -44,6 +44,8 @@ fn inputs() -> Inputs {
         kept_apart: n(0),
         invest_margin: n(0),
         invest_unknown: None,
+        as_of: None,
+        rent_day: None,
     }
 }
 
@@ -188,7 +190,10 @@ fn workbook_to_invest_matches_the_model_with_a_later_dip() {
     let actual = verify::from_book(&book, i.horizon)
         .unwrap_or_else(|_| panic!("the workbook could not be read"));
     let diffs = verify::compare(&rows, &actual);
-    assert!(diffs.is_empty(), "workbook differs from the model: {diffs:?}");
+    assert!(
+        diffs.is_empty(),
+        "workbook differs from the model: {diffs:?}"
+    );
 }
 
 /// An unknown amount to invest reads "unknown" in the workbook, never 0.
@@ -216,7 +221,10 @@ fn r5_the_workbook_says_unknown_when_to_invest_is_unknown() {
     let actual = verify::from_book(&book, i.horizon)
         .unwrap_or_else(|_| panic!("the workbook could not be read"));
     let diffs = verify::compare(&rows, &actual);
-    assert!(diffs.is_empty(), "workbook differs from the model: {diffs:?}");
+    assert!(
+        diffs.is_empty(),
+        "workbook differs from the model: {diffs:?}"
+    );
 }
 
 #[test]
@@ -547,6 +555,7 @@ fn dated_extra_income_counts_only_inside_its_dates_once_known() {
         from,
         until,
         known,
+        day: None,
     };
     let extra = |x: ExtraItem| {
         let mut i = inputs();
@@ -652,12 +661,19 @@ fn if_exact_shows_which_line_loses_the_most_accuracy() {
     let got: Vec<(String, Option<Decimal>)> = backtest::if_exact(&misses);
     let at = |k: &str| got.iter().find(|(x, _)| x == k).unwrap().1.unwrap();
     let pct = |p: i64| Decimal::new(p, 2);
-    assert_eq!(at("extra_income"), pct(30), "40 + 20 of 200; May keeps its own miss");
+    assert_eq!(
+        at("extra_income"),
+        pct(30),
+        "40 + 20 of 200; May keeps its own miss"
+    );
     assert_eq!(at("spending_excl_rent"), pct(15), "10 + 20 of 200");
     assert_eq!(at("cat:Travel"), pct(15));
     assert_eq!(at("taxes"), pct(20), "taxes add to net: 30 + 10 of 200");
     assert_eq!(at("rent"), pct(20), "rent takes from net: 30 + 10 of 200");
-    assert!(got.iter().all(|(k, _)| k != "net_cash_flow" && k != "month_end"));
+    assert!(
+        got.iter()
+            .all(|(k, _)| k != "net_cash_flow" && k != "month_end")
+    );
 }
 
 #[test]
@@ -667,11 +683,19 @@ fn history_that_ends_before_last_month_still_gives_twelve_months() {
     h.months = (0..12).map(|i| add_months(d(2025, 9, 1), i)).collect();
     let mut i = inputs();
     let rows = run(&i, &h).unwrap();
-    assert_eq!(spend(&rows[0], "Food"), n(120), "average over 12 months, not 11");
+    assert_eq!(
+        spend(&rows[0], "Food"),
+        n(120),
+        "average over 12 months, not 11"
+    );
     i.method = "same month last year".into();
     let rows = run(&i, &h).unwrap();
     let sept = rows.iter().find(|r| r.month == d(2027, 9, 1)).unwrap();
-    assert_eq!(spend(sept, "Food"), n(120), "September 2025 is in the lookup");
+    assert_eq!(
+        spend(sept, "Food"),
+        n(120),
+        "September 2025 is in the lookup"
+    );
 }
 
 #[test]
@@ -712,4 +736,361 @@ fn the_forecast_opens_from_the_newest_dated_balance() {
         toml::from_str("[balances]\nSavings = 100\nChequing = \"5@2026-09-01\"\n").unwrap();
     let i = inputs_from(&cfg, &s, d(2026, 10, 2)).unwrap().unwrap();
     assert_eq!(i.opening_cash(), n(1334));
+}
+
+// ---- A part month: the first month counts only what is still ahead of the as-of day.
+
+/// A year of flat history ending in November 2026: food 310 a month, rent 1000.
+fn flat_year() -> History {
+    let months: Vec<NaiveDate> = (0..12).map(|i| add_months(d(2025, 12, 1), i)).collect();
+    let zero = vec![n(0); 12];
+    History {
+        months,
+        salary: zero.clone(),
+        salary_off_cycle: zero.clone(),
+        income: vec![],
+        spending: vec![
+            ("Housing > Rent".into(), vec![n(1000); 12]),
+            ("Food".into(), vec![n(310); 12]),
+        ],
+        income_tax: zero.clone(),
+        invested: zero,
+    }
+}
+
+/// December 2026: paid every 14 days from 20 Nov (4 Dec, 18 Dec, and 1 Jan moves to 31 Dec),
+/// 200 a cheque, rent 1000 on the 1st, food 310 (10 a day), opening cash 1000 on the 1st.
+fn december(as_of: Option<NaiveDate>, opening: Decimal) -> Inputs {
+    let mut i = inputs();
+    i.start = d(2026, 12, 1);
+    i.horizon = 2;
+    i.anchor = Some(d(2026, 11, 20));
+    i.opening_accounts = vec![("Bank".into(), opening)];
+    i.rent_day = Some(1);
+    i.as_of = as_of;
+    i
+}
+
+/// The bug: opening with live cash on the 23rd and then adding the whole month counted
+/// the pay and spending that had already happened twice.
+#[test]
+fn day_1_and_day_23_end_the_month_within_a_day_of_spending() {
+    let hist = flat_year();
+    let on_the_first = run(&december(Some(d(2026, 12, 1)), n(1000)), &hist).unwrap();
+    // From the 1st to the 23rd: two cheques came in (4 and 18 Dec), the rent left on the 1st
+    // and 23 days of food went out. The cash on the 23rd already holds all of it.
+    let happened = n(2 * 200) - n(1000) - n(310) * n(23) / n(31);
+    let live = run(&december(Some(d(2026, 12, 23)), n(1000) + happened), &hist).unwrap();
+    let day_of_spending = (n(1000) + n(310)) / n(31);
+    let gap = (live[0].month_end - on_the_first[0].month_end).abs();
+    assert!(
+        gap <= day_of_spending,
+        "day 1 ends at {}, day 23 at {}: {gap} apart, a day of spending is {day_of_spending}",
+        on_the_first[0].month_end,
+        live[0].month_end
+    );
+    // Every later month moves by the same small gap, not by a month of pay and spending.
+    assert!((live[1].month_end - on_the_first[1].month_end).abs() <= day_of_spending);
+}
+
+fn cheques(i: &Inputs, hist: &History) -> i64 {
+    run(i, hist).unwrap()[0].paycheques
+}
+
+#[test]
+fn every_schedule_counts_only_cheques_after_the_as_of_day() {
+    let hist = flat_year();
+    let at = |schedule: &str, day: u32| {
+        let mut i = december(Some(d(2026, 12, day)), n(1000));
+        i.schedule = schedule.into();
+        i.anchor = match schedule {
+            "monthly" => Some(d(2026, 11, 20)),
+            "weekly" => Some(d(2026, 11, 27)), // 4, 11, 18, 25 Dec
+            _ => i.anchor,
+        };
+        cheques(&i, &hist)
+    };
+    // Biweekly: 4, 18 and 31 Dec (1 Jan moves back a day).
+    assert_eq!(
+        (at("biweekly", 1), at("biweekly", 4), at("biweekly", 5)),
+        (3, 2, 2)
+    );
+    assert_eq!(
+        (at("biweekly", 18), at("biweekly", 23), at("biweekly", 31)),
+        (1, 1, 0)
+    );
+    // Weekly: 4, 11, 18, 25 and 31 Dec.
+    assert_eq!(
+        (at("weekly", 1), at("weekly", 23), at("weekly", 25)),
+        (5, 2, 1)
+    );
+    // Semimonthly pays on the 15th and the last day.
+    assert_eq!(
+        (
+            at("semimonthly", 1),
+            at("semimonthly", 14),
+            at("semimonthly", 15)
+        ),
+        (2, 2, 1)
+    );
+    assert_eq!((at("semimonthly", 23), at("semimonthly", 31)), (1, 0));
+    // Monthly pays on the anchor's day (the 20th).
+    assert_eq!(
+        (at("monthly", 1), at("monthly", 19), at("monthly", 20)),
+        (1, 1, 0)
+    );
+    assert_eq!(at("none", 23), 0);
+    // Monthly with no day known: the cheque counts as already received.
+    let mut i = december(Some(d(2026, 12, 23)), n(1000));
+    i.schedule = "monthly".into();
+    i.anchor = None;
+    assert_eq!(cheques(&i, &hist), 0);
+}
+
+#[test]
+fn rent_counts_only_when_the_rent_day_is_still_ahead() {
+    let hist = flat_year();
+    let rent_in_first_month = |day: Option<u32>, as_of: u32, paid_seen: bool| {
+        let mut i = december(Some(d(2026, 12, as_of)), n(1000));
+        i.rent_day = day;
+        let mut h = hist.clone();
+        if paid_seen {
+            h.months.push(d(2026, 12, 1));
+            for (_, v) in h.spending.iter_mut() {
+                v.push(n(1000));
+            }
+            h.salary.push(n(0));
+            h.salary_off_cycle.push(n(0));
+            h.income_tax.push(n(0));
+            h.invested.push(n(0));
+        }
+        spend(&run(&i, &h).unwrap()[0], "Housing > Rent")
+    };
+    assert_eq!(rent_in_first_month(Some(28), 23, false), n(1000)); // due on the 28th
+    assert_eq!(rent_in_first_month(Some(1), 23, false), n(0)); // paid on the 1st
+    assert_eq!(rent_in_first_month(Some(23), 23, false), n(0)); // the as-of day is done
+    assert_eq!(rent_in_first_month(None, 23, false), n(1000)); // no day, not seen paid
+    assert_eq!(rent_in_first_month(None, 23, true), n(0)); // no day, seen paid
+    assert_eq!(rent_in_first_month(Some(1), 1, false), n(1000)); // day 1 is the whole month
+}
+
+#[test]
+fn spending_and_untracked_take_days_left_over_days_in_the_month() {
+    let hist = flat_year();
+    let mut i = december(Some(d(2026, 12, 23)), n(1000));
+    i.baseline = n(1800); // rent 1000 + food 310 = 1310, so 490 untracked in a whole month
+    let r = &run(&i, &hist).unwrap()[0];
+    assert_eq!(spend(r, "Food"), n(310) * n(8) / n(31)); // 80.00
+    assert_eq!(r.untracked, (n(490) * n(8) / n(31)).round_dp(2));
+    // The next month is whole.
+    assert_eq!(run(&i, &hist).unwrap()[1].untracked, n(490));
+}
+
+#[test]
+fn extra_income_and_taxes_count_only_with_a_day_still_ahead() {
+    let hist = flat_year();
+    let item = |name: &str, day: Option<u32>| ExtraItem {
+        name: name.into(),
+        months: vec![12],
+        amount: n(500),
+        day,
+        ..Default::default()
+    };
+    let mut i = december(Some(d(2026, 12, 23)), n(1000));
+    i.extra_income = vec![
+        item("No day", None),
+        item("Past", Some(10)),
+        item("Ahead", Some(28)),
+    ];
+    i.taxes = vec![("2026-12".into(), n(300))];
+    let first = &run(&i, &hist).unwrap()[0];
+    assert_eq!((first.extra_income, first.taxes), (n(500), n(0)));
+    // A whole month counts all of them.
+    i.as_of = None;
+    let whole = &run(&i, &hist).unwrap()[0];
+    assert_eq!((whole.extra_income, whole.taxes), (n(1500), n(300)));
+}
+
+#[test]
+fn defaults_used_says_what_the_part_month_counts() {
+    let mut i = december(Some(d(2026, 12, 23)), n(1000));
+    i.note_part_month();
+    assert!(
+        i.assumptions
+            .iter()
+            .any(|a| a
+                == "This month counts only what is still ahead: 1 cheques, 8 days of spending."),
+        "{:?}",
+        i.assumptions
+    );
+    assert!(!i.assumptions.iter().any(|a| a.contains("already received")));
+    i.taxes = vec![("2026-12".into(), n(300))];
+    i.note_part_month();
+    assert_eq!(
+        i.assumptions
+            .iter()
+            .filter(|a| a.contains("still ahead"))
+            .count(),
+        1
+    );
+    assert!(i.assumptions.iter().any(|a| a.contains("already received")));
+    // A whole month says nothing.
+    assert!(
+        i.whole_month()
+            .assumptions
+            .iter()
+            .all(|a| !a.contains("still ahead"))
+    );
+}
+
+#[test]
+fn the_workbook_matches_the_model_in_a_part_month() {
+    use cashcast_engine::forecast::{build, verify};
+    let hist = flat_year();
+    for (schedule, anchor) in [
+        ("biweekly", Some(d(2026, 11, 20))),
+        ("weekly", Some(d(2026, 11, 27))),
+        ("semimonthly", None),
+        ("monthly", Some(d(2026, 11, 20))),
+        ("monthly", None),
+        ("none", None),
+    ] {
+        for day in [2, 4, 14, 15, 20, 23, 31] {
+            for (method, baseline, rent_day) in [
+                ("trailing-12 average", 0, Some(1)),
+                ("trailing-12 median", 1800, Some(28)),
+                ("same month last year", 1800, None),
+                ("flat baseline", 2000, Some(23)),
+            ] {
+                let mut i = december(Some(d(2026, 12, day)), n(1000));
+                i.schedule = schedule.into();
+                i.anchor = anchor;
+                i.method = method.into();
+                i.baseline = n(baseline);
+                i.rent_day = rent_day;
+                i.extra_income = vec![ExtraItem {
+                    name: "Bonus".into(),
+                    months: vec![12],
+                    amount: n(500),
+                    day: Some(20),
+                    ..Default::default()
+                }];
+                i.taxes = vec![("2026-12".into(), n(300))];
+                let rows = run(&i, &hist).unwrap();
+                let book = build::build(&i, &hist);
+                let actual = verify::from_book(&book, i.horizon)
+                    .unwrap_or_else(|_| panic!("the workbook could not be read"));
+                let diffs = verify::compare(&rows, &actual);
+                assert!(
+                    diffs.is_empty(),
+                    "{schedule} {method} day {day}: workbook differs: {diffs:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A backtest starts on the 1st of a month: a mid-month as-of day on the inputs must not
+/// change it by one byte.
+#[test]
+fn a_backtest_from_the_first_of_a_month_ignores_the_as_of_day() {
+    let h = long_history(24);
+    let line = |m: &backtest::Miss| {
+        format!(
+            "{} {} {} {} {}",
+            m.origin, m.ahead, m.line, m.forecast, m.actual
+        )
+    };
+    let plain: Vec<String> = backtest::backtest(&inputs(), &h)
+        .unwrap()
+        .iter()
+        .map(line)
+        .collect();
+    let mut with = inputs();
+    with.as_of = Some(d(2026, 10, 23));
+    let mid: Vec<String> = backtest::backtest(&with, &h)
+        .unwrap()
+        .iter()
+        .map(line)
+        .collect();
+    assert!(!plain.is_empty());
+    assert_eq!(plain, mid);
+}
+
+#[test]
+fn a_whole_month_run_ignores_an_as_of_on_the_first() {
+    let hist = flat_year();
+    let none = run(&december(None, n(1000)), &hist).unwrap();
+    let first = run(&december(Some(d(2026, 12, 1)), n(1000)), &hist).unwrap();
+    let other_month = run(&december(Some(d(2026, 11, 23)), n(1000)), &hist).unwrap();
+    for rows in [&first, &other_month] {
+        let a: Vec<_> = none
+            .iter()
+            .map(|r| (r.net_cash_flow, r.month_end))
+            .collect();
+        let b: Vec<_> = rows
+            .iter()
+            .map(|r| (r.net_cash_flow, r.month_end))
+            .collect();
+        assert_eq!(a, b);
+    }
+}
+
+/// Two years of history whose salary is what the biweekly schedule pays, food that wobbles
+/// around 300, and rent of 1000.
+fn paid_history() -> History {
+    use cashcast_engine::forecast::model::cheques_in;
+    let base = inputs();
+    let months: Vec<NaiveDate> = (0..24).map(|i| add_months(d(2024, 10, 1), i)).collect();
+    let salary: Vec<Decimal> = months
+        .iter()
+        .map(|m| {
+            let mut i = base.clone();
+            i.start = *m;
+            let pays = paydays(&i, 80);
+            let rate = if m.month() <= 6 { i.net_h1 } else { i.net_h2 };
+            Decimal::from(cheques_in(&i, *m, &pays)) * rate
+        })
+        .collect();
+    let zero = vec![n(0); 24];
+    History {
+        months,
+        salary,
+        salary_off_cycle: zero.clone(),
+        income: vec![],
+        spending: vec![
+            ("Housing > Rent".into(), vec![n(1000); 24]),
+            (
+                "Food".into(),
+                (0..24).map(|i| n(300 + 30 * (i % 3))).collect(),
+            ),
+        ],
+        income_tax: zero.clone(),
+        invested: zero,
+    }
+}
+
+/// Hypothesis: counting only what is still ahead lowers the first month's miss. On the 8th,
+/// 15th and 23rd the median miss falls by at least 30 %.
+#[test]
+fn mid_month_median_miss_falls_by_at_least_30_percent() {
+    let h = paid_history();
+    for day in backtest::MID_DAYS {
+        let misses = backtest::mid_month(&inputs(), &h, day).unwrap();
+        assert!(misses.len() >= 6, "day {day}: {} origins", misses.len());
+        let old: Vec<Decimal> = misses.iter().map(|m| m.old).collect();
+        let new: Vec<Decimal> = misses.iter().map(|m| m.new).collect();
+        let (old, new) = (
+            backtest::median(&old).unwrap(),
+            backtest::median(&new).unwrap(),
+        );
+        eprintln!(
+            "day {day}: {} origins, whole month {old:.3}, only what is ahead {new:.3}",
+            misses.len()
+        );
+        assert!(
+            new * n(10) <= old * n(7),
+            "day {day}: whole month {old}, only what is ahead {new}"
+        );
+    }
 }

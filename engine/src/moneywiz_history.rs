@@ -1329,6 +1329,11 @@ pub struct CheckResult {
     pub outlier_reasons: Vec<(&'static str, bool, usize)>,
     /// Accounts outside net worth by reason: (reason, explained, rows).
     pub off_reasons: Vec<(&'static str, bool, usize)>,
+    /// The own-move candidate pairs the check lists (row pks: out, in; true
+    /// across two currencies). `moneywiz_pair_reasons` explains each one.
+    pub pair_candidates: Vec<(i64, i64, bool)>,
+    /// Outlier rows held as "reads like a move" or "possible own move" (pks).
+    pub move_outliers: Vec<i64>,
 }
 
 /// Payee-like words: 4+ characters with a letter, minus words every receipt has.
@@ -1639,11 +1644,13 @@ pub fn check_with_cap(
             flagged.push(("uncategorized", i, None, None, None));
         }
     }
-    for (a, b, _) in &candidates {
+    let mut pair_candidates: Vec<(i64, i64, bool)> = Vec::new();
+    for (a, b, across) in &candidates {
         // One side decided settles the pair.
         if decided_row(ctx, &items[*a].t.gid) || decided_row(ctx, &items[*b].t.gid) {
             continue;
         }
+        pair_candidates.push((items[*a].t.pk, items[*b].t.pk, *across));
         // A proven pair the rules left for the owner: one click settles it
         // (`moneywiz_auto_pairs::strong_suggestion`).
         let strong = {
@@ -1652,7 +1659,24 @@ pub fn check_with_cap(
             } else {
                 (items[*b].t, items[*a].t)
             };
-            crate::moneywiz_auto_pairs::strong_suggestion(store, &ctx.bank_proof, o, n)
+            if *across {
+                // Two currencies: rule 2b's judge, the same tests and the same
+                // words as the fix preview. Links are not known here, so a
+                // nearby transfer leg only makes the page offer less.
+                let links = HashMap::new();
+                crate::moneywiz_auto_fx_pairs::Judge {
+                    store,
+                    backed: &ctx.bank_proof.proven,
+                    taken: &HashSet::new(),
+                    pe: &ctx.bank_proof,
+                    links: &links,
+                    rates: &ctx.rates,
+                    barred: ctx.bank_proof.barred.clone(),
+                }
+                .suggestion(o, n)
+            } else {
+                crate::moneywiz_auto_pairs::strong_suggestion(store, &ctx.bank_proof, o, n)
+            }
         };
         for (i, other) in [(*a, *b), (*b, *a)] {
             cand.add(items[i].t.date);
@@ -1697,6 +1721,7 @@ pub fn check_with_cap(
     let (mut out_row, mut out_month) = (Tally::default(), Tally::default());
     let mut out_ok = Tally::default();
     let mut outlier_reasons = outliers::ReasonCounts::default();
+    let mut move_outliers: Vec<i64> = Vec::new();
     let listed: HashSet<i64> = flagged.iter().map(|f| items[f.1].t.pk).collect();
     // Only a bank-backed, counted spending row, not listed above, may vote
     // that a payee is usual: wrong rows never vouch for each other.
@@ -1767,6 +1792,11 @@ pub fn check_with_cap(
             !strict_hit,
         );
         outlier_reasons.add(verdict, 1);
+        if let outliers::Verdict::Held(r) = verdict
+            && (r == outliers::R_TRANSFER_TEXT || r == outliers::R_OWN_MOVE)
+        {
+            move_outliers.push(it.t.pk);
+        }
         if verdict.is_explained() {
             out_ok.add(d);
             continue;
@@ -2171,6 +2201,8 @@ pub fn check_with_cap(
         off_accounts,
         outlier_reasons: outlier_reasons.list(),
         off_reasons: off_reasons.list(),
+        pair_candidates,
+        move_outliers,
     }
 }
 
