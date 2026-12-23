@@ -190,8 +190,20 @@ Sun Life has no public API for plan members. cashcast reads only the files you d
 No source documents a CSV or Excel download. The export steps and the column layout are
 estimates; `bin/cashcast columns` is the way to adjust them to a real file.
 
-Last checked: 2026-10-25
+Last checked: 2026-12-22
 
 ## Scripted download (no AI on the page)
+
+Seen live on 2026-12-22 (script `fetchers/src/sites/sunlife.ts`):
+
+- The start page (`/signin/mysunlife/home.wca`) shows a sign-in form even while signed in. The signed-in
+  landing page is `/client-investment-portfolio` (heading **Workplace investments**, button **Manage plan**,
+  a link **Registered Retirement Savings Plan (RRSP)**).
+- The plan card shows **Total balance** beside the plan's amount: the script reads it only when exactly one such label is there.
+- History: plan link > **Transactions** tab > the card headed **View transaction history**
+  (`/GRS_MBR/wca/transHistoryDetails`). The page has Summary and Details anchors; the table is already on it.
+- Documents: **Manage plan > View documents**. **Statements** is a filter link; rows have date, name, type and
+  plan cells and no link was seen in the outline, so the monthly PDF is a gap until a row link is seen.
+- Money pages (blocked): **Change investments**, the top menu **Put money in**, fund transfer, withdrawal.
 
 `bin/cashcast fetch run sunlife` runs these steps as a script: `fetchers/src/sites/sunlife.ts`, tested on synthetic pages in `fetchers/test/sites/sunlife/fixture.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape sunlife` prints a masked outline of the page where it stopped (decision 0018).
