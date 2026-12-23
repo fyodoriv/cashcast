@@ -162,7 +162,7 @@ impl<'a> Evidence<'a> {
         let no_evidence: HashSet<i64> = ctx
             .not_tracked
             .iter()
-            .chain(&ctx.gift_accounts)
+            .chain(ctx.gift_accounts.keys())
             .copied()
             .collect();
         Self::with(

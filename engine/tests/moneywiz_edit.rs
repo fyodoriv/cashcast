@@ -1797,7 +1797,7 @@ fn refund_match_ignores_purchases_of_gift_and_untracked_accounts() {
     assert!(with.plan.rows.iter().any(|e| e.gid == "r400"));
     // Account 2 holds the one purchase r400 follows.
     let barred: std::collections::HashSet<i64> = [2].into();
-    let without = moneywiz_edit::resolve_with(&s, &file(toml), None, &barred);
+    let without = moneywiz_edit::resolve_full(&s, &file(toml), None, &Default::default(), &barred);
     assert!(without.plan.rows.iter().all(|e| e.gid != "r400"));
 }
 
@@ -2195,5 +2195,269 @@ mod payroll {
         assert!(problems[0].contains("net worth"), "{problems:?}");
         assert_eq!(n.converted, 0);
         assert!(plan.to_transfers.is_empty() && is_empty(&plan));
+    }
+}
+
+/// `transfer_with`: the Fix categories pick "It is a transfer" joins two plain
+/// rows into one real transfer (task fix-row-story).
+mod transfer_join {
+    use cashcast_engine::moneywiz::{Account, MwTxn, Store};
+    use cashcast_engine::moneywiz_edit::{self, EditsFile};
+    use chrono::NaiveDate;
+
+    fn day(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    fn row(pk: i64, account: i64, date: &str, cents: i64) -> MwTxn {
+        MwTxn {
+            pk,
+            account,
+            entity: if cents < 0 {
+                "WithdrawTransaction".into()
+            } else {
+                "DepositTransaction".into()
+            },
+            date: day(date),
+            cents,
+            text: format!("CANARYJOIN{pk}"),
+            memo: String::new(),
+            category: Vec::new(),
+            category_kind: None,
+            fixed_amount: false,
+            split: false,
+            other_account: None,
+            holding: None,
+            gid: format!("g{pk}"),
+            pending: false,
+        }
+    }
+
+    fn account(pk: i64, name: &str, cur: &str) -> Account {
+        Account {
+            pk,
+            name: name.into(),
+            kind: "BankChequeAccount".into(),
+            currency: cur.into(),
+            opening_cents: 0,
+            gid: format!("ga{pk}"),
+            archived: false,
+            net_worth: true,
+        }
+    }
+
+    fn store(txns: Vec<MwTxn>) -> Store {
+        Store {
+            file_name: "MoneyWiz.sqlite".into(),
+            layout: String::new(),
+            accounts: vec![
+                account(1, "CANARYA", "CAD"),
+                account(2, "CANARYB", "CAD"),
+                account(3, "CANARYUSD", "USD"),
+            ],
+            txns,
+            categories: Vec::new(),
+            category_types: Default::default(),
+            path_kinds: Default::default(),
+            category_links: Default::default(),
+            trades: Default::default(),
+            holdings: Default::default(),
+        }
+    }
+
+    fn file(text: &str) -> EditsFile {
+        toml::from_str(text).unwrap()
+    }
+
+    const PICK: &str = r#"
+        [[row]]
+        account = "CANARYA"
+        date = "2026-04-01"
+        amount = 300.00
+        transfer_with = "CANARYB"
+    "#;
+
+    #[test]
+    fn a_transfer_pick_joins_the_row_with_its_equal_and_opposite_row() {
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 2, "2026-04-03", -30_000),
+            row(3, 2, "2026-04-02", -29_000),
+        ]);
+        let r = moneywiz_edit::resolve(&s, &file(PICK), None);
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        // The deposit becomes a transfer from the other account. The plain
+        // withdrawal is rebuilt as its withdrawal side (`from_gid`), keeping
+        // its own day: no delete edit, so the balance changes once.
+        assert_eq!(r.plan.to_transfers.len(), 1);
+        let t = &r.plan.to_transfers[0];
+        assert_eq!((t.gid.as_str(), t.from_name.as_str()), ("g1", "CANARYB"));
+        assert_eq!(t.account_name, "CANARYA");
+        assert!(r.plan.rows.is_empty(), "no separate delete edit");
+        assert_eq!(t.from_gid.as_deref(), Some("g2"));
+        assert_eq!(t.from_expect_amount, Some(-300.0));
+        assert_eq!(t.from_expect_date.as_deref(), Some("2026-04-03"));
+    }
+
+    #[test]
+    fn a_withdrawal_side_pick_joins_in_the_same_way() {
+        let s = store(vec![
+            row(1, 1, "2026-04-01", -30_000),
+            row(2, 2, "2026-04-03", 30_000),
+        ]);
+        let pick = PICK.replace("300.00", "-300.00");
+        let r = moneywiz_edit::resolve(&s, &file(&pick), None);
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        assert_eq!(r.plan.to_transfers[0].gid, "g2");
+        assert_eq!(r.plan.to_transfers[0].from_name, "CANARYA");
+        assert_eq!(r.plan.to_transfers[0].from_gid.as_deref(), Some("g1"));
+    }
+
+    #[test]
+    fn with_no_equal_and_opposite_row_the_plan_stays_empty_and_says_so() {
+        // Too far (5 days), wrong amount, wrong sign: none is the other side.
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 2, "2026-04-06", -30_000),
+            row(3, 2, "2026-04-02", -29_000),
+            row(4, 2, "2026-04-02", 30_000),
+        ]);
+        let r = moneywiz_edit::resolve(&s, &file(PICK), None);
+        assert!(r.plan.to_transfers.is_empty() && r.plan.rows.is_empty());
+        assert!(
+            r.problems[0].contains("no equal and opposite row in CANARYB"),
+            "{:?}",
+            r.problems
+        );
+    }
+
+    #[test]
+    fn a_pick_across_currencies_or_onto_a_transfer_is_refused() {
+        let pick_usd = PICK.replace("CANARYB", "CANARYUSD");
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 3, "2026-04-02", -30_000),
+        ]);
+        let r = moneywiz_edit::resolve(&s, &file(&pick_usd), None);
+        assert!(r.plan.to_transfers.is_empty());
+        assert!(r.problems[0].contains("one currency"), "{:?}", r.problems);
+        let mut done = row(2, 2, "2026-04-02", -30_000);
+        done.entity = "TransferWithdrawTransaction".into();
+        done.other_account = Some(3);
+        let r = moneywiz_edit::resolve(
+            &store(vec![row(1, 1, "2026-04-01", 30_000), done]),
+            &file(PICK),
+            None,
+        );
+        assert!(r.plan.to_transfers.is_empty(), "already linked: not a plain row");
+        assert!(!r.problems.is_empty());
+    }
+
+    #[test]
+    fn two_picks_never_use_one_other_row_twice() {
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 1, "2026-04-02", 30_000),
+            row(3, 2, "2026-04-02", -30_000),
+        ]);
+        let two = format!(
+            "{PICK}\n[[row]]\naccount = \"CANARYA\"\ndate = \"2026-04-02\"\namount = 300.00\ntransfer_with = \"CANARYB\"\n"
+        );
+        let r = moneywiz_edit::resolve(&s, &file(&two), None);
+        assert_eq!(r.plan.to_transfers.len(), 1, "{:?}", r.problems);
+        assert!(r.problems.iter().any(|p| p.contains("already")), "{:?}", r.problems);
+    }
+
+    #[test]
+    fn the_pick_names_its_exact_other_row_even_when_another_is_closer() {
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 2, "2026-04-02", -30_000),
+            row(3, 2, "2026-04-04", -30_000),
+        ]);
+        let named = PICK.replace(
+            "transfer_with = \"CANARYB\"",
+            "transfer_with = \"CANARYB\"\n        other_gid = \"g3\"",
+        );
+        let r = moneywiz_edit::resolve(&s, &file(&named), None);
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        assert_eq!(
+            r.plan.to_transfers[0].from_gid.as_deref(),
+            Some("g3"),
+            "not the closer g2"
+        );
+        let wrong = PICK.replace(
+            "transfer_with = \"CANARYB\"",
+            "transfer_with = \"CANARYB\"\n        other_gid = \"gNONE\"",
+        );
+        let r = moneywiz_edit::resolve(&s, &file(&wrong), None);
+        assert!(r.plan.to_transfers.is_empty());
+        assert!(r.problems[0].contains("no equal and opposite row"), "{:?}", r.problems);
+    }
+    #[test]
+    fn after_a_pick_with_days_between_the_rows_the_next_sync_adds_nothing() {
+        // The state the writer leaves: the deposit is a transfer deposit and
+        // the withdrawal side keeps its own day (3 days later).
+        let mut dep = row(1, 1, "2026-04-01", 30_000);
+        dep.entity = "TransferDepositTransaction".into();
+        dep.other_account = Some(2);
+        let mut wd = row(2, 2, "2026-04-04", -30_000);
+        wd.entity = "TransferWithdrawTransaction".into();
+        wd.other_account = Some(1);
+        let s = store(vec![dep, wd]);
+        let home = std::env::temp_dir().join(format!("cashcast-join-sync-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(
+            home.join("bank.csv"),
+            "Date,Account,Description,Amount,Balance\n\
+             2026-04-01,CANARYA,CANARYJOIN IN,300.00,\n\
+             2026-04-04,CANARYB,CANARYJOIN OUT,-300.00,\n",
+        )
+        .unwrap();
+        let cfg = cashcast_engine::config::parse("").unwrap();
+        let exports = cashcast_engine::inbox::load_exports(&home, &cfg).unwrap();
+        let plan = cashcast_engine::moneywiz::plan(&s, &exports, None).unwrap();
+        let adds: usize = plan.accounts.iter().map(|a| a.add.len()).sum();
+        assert_eq!(adds, 0, "the sync must not add either side again");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_partner_account_outside_the_totals_is_refused() {
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 2, "2026-04-02", -30_000),
+        ]);
+        let blocked: std::collections::HashSet<i64> = [2].into_iter().collect();
+        let r = moneywiz_edit::resolve_with(&s, &file(PICK), None, &blocked);
+        assert!(r.plan.to_transfers.is_empty());
+        assert!(
+            r.problems[0].contains("not counted in your totals"),
+            "{:?}",
+            r.problems
+        );
+        // The same pick with nothing blocked links.
+        let ok = moneywiz_edit::resolve_with(&s, &file(PICK), None, &Default::default());
+        assert_eq!(ok.plan.to_transfers.len(), 1, "{:?}", ok.problems);
+    }
+
+    #[test]
+    fn a_later_pass_never_reads_a_transfers_gid_as_a_row_index() {
+        // The pick uses g1 and g2. A recategorize block that also matches g1 used to find
+        // g1 in the map at index 0 of an empty `plan.rows` and panic.
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 2, "2026-04-03", -30_000),
+        ]);
+        let text = format!(
+            "{PICK}\n[[category]]\nadd = \"Fun\"\n\n[[recategorize]]\nwords = [\"canaryjoin\"]\nsince = \"2026-01-01\"\nset_category = \"Fun\"\n"
+        );
+        let r = moneywiz_edit::resolve(&s, &file(&text), None);
+        assert_eq!(r.plan.to_transfers.len(), 1, "{:?}", r.problems);
+        assert!(
+            r.plan.rows.iter().all(|e| e.gid != "g1" && e.gid != "g2"),
+            "the two rows of the transfer get no second edit"
+        );
     }
 }

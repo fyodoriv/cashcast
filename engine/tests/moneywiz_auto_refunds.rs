@@ -1174,7 +1174,7 @@ fn rows_of_untracked_and_gift_accounts_are_no_evidence() {
         if which == "untracked" {
             c.not_tracked.insert(1);
         } else {
-            c.gift_accounts.insert(1);
+            c.gift_accounts.insert(1, vec![]);
         }
         let c = run_ctx(&s, &mut WriterPlan::default(), &c);
         assert_eq!(c.set, 0, "{which}: {c:?}");
@@ -1187,7 +1187,7 @@ fn rows_of_untracked_and_gift_accounts_are_no_evidence() {
     ];
     let s = store(rows);
     let mut c = ctx(&[]);
-    c.gift_accounts.insert(1);
+    c.gift_accounts.insert(1, vec![]);
     let c = run_ctx(&s, &mut WriterPlan::default(), &c);
     assert_eq!(c.set, 0, "{c:?}");
 }
