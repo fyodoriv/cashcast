@@ -993,7 +993,8 @@ describe("weekly report view", () => {
     const api = {
       load: (_u: string, _w?: string, refresh?: boolean) => {
         asked.push(refresh);
-        return new Promise<WeeklyData>((r) => setTimeout(() => r(data), 20));
+        // Long enough that a busy Mac still sees the busy button before the read ends.
+        return new Promise<WeeklyData>((r) => setTimeout(() => r(data), 250));
       },
     };
     render(<Weekly user="alex" api={api} />);
