@@ -7,6 +7,27 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] Scotiabank "account 2" step can time out on a slow machine
+  - **ID**: scotiabank-account-step-slow-machine
+  - **Tags**: fetchers, scotiabank, flaky
+  - **Details**: Hosted check `fetchers` failed once on PR 137 in the test "a page that never goes
+    idle, and an empty account, cost seconds, not minutes" (`stopped`, step `account 2`, reason
+    `drift`, about 75 s with a 60 s step limit). Reproduced locally on 2026-12-22: 1 failure in 19
+    runs of that one test with 10 busy cores (same result line). Not yet pinpointed: the step has
+    four waits that can use the whole step limit (the account link click, the first `see`, the
+    menu item after the Download click, and the `got`/`none` race after the Quicken click). Next
+    step: log the elapsed time at each of the four waits (temporary, not committed) and run the
+    test 20 times in CI, not on the shared Mac. The likely fix is to retry a menu click that the
+    page swallowed while it was still starting, not to raise the limit.
+  - **Files**: `fetchers/src/sites/scotiabank.ts`, `fetchers/test/sites/scotiabank/cases.ts`
+  - **Acceptance**: 20 runs of the test in a row pass in a CI loop
+  - **Hypothesis**: a swallowed first click on the Download menu leaves the step waiting for the
+    whole limit; one retry after 5 s removes it
+  - **Measurement**: a CI job that loops the one test 20 times
+  - **Success**: 0 failures in 20 runs
+  - **Pivot**: if it still fails, the fault is the `got`/`none` race; start the heading wait after
+    the click returns
+  - **Anchor**: the run log of PR 137, the local loop of 19 runs
 - [ ] The Weekly page data sections give one line of answer, then at most five rows
   - **ID**: weekly-data-sections
   - **Tags**: web, weekly, ux
@@ -153,27 +174,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: every held fee pair has a page row with its fee; 0 for a gap above `FEE_CENTS`
   - **Pivot**: if the fee row cannot be written safely, show the pair as a note with the fee and never as a click
   - **Anchor**: PR 142; `docs/agent-reference.md` Gotchas 2026-12-22 (fee pairs)
-
-- [ ] List the rows the automatic rules settled, with a reason and Undo
-  - **ID**: fix-settled-rows
-  - **Tags**: web, engine, moneywiz, ux
-  - **Details**: The Fix categories page names the groups the rules explain, with counts and reasons, but
-    not the rows. After the auto-refund and auto-pair rules (PR 140 and PR 142) are on main, the rows JSON
-    gets a `settled_by_rules` array (day, account, payee, amount, plain reason, and the rule's name as a
-    label) and each rule gets a way to take its change back: a joined transfer is split again, a
-    remembered row is forgotten. The page shows the list under "Settled by the rules" with an Undo that
-    asks first. Start only after PR 140 and PR 142 are merged: those PRs change the same rule code.
-  - **Files**: `engine/src/web_fix.rs`, `engine/src/moneywiz_auto_settle.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
-  - **Acceptance**: a synthetic row settled by each rule is listed with its reason; Undo brings the row
-    back to "needs a decision"; no id or config key shows on the page; a canary never reaches the `--check` text
-  - **Hypothesis**: when the owner can see and undo what the rules did, they trust the rules and stop
-    re-checking MoneyWiz by hand
-  - **Measurement**: engine tests `settled_by_rules` and web tests `Settled by the rules`; the owner's next
-    review: rows opened in MoneyWiz to check a rule
-  - **Success**: every auto-settled row of a synthetic month is listed with a reason; Undo restores 100 % of
-    them in one click each
-  - **Pivot**: if a rule's change cannot be taken back safely, list its rows without Undo and say which rule did it
-  - **Anchor**: owner feedback 2026-12-22; Nielsen 1994, "user control and freedom"
 - [ ] Let the owner act from the Fix categories page
   - **ID**: fix-page-actions
   - **Tags**: web, engine, moneywiz, ux
@@ -182,9 +182,8 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     order by kind, named and forgettable "Leave" decisions, one confirm dialog, picks that survive a
     reload, a "Settled for you" list with Undo, and the "Remove from totals" wording for accounts.
     Done so far: the pair-card link and picker order (PR 144); review one by one, accept all with a preview
-    and picks kept across a reload (PR 154); "Your decisions" with Forget, "Settled by the rules" lines, one
-    shared confirm dialog and "Remove from totals" (this PR). Left: the row-level "Settled for you" list
-    (task `fix-settled-rows`).
+    and picks kept across a reload (PR A). Next (PR B): "Your decisions" with Forget, "Settled by the rules"
+    lines, one shared confirm dialog, the "Remove from totals" wording.
   - **Files**: `engine/src/open_transfers.rs`, `engine/src/moneywiz.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
   - **Acceptance**: a pair card with one candidate links in one click and applies through the same preview;
     several candidates offer no link; a refusal shows at the card line
