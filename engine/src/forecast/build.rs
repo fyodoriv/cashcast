@@ -850,16 +850,33 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
                 continue;
             }
             let month_of = format!("MONTH({a})");
-            let base = category_base(
-                inp,
-                hist,
-                c,
-                &r["method"],
-                &in12,
-                &moy,
-                &month_of,
-                &h_range(c),
-            );
+            // A combined method has no sheet form: its value is written at build time.
+            let base = if super::model::COMBINED.contains(&inp.method.as_str()) {
+                let idx = hist.last12(inp.start);
+                let t12 = super::model::spending_excl_rent(inp, hist, &idx);
+                let flat = super::model::flat_scale_of(inp, t12).ok().flatten();
+                super::model::category_base(
+                    inp,
+                    hist.spend(c).expect("category from history"),
+                    &idx,
+                    super::model::add_months(inp.start, n as i32),
+                    flat,
+                    hist,
+                )
+                .normalize()
+                .to_string()
+            } else {
+                category_base(
+                    inp,
+                    hist,
+                    c,
+                    &r["method"],
+                    &in12,
+                    &moy,
+                    &month_of,
+                    &h_range(c),
+                )
+            };
             let ahead = if part_row {
                 format!("*{}/{}", r["left"], r["dim"])
             } else {

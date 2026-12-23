@@ -60,6 +60,7 @@ test("each way a page hands over a file reaches the run", async (t) => {
   assert.equal(source.leaked(), false);
   await page.setContent(`<a id="a" href="${base}/missed">x</a>`);
   await page.click("#a");
-  await page.waitForTimeout(1500);
+  // Wait until the file is noticed (up to 5 s), not a fixed 1.5 s.
+  for (let i = 0; i < 100 && !source.leaked(); i++) await page.waitForTimeout(50);
   assert.equal(source.leaked(), true);
 });

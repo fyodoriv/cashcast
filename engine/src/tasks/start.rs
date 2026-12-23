@@ -6,7 +6,7 @@
 use super::changes;
 use crate::core::paths::{self, AppError, UserHome};
 use crate::core::pyjson::{self, Json};
-use crate::core::{consent, events, gate, settings, telemetry, users};
+use crate::core::{consent, events, gate, procgroup, settings, telemetry, users};
 use crate::strategy::plan;
 use chrono::{Duration, NaiveDate};
 use std::path::PathBuf;
@@ -127,7 +127,6 @@ pub fn stop() -> Result<bool, String> {
     };
     unsafe extern "C" {
         fn getpgid(pid: i32) -> i32;
-        fn killpg(pgrp: i32, sig: i32) -> i32;
     }
     let pid = int(&st, "pid").unwrap_or(0) as i32;
     if pid <= 1 {
@@ -139,9 +138,10 @@ pub fn stop() -> Result<bool, String> {
     if pgid == unsafe { getpgid(0) } {
         return Ok(false);
     }
-    if pgid < 0 || unsafe { killpg(pgid, 15) } != 0 {
+    if pgid < 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }
+    procgroup::stop_group(i64::from(pgid), procgroup::Signal::Term)?;
     let _ = std::fs::remove_file(state_dir()?.join("web.json"));
     Ok(true)
 }
