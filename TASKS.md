@@ -199,6 +199,29 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Anchor**: owner feedback 2026-12-22; Nielsen 1994, "visibility of system status" (show the
     reason next to the choice)
 
+- [ ] Writer ops for the three statistics-pair decisions the bank proves: relink, cash leg, unlink
+  - **ID**: statistics-pair-writer-ops
+  - **Tags**: moneywiz, engine, writer, auto-settle
+  - **Details**: Owner 2026-12-22: the statistics check should decide what the bank proves. Three of the four
+    rules need a writer op that does not exist, and the writer cannot run in a cloud session or a worktree
+    without the owner's app. (a) **Relink**: a transfer leg equal to its own bank row, linked to an unrelated
+    leg, whose true partner exists once in both banks: point both legs at each other (needs a `relink` op that
+    sets `senderTransaction`/`recipientTransaction` on two legs). (b) **Cash leg**: a wallet leg with no
+    export whose bank leg is equal to its bank row: set the wallet leg's amount and day to the bank leg's
+    (the bank wins; needs `set_amount`/`set_date` on a transfer leg, today refused for non-plain rows).
+    (c) Joining a half that sits as a plain row in another own account already ships (`moneywiz edit --fixes`, PR 142).
+    (d) **Unlink**: two linked legs, each equal to its own bank row, with no true partner for one: clear the
+    links so each leg is a plain row with its own story in Fix categories (needs an `unlink_pair` op). Each
+    rule: a dry-run line with counts, a copy-only run that proves no balance changes, the backup and verify
+    path, and two possible partners means no decision. Reuse `moneywiz_auto_pairs`; write no second matcher.
+  - **Files**: `engine/moneywiz-writer/MoneyWizWriter.swift`, `engine/src/moneywiz_edit.rs`, `engine/src/moneywiz_auto_pairs.rs`
+  - **Acceptance**: one fake-join test per rule where it acts and one per hold case; `edit --copy-only` on the owner's data verifies every balance unchanged; a second run changes nothing
+  - **Hypothesis**: settling the proven pairs leaves the statistics check only the pairs the bank cannot prove
+  - **Measurement**: `bin/cashcast weekly --status`, check `data-check-items` value, before and after one `moneywiz edit --fixes`
+  - **Success**: the 5 pairs of 2026-12-22 drop to the ones with two possible partners; 0 balances change in the verify report
+  - **Pivot**: if a writer op cannot be proven on a copy, keep that rule a dry-run proposal and list the pair with its reason
+  - **Anchor**: decision 0007 and 0011; owner request 2026-12-22
+
 - [ ] Auto-settle outlier rows and old accounts outside net worth in `moneywiz history --check`
   - **ID**: auto-settle-outliers-and-off-net-worth
   - **Tags**: moneywiz, engine, history, fix-categories

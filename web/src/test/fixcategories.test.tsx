@@ -562,6 +562,19 @@ describe("Transfers to check", () => {
     expect(text).toMatch(/linked to Card .*Mar 3, 2026.*US\$190\.00.*PAY CANARY88/);
   });
 
+  it("opens the transfers group and marks the pair a status link names", async () => {
+    window.location.hash = "#/fixcategories?group=transfers-to-check&pair=X%20%2F%20Y";
+    try {
+      server([pair(), pair({ key: "X / Y", a: "X", b: "Y", lines: [] })]);
+      const cards = await screen.findByRole("list", { name: "Transfers to check" });
+      const marked = cards.querySelectorAll('.transfer-card[aria-current="true"]');
+      expect(marked).toHaveLength(1);
+      expect(marked[0].textContent).toContain("X");
+    } finally {
+      window.location.hash = "";
+    }
+  });
+
   it("has no group when no pair is open or left", async () => {
     server([]);
     await table();

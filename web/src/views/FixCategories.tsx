@@ -226,6 +226,12 @@ function pairWhy(reason: string): string {
   return `Open because ${reason}.`;
 }
 
+/** One query value of the page link (`#/fixcategories?name=value`), or "". */
+function hashParam(name: string): string {
+  const query = window.location.hash.split("?")[1] ?? "";
+  return new URLSearchParams(query).get(name) ?? "";
+}
+
 /** The rows a link may name: plain rows the writer can join, not already a transfer. */
 const linkables = (r: FixRow) => (r.story?.others ?? []).filter((o) => o.linkable && !o.linked && o.gid);
 
@@ -307,6 +313,7 @@ export function TransferCards({
   onLink?: (p: TransferPair, l: TransferLine) => void;
   onUnlink?: (gid: string) => void;
 }) {
+  const scrolled = useRef(false);
   if (state.status === "loading") {
     return (
       <output className="fix-loading" aria-label="loading transfers">
@@ -321,7 +328,17 @@ export function TransferCards({
   return (
     <ul className="transfer-cards" aria-label="Transfers to check">
       {shown.map((p) => (
-        <li key={p.key} className="panel transfer-card">
+        <li
+          key={p.key}
+          className="panel transfer-card"
+          aria-current={hashParam("pair") === p.key ? "true" : undefined}
+          ref={(el) => {
+            if (el && !scrolled.current && hashParam("pair") === p.key) {
+              scrolled.current = true;
+              el.scrollIntoView?.({ block: "center" });
+            }
+          }}
+        >
           <h4>
             {p.a} ↔ {p.b}
           </h4>
@@ -535,7 +552,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [cats, setCats] = useState<string[]>([]);
   const [catKinds, setCatKinds] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
-  const [group, setGroup] = useState("");
+  // A link such as `#/fixcategories?group=transfers-to-check&pair=A%20%2F%20B` opens that group and marks that pair.
+  const [group, setGroup] = useState(() => hashParam("group"));
   const [year, setYear] = useState("");
   const [sort, setSort] = useState<"newest" | "oldest">("newest");
   const [limit, setLimit] = useState(PAGE);
