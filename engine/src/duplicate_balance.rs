@@ -33,6 +33,10 @@ pub const M_NO_ACCOUNT: &str = "the bank account has no MoneyWiz account";
 pub const M_READ_COUNT: &str = "the export read has";
 pub const M_NO_PAIR: &str = "no MoneyWiz pair";
 pub const M_CONFLICT: &str = "in a conflict";
+/// Why a group is settled without the balance: the export read dropped its
+/// rows (the account's own files cover those days), and MoneyWiz holds each
+/// bank row once, so the bank really lists two equal rows.
+pub const M_SETTLED: &str = "MoneyWiz holds each bank row once";
 pub const M_OTHER_ROWS: &str = "the account has other unmatched or missing rows";
 pub const M_NO_BALANCE: &str = "no stated bank balance on or after the group's day";
 pub const M_OFF: &str = "the account balance is not the stated bank balance";
@@ -75,9 +79,19 @@ pub fn apply(
     let mut open: Vec<OpenDuplicate> = Vec::new();
     let mut missing: BTreeMap<String, usize> = BTreeMap::new();
     let mut closed = 0usize;
+    let mut settled = 0usize;
     for g in std::mem::take(&mut summary.open_duplicates) {
         match missing_proof(store, exports, plan, cfg, &g) {
             None => closed += 1,
+            // The read dropped the group's rows, so the balance cannot be
+            // computed: count the rows MoneyWiz holds instead.
+            Some(why) if why.starts_with(M_READ_COUNT) => match held_rows(store, plan, cfg, &g) {
+                Ok(()) => settled += 1,
+                Err(why) => {
+                    *missing.entry(why).or_default() += 1;
+                    open.push(g);
+                }
+            },
             Some(why) => {
                 *missing.entry(why).or_default() += 1;
                 open.push(g);
@@ -105,9 +119,42 @@ pub fn apply(
         if closed > 0 {
             detail.push_str(&format!("; closed by the MoneyWiz balance: {closed}"));
         }
+        if settled > 0 {
+            detail.push_str(&format!("; settled, {M_SETTLED}: {settled}"));
+        }
         c.detail = detail;
     }
     summary.open_duplicates = open;
+}
+
+/// The group's rows as MoneyWiz holds them, in the account its alias or label
+/// stands for. Ok: MoneyWiz holds exactly the rows the summary counts, so the
+/// bank lists that many equal rows. Err: the count it holds instead.
+fn held_rows(
+    store: &Store,
+    plan: &Plan,
+    cfg: Option<&MoneyWiz>,
+    g: &OpenDuplicate,
+) -> Result<(), String> {
+    let account = export_account(&g.account, cfg);
+    let Some(ap) = plan.accounts.iter().find(|a| a.export_account == account) else {
+        return Err(M_NO_ACCOUNT.into());
+    };
+    let held = store
+        .txns
+        .iter()
+        .filter(|t| {
+            t.account == ap.mw && t.date == g.date && t.cents == g.key.cents && !t.is_correction()
+        })
+        .count();
+    if held == g.rows {
+        return Ok(());
+    }
+    Err(format!(
+        "MoneyWiz holds {held} {} where the summary has {}",
+        if held == 1 { "row" } else { "rows" },
+        g.rows
+    ))
 }
 
 /// The export account a group's name stands for: its alias target, else itself.

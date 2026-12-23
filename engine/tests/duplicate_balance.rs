@@ -313,3 +313,42 @@ fn a_file_with_no_account_name_is_described_in_words() {
     assert_eq!(account_label("Chequing", &store, None, None), "Chequing");
     let _ = std::fs::remove_dir_all(store_dir);
 }
+
+/// The alias file's days are also covered by the account's own file, so the
+/// export read drops the alias rows: it holds 0 rows where the summary has 2.
+const OWN_FILE: &str = "Date,Account,Description,Amount\n2026-09-01,Chequing,CANARYOTHER,-1.00\n2026-09-30,Chequing,CANARYOTHER,-2.00\n";
+
+#[test]
+fn an_alias_group_the_export_read_drops_is_settled_when_moneywiz_holds_each_row_once() {
+    let case = Case {
+        alias: true,
+        stated: None,
+        extra_file: Some(("own.csv", OWN_FILE)),
+        ..true_pair()
+    };
+    let (n, detail) = run("alias-covered", &case);
+    assert_eq!(n, 0, "{detail}");
+    assert!(
+        detail.contains(duplicate_balance::M_SETTLED),
+        "the reason is named: {detail}"
+    );
+}
+
+#[test]
+fn an_alias_group_stays_open_when_moneywiz_holds_one_row_for_two_bank_rows() {
+    let case = Case {
+        alias: true,
+        mw_rows: vec![(100, -10.0, "2026-09-03")],
+        stated: None,
+        extra_file: Some(("own.csv", OWN_FILE)),
+        ..true_pair()
+    };
+    let (n, detail) = run("alias-covered-one", &case);
+    assert_eq!(n, 1, "{detail}");
+    assert!(
+        detail.contains("MoneyWiz holds 1 row where the summary has 2"),
+        "{detail}"
+    );
+    assert!(!detail.contains(duplicate_balance::M_READ_COUNT), "{detail}");
+    assert!(!detail.contains("Chequing-9"), "{detail}");
+}
