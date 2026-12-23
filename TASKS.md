@@ -7,6 +7,27 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] Scotiabank "account 2" step can time out on a slow machine
+  - **ID**: scotiabank-account-step-slow-machine
+  - **Tags**: fetchers, scotiabank, flaky
+  - **Details**: Hosted check `fetchers` failed once on PR 137 in the test "a page that never goes
+    idle, and an empty account, cost seconds, not minutes" (`stopped`, step `account 2`, reason
+    `drift`, about 75 s with a 60 s step limit). Reproduced locally on 2026-12-22: 1 failure in 19
+    runs of that one test with 10 busy cores (same result line). Not yet pinpointed: the step has
+    four waits that can use the whole step limit (the account link click, the first `see`, the
+    menu item after the Download click, and the `got`/`none` race after the Quicken click). Next
+    step: log the elapsed time at each of the four waits (temporary, not committed) and run the
+    test 20 times in CI, not on the shared Mac. The likely fix is to retry a menu click that the
+    page swallowed while it was still starting, not to raise the limit.
+  - **Files**: `fetchers/src/sites/scotiabank.ts`, `fetchers/test/sites/scotiabank/cases.ts`
+  - **Acceptance**: 20 runs of the test in a row pass in a CI loop
+  - **Hypothesis**: a swallowed first click on the Download menu leaves the step waiting for the
+    whole limit; one retry after 5 s removes it
+  - **Measurement**: a CI job that loops the one test 20 times
+  - **Success**: 0 failures in 20 runs
+  - **Pivot**: if it still fails, the fault is the `got`/`none` race; start the heading wait after
+    the click returns
+  - **Anchor**: the run log of PR 137, the local loop of 19 runs
 - [ ] The Weekly page data sections give one line of answer, then at most five rows
   - **ID**: weekly-data-sections
   - **Tags**: web, weekly, ux
@@ -119,7 +140,7 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     accounts). They stay unsettled: the writer refuses a transfer between accounts of two currencies
     (`plainToTransfer`) and `to_transfers` carries one amount for both sides. Left out on purpose until
     the writer is proven, because the Core Data layout of a cross-currency transfer is not in the repo
-    and the writer cannot run here. Steps on the Mac: (1) `moneywiz-writer schema` and read one existing
+    and the writer cannot run here. Steps on the Mac: (1) run `bin/cashcast moneywiz probe --transfers` (counts and column patterns, no private value) to see how MoneyWiz stores one existing
     cross-currency transfer in a COPY of the database (which of `originalSenderAmount`,
     `originalRecipientAmount`, `originalAmount`, `originalExchangeRate`, `originalCurrency`
     each leg sets, their signs and the rate direction); (2) add `from_currency`, `to_currency` and the

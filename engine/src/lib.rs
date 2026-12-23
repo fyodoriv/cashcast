@@ -43,6 +43,7 @@ pub mod moneywiz_categorize;
 pub mod moneywiz_coverage;
 pub mod moneywiz_diagnose;
 pub mod moneywiz_edit;
+pub mod moneywiz_fx_probe;
 pub mod moneywiz_history;
 pub mod moneywiz_refund_fix;
 pub mod shared_reads;

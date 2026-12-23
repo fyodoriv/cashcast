@@ -149,6 +149,13 @@ The engine accepts a script balance only when both hold:
 2. It is in a sane range for that account kind: a card owes at most its limit
    from `profile.toml`, and chequing is not negative beyond its overdraft.
 
+One exception, by service name (`OWN_PAGE` in `engine/src/fetch_run.rs`, today
+Wealthsimple): its downloads hold no closing balance, but its script reads the
+last digits and the balance from the account's own page. That balance stands
+when the site gave exactly one account of that kind and no file covers it. A
+file that disagrees still refuses it. The report says "read on the site, no file
+to compare".
+
 On a failure, `transfers` and `weekly` plan nothing for that bank and print
 "TD: the balance on the site and in the download differ - check TD yourself".
 Nothing falls back to an older balance.
