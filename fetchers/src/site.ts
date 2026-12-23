@@ -54,8 +54,12 @@ export type BalanceKind = "bank" | "card" | "investment" | "crypto";
 export interface Balance {
   key: string;
   kind: BalanceKind;
-  /** Cents for money; satoshis for crypto. A card's value is what it owes. */
+  /** Cents for money; satoshis for crypto. A card's value is what it owes:
+   * positive owed, negative in credit. */
   amount: number;
+  /** Written only as `false`: a card whose page shows a size and no sign or
+   * word that tells owed from credit. The engine takes the sign from the file. */
+  signed?: false;
 }
 
 export interface Options {
@@ -652,14 +656,15 @@ export class Session {
     this.files.push({ name: file, kind, staged });
   }
 
-  /** Notes a balance read from the page. */
-  balance(key: string, kind: BalanceKind, amount: number) {
+  /** Notes a balance read from the page. `signed` is false for a card whose
+   * page does not say owed or credit: pass its size only (never guess owed). */
+  balance(key: string, kind: BalanceKind, amount: number, signed = true) {
     if (kind === "investment" || kind === "crypto") {
       if (/\d{4}/.test(key)) throw new Stop("error", this.current);
     } else if (!/^\d{4}$/.test(key)) {
       throw new Stop("drift", this.current);
     }
-    this.balances.push({ key, kind, amount });
+    this.balances.push(signed ? { key, kind, amount } : { key, kind, amount: Math.abs(amount), signed: false });
   }
 
   /** Reads a table's rows by its column headers: the label column and the
@@ -703,7 +708,10 @@ async function watchPopups(s: Session) {
     // The first one only triggers: two open dialogs must not break the watcher.
     dialogs.first(),
     async () => {
-      for (const d of await dialogs.all()) {
+      // The run can end, and the browser close, while this looks at a dialog
+      // that has just drawn: that is not a failure of the run.
+      const list = await dialogs.all().catch(() => []);
+      for (const d of list) {
         if (!(await d.isVisible().catch(() => false))) continue;
         const name = (await d.getAttribute("aria-label").catch(() => null)) ?? (await d.innerText().catch(() => ""));
         if (known.some((k) => k.test(name))) continue;

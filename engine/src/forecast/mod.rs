@@ -533,28 +533,15 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
             hi.low_month
         );
     }
-    // The net worth view needs a profile; the cash forecast never does.
-    let nw = if home.join("profile.toml").exists() {
-        Some(net_worth_for_cli(home, today)?)
-    } else {
-        None
-    };
-    match &nw {
-        Some(nw) => say!(o, "\n{}", nw.render()),
-        None => say!(
-            o,
-            "\nNet worth by month: add a profile (profile.toml) to see it."
-        ),
-    }
+    let nw = net_worth_for_cli(home, today);
+    say!(o, "\n{}", nw.render());
     // A saved forecast is scored against whole months, so its first month counts in full.
     let whole = match inputs.part_month() {
         Some(_) => model::run(&inputs.whole_month(), &hist)?,
         None => base.rows.clone(),
     };
     let snap = backtest::save_snapshot(home, &inputs, &whole, today)?;
-    if let Some(nw) = &nw {
-        net_worth_run::attach_to_snapshot(&snap, nw);
-    }
+    net_worth_run::attach_to_snapshot(&snap, &nw);
     let rel = |p: &Path| p.strip_prefix(home).unwrap_or(p).display().to_string();
     say!(o, "\nWorkbook: {}. Formula check: {check}.", rel(&xlsx));
     say!(
@@ -567,23 +554,23 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
     }
     o.code = if diffs.is_empty() { 0 } else { 1 };
     if o.json_nw {
-        let json = nw.as_ref().map_or_else(
-            || Json::Obj(vec![("status".into(), Json::Str("no-profile".into()))]),
-            net_worth::Report::to_json,
-        );
-        o.text = pyjson::dumps(&json, Some(1), false) + "\n";
+        o.text = pyjson::dumps(&nw.to_json(), Some(1), false) + "\n";
     }
     Ok(())
 }
 
 /// The net worth report: one plan run, the same function the web plan uses.
-fn net_worth_for_cli(home: &Path, today: NaiveDate) -> Result<net_worth::Report, Failure> {
+/// The cash forecast needs no profile and the plan does, so a plan that cannot
+/// run gives a report with the reason, never a failed forecast.
+fn net_worth_for_cli(home: &Path, today: NaiveDate) -> net_worth::Report {
     let name = home
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().to_string());
     let user = crate::core::paths::UserHome::new(&name, home.to_path_buf());
-    let (ctx, _) = crate::strategy::plan::run(&user, today).map_err(|e| Failure(e.0))?;
-    Ok(net_worth_run::from_ctx(home, &ctx))
+    match crate::strategy::plan::run(&user, today) {
+        Ok((ctx, _)) => net_worth_run::from_ctx(home, &ctx),
+        Err(e) => net_worth::Report::unavailable(today, &e.0),
+    }
 }
 
 fn pct(v: Option<Decimal>) -> String {

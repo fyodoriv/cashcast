@@ -336,6 +336,10 @@ fn nanos() -> u128 {
 
 /// Reads accounts, cash transactions and categories from a MoneyWiz database.
 pub fn open(db: &Path) -> Result<Store, String> {
+    crate::profile::timed("moneywiz open (copy + read)", || open_inner(db))
+}
+
+fn open_inner(db: &Path) -> Result<Store, String> {
     let (dir, copy) = snapshot(db)?;
     let result = Connection::open_with_flags(&copy, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|e| format!("cannot open the MoneyWiz database: {e}"))
@@ -1368,7 +1372,7 @@ fn broker_trades(store: &Store, cfg: &crate::config::Config, home: &Path) -> (Ve
 }
 
 /// What one sync would do for one linked account.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct AccountPlan {
     pub mw: i64,
     pub export_account: String,
@@ -1529,6 +1533,7 @@ fn export_old(
     !closed && to.is_none_or(old) && saved.is_none_or(old)
 }
 
+#[derive(Clone)]
 pub struct Plan {
     pub accounts: Vec<AccountPlan>,
     /// MoneyWiz accounts with no export (cash, for example): left alone.
@@ -1796,17 +1801,25 @@ fn drop_card_checks(store: &Store, amounts: &HashMap<i64, i64>, pks: &mut Vec<i6
 /// `edit --fixes` really proposes. `edit --fixes` reads `plan_unchecked`,
 /// drops the held accounts, then calls `drop_unsafe_pairs` itself.
 pub fn plan(store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) -> Result<Plan, String> {
-    let mut p = plan_unchecked(store, inbox, cfg)?;
+    crate::profile::timed("plan (match rows to bank)", || {
+        let mut p = crate::profile::timed("plan_unchecked", || plan_unchecked(store, inbox, cfg))?;
+        plan_checked(&mut p, store, inbox, cfg);
+        Ok(p)
+    })
+}
+
+fn plan_checked(p: &mut Plan, store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) {
     // `edit --fixes` leaves the held accounts out (`drop_held`), so a pair
     // with a side in one is no repair: nothing waits for it.
     if let Ok(mode) = mode(cfg) {
-        let mut probe = plan_unchecked(store, inbox, cfg)?;
+        // The same plan again, to drop the held accounts from: a copy of the first.
+        let mut probe = p.clone();
         let held: HashSet<String> = drop_held(&mut probe, store, inbox, mode)
             .into_iter()
             .map(|(account, _)| account)
             .collect();
         if !held.is_empty() {
-            for (a, b) in find_moves(store, &inbox.txns, &p, None).pairs {
+            for (a, b) in find_moves(store, &inbox.txns, p, None).pairs {
                 let (i, j) = (a.bank(), b.bank());
                 if held.contains(&inbox.txns[i].account) || held.contains(&inbox.txns[j].account) {
                     p.skip_repair.insert(i);
@@ -1815,8 +1828,7 @@ pub fn plan(store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) -> Result<Plan
             }
         }
     }
-    drop_unsafe_pairs(&mut p, store, inbox, cfg);
-    Ok(p)
+    drop_unsafe_pairs(p, store, inbox, cfg);
 }
 
 pub fn plan_unchecked(

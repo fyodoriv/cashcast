@@ -17,7 +17,7 @@ import { type DocsApi, Documents } from "../views/Documents";
 import { Groceries, type GroceriesApi, belowPriciest, parseItems } from "../views/Groceries";
 import { applyWhatIf } from "../views/PlanAhead";
 import { Strategy } from "../views/Strategy";
-import { Weekly } from "../views/Weekly";
+import { Weekly, clock } from "../views/Weekly";
 
 // jsdom has no ResizeObserver; Recharts' ResponsiveContainer needs one.
 globalThis.ResizeObserver ??= class {
@@ -973,7 +973,7 @@ describe("weekly report view", () => {
         items: [
           { name: "CANARY first item", count: 6000, next: { text: "Decide CANARY first item.", who: "agent" } },
           { name: "CANARY second item", count: 3, next: { text: "Decide CANARY second item.", who: "you" } },
-        ],
+        ] as never,
       }),
     ]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
@@ -1025,7 +1025,8 @@ describe("weekly report view", () => {
     const api = {
       load: (_u: string, _w?: string, refresh?: boolean) => {
         asked.push(refresh);
-        return new Promise<WeeklyData>((r) => setTimeout(() => r(data), 20));
+        // Long enough that a busy Mac still sees the busy button before the read ends.
+        return new Promise<WeeklyData>((r) => setTimeout(() => r(data), 250));
       },
     };
     render(<Weekly user="alex" api={api} />);
@@ -1272,5 +1273,172 @@ describe("investing labels", () => {
       render(<Shell plan={kept} users={users} user="alex" setUser={() => {}} initialView="forecast" />);
     });
     expect(document.body.textContent).toMatch(/floor plus margin \$8,07/);
+  });
+});
+
+describe("weekly report opens fast", () => {
+  // Today at 09:41 in the reader's zone, so the line shows the time only.
+  const readAt = (() => {
+    const d = new Date();
+    d.setHours(9, 41, 0, 0);
+    return d.toISOString();
+  })();
+  const daysAgo = (n: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() - n);
+    d.setHours(14, 2, 0, 0);
+    return d.toISOString();
+  };
+  const textParts = (data: WeeklyData) => ({
+    today: data.today,
+    week: data.week,
+    weeks: data.weeks,
+    live: true,
+    notes: { ...data.notes, today: ["Text from the profile"] },
+    actions: data.actions,
+    holds: [],
+    calendar: [],
+  });
+
+  it("shows the kept report at once, labelled with its time, then swaps in the fresh one in place", async () => {
+    const old = weeklyData([check("a", "open")], {
+      notes: { today: ["Old note"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
+    });
+    const fresh = weeklyData([check("a", "pass")], {
+      notes: { today: ["New note"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
+    });
+    let release: (d: WeeklyData) => void = () => {};
+    const slow = new Promise<WeeklyData>((r) => {
+      release = r;
+    });
+    render(
+      <Weekly
+        user="alex"
+        api={{ load: () => slow, kept: async () => ({ kept: { readAt, older: false }, report: old }) }}
+      />,
+    );
+    await screen.findByText("Old note");
+    expect(document.body.textContent).toMatch(/Read at \d{1,2}:\d{2}.*, refreshing…/);
+    expect(document.body.textContent).toMatch(/measured at \d{1,2}:\d{2}.*, not now/);
+    const block = document.getElementById("report-today");
+    release(fresh);
+    await screen.findByText("New note");
+    // The page was updated in place: the same block, so the scroll position holds.
+    expect(document.getElementById("report-today")).toBe(block);
+    expect(document.body.textContent).not.toMatch(/refreshing…/);
+    expect(document.body.textContent).not.toMatch(/not now/);
+    expect(document.body.textContent).toMatch(/Read at \d{1,2}:\d{2}/);
+  });
+
+  it("labels a kept report older data when an input changed since", async () => {
+    const old = weeklyData([check("a", "pass")]);
+    render(
+      <Weekly
+        user="alex"
+        api={{ load: () => new Promise(() => {}), kept: async () => ({ kept: { readAt, older: true }, report: old }) }}
+      />,
+    );
+    await screen.findByText(/Older data, read at \d{1,2}:\d{2}/);
+    // The cause can be a new day or a new engine build, so the line names none.
+    expect(document.body.textContent).toMatch(/Older data, read at [^.]*\. Refreshing…/);
+    expect(document.body.textContent).not.toMatch(/your files changed/);
+  });
+
+  it("shows the date too when the kept report was read on another day", async () => {
+    const old = weeklyData([check("a", "pass")]);
+    render(
+      <Weekly
+        user="alex"
+        api={{
+          load: () => new Promise(() => {}),
+          kept: async () => ({ kept: { readAt: daysAgo(2), older: false }, report: old }),
+        }}
+      />,
+    );
+    const day = new Date(daysAgo(2)).toLocaleDateString([], { day: "numeric", month: "short" });
+    await screen.findByText(new RegExp(`Read at ${day}, \\d{1,2}:\\d{2}`));
+    expect(document.body.textContent).toMatch(new RegExp(`measured at ${day}, \\d{1,2}:\\d{2}.*, not now`));
+    expect(clock(readAt)).toMatch(/^\d{1,2}:\d{2}/);
+  });
+
+  it("keeps saying older data when the refresh fails on an older kept report", async () => {
+    const old = weeklyData([check("a", "pass")]);
+    render(
+      <Weekly
+        user="alex"
+        api={{
+          load: async () => {
+            throw new Error("MoneyWiz is locked");
+          },
+          kept: async () => ({ kept: { readAt, older: true }, report: old }),
+        }}
+      />,
+    );
+    await screen.findByText(/The refresh did not finish/);
+    expect(document.body.textContent).toMatch(/Older data, read at [^.]*\. The refresh did not finish/);
+  });
+
+  it("says the refresh did not finish when it fails, and keeps the last good report", async () => {
+    const old = weeklyData([check("a", "pass")], {
+      notes: { today: ["Old note"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
+    });
+    render(
+      <Weekly
+        user="alex"
+        api={{
+          load: async () => {
+            throw new Error("MoneyWiz is locked");
+          },
+          kept: async () => ({ kept: { readAt, older: false }, report: old }),
+        }}
+      />,
+    );
+    await screen.findByText(/The refresh did not finish/);
+    expect(screen.getByText("Old note")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("MoneyWiz is locked");
+  });
+
+  it("shows the profile's text parts first when nothing is kept", async () => {
+    const data = weeklyData([check("a", "pass")]);
+    let release: (d: WeeklyData) => void = () => {};
+    const slow = new Promise<WeeklyData>((r) => {
+      release = r;
+    });
+    render(
+      <Weekly user="alex" api={{ load: () => slow, kept: async () => null, text: async () => textParts(data) }} />,
+    );
+    await screen.findByText("Text from the profile");
+    for (const h of ["Today", "Rest of this week", "What changed since last week", "Improvements made this week"]) {
+      expect(screen.getByRole("heading", { name: h })).toBeTruthy();
+    }
+    expect(screen.queryByRole("status")).toBeNull();
+    release(data);
+    await screen.findByRole("status");
+    expect(screen.queryByText("Text from the profile")).toBeNull();
+  });
+
+  it("a fresh read never shows the kept report again after Refresh", async () => {
+    const old = weeklyData([check("a", "open")], {
+      notes: { today: ["Old note"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
+    });
+    const fresh = weeklyData([check("a", "pass")]);
+    let keptCalls = 0;
+    render(
+      <Weekly
+        user="alex"
+        api={{
+          load: async () => fresh,
+          kept: async () => {
+            keptCalls++;
+            return { kept: { readAt, older: false }, report: old };
+          },
+        }}
+      />,
+    );
+    await waitFor(() => expect(screen.getAllByRole("status")).toHaveLength(1));
+    fireEvent.click(await screen.findByRole("button", { name: /^Refresh$/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Refresh$/ })).toBeTruthy());
+    expect(keptCalls).toBe(1);
+    expect(screen.queryByText("Old note")).toBeNull();
   });
 });

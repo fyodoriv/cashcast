@@ -132,7 +132,7 @@ export const wealthsimple: Site = {
         await s.see(amount);
         if (!four) throw new Stop("drift", "read bank and card balances");
         if (kind === "bank" || kind === "card") lastFour[kind] = four;
-        s.balance(four, kind, parseCents(await amount.first().innerText()));
+        s.balance(four, kind, parseCents(await amount.first().innerText()), kind !== "card");
       }
     });
     await s.soft("read other investment balances", async () => {

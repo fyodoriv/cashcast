@@ -29,7 +29,8 @@ async function readRows(s: Session, rows: Locator[]) {
     const four = /\(\s*(\d{4})\s*\)/.exec(text)?.[1];
     const amount = (await row.locator("p").allInnerTexts()).map((t) => t.trim()).find((t) => /^[-−]?\s*\$/.test(t));
     if (!four || !amount) throw new Stop("drift", s.current);
-    s.balance(four, kind, parseCents(amount));
+    // A card row shows a size; its minus does not say owed or credit (the download does).
+    s.balance(four, kind, parseCents(amount), kind !== "card");
     read++;
   }
   if (!read) throw new Stop("drift", s.current);
