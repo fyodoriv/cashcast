@@ -347,22 +347,20 @@ fn five_day(user: &UserHome, policy: &Value, today: NaiveDate) -> Value {
 }
 
 fn plan_json(user: &UserHome, today: NaiveDate) -> Result<Value, Fail> {
-    let plan = crate::web::plan_payload(user, today)
-        .map_err(|e| (500, format!("not ported yet: {}", e.0)))?;
+    let plan = crate::profile::timed("plan (forecast, cards)", || {
+        crate::web::plan_payload(user, today)
+    })
+    .map_err(|e| (500, format!("not ported yet: {}", e.0)))?;
     serde_json::from_str(&pyjson::dumps(&plan, None, false)).map_err(|e| (500, e.to_string()))
 }
 
-/// `GET /api/weekly?user=&week=`: the weekly report of one week.
-pub fn weekly(
+/// The week list, the asked week, its note and the investment policy: the
+/// parts of a weekly report that come from the profile alone.
+fn week_parts(
     user: &UserHome,
     today: NaiveDate,
     week: Option<&str>,
-    token: Option<&str>,
-    refresh: bool,
-) -> Result<Value, Fail> {
-    if refresh {
-        cache::clear();
-    }
+) -> Result<(Vec<String>, NaiveDate, Value, Value), Fail> {
     let live_week = current_week(today);
     let notes = profile_value(user, "weekly_notes");
     let mut weeks: Vec<String> = notes
@@ -392,6 +390,25 @@ pub fn weekly(
         .map(note_entry)
         .unwrap_or_else(|| note_entry(&Value::Null));
     let policy = profile_value(user, "investment_strategy");
+    Ok((weeks, asked, note, policy))
+}
+
+/// `GET /api/weekly?user=&week=`: the weekly report of one week.
+pub fn weekly(
+    user: &UserHome,
+    today: NaiveDate,
+    week: Option<&str>,
+    token: Option<&str>,
+    refresh: bool,
+) -> Result<Value, Fail> {
+    if refresh {
+        cache::clear();
+        crate::shared_reads::forget();
+    }
+    // The inputs as they are before the read: a change during it shows as older.
+    let inputs = crate::web_fix::weekly_inputs_key(user, today);
+    let live_week = current_week(today);
+    let (weeks, asked, note, policy) = week_parts(user, today, week)?;
     let plan = plan_json(user, today)?;
     if asked != live_week {
         // A past week keeps its notes and the numbers stored when its run started.
@@ -494,7 +511,7 @@ pub fn weekly(
         Err(e) => json!({"error": e}),
     };
     let st = status::build_with(user, today, token, Some(&view));
-    Ok(json!({
+    let report = json!({
         "user": plan["user"],
         "today": today.to_string(),
         "week": asked.to_string(),
@@ -523,6 +540,47 @@ pub fn weekly(
         "transfers": transfers,
         "budgets": budgets,
         "fiveDay": five_day(user, &policy, today),
+    });
+    // The next open shows this report at once, while the next read runs.
+    // A kept file that cannot be written only costs that speed-up. A report
+    // whose MoneyWiz read failed is not "good": the last good one stays.
+    if report["moneywiz"]["error"].is_null() {
+        let _ = cache::keep_report(&user.home, &user.name, &asked.to_string(), &inputs, &report);
+    }
+    Ok(report)
+}
+
+/// `GET /api/weekly-kept?user=&week=`: the last good report of the week, read
+/// from the kept file only (fast), with when it was read and whether an input
+/// changed since. `numbersAsOf` is the day it was read, never today. 404 when
+/// nothing good is kept.
+pub fn weekly_kept(user: &UserHome, today: NaiveDate, week: Option<&str>) -> Result<Value, Fail> {
+    let asked = week_parts(user, today, week)?.1;
+    let inputs = crate::web_fix::weekly_inputs_key(user, today);
+    let kept = cache::load_report(&user.home, &user.name, &asked.to_string(), &inputs)
+        .ok_or((404, "no kept report".to_string()))?;
+    let mut out = kept.json();
+    if let Some(day) = kept.read_at.get(..10) {
+        out["report"]["numbersAsOf"] = json!(day);
+    }
+    Ok(out)
+}
+
+/// `GET /api/weekly-text?user=&week=`: the parts that come from the profile
+/// alone (today, rest of the week, changes, improvements, actions, holds,
+/// calendar, the week list). No slow read: it answers at once.
+pub fn weekly_text(user: &UserHome, today: NaiveDate, week: Option<&str>) -> Result<Value, Fail> {
+    let live_week = current_week(today);
+    let (weeks, asked, note, policy) = week_parts(user, today, week)?;
+    Ok(json!({
+        "today": today.to_string(),
+        "week": asked.to_string(),
+        "weeks": weeks,
+        "live": asked == live_week,
+        "notes": note,
+        "actions": actions_block(&policy, today),
+        "holds": holds(&policy),
+        "calendar": calendar(&policy),
     }))
 }
 

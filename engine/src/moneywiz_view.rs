@@ -8,7 +8,7 @@ use crate::config::Config;
 use crate::inbox::Inbox;
 use crate::money::fmt_cents;
 use crate::moneywiz::{self, SentList, SentState, Store, corrected};
-use crate::moneywiz_coverage::{self, Connector};
+use crate::moneywiz_coverage::{self, Connector, Coverage};
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -25,7 +25,7 @@ fn row(t: &crate::export::Txn) -> Value {
 
 /// The Bank sync view for one person.
 pub fn view(
-    db: &Path,
+    store: &Store,
     inbox: &Inbox,
     cfg: &Config,
     home: &Path,
@@ -33,19 +33,38 @@ pub fn view(
     today: NaiveDate,
 ) -> Result<Value, String> {
     let mw = cfg.moneywiz.as_ref();
+    moneywiz::mode(mw)?;
+    let plan = moneywiz::plan(store, inbox, mw)?;
+    let mut c = moneywiz_coverage::coverage_with_plan(store, inbox, mw, connectors, today, &plan)?;
+    moneywiz_coverage::add_trades(&mut c, store, &home.join("inbox"), cfg, today);
+    view_with(store, inbox, cfg, home, &plan, &c, today)
+}
+
+/// The Bank sync view over a plan and a coverage the caller already built
+/// (`moneywiz::plan`, then `coverage_with_plan` and `add_trades` of the same
+/// store, inbox and config): the web report shares both with its other checks.
+pub fn view_with(
+    store: &Store,
+    inbox: &Inbox,
+    cfg: &Config,
+    home: &Path,
+    base: &moneywiz::Plan,
+    c: &Coverage,
+    today: NaiveDate,
+) -> Result<Value, String> {
+    let mw = cfg.moneywiz.as_ref();
     let mode = moneywiz::mode(mw)?;
-    let store: Store = moneywiz::open(db)?;
-    let mut plan = moneywiz::plan(&store, inbox, mw)?;
-    moneywiz::add_pending_trades(&mut plan, &store, inbox, cfg, home);
-    let links = moneywiz::links_for(&store, inbox, &plan, mode);
+    let mut plan = base.clone();
+    moneywiz::add_pending_trades(&mut plan, store, inbox, cfg, home);
+    let links = moneywiz::links_for(store, inbox, &plan, mode);
     let sent = SentList::load(&home.join("data"), today, false)?;
     let ledger = crate::moneywiz_ledger::Ledger::load(&home.join("data"));
-    let amounts = corrected(&store);
+    let amounts = corrected(store);
     let held: std::collections::HashMap<i64, String> = plan
         .accounts
         .iter()
         .filter_map(|ap| {
-            crate::moneywiz_ledger::hold_reason(&store, inbox, ap, &amounts, mode)
+            crate::moneywiz_ledger::hold_reason(store, inbox, ap, &amounts, mode)
                 .map(|r| (ap.mw, r))
         })
         .collect();
@@ -94,7 +113,7 @@ pub fn view(
             let age = ap.to.map(|t| (today - t).num_days());
             let kind = if a.is_card() { "card" } else { "bank" };
             let (diff, added) = moneywiz::sums(inbox, ap, &amounts);
-            let balance = moneywiz::balance_check(&store, ap, mode, diff, added);
+            let balance = moneywiz::balance_check(store, ap, mode, diff, added);
             json!({
                 "moneywiz": a.name,
                 "kind": kind,
@@ -123,8 +142,6 @@ pub fn view(
             })
         })
         .collect();
-    let mut c = moneywiz_coverage::coverage(&store, inbox, mw, connectors, today)?;
-    moneywiz_coverage::add_trades(&mut c, &store, &home.join("inbox"), cfg, today);
     let pct = |a: usize, b: usize| {
         if b == 0 {
             None
