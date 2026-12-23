@@ -289,6 +289,419 @@ exit 0
    "taxes": 0
   }
  ],
+ "net_worth": {
+  "assumptions": [
+   {
+    "asOf": "2026-11-14",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Stocks grow\"",
+    "confidence": "verified",
+    "high": 0.085,
+    "id": "pag-equity",
+    "label": "Stocks grow a year (nominal, before tax and fund fee)",
+    "low": 0.045,
+    "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+    "unit": "per_year",
+    "value": 0.065
+   },
+   {
+    "asOf": "2026-04-16",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Bonds grow\"",
+    "confidence": "verified",
+    "high": 0.052,
+    "id": "pag-fixed-income",
+    "label": "Bonds grow a year (nominal, before tax and fund fee)",
+    "low": 0.012,
+    "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+    "unit": "per_year",
+    "value": 0.032
+   },
+   {
+    "asOf": "2026-10-19",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Fund fees\"",
+    "confidence": "verified",
+    "high": 0.0019,
+    "id": "etf-mers",
+    "label": "Fund fee a year (taken from stocks and bonds)",
+    "low": 0.0019,
+    "source": "https://www.blackrock.com/ca/investors/en/products/309480/ishares-core-equity-etf-portfolio",
+    "unit": "per_year",
+    "value": 0.0019
+   },
+   {
+    "asOf": "",
+    "changeWhere": "Your profile.toml: the risk level in your goals",
+    "confidence": "heuristic",
+    "high": 0.8,
+    "id": "equity-share",
+    "label": "Share of investments in stocks",
+    "low": 0.8,
+    "source": "",
+    "unit": "ratio",
+    "value": 0.8
+   },
+   {
+    "asOf": "",
+    "changeWhere": "Not changeable yet",
+    "confidence": "heuristic",
+    "high": 0.5,
+    "id": "crypto-growth",
+    "label": "Crypto grows a year (no evidence for a number, so 0 %)",
+    "low": -0.5,
+    "source": "",
+    "unit": "per_year",
+    "value": 0.0
+   },
+   {
+    "asOf": "2026-04-16",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Cash and short-term deposits\"",
+    "confidence": "verified",
+    "high": 0.024,
+    "id": "cash-interest",
+    "label": "Cash earns a year (not counted, so the figure is not too rosy)",
+    "low": 0.0,
+    "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+    "unit": "per_year",
+    "value": 0.0
+   },
+   {
+    "asOf": "2026-12-22",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Stocks swing\"",
+    "confidence": "estimate",
+    "high": 0.15,
+    "id": "vol-equity",
+    "label": "Stocks swing a year (sets the range)",
+    "low": 0.15,
+    "source": "https://en.wikipedia.org/wiki/Volatility_(finance)",
+    "unit": "per_year",
+    "value": 0.15
+   },
+   {
+    "asOf": "2026-12-22",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Crypto swings\"",
+    "confidence": "estimate",
+    "high": 0.75,
+    "id": "vol-crypto",
+    "label": "Crypto swings a year (sets the range)",
+    "low": 0.75,
+    "source": "https://www.ishares.com/us/insights/bitcoin-volatility-trends",
+    "unit": "per_year",
+    "value": 0.75
+   },
+   {
+    "asOf": "2026-12-22",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Stocks and crypto move together\"",
+    "confidence": "estimate",
+    "high": 0.2,
+    "id": "corr-equity-crypto",
+    "label": "Stocks and crypto move together",
+    "low": 0.2,
+    "source": "https://www.cmegroup.com/insights/economic-research/2025/why-is-bitcoin-moving-in-tandem-with-equities.html",
+    "unit": "ratio",
+    "value": 0.2
+   },
+   {
+    "asOf": "2026-04-16",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Prices rise\"",
+    "confidence": "verified",
+    "high": 0.041,
+    "id": "pag-inflation",
+    "label": "Prices rise a year (for today's dollars)",
+    "low": 0.001,
+    "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+    "unit": "per_year",
+    "value": 0.021
+   },
+   {
+    "asOf": "",
+    "changeWhere": "Not changeable yet",
+    "confidence": "heuristic",
+    "high": 0.0,
+    "id": "fx-flat",
+    "label": "The US dollar rate is held flat (no currency change is projected)",
+    "low": 0.0,
+    "source": "",
+    "unit": "per_year",
+    "value": 0.0
+   },
+   {
+    "asOf": "",
+    "changeWhere": "Your cashcast.toml, forecast section: monthly payroll contributions",
+    "confidence": "heuristic",
+    "high": 0.0,
+    "id": "payroll-contributions",
+    "label": "Payroll contributions a month (not counted, so the forecast may be low)",
+    "low": 0.0,
+    "source": "",
+    "unit": "per_month",
+    "value": 0.0
+   }
+  ],
+  "months": [
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 84107.14,
+    "growth": 4.85,
+    "high": 84107.14,
+    "investments": 65688.89,
+    "low": 77703.38,
+    "month": "2026-10",
+    "netWorth": 84107.14,
+    "payroll": 0.0,
+    "realNetWorth": 84046.08,
+    "toInvest": 63157.28,
+    "toInvestNote": "Capped at what you can invest today, so a later dip stays covered."
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 87668.75,
+    "growth": 301.16,
+    "high": 87958.3,
+    "investments": 69540.05,
+    "low": 72676.48,
+    "month": "2026-11",
+    "netWorth": 87958.3,
+    "payroll": 0.0,
+    "realNetWorth": 87742.35,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 91230.41,
+    "growth": 318.81,
+    "high": 91827.11,
+    "investments": 73408.86,
+    "low": 69618.88,
+    "month": "2026-12",
+    "netWorth": 91827.11,
+    "payroll": 0.0,
+    "realNetWorth": 91443.16,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 94792.12,
+    "growth": 336.55,
+    "high": 95713.66,
+    "investments": 77295.41,
+    "low": 66820.48,
+    "month": "2027-01",
+    "netWorth": 95713.66,
+    "payroll": 0.0,
+    "realNetWorth": 95148.53,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 98353.89,
+    "growth": 354.37,
+    "high": 99618.03,
+    "investments": 81199.78,
+    "low": 64029.74,
+    "month": "2027-02",
+    "netWorth": 99618.03,
+    "payroll": 0.0,
+    "realNetWorth": 98858.49,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 101915.71,
+    "growth": 372.27,
+    "high": 103540.3,
+    "investments": 85122.05,
+    "low": 61651.68,
+    "month": "2027-03",
+    "netWorth": 103540.3,
+    "payroll": 0.0,
+    "realNetWorth": 102573.05,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 108477.58,
+    "growth": 390.25,
+    "high": 110480.55,
+    "investments": 92062.3,
+    "low": 65090.19,
+    "month": "2027-04",
+    "netWorth": 110480.55,
+    "payroll": 0.0,
+    "realNetWorth": 109259.08,
+    "toInvest": 6550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 112039.51,
+    "growth": 422.07,
+    "high": 114452.62,
+    "investments": 96034.37,
+    "low": 65771.49,
+    "month": "2027-05",
+    "netWorth": 114452.62,
+    "payroll": 0.0,
+    "realNetWorth": 112991.38,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 115601.49,
+    "growth": 440.28,
+    "high": 118442.9,
+    "investments": 100024.65,
+    "low": 66571.44,
+    "month": "2027-06",
+    "netWorth": 118442.9,
+    "payroll": 0.0,
+    "realNetWorth": 116728.38,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 119163.53,
+    "growth": 458.57,
+    "high": 122451.47,
+    "investments": 104033.22,
+    "low": 67590.51,
+    "month": "2027-07",
+    "netWorth": 122451.47,
+    "payroll": 0.0,
+    "realNetWorth": 120470.1,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 122725.62,
+    "growth": 476.95,
+    "high": 126478.42,
+    "investments": 108060.17,
+    "low": 68488.95,
+    "month": "2027-08",
+    "netWorth": 126478.42,
+    "payroll": 0.0,
+    "realNetWorth": 124216.58,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 126287.77,
+    "growth": 495.41,
+    "high": 130523.83,
+    "investments": 112105.58,
+    "low": 69763.91,
+    "month": "2027-09",
+    "netWorth": 130523.83,
+    "payroll": 0.0,
+    "realNetWorth": 127967.83,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 132849.98,
+    "growth": 513.96,
+    "high": 137587.79,
+    "investments": 119169.54,
+    "low": 74187.16,
+    "month": "2027-10",
+    "netWorth": 137587.79,
+    "payroll": 0.0,
+    "realNetWorth": 134660.04,
+    "toInvest": 6550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 136412.24,
+    "growth": 546.34,
+    "high": 141684.13,
+    "investments": 123265.88,
+    "low": 75779.93,
+    "month": "2027-11",
+    "netWorth": 141684.13,
+    "payroll": 0.0,
+    "realNetWorth": 138429.26,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 139974.56,
+    "growth": 565.12,
+    "high": 145799.25,
+    "investments": 127381.0,
+    "low": 77068.07,
+    "month": "2027-12",
+    "netWorth": 145799.25,
+    "payroll": 0.0,
+    "realNetWorth": 142203.35,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   }
+  ],
+  "start": {
+   "cash": 73447.28,
+   "crypto": 1578.25,
+   "debts": 0.0,
+   "debtsNote": null,
+   "investments": 2526.76,
+   "netWorth": 77552.29
+  }
+ },
  "rent_category": null,
  "start": "2026-10"
 }
@@ -679,6 +1092,36 @@ exit 0
    "as_of": "2026-11-09",
    "review_by": "2027-04-30",
    "confidence": "heuristic"
+  },
+  "vol-crypto": {
+   "id": "vol-crypto",
+   "value": 0.75,
+   "text": "Bitcoin's volatility is about 5 times that of global stocks (iShares: 5.1 times, daily returns annualized, MSCI ACWI IMI as the stock benchmark). With stocks near 15% a year this gives about 75% a year. It has been falling over recent years.",
+   "source": "https://www.ishares.com/us/insights/bitcoin-volatility-trends",
+   "as_of": "2026-12-22",
+   "review_by": "2027-06-30",
+   "confidence": "estimate",
+   "notes": "The ratio comes from a search snippet of the iShares page; the page loads its text with a script, so the number was not read on the page itself. Multiplied by the 15% stock volatility. Verify before quoting."
+  },
+  "vol-equity": {
+   "id": "vol-equity",
+   "value": 0.15,
+   "text": "Global stocks swing about 15% a year (one standard deviation of yearly returns). A typical range planners use for a broad global stock mix. It sets how wide the net worth range is; it does not change the central growth.",
+   "source": "https://en.wikipedia.org/wiki/Volatility_(finance)",
+   "as_of": "2026-12-22",
+   "review_by": "2027-06-30",
+   "confidence": "estimate",
+   "notes": "The page explains volatility with an example of 20% for a single volatile stock; it gives no figure for a global mix. 15% is a planning estimate, not a sourced number."
+  },
+  "corr-equity-crypto": {
+   "id": "corr-equity-crypto",
+   "value": 0.2,
+   "text": "Bitcoin and global stocks moved together only a little over 2014 to 2025: daily correlation about 0.2 (CME Group), and it rises in a stock sell-off.",
+   "source": "https://www.cmegroup.com/insights/economic-research/2025/why-is-bitcoin-moving-in-tandem-with-equities.html",
+   "as_of": "2026-12-22",
+   "review_by": "2027-06-30",
+   "confidence": "estimate",
+   "notes": "The CME page refused an automated fetch (HTTP 403); the 0.2 comes from a search snippet of it. Verify before quoting."
   },
   "investing-data": {
    "id": "investing-data",
@@ -3251,6 +3694,47 @@ Spending, last 12 months: 2,450.00 per month on average. Baseline set: 0.00.
 - Extra income: +0 | +0; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
 - Opening cash: -7,345 | +7,345; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
 
+## Net worth by month
+
+Month             Cash  To invest    Payroll     Growth   Investments     Crypto      Debts     Net worth                80 % range
+Oct 2026    16,840.00  63,157.28       0.00       4.85     65,688.89   1,578.25       0.00     84,107.14    77,703.38 to 84,107.14
+Nov 2026    16,840.00   3,550.00       0.00     301.16     69,540.05   1,578.25       0.00     87,958.30    72,676.48 to 87,958.30
+Dec 2026    16,840.00   3,550.00       0.00     318.81     73,408.86   1,578.25       0.00     91,827.11    69,618.88 to 91,827.11
+Jan 2027    16,840.00   3,550.00       0.00     336.55     77,295.41   1,578.25       0.00     95,713.66    66,820.48 to 95,713.66
+Feb 2027    16,840.00   3,550.00       0.00     354.37     81,199.78   1,578.25       0.00     99,618.03    64,029.74 to 99,618.03
+Mar 2027    16,840.00   3,550.00       0.00     372.27     85,122.05   1,578.25       0.00    103,540.30   61,651.68 to 103,540.30
+Apr 2027    16,840.00   6,550.00       0.00     390.25     92,062.30   1,578.25       0.00    110,480.55   65,090.19 to 110,480.55
+May 2027    16,840.00   3,550.00       0.00     422.07     96,034.37   1,578.25       0.00    114,452.62   65,771.49 to 114,452.62
+Jun 2027    16,840.00   3,550.00       0.00     440.28    100,024.65   1,578.25       0.00    118,442.90   66,571.44 to 118,442.90
+Jul 2027    16,840.00   3,550.00       0.00     458.57    104,033.22   1,578.25       0.00    122,451.47   67,590.51 to 122,451.47
+Aug 2027    16,840.00   3,550.00       0.00     476.95    108,060.17   1,578.25       0.00    126,478.42   68,488.95 to 126,478.42
+Sep 2027    16,840.00   3,550.00       0.00     495.41    112,105.58   1,578.25       0.00    130,523.83   69,763.91 to 130,523.83
+Oct 2027    16,840.00   6,550.00       0.00     513.96    119,169.54   1,578.25       0.00    137,587.79   74,187.16 to 137,587.79
+Nov 2027    16,840.00   3,550.00       0.00     546.34    123,265.88   1,578.25       0.00    141,684.13   75,779.93 to 141,684.13
+Dec 2027    16,840.00   3,550.00       0.00     565.12    127,381.00   1,578.25       0.00    145,799.25   77,068.07 to 145,799.25
+
+Start: 77,552.29. In Dec 2027: 145,799.25, or 142,203.35 in today's dollars. New money kept as cash, before cash interest gives 139,974.56.
+Investing moves money from cash to investments; it adds nothing to net worth by itself. This is a projection, not a promise. The range comes from past forecast misses and market swings. It is not a guarantee.
+- Note: Not counted in your net total yet: Kraken ZZCANARY: no CAD price.
+- Note: Your oldest balance is 16 days old (2026-10-02). Record fresh balances.
+- Note: Payroll contributions are not counted, so the forecast may be low.
+
+## Assumptions
+
+- Stocks grow a year (nominal, before tax and fund fee): 6.50 % (range 4.5 % to 8.5 %); verified; https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners, 2026-11-14. Change it in: Your own facts file (knowledge/invest_evidence.toml), entry "Stocks grow".
+- Bonds grow a year (nominal, before tax and fund fee): 3.20 % (range 1.2 % to 5.2 %); verified; https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners, 2026-04-16. Change it in: Your own facts file (knowledge/invest_evidence.toml), entry "Bonds grow".
+- Fund fee a year (taken from stocks and bonds): 0.19 %; verified; https://www.blackrock.com/ca/investors/en/products/309480/ishares-core-equity-etf-portfolio, 2026-10-19. Change it in: Your own facts file (knowledge/invest_evidence.toml), entry "Fund fees".
+- Share of investments in stocks: 0.80; heuristic; no source. Change it in: Your profile.toml: the risk level in your goals.
+- Crypto grows a year (no evidence for a number, so 0 %): 0.00 % (range -50.0 % to 50.0 %); heuristic; no source. Change it in: Not changeable yet.
+- Cash earns a year (not counted, so the figure is not too rosy): 0.00 % (range 0.0 % to 2.4 %); verified; https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners, 2026-04-16. Change it in: Your own facts file (knowledge/invest_evidence.toml), entry "Cash and short-term deposits".
+- Stocks swing a year (sets the range): 15.00 %; estimate; https://en.wikipedia.org/wiki/Volatility_(finance), 2026-12-22. Change it in: Your own facts file (knowledge/invest_evidence.toml), entry "Stocks swing".
+- Crypto swings a year (sets the range): 75.00 %; estimate; https://www.ishares.com/us/insights/bitcoin-volatility-trends, 2026-12-22. Change it in: Your own facts file (knowledge/invest_evidence.toml), entry "Crypto swings".
+- Stocks and crypto move together: 0.20; estimate; https://www.cmegroup.com/insights/economic-research/2025/why-is-bitcoin-moving-in-tandem-with-equities.html, 2026-12-22. Change it in: Your own facts file (knowledge/invest_evidence.toml), entry "Stocks and crypto move together".
+- Prices rise a year (for today's dollars): 2.10 % (range 0.1 % to 4.1 %); verified; https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners, 2026-04-16. Change it in: Your own facts file (knowledge/invest_evidence.toml), entry "Prices rise".
+- The US dollar rate is held flat (no currency change is projected): 0.00 %; heuristic; no source. Change it in: Not changeable yet.
+- Payroll contributions a month (not counted, so the forecast may be low): $0; heuristic; no source. Change it in: Your cashcast.toml, forecast section: monthly payroll contributions.
+
+
 Workbook: out/Cashcast.xlsx. Formula check: formulas match the Python model to the cent (15 months x 8 columns).
 Saved this forecast for later scoring: data/forecasts/2026-10-18.json. Score it later with: bin/cashcast backtest
 == users/alex/out/last-import.md
@@ -4716,6 +5200,36 @@ Next review: **Mon, Nov 2**.
    "as_of": "2026-11-09",
    "review_by": "2027-04-30",
    "confidence": "heuristic"
+  },
+  "vol-crypto": {
+   "id": "vol-crypto",
+   "value": 0.75,
+   "text": "Bitcoin's volatility is about 5 times that of global stocks (iShares: 5.1 times, daily returns annualized, MSCI ACWI IMI as the stock benchmark). With stocks near 15% a year this gives about 75% a year. It has been falling over recent years.",
+   "source": "https://www.ishares.com/us/insights/bitcoin-volatility-trends",
+   "as_of": "2026-12-22",
+   "review_by": "2027-06-30",
+   "confidence": "estimate",
+   "notes": "The ratio comes from a search snippet of the iShares page; the page loads its text with a script, so the number was not read on the page itself. Multiplied by the 15% stock volatility. Verify before quoting."
+  },
+  "vol-equity": {
+   "id": "vol-equity",
+   "value": 0.15,
+   "text": "Global stocks swing about 15% a year (one standard deviation of yearly returns). A typical range planners use for a broad global stock mix. It sets how wide the net worth range is; it does not change the central growth.",
+   "source": "https://en.wikipedia.org/wiki/Volatility_(finance)",
+   "as_of": "2026-12-22",
+   "review_by": "2027-06-30",
+   "confidence": "estimate",
+   "notes": "The page explains volatility with an example of 20% for a single volatile stock; it gives no figure for a global mix. 15% is a planning estimate, not a sourced number."
+  },
+  "corr-equity-crypto": {
+   "id": "corr-equity-crypto",
+   "value": 0.2,
+   "text": "Bitcoin and global stocks moved together only a little over 2014 to 2025: daily correlation about 0.2 (CME Group), and it rises in a stock sell-off.",
+   "source": "https://www.cmegroup.com/insights/economic-research/2025/why-is-bitcoin-moving-in-tandem-with-equities.html",
+   "as_of": "2026-12-22",
+   "review_by": "2027-06-30",
+   "confidence": "estimate",
+   "notes": "The CME page refused an automated fetch (HTTP 403); the 0.2 comes from a search snippet of it. Verify before quoting."
   },
   "investing-data": {
    "id": "investing-data",

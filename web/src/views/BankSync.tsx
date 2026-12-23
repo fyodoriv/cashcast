@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { LoadLine, TaskNote, failIfExit, useRead, useTask } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchBankSync, runAction } from "../api";
 import type { ActionResult, BankSync as BankSyncData, SyncAccount } from "../types";
 
 export interface BankSyncApi {
-  load: (user: string) => Promise<BankSyncData>;
+  load: (user: string, signal?: AbortSignal) => Promise<BankSyncData>;
   run: (
     user: string,
     name: string,
@@ -129,50 +130,47 @@ function Rows({ a }: { a: SyncAccount }) {
 
 /** Banks and cards into MoneyWiz: fresh exports, a preview of every row, then one confirmed send. */
 export function BankSync({ user, api = realApi }: { user: string; api?: BankSyncApi }) {
-  const [data, setData] = useState<BankSyncData | null>(null);
-  const [error, setError] = useState("");
+  const read = useRead(`banksync|${user}`, (signal) => api.load(user, signal), { route: "/api/moneywiz-sync" });
+  const data = read.data;
+  const task = useTask();
   const [result, setResult] = useState<ActionResult | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [yes, setYes] = useState(false);
   const [busy, setBusy] = useState("");
 
-  const load = useCallback(() => {
-    setError("");
-    api
-      .load(user)
-      .then(setData)
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-  }, [user, api]);
-  useEffect(() => load(), [load]);
-
-  const act = async (label: string, name: string, values: Record<string, string | boolean>, confirm = false) => {
+  const act = async (
+    label: string,
+    done: string,
+    name: string,
+    values: Record<string, string | boolean>,
+    confirm = false,
+  ) => {
     setBusy(label);
     setResult(null);
-    try {
-      setResult(await api.run(user, name, values, confirm));
-      load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy("");
-      setConfirming(false);
-      setYes(false);
-    }
+    await task.run(async () => {
+      const r = await api.run(user, name, values, confirm);
+      setResult(r);
+      failIfExit(r);
+      read.reload();
+    }, `${done} is done.`);
+    setBusy("");
+    setConfirming(false);
+    setYes(false);
   };
 
-  if (error && !data) {
-    return (
-      <section>
-        <h2>Bank sync</h2>
-        <p role="alert">{error}</p>
-      </section>
-    );
-  }
+  const line = (
+    <LoadLine
+      read={read}
+      what="Reading your MoneyWiz accounts and the bank exports"
+      failed="Could not read the bank sync."
+      minHeight="14rem"
+    />
+  );
   if (!data) {
     return (
       <section>
         <h2>Bank sync</h2>
-        <p className="muted">Loading…</p>
+        {line}
       </section>
     );
   }
@@ -202,6 +200,8 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
         Bank and card rows go into MoneyWiz for you. You record only cash, and fix a category when MoneyWiz guesses
         wrong.
       </p>
+      {line}
+      <TaskNote task={task} />
 
       <div className="cards">
         <div className="card">
@@ -237,7 +237,7 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
             type="button"
             className="cat-btn primary"
             disabled={busy !== ""}
-            onClick={() => act("collect", "fetch", { action: "collect" })}
+            onClick={() => act("collect", "Collecting the exports", "fetch", { action: "collect" })}
           >
             {busy === "collect" ? "Collecting…" : "Collect exports from Downloads"}
           </button>
@@ -289,7 +289,12 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
                   type="button"
                   className="cat-btn"
                   disabled={busy !== ""}
-                  onClick={() => act(`resync-${a.moneywiz}`, "moneywiz", { action: "resync", account: a.moneywiz })}
+                  onClick={() =>
+                    act(`resync-${a.moneywiz}`, `Checking ${a.moneywiz} again`, "moneywiz", {
+                      action: "resync",
+                      account: a.moneywiz,
+                    })
+                  }
                 >
                   {busy === `resync-${a.moneywiz}` ? "Asking…" : "Check this account again"}
                 </button>
@@ -340,7 +345,7 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
                 type="button"
                 className="cat-btn primary"
                 disabled={!yes || busy !== ""}
-                onClick={() => act("send", "moneywiz", { action: "sync" }, true)}
+                onClick={() => act("send", "Sending to MoneyWiz", "moneywiz", { action: "sync" }, true)}
               >
                 {busy === "send" ? "Sending…" : "Send now"}
               </button>
@@ -392,7 +397,6 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
         </details>
       )}
 
-      {error && <p role="alert">{error}</p>}
       {result && (
         <pre className="action-output" aria-label="last result">
           {result.output}
