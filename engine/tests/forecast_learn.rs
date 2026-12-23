@@ -354,3 +354,53 @@ fn matured_counts_before_the_list_is_cut() {
     assert!(misses.len() <= 36);
     let _ = std::fs::remove_dir_all(&home);
 }
+
+#[test]
+fn every_candidate_counts_the_first_month_the_same_part_month_way() {
+    // PR 170: from mid-month the first month counts only what is still ahead.
+    // The champion and every challenger go through `model::run`, so the rule is the same.
+    let h = history(40, wave);
+    let mut inp = inputs();
+    inp.start = d(2027, 5, 1);
+    inp.as_of = Some(d(2027, 5, 16)); // 15 of 31 days are left
+    assert_eq!(inp.days_left(), (15, 31));
+    let whole = inp.whole_month();
+    let mut seen = 0;
+    for method in learn::candidates() {
+        if method == "flat baseline" {
+            continue; // needs the owner's own estimate; it is no candidate with baseline 0
+        }
+        let (mut part, mut full) = (inp.clone(), whole.clone());
+        part.method = method.into();
+        full.method = method.into();
+        let p = food_of(&cashcast_engine::forecast::model::run(&part, &h).unwrap(), "Food");
+        let f = food_of(&cashcast_engine::forecast::model::run(&full, &h).unwrap(), "Food");
+        let want = f * n(15) / n(31);
+        assert!(p < f, "{method}: a part month must be smaller than a whole one");
+        assert!((p - want).abs() < Decimal::new(2, 2), "{method}: part {p}, want {want}");
+        seen += 1;
+    }
+    assert!(seen >= 5, "every candidate was checked, saw {seen}");
+    // The saved challengers are whole months, like the saved champion (scored against whole months).
+    let mut champion = whole.clone();
+    champion.method = "trailing-12 average".into();
+    let saved = learn::shadow(&champion, &h);
+    for entry in &saved {
+        let method = match entry.get("method") {
+            Some(cashcast_engine::core::pyjson::Json::Str(m)) => m.clone(),
+            _ => panic!("no method"),
+        };
+        let mut full = whole.clone();
+        full.method = method.clone();
+        let rows = cashcast_engine::forecast::model::run(&full, &h).unwrap();
+        let first = match entry.get("months") {
+            Some(cashcast_engine::core::pyjson::Json::List(m)) => m[0].clone(),
+            _ => panic!("no months"),
+        };
+        let cents = match first.get("net_cash_flow") {
+            Some(cashcast_engine::core::pyjson::Json::Int(c)) => *c,
+            _ => panic!("no cents"),
+        };
+        assert_eq!(cents, backtest::cents(rows[0].net_cash_flow), "{method}");
+    }
+}
