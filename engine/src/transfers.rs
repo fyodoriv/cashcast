@@ -55,6 +55,8 @@ pub struct Card {
     pub id: String,
     pub target: i64,
     pub paid_from: String,
+    /// The day the card's bill is due (`pay_by = "2027-01-12"`), when the owner gave it.
+    pub pay_by: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +68,8 @@ pub struct Profile {
     pub buffer: u32,
     /// Skip a sweep that gains less than this many dollars a year.
     pub min_sweep_gain: f64,
+    /// The next pay day (`[transfers] pay_day = "2027-01-05"`), when the owner gave it.
+    pub pay_day: Option<NaiveDate>,
     pub accounts: Vec<Account>,
     pub cards: Vec<Card>,
     /// Config values the plan did not understand and treated the safe way.
@@ -96,6 +100,8 @@ pub struct Payment {
     pub cents: i64,
     /// It needs money from a move that waits for pay: not a step for today.
     pub wait: bool,
+    /// The card's due date, shown when the payment waits.
+    pub pay_by: Option<NaiveDate>,
 }
 
 #[derive(Debug, Default)]
@@ -211,6 +217,16 @@ const DEFAULT_MIN_MOVE: u32 = 100;
 const DEFAULT_BUFFER: u32 = 5;
 const MAX_BUFFER: u32 = 20;
 const DEFAULT_MIN_SWEEP_GAIN: f64 = 25.0;
+
+/// A day written as `"2027-01-12"` or as a TOML date; anything else is not known.
+fn date_of(v: Option<&toml::Value>) -> Option<NaiveDate> {
+    let text = match v? {
+        toml::Value::String(s) => s.clone(),
+        toml::Value::Datetime(d) => d.to_string(),
+        _ => return None,
+    };
+    NaiveDate::parse_from_str(text.get(..10)?, "%Y-%m-%d").ok()
+}
 
 fn cents(v: Option<&toml::Value>) -> i64 {
     match v {
@@ -342,6 +358,7 @@ pub fn parse(text: &str) -> Result<Profile, String> {
             id: id.to_string(),
             target: cents(c.get("target")),
             paid_from,
+            pay_by: date_of(c.get("pay_by")),
         });
     }
     let t = v.get("transfers");
@@ -389,6 +406,7 @@ pub fn parse(text: &str) -> Result<Profile, String> {
         daily_limit: num("daily_limit", DEFAULT_DAILY_LIMIT),
         min_move: num("min_move", DEFAULT_MIN_MOVE),
         min_sweep_gain,
+        pay_day: date_of(t.and_then(|t| t.get("pay_day"))),
         accounts,
         cards,
         warnings,
@@ -741,6 +759,7 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
                 from: c.paid_from.clone(),
                 cents,
                 wait: false,
+                pay_by: c.pay_by,
             });
         }
     }
@@ -957,7 +976,13 @@ fn mark_waits(p: &Profile, balances: &BTreeMap<String, i64>, out: &mut Plan) {
         let keep = p.accounts.iter().find(|x| x.id == from).map_or(0, |x| x.keep);
         let short = balances.get(&from).is_some_and(|b| *b - cards < keep);
         let waiting_in = out.moves.iter().any(|m| m.to == from && m.wait);
-        out.payments[i].wait = short && waiting_in;
+        // A late card costs more than a low keep: the payment waits only when its
+        // due date is known and falls after the pay day. Unknown means today.
+        let late_ok = matches!(
+            (out.payments[i].pay_by, p.pay_day),
+            (Some(due), Some(pay)) if due > pay
+        );
+        out.payments[i].wait = short && waiting_in && late_ok;
     }
 }
 
@@ -1061,9 +1086,12 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         }
         for x in plan.payments.iter().filter(|x| x.wait) {
             s += &format!(
-                "- Pay the full current balance of {} from {} once that money is in: ${}\n",
+                "- Pay the full current balance of {} from {} once that money is in{}: ${}\n",
                 p.labels.label(&x.card),
                 p.labels.label(&x.from),
+                x.pay_by
+                    .map(|d| format!(" (pay by {})", d.format("%-d %b")))
+                    .unwrap_or_default(),
                 fmt_cents(x.cents)
             );
         }

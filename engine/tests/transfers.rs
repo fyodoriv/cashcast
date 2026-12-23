@@ -1281,23 +1281,42 @@ fn a_receiver_that_would_go_below_zero_gets_its_move_today() {
     assert!(!moves.is_empty() && moves.iter().all(|m| !m.wait), "{plan:?}");
 }
 
-#[test]
-fn a_card_payment_that_needs_a_waiting_move_waits_too() {
+fn with_dates(pay_day: Option<&str>, pay_by: Option<&str>) -> String {
+    let mut t = PROFILE.to_string();
+    if let Some(d) = pay_day {
+        t = t.replacen("[transfers]\n", &format!("[transfers]\npay_day = \"{d}\"\n"), 1);
+    }
+    if let Some(d) = pay_by {
+        t = t.replacen(
+            "id = \"alpha-visa\"\n",
+            &format!("id = \"alpha-visa\"\npay_by = \"{d}\"\n"),
+            1,
+        );
+    }
+    t
+}
+
+fn waiting_move_case() -> BTreeMap<String, i64> {
     // alpha holds 600 and owes 500 on its card: paying takes it far under its keep,
     // and the move that would refill it waits (the hub would end under its keep).
-    let p = transfers::parse(PROFILE).unwrap();
-    let b = balances(&[
+    balances(&[
         ("hub-chequing", 15_500),
         ("alpha-chequing", 600),
         ("alpha-visa", 500),
-    ]);
+    ])
+}
+
+#[test]
+fn a_card_payment_waits_only_when_its_due_date_is_after_the_pay_day() {
+    let p = transfers::parse(&with_dates(Some("2027-01-05"), Some("2027-01-12"))).unwrap();
+    let b = waiting_move_case();
     let plan = transfers::plan(&p, &b).unwrap();
     assert!(plan.moves.iter().all(|m| m.wait), "{plan:?}");
     assert!(plan.payments.iter().all(|x| x.wait), "{plan:?}");
     let text = transfers::render(&p, &b, &plan);
     let wait = text.split("## Wait for pay").nth(1).expect("a wait section");
     assert!(
-        wait.contains("Pay the full current balance of Alpha visa"),
+        wait.contains("Pay the full current balance of Alpha visa") && wait.contains("pay by 12 Jan"),
         "{text}"
     );
     assert!(!text.contains("## Card payments"), "{text}");
@@ -1306,6 +1325,25 @@ fn a_card_payment_that_needs_a_waiting_move_waits_too() {
         text.contains("| Alpha chequing | 600.00 | 600.00 |"),
         "{text}"
     );
+}
+
+#[test]
+fn a_card_payment_stays_for_today_when_the_card_is_due_before_the_pay_day() {
+    let p = transfers::parse(&with_dates(Some("2027-01-05"), Some("2027-01-03"))).unwrap();
+    let plan = transfers::plan(&p, &waiting_move_case()).unwrap();
+    assert!(plan.payments.iter().all(|x| !x.wait), "{plan:?}");
+}
+
+#[test]
+fn a_card_payment_stays_for_today_when_the_due_date_is_not_known() {
+    for text in [PROFILE.to_string(), with_dates(Some("2027-01-05"), None), with_dates(None, Some("2027-01-12"))] {
+        let p = transfers::parse(&text).unwrap();
+        let b = waiting_move_case();
+        let plan = transfers::plan(&p, &b).unwrap();
+        assert!(!plan.payments.is_empty() && plan.payments.iter().all(|x| !x.wait), "{plan:?}");
+        let out = transfers::render(&p, &b, &plan);
+        assert!(out.contains("## Card payments"), "{out}");
+    }
 }
 
 #[test]
