@@ -1240,7 +1240,7 @@ fn a_move_out_of_a_short_account_waits_for_pay() {
     assert!(text.contains("## Wait for pay"), "{text}");
     assert!(!text.contains("## Day 1"), "{text}");
     // The table after today's moves leaves the hub where it is.
-    assert!(!text.contains("ends $"), "{text}");
+    assert!(text.contains("| hub-chequing | 15,500.00 | 15,500.00 |"), "{text}");
 }
 
 #[test]
