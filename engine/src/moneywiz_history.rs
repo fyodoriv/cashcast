@@ -1191,6 +1191,25 @@ pub struct FixMatch {
     pub category: String,
 }
 
+/// The row as the owner's page shows it beside another row.
+pub fn fix_match(store: &Store, t: &MwTxn) -> FixMatch {
+    FixMatch {
+        day: t.date,
+        account: store
+            .account(t.account)
+            .map_or(String::new(), |a| a.name.clone()),
+        text: t.text.clone(),
+        cents: t.cents,
+        currency: store
+            .account(t.account)
+            .map_or(String::new(), |a| a.currency.clone()),
+        linked: linked_of(store, t),
+        gid: t.gid.clone(),
+        linkable: plain_row(t),
+        category: t.category.join("/"),
+    }
+}
+
 /// An earlier row with the same payee text.
 #[derive(Clone, Debug)]
 pub struct FixBefore {
@@ -1543,21 +1562,7 @@ pub fn check_with_cap(
     let mut biggest_cache: HashMap<(String, i32, u32), Vec<FixMatch>> = HashMap::new();
     // Flagged rows, in priority order (a row is listed once).
     let mut flagged: Vec<Flagged> = Vec::new();
-    let matched_of = |t: &MwTxn| FixMatch {
-        day: t.date,
-        account: store
-            .account(t.account)
-            .map_or(String::new(), |a| a.name.clone()),
-        text: t.text.clone(),
-        cents: t.cents,
-        currency: store
-            .account(t.account)
-            .map_or(String::new(), |a| a.currency.clone()),
-        linked: linked_of(store, t),
-        gid: t.gid.clone(),
-        linkable: plain_row(t),
-        category: t.category.join("/"),
-    };
+    let matched_of = |t: &MwTxn| fix_match(store, t);
     let mut wrong = Tally::default();
     let mut refunds = Tally::default();
     let mut uncat = Tally::default();

@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::moneywiz::{ADDED_MEMO, MwTxn, Store, category_from_import, same_category};
 use crate::moneywiz_edit::{RowEdit, WriterPlan};
 use crate::moneywiz_history::{
-    COMMON_WORD_PAYEES, Context, FixMatch, FixRow, REFUND_WINDOW_DAYS, is_loan, payee_words,
+    COMMON_WORD_PAYEES, Context, FixRow, REFUND_WINDOW_DAYS, fix_match, is_loan, payee_words,
 };
 
 /// Held reasons, in the owner's words.
@@ -552,17 +552,7 @@ pub fn annotate(store: &Store, ctx: &Context, rows: &mut [FixRow]) {
                 r.matched = purchase
                     .and_then(|pk| ev.by_pk.get(&pk))
                     .map(|&i| &store.txns[i])
-                    .map(|p| FixMatch {
-                        day: p.date,
-                        account: store
-                            .account(p.account)
-                            .map_or(String::new(), |a| a.name.clone()),
-                        text: p.text.clone(),
-                        cents: p.cents,
-                        currency: store
-                            .account(p.account)
-                            .map_or(String::new(), |a| a.currency.clone()),
-                    });
+                    .map(|p| fix_match(store, p));
             }
             Decision::Hold(reason) => {
                 r.suggested = None;
