@@ -501,3 +501,38 @@ fn removing_an_account_from_the_totals_is_remembered_in_its_own_table() {
     let out = web_fix::rows_payload(&u, &raw.to_string()).unwrap();
     assert_eq!(out["off_net_worth_accounts"].as_array().unwrap().len(), 0);
 }
+
+#[test]
+fn rows_decided_before_the_read_come_from_the_engine_list_and_accounts_are_listed() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::write(
+        u.config(),
+        "[moneywiz.accepted_rows]\n\"gA\" = \"2026-10-01: leave as is\"\n[moneywiz.accepted_accounts]\n\"Old card\" = \"2026-10-02: not in use\"\n[moneywiz.not_tracked]\n\"Gift pot\" = \"2026-10-03: remove from totals\"\n",
+    )
+    .unwrap();
+    // The engine read emits the decided row itself: no entry in `rows`.
+    let raw = json!({
+        "decisions": 0, "groups": [], "rows": [], "decided_missing": 2,
+        "decided_rows": [{"gid": "gA", "day": "2026-03-01", "account": format!("Acct {CANARY}"),
+                          "text": format!("Shop {CANARY}"), "cents": 500, "currency": "CAD"}],
+    });
+    let out = web_fix::rows_payload(&u, &raw.to_string()).unwrap();
+    let settled = out["settled"].as_array().unwrap();
+    assert_eq!(settled.len(), 1);
+    assert_eq!(settled[0]["reason"], "leave as is");
+    assert_eq!(settled[0]["decided"], "2026-10-01");
+    assert!(out.get("decided_rows").is_none());
+    assert_eq!(out["decided_missing"], 2);
+    let accounts = out["decided_accounts"].as_array().unwrap();
+    assert_eq!(accounts.len(), 2);
+    assert!(accounts.iter().any(|a| a["account"] == "Gift pot" && a["how"] == "removed from totals"));
+    assert!(accounts.iter().any(|a| a["account"] == "Old card" && a["how"] == "stop asking"));
+    // Forget an account: its line leaves whichever table holds it.
+    let body = json!({"reopen_accounts": ["Gift pot", "Old card"]}).to_string();
+    let r = web_fix::stage(&u, &body, today()).unwrap();
+    assert_eq!(r["reopened"], 2);
+    let text = std::fs::read_to_string(u.config()).unwrap();
+    assert!(!text.contains("Gift pot") && !text.contains("Old card"), "{text}");
+    assert!(text.contains("gA"));
+}

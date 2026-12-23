@@ -509,10 +509,23 @@ export interface FixSettled {
   reason: string;
 }
 
+/** An account the owner decided: left out of the questions, or removed from the totals. */
+export interface FixDecidedAccount {
+  account: string;
+  /** Plain words: "stop asking" or "removed from totals". */
+  how: string;
+  decided: string;
+  reason: string;
+}
+
 export interface FixRows {
   error?: string;
   /** Rows the owner decided earlier; they no longer ask. */
   settled?: FixSettled[];
+  /** Accounts the owner decided earlier. */
+  decided_accounts?: FixDecidedAccount[];
+  /** Decisions for rows that are no longer in MoneyWiz. */
+  decided_missing?: number;
   /** The currency the totals are in. */
   home?: string;
   decisions: number;
@@ -614,6 +627,8 @@ export interface FixStageRequest {
   not_tracked?: { account: string; reason: string }[];
   /** Saved decisions to take back: the rows ask again. */
   reopen?: string[];
+  /** Accounts whose saved decision (stop asking, or removed from totals) is taken back. */
+  reopen_accounts?: string[];
 }
 export interface FixStageResult {
   edits: number;

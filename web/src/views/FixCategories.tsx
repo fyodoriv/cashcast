@@ -4,6 +4,7 @@ import { fetchCategories, fetchFixRows, fetchOpenTransfers, runAction, stageFixe
 import { dateLabel } from "../format";
 import type {
   ActionResult,
+  FixDecidedAccount,
   FixEdit,
   FixMatch,
   FixRow,
@@ -272,6 +273,135 @@ export function ConfirmDialog({
           </Btn>
         )}
       </div>
+    </fieldset>
+  );
+}
+
+/** How many decisions the list shows at first, and per "Show more". */
+const DECISIONS_PAGE = 20;
+
+type Decision1 =
+  | { kind: "row"; key: string; decided: string; row: FixSettled }
+  | { kind: "account"; key: string; decided: string; account: FixDecidedAccount };
+
+/**
+ * Everything the owner decided earlier, rows and accounts: closed at first, newest first, a page at a time,
+ * one search box. Forget asks first, then the row or account asks again.
+ */
+function YourDecisions({
+  rows,
+  accounts,
+  missing,
+  onForget,
+}: {
+  rows: FixSettled[];
+  accounts: FixDecidedAccount[];
+  missing: number;
+  onForget: (req: Pick<FixStageRequest, "reopen" | "reopen_accounts">) => Promise<void>;
+}) {
+  const [query, setQuery] = useState("");
+  const [shown, setShown] = useState(DECISIONS_PAGE);
+  const [asking, setAsking] = useState<Decision1 | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const all = useMemo<Decision1[]>(() => {
+    const list: Decision1[] = [
+      ...accounts.map((a) => ({ kind: "account" as const, key: `a:${a.account}`, decided: a.decided, account: a })),
+      ...rows.map((r) => ({ kind: "row" as const, key: `r:${r.gid}`, decided: r.decided, row: r })),
+    ];
+    return list.sort((x, y) => (y.decided || "").localeCompare(x.decided || ""));
+  }, [rows, accounts]);
+  const q = query.trim().toLowerCase();
+  const text = (d: Decision1) =>
+    d.kind === "row"
+      ? `${d.row.text} ${d.row.account} ${d.row.reason}`
+      : `${d.account.account} ${d.account.how} ${d.account.reason}`;
+  const found = q ? all.filter((d) => text(d).toLowerCase().includes(q)) : all;
+  if (all.length === 0 && missing === 0) return null;
+  const forget = async (d: Decision1) => {
+    setBusy(true);
+    setError("");
+    try {
+      await onForget(d.kind === "row" ? { reopen: [d.row.gid] } : { reopen_accounts: [d.account.account] });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAsking(null);
+      setBusy(false);
+    }
+  };
+  return (
+    <fieldset className="panel cat-panel" aria-label="Your decisions">
+      <details>
+        <summary>Your decisions ({all.length})</summary>
+        <p className="muted">
+          You answered these earlier, so they do not ask again. Forget one and it comes back to this page.
+        </p>
+        {missing > 0 && (
+          <p className="muted">
+            {missing} {missing === 1 ? "decision is" : "decisions are"} for rows that no longer exist.
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {all.length > 0 && (
+          <label className="fix-search">
+            Search your decisions{" "}
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setShown(DECISIONS_PAGE);
+              }}
+            />
+          </label>
+        )}
+        {q && found.length === 0 && <p className="muted">No decision matches that search.</p>}
+        <ul className="cat-list">
+          {found.slice(0, shown).map((d) => (
+            <li key={d.key}>
+              {d.kind === "row" ? (
+                <>
+                  {dateLabel(d.row.day)} · {d.row.account} · {d.row.text} · {money(d.row.cents, d.row.currency)} ·{" "}
+                  {d.row.reason || "left as it is"}
+                </>
+              ) : (
+                <>
+                  Account {d.account.account} · {d.account.how}
+                  {d.account.reason && ` · ${d.account.reason}`}
+                </>
+              )}
+              {d.decided && ` (decided ${dateLabel(d.decided)})`}{" "}
+              <Btn
+                onClick={() => setAsking(d)}
+                disabled={busy}
+                label={`Forget decision: ${d.kind === "row" ? d.row.text : d.account.account}`}
+              >
+                Forget
+              </Btn>
+            </li>
+          ))}
+        </ul>
+        {found.length > shown && (
+          <Btn onClick={() => setShown((n) => n + DECISIONS_PAGE)}>{`Show more (${found.length - shown} left)`}</Btn>
+        )}
+      </details>
+      {asking && (
+        <ConfirmDialog
+          label="confirm forget"
+          confirmLabel="Forget it"
+          busy={busy}
+          onConfirm={() => forget(asking)}
+          onCancel={() => setAsking(null)}
+        >
+          <p>
+            {asking.kind === "row"
+              ? `Forget your decision for ${asking.row.text}? cashcast will ask about this row again.`
+              : `Forget your decision for ${asking.account.account}? cashcast will ask about this account again, and its rows count again.`}{" "}
+            Nothing changes in MoneyWiz.
+          </p>
+        </ConfirmDialog>
+      )}
     </fieldset>
   );
 }
@@ -599,9 +729,6 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [result, setResult] = useState<ActionResult | null>(null);
   const [accountPicks, setAccountPicks] = useState<Record<string, "count" | "leave" | "remove">>({});
   const [removing, setRemoving] = useState("");
-  const [forgetting, setForgetting] = useState<FixSettled | null>(null);
-  const [forgetBusy, setForgetBusy] = useState(false);
-  const [forgetError, setForgetError] = useState("");
   const [accountsFile, setAccountsFile] = useState("");
   const [transfers, setTransfers] = useState<TransferState>({ status: "loading" });
   const [tBusy, setTBusy] = useState("");
@@ -768,20 +895,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     setYes(false);
     setResult(null);
   };
-  /** Takes one saved decision back: the row asks again. The list is read again from the server. */
-  const forget = async (r: FixSettled) => {
-    setForgetBusy(true);
-    setForgetError("");
-    try {
-      await api.stage(user, { edits: [], accepted: [], reopen: [r.gid] });
-      setForgetting(null);
-      load();
-    } catch (e) {
-      setForgetError(e instanceof Error ? e.message : String(e));
-      setForgetting(null);
-    } finally {
-      setForgetBusy(false);
-    }
+  /** Takes saved decisions back: the rows or accounts ask again. The list is read again from the server. */
+  const forgetDecision = async (req: Pick<FixStageRequest, "reopen" | "reopen_accounts">) => {
+    await api.stage(user, { edits: [], accepted: [], ...req });
+    load();
   };
   const pickAccount = (account: string, pick: "count" | "leave" | "remove" | null) => {
     setAccountPicks((all) => {
@@ -1720,43 +1837,12 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         </fieldset>
       )}
 
-      {(data.settled ?? []).length > 0 && (
-        <fieldset className="panel cat-panel" aria-label="Your decisions">
-          <details open>
-            <summary>Your decisions ({(data.settled ?? []).length})</summary>
-            <p className="muted">
-              You answered these rows earlier, so they do not ask again. Forget one and it comes back to this page.
-            </p>
-            {forgetError && <p role="alert">{forgetError}</p>}
-            <ul className="cat-list">
-              {(data.settled ?? []).map((r) => (
-                <li key={r.gid}>
-                  {dateLabel(r.day)} · {r.account} · {r.text} · {money(r.cents, r.currency)} ·{" "}
-                  {r.reason || "left as it is"}
-                  {r.decided && ` (decided ${dateLabel(r.decided)})`}{" "}
-                  <Btn onClick={() => setForgetting(r)} disabled={forgetBusy} label={`Forget decision: ${r.text}`}>
-                    Forget
-                  </Btn>
-                </li>
-              ))}
-            </ul>
-          </details>
-          {forgetting && (
-            <ConfirmDialog
-              label="confirm forget"
-              confirmLabel="Forget it"
-              busy={forgetBusy}
-              onConfirm={() => forget(forgetting)}
-              onCancel={() => setForgetting(null)}
-            >
-              <p>
-                Forget your decision for {forgetting.text}? cashcast will ask about this row again. Nothing changes in
-                MoneyWiz.
-              </p>
-            </ConfirmDialog>
-          )}
-        </fieldset>
-      )}
+      <YourDecisions
+        rows={data.settled ?? []}
+        accounts={data.decided_accounts ?? []}
+        missing={data.decided_missing ?? 0}
+        onForget={forgetDecision}
+      />
 
       <div className="panel cat-panel">
         <h3>Your batch</h3>

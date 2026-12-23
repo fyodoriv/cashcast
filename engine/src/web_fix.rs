@@ -98,6 +98,9 @@ struct Stage {
     /// Rows whose saved decision the owner takes back: they ask again.
     #[serde(default)]
     reopen: Vec<String>,
+    /// Accounts whose decision the owner takes back (either table).
+    #[serde(default)]
+    reopen_accounts: Vec<String>,
     /// Accounts the owner removes from the totals (`[moneywiz.not_tracked]`).
     #[serde(default)]
     not_tracked: Vec<RememberAccount>,
@@ -179,6 +182,24 @@ pub fn visible(mut raw: Value, seen: &BTreeSet<String>) -> Value {
             })
         })
         .collect();
+    // The engine read also emits the rows decided earlier (they are in no group).
+    let mut settled = settled;
+    let have: BTreeSet<String> = settled
+        .iter()
+        .filter_map(|r| r["gid"].as_str().map(str::to_string))
+        .collect();
+    if let Some(list) = raw.get("decided_rows").and_then(Value::as_array) {
+        for r in list {
+            if r["gid"].as_str().is_some_and(|g| !have.contains(g)) {
+                let mut r = r.clone();
+                r["group"] = json!("");
+                settled.push(r);
+            }
+        }
+    }
+    if let Some(o) = raw.as_object_mut() {
+        o.remove("decided_rows");
+    }
     raw["settled"] = Value::Array(settled);
     raw["rows"] = Value::Array(keep);
     raw
@@ -429,7 +450,9 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
     let remembered = remember(user, ROWS, &rows, today)?
         + remember(user, ACCOUNTS, &accts, today)?
         + remember(user, NOT_TRACKED, &removed, today)?;
-    let reopened = forget_keys(user, ROWS, &req.reopen)?;
+    let reopened = forget_keys(user, ROWS, &req.reopen)?
+        + forget_keys(user, ACCOUNTS, &req.reopen_accounts)?
+        + forget_keys(user, NOT_TRACKED, &req.reopen_accounts)?;
     if !req.edits.is_empty() || !req.accounts.is_empty() {
         std::fs::create_dir_all(user.inbox()).map_err(|e| e.to_string())?;
     }
@@ -534,6 +557,15 @@ pub fn rows_payload(user: &UserHome, raw: &str) -> Option<Value> {
             r["reason"] = json!(reason);
         }
     }
+    // Accounts the owner decided: "stop asking" or "remove from totals".
+    let mut accounts: Vec<Value> = Vec::new();
+    for (table, how) in [(ACCOUNTS, "stop asking"), (NOT_TRACKED, "removed from totals")] {
+        for (name, line) in accepted_values(user, table) {
+            let (day, reason) = line.split_once(": ").unwrap_or(("", line.as_str()));
+            accounts.push(json!({"account": name, "how": how, "decided": day, "reason": reason}));
+        }
+    }
+    v["decided_accounts"] = Value::Array(accounts);
     let mut gone = accepted_keys(user, ACCOUNTS);
     gone.extend(accepted_keys(user, NOT_TRACKED));
     Some(visible_accounts(v, &gone))

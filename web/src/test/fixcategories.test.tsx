@@ -1566,6 +1566,84 @@ describe("Your decisions", () => {
   });
 });
 
+describe("Your decisions at real size", () => {
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      saved({
+        gid: `gM${i}`,
+        text: `Row ${i} ${CANARY}`,
+        decided: `2026-10-${String((i % 28) + 1).padStart(2, "0")}`,
+      }),
+    );
+
+  it("starts closed, counts all decisions in its title, shows newest first and 20 at a time", async () => {
+    setup({ load: async () => ({ ...data, settled: many(45) }) });
+    await table();
+    const panel = screen.getByRole("group", { name: "Your decisions" });
+    expect(panel.querySelector("details")?.hasAttribute("open")).toBe(false);
+    expect(panel.textContent).toMatch(/Your decisions \(45\)/);
+    expect(panel.querySelectorAll("li")).toHaveLength(20);
+    // newest decision first: day 28 of the month is the newest
+    expect(panel.querySelector("li")?.textContent).toMatch(/decided .*28/);
+    fireEvent.click(within(panel).getByRole("button", { name: /Show more \(25 left\)/ }));
+    expect(panel.querySelectorAll("li")).toHaveLength(40);
+    fireEvent.click(within(panel).getByRole("button", { name: /Show more \(5 left\)/ }));
+    expect(panel.querySelectorAll("li")).toHaveLength(45);
+    expect(within(panel).queryByRole("button", { name: /Show more/ })).toBeNull();
+  });
+
+  it("one search box narrows the list and says when nothing matches", async () => {
+    setup({ load: async () => ({ ...data, settled: many(30) }) });
+    await table();
+    const panel = screen.getByRole("group", { name: "Your decisions" });
+    const box = within(panel).getByLabelText(/Search your decisions/);
+    fireEvent.change(box, { target: { value: "row 7 " } });
+    expect(panel.querySelectorAll("li")).toHaveLength(1);
+    fireEvent.change(box, { target: { value: "no such thing" } });
+    expect(panel.textContent).toMatch(/No decision matches that search/);
+    expect(panel.querySelectorAll("li")).toHaveLength(0);
+  });
+
+  it("says how many decisions are for rows that no longer exist, even when nothing else is listed", async () => {
+    setup({ load: async () => ({ ...data, settled: [], decided_missing: 3 }) });
+    await table();
+    const panel = screen.getByRole("group", { name: "Your decisions" });
+    expect(panel.textContent).toMatch(/3 decisions are for rows that no longer exist/);
+  });
+
+  it("lists decided accounts with the same Forget, which takes the account decision back", async () => {
+    const staged: FixStageRequest[] = [];
+    setup({
+      load: async () => ({
+        ...data,
+        settled: [],
+        decided_accounts: [
+          {
+            account: `Old card ${CANARY}`,
+            how: "removed from totals",
+            decided: "2026-10-03",
+            reason: "remove from totals",
+          },
+        ],
+      }),
+      stage: async (_u, req) => {
+        staged.push(req);
+        return { edits: 0, remembered: 0, reopened: 1 };
+      },
+    });
+    await table();
+    const panel = screen.getByRole("group", { name: "Your decisions" });
+    expect(panel.textContent).toMatch(/Your decisions \(1\)/);
+    expect(panel.textContent).toMatch(/removed from totals/);
+    fireEvent.click(within(panel).getByRole("button", { name: `Forget decision: Old card ${CANARY}` }));
+    const ask = screen.getByRole("group", { name: "confirm forget" });
+    expect(ask.textContent).toMatch(/its rows count again/);
+    fireEvent.click(within(ask).getByRole("button", { name: "Forget it" }));
+    await waitFor(() => expect(staged).toHaveLength(1));
+    expect(staged[0]).toMatchObject({ reopen_accounts: [`Old card ${CANARY}`] });
+  });
+});
+
 describe("Settled by the rules", () => {
   it("shows one short line per explained group with its count and reason", async () => {
     setup({
