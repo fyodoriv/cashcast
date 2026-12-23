@@ -100,6 +100,46 @@ done < <(git grep -IlE '(^|[^0-9])\(?[2-9][0-9]{2}\)?[-. ][2-9][0-9]{2}[-. ][0-9
 [ "$n" = 0 ] && pass phones "0 phone numbers" || bad phones "$n file(s) with phone numbers"
 
 # 4. The owner's private pattern (employer and internal names). Owner machine only.
+# Counts the tracked lines that match the pattern, case-insensitive (ripgrep also reads a binary
+# file: never fewer hits). `git grep -iE` took about 8 minutes of CPU on 825 files on 2026-12-22 (the
+# libc regex engine with ignore-case on a long alternation); `git grep -iP` about 1 minute; ripgrep
+# 0.3 seconds, with the same hits (tests/repo/public-readiness.sh plants hits for each tool).
+# Fails closed: the tools run in order (rg, git grep -P, git grep -E) and a tool counts only when it
+# exits 0 or 1 (match or no match). Any other exit (an unreadable file, an option it lacks) falls to
+# the next tool; when none can search, it prints "unsearched" and the check FAILS, never passes.
+# It names the tool that searched on stderr, never the pattern. PUBLIC_READINESS_GREP=git skips rg;
+# git-e uses only `git grep -E`. rg runs with --no-config: a personal config could change what it reads.
+owner_count() { # owner_count <tool> <pattern>: prints the count; non-zero when the tool could not search
+  local tool="$1" pat="$2" i out rc total=0 chunk=200
+  case "$tool" in
+    rg)
+      command -v rg >/dev/null 2>&1 || return 1
+      for ((i = 0; i < ${#files[@]}; i += chunk)); do
+        out=$(rg --no-config -icH --no-messages -e "$pat" -- "${files[@]:i:chunk}" 2>/dev/null) && rc=0 || rc=$?
+        [ "$rc" -le 1 ] || return 1
+        total=$((total + $(printf '%s\n' "$out" | awk -F: 'NF {s += $NF} END {print s + 0}')))
+      done ;;
+    git-p | git-e)
+      out=$(git grep -Iic"$([ "$tool" = git-p ] && echo P || echo E)" -e "$pat" -- "${files[@]}" 2>/dev/null) && rc=0 || rc=$?
+      [ "$rc" -le 1 ] || return 1
+      total=$(printf '%s\n' "$out" | awk -F: 'NF {s += $NF} END {print s + 0}') ;;
+    *) return 1 ;;
+  esac
+  echo "$total"
+}
+owner_hits() {
+  local tools t n
+  case "${PUBLIC_READINESS_GREP:-}" in
+    git-e) tools="git-e" ;;
+    git) tools="git-p git-e" ;;
+    *) tools="rg git-p git-e" ;;
+  esac
+  for t in $tools; do
+    if n=$(owner_count "$t" "$1"); then echo "owner-pattern: searched with $t" >&2; echo "$n"; return 0; fi
+    echo "owner-pattern: $t could not search; trying the next tool" >&2
+  done
+  echo unsearched
+}
 env_file="${OSS_READINESS_ENV:-$HOME/.config/oss-readiness/oss-readiness.env}"
 if [ -r "$env_file" ]; then
   n=$( (
@@ -107,12 +147,13 @@ if [ -r "$env_file" ]; then
     . "$env_file"
     [ -n "${OSS_READINESS_INTERNAL_PATTERN:-}" ] || { echo missing; exit 0; }
     if [ "$history" = 1 ]; then git log -p --all | grep -icE -- "$OSS_READINESS_INTERNAL_PATTERN" || true
-    else git grep -IicE -- "$OSS_READINESS_INTERNAL_PATTERN" -- "${files[@]}" | awk -F: '{s+=$NF} END {print s+0}'; fi
+    else owner_hits "$OSS_READINESS_INTERNAL_PATTERN"; fi
     [ "$history" = 1 ] && { git log --format="%an %ae %cn %ce %B" --all | grep -icE -- "$OSS_READINESS_INTERNAL_PATTERN" >/dev/null && echo meta; } || true
   ) | tr '\n' ' ')
   case "$n" in
     "0 ") pass owner-pattern "0 private-pattern hits$([ "$history" = 1 ] && echo ' in history')" ;;
     missing*) bad owner-pattern "pattern file has no OSS_READINESS_INTERNAL_PATTERN" ;;
+    unsearched*) bad owner-pattern "no search tool could read the files: the check cannot pass" ;;
     *) bad owner-pattern "private-pattern hits: ${n% }" ;;
   esac
 else
