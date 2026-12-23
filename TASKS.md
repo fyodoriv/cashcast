@@ -7,6 +7,73 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] Scotiabank "account 2" step can time out on a slow machine
+  - **ID**: scotiabank-account-step-slow-machine
+  - **Tags**: fetchers, scotiabank, flaky
+  - **Details**: Hosted check `fetchers` failed once on PR 137 in the test "a page that never goes
+    idle, and an empty account, cost seconds, not minutes" (`stopped`, step `account 2`, reason
+    `drift`, about 75 s with a 60 s step limit). Reproduced locally on 2026-12-22: 1 failure in 19
+    runs of that one test with 10 busy cores (same result line). Not yet pinpointed: the step has
+    four waits that can use the whole step limit (the account link click, the first `see`, the
+    menu item after the Download click, and the `got`/`none` race after the Quicken click). Next
+    step: log the elapsed time at each of the four waits (temporary, not committed) and run the
+    test 20 times in CI, not on the shared Mac. The likely fix is to retry a menu click that the
+    page swallowed while it was still starting, not to raise the limit.
+  - **Files**: `fetchers/src/sites/scotiabank.ts`, `fetchers/test/sites/scotiabank/cases.ts`
+  - **Acceptance**: 20 runs of the test in a row pass in a CI loop
+  - **Hypothesis**: a swallowed first click on the Download menu leaves the step waiting for the
+    whole limit; one retry after 5 s removes it
+  - **Measurement**: a CI job that loops the one test 20 times
+  - **Success**: 0 failures in 20 runs
+  - **Pivot**: if it still fails, the fault is the `got`/`none` race; start the heading wait after
+    the click returns
+  - **Anchor**: the run log of PR 137, the local loop of 19 runs
+- [ ] The Weekly page data sections give one line of answer, then at most five rows
+  - **ID**: weekly-data-sections
+  - **Tags**: web, weekly, ux
+  - **Details**: Found 2026-12-22 (owner: "this is difficult to navigate"). Lane W2 builds
+    MoneyWiz, Cards, Forecast, Investing, Transfers, Budgets, Open items and Checked as
+    components in `web/src/views/weekly/data/`. Each starts with a mark and one line of answer,
+    shows needs first, and folds the finished rows with their count. A problem, a hold, a stale
+    number or an open check never sits in a closed fold. Lane W1 wires them into `Weekly.tsx`.
+  - **Files**: `web/src/views/weekly/data/`, `web/src/styles.css`
+  - **Acceptance**: each section has an answer line and a mark; at most five fine rows show;
+    stale numbers say "old" with their age; phone rows are cards; axe is clean
+  - **Hypothesis**: one line of answer per section plus folded fine rows makes the page scannable
+  - **Measurement**: on a synthetic report of real size (32 checks, 30 passed), page height at
+    1440 px and words visible before any click, `fix/weekly-menu` against this branch
+  - **Success**: height at least 50 % lower, every open item visible without a click, axe clean
+  - **Pivot**: if the height falls under 25 %, change the order of the sections, not the spacing
+  - **Anchor**: Nielsen Norman Group, progressive disclosure
+
+
+- [ ] Settle refund, wrong-kind and no-category rows in `moneywiz edits --fixes`
+  - **ID**: moneywiz-auto-refunds
+  - **Tags**: moneywiz, fix-categories, engine, tests
+  - **Details**: Lane B of the "automate every fix" goal (2026-12-22). `moneywiz history --check`
+    already names a category for refund-in-income rows; nothing applies it. New rule file
+    `engine/src/moneywiz_refund_fix.rs`. Acts only when one answer fits: a refund moves to the
+    category of the one earlier purchase with the same payee, amount and account, or of all earlier
+    purchases of that payee when they share one category. A no-category row takes the category that
+    every other row with the same payee text has (same kind of money). A wrong-kind row follows the
+    same two rules. Everything else is held with a plain reason (card payment, cash back or
+    statement credit, no earlier purchase, several categories, refund larger than any purchase,
+    loan category). The reason goes into the rows JSON (`held`) and counts per reason print in
+    `history --check` and the `edits --fixes` preview.
+  - **Files**: `engine/src/moneywiz_refund_fix.rs`, `engine/tests/moneywiz_auto_refunds.rs`,
+    `engine/src/moneywiz_history.rs`, `engine/src/main.rs`, `docs/agent-reference.md`
+  - **Acceptance**: each rule has a test where it acts, one per hold reason, and a second run plans
+    nothing; a category set by hand (decided row, planned edit) is never replaced
+  - **Hypothesis**: the rules settle most of the 44 open refund, no-category and wrong-kind rows
+    without the owner
+  - **Measurement**: `moneywiz history --check` row count in those three groups, before and after one
+    `moneywiz edits --fixes` plus writer run (the owner runs it on real data)
+  - **Success**: at least 30 of the 44 rows leave the three groups; every row left has a named hold reason
+  - **Pivot**: if fewer than 15 rows settle, the payee text is too noisy: add the bank's text for
+    each row to the match, or stop and ask the owner for payee aliases
+  - **Anchor**: Fellegi and Sunter, "A theory for record linkage" (1969): act on a match only when
+    one candidate fits, else send the pair to review
+
 - [ ] The top of the Weekly page is scannable in one minute
   - **ID**: weekly-top-scannable
   - **Tags**: web, weekly, ux
@@ -51,24 +118,62 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if one join is later found wrong on the bank site, hold all category joins and ask
   - **Anchor**: docs/agent-reference.md Gotchas 2026-12-22 (half-recorded transfers); decision 0007
 
-- [ ] `moneywiz edit --fixes` pairs two plain halves and relinks a wrong partner when the bank proves it
-  - **ID**: auto-settle-pairs-and-relink
+- [ ] `moneywiz edit --fixes` relinks a transfer leg to the right partner when the bank proves it
+  - **ID**: auto-settle-relink
   - **Tags**: moneywiz, engine, tests, auto-settle
-  - **Details**: Rules 2 and 3 after `auto-settle-card-payments`. Rule 2: join two plain rows when both are
-    bank-backed, equal and opposite, in two accounts of the owner, at most 3 days apart, each the
-    other's only candidate, neither account a gift or untracked account (reuse `Evidence`; the
-    sync must re-add the pair as one transfer, as `drop_unsafe_pairs` checks). Rule 3: a transfer leg
-    linked to the wrong account while the true other half is one plain bank-backed row in a third
-    account; relink only with one candidate. Rule 3 needs a writer op that relinks; if that is large,
-    split it into its own task. Same hold-reason counts in the preview as rule 1.
+  - **Details**: Rule 3 after `auto-settle-card-payments` and `auto-settle-own-moves`. A transfer leg is
+    linked to the wrong account while the true other half is one plain, bank-backed row in a third
+    account. Relink only with one candidate. Needs a writer op that changes a leg's link and
+    accounts; none exists today. Same hold-reason counts in the preview.
   - **Files**: `engine/src/moneywiz_auto_settle.rs`, `engine/moneywiz-writer/MoneyWizWriter.swift`
-  - **Acceptance**: each rule has a test where it acts, one per hold case, and a second run changes nothing
-  - **Hypothesis**: both rules settle the pairs the bank proves and leave the rest with a named reason
-  - **Measurement**: `bin/cashcast moneywiz edit --fixes --dry-run` counts under "Auto-settle"; the
-    `Left over` lines of `moneywiz transfers` before and after
-  - **Success**: every pair proven by the rule text settles; 0 pairs with two candidates settle
-  - **Pivot**: if the sync would not re-add a joined pair as one transfer, hold that pair
-  - **Anchor**: PR for `auto-settle-card-payments`; decision 0007
+  - **Acceptance**: a test where it acts, one per hold case, and a second run changes nothing
+  - **Hypothesis**: relinking the proven wrong partners lowers the `Relink proposal` rows to the unproven ones
+  - **Measurement**: `bin/cashcast moneywiz edit --fixes --dry-run` counts under "Auto-settle"
+  - **Success**: every proposal with one bank-backed candidate settles; 0 with two
+  - **Pivot**: if the writer cannot relink safely, keep it a proposal and name the row for the owner
+  - **Anchor**: PR for `auto-settle-own-moves`; decision 0007
+
+- [ ] The page offers a one-click transfer for two rows in two currencies, keeping both amounts
+  - **ID**: auto-settle-cross-currency
+  - **Tags**: moneywiz, engine, writer, tests, auto-settle
+  - **Details**: The page lists pairs of plain rows in two currencies (an exchange between the owner's
+    accounts). They stay unsettled: the writer refuses a transfer between accounts of two currencies
+    (`plainToTransfer`) and `to_transfers` carries one amount for both sides. Left out on purpose until
+    the writer is proven, because the Core Data layout of a cross-currency transfer is not in the repo
+    and the writer cannot run here. Steps on the Mac: (1) `moneywiz-writer schema` and read one existing
+    cross-currency transfer in a COPY of the database (which of `originalSenderAmount`,
+    `originalRecipientAmount`, `originalAmount`, `originalExchangeRate`, `originalCurrency`
+    each leg sets, their signs and the rate direction); (2) add `from_currency`, `to_currency` and the
+    second amount (`to_expect_amount`) to `ToTransfer`, the writer and `verify`: each leg keeps its own
+    amount in its own currency, nothing is converted or changed; (3) the page suggests a pair only when
+    the implied rate is within 3 % of the day's rate (`fx_rates`), there is one candidate, and the
+    guards of `strong_suggestion` hold; `why` names both amounts, the implied rate and the day's rate;
+    (4) prove it with `bin/cashcast moneywiz edit --copy-only` on real data before any live save.
+  - **Files**: `engine/src/moneywiz_edit.rs`, `engine/moneywiz-writer/MoneyWizWriter.swift`, `engine/src/moneywiz_auto_pairs.rs`, `engine/src/moneywiz_history.rs`
+  - **Acceptance**: a fake-join test with two currencies where each leg keeps its amount; a `--copy-only` run on the owner's data verifies both amounts; a second run changes nothing
+  - **Hypothesis**: offering the exchange pairs as one-click transfers lowers the rows the page asks about
+  - **Measurement**: `bin/cashcast moneywiz history --check`, row `own-move-candidate`
+  - **Success**: the exchange pairs (8 pairs on 2026-12-22) leave the count after the owner's picks; 0 amounts changed in the verify report
+  - **Pivot**: if no existing cross-currency transfer shows the layout, keep the pairs as a plain list and do not write
+  - **Anchor**: decision 0007; PR 142; owner rule 2026-12-22 (never convert or change an amount)
+
+- [ ] Fee pairs reach the page as a one-click suggestion with the fee
+  - **ID**: auto-settle-fee-pairs-on-page
+  - **Tags**: moneywiz, engine, ui, tests, auto-settle
+  - **Details**: `moneywiz_auto_pairs::pairs` finds a transfer that lost a small fee (the outgoing row is
+    larger by at most `FEE_CENTS`) and holds it with `Suggestion.fee_cents`. The page candidates
+    (`own_moves` in `moneywiz_history.rs`) pair only equal amounts, so a fee pair never gets a row and
+    `strong_suggestion` skips it. Make `own_moves` offer a fee-sized pair, and make the page text name
+    the fee and the choice (a transfer plus a fee expense). The writer cannot add the fee row yet, so
+    the pick needs a plan with a transfer and one new expense row, or stays a note. Counts only in
+    the preview.
+  - **Files**: `engine/src/moneywiz_history.rs`, `engine/src/moneywiz_auto_pairs.rs`, `engine/src/moneywiz_edit.rs`
+  - **Acceptance**: a page test where a fee pair gets `suggested = "transfer"` and a `why` naming the fee; a pair with a larger gap or a second candidate gets none
+  - **Hypothesis**: fee pairs on the page lower the owner's unexplained rows
+  - **Measurement**: `bin/cashcast moneywiz edit --fixes --dry-run`, count "held, transfer with a fee" (3 on 2026-12-22), and `moneywiz history --check`
+  - **Success**: every held fee pair has a page row with its fee; 0 for a gap above `FEE_CENTS`
+  - **Pivot**: if the fee row cannot be written safely, show the pair as a note with the fee and never as a click
+  - **Anchor**: PR 142; `docs/agent-reference.md` Gotchas 2026-12-22 (fee pairs)
 - [ ] Let the owner act from the Fix categories page
   - **ID**: fix-page-actions
   - **Tags**: web, engine, moneywiz, ux
@@ -76,6 +181,9 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     one plain row a left-over row can join), then review one by one, accept all with a preview, picker
     order by kind, named and forgettable "Leave" decisions, one confirm dialog, picks that survive a
     reload, a "Settled for you" list with Undo, and the "Remove from totals" wording for accounts.
+    Done so far: the pair-card link and picker order (PR 144); review one by one, accept all with a preview
+    and picks kept across a reload (PR A). Next (PR B): "Your decisions" with Forget, "Settled by the rules"
+    lines, one shared confirm dialog, the "Remove from totals" wording.
   - **Files**: `engine/src/open_transfers.rs`, `engine/src/moneywiz.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
   - **Acceptance**: a pair card with one candidate links in one click and applies through the same preview;
     several candidates offer no link; a refusal shows at the card line

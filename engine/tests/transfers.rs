@@ -1260,3 +1260,67 @@ fn a_hard_fee_line_keeps_the_move_in_todays_steps() {
     let plan = transfers::plan(&p, &b).unwrap();
     assert!(plan.moves.iter().find(|m| m.to == "beta-chequing").unwrap().wait);
 }
+
+#[test]
+fn a_receiver_that_would_go_below_zero_gets_its_move_today() {
+    // beta holds 100 and its card needs 500: waiting would be an overdraft.
+    let p = transfers::parse(PROFILE).unwrap();
+    let b = balances(&[
+        ("hub-chequing", 15_500),
+        ("beta-chequing", 100),
+        ("beta-visa", 500),
+    ]);
+    let plan = transfers::plan(&p, &b).unwrap();
+    let moves: Vec<_> = plan
+        .moves
+        .iter()
+        .filter(|m| m.to == "beta-chequing")
+        .collect();
+    assert!(!moves.is_empty() && moves.iter().all(|m| !m.wait), "{plan:?}");
+}
+
+#[test]
+fn a_card_payment_that_needs_a_waiting_move_waits_too() {
+    // alpha holds 300 and owes 500 on its card; the hub would end under its keep.
+    let p = transfers::parse(PROFILE).unwrap();
+    let b = balances(&[
+        ("hub-chequing", 15_500),
+        ("alpha-chequing", 300),
+        ("alpha-visa", 500),
+    ]);
+    let plan = transfers::plan(&p, &b).unwrap();
+    assert!(plan.moves.iter().all(|m| m.wait), "{plan:?}");
+    assert!(plan.payments.iter().all(|x| x.wait), "{plan:?}");
+    let text = transfers::render(&p, &b, &plan);
+    let wait = text.split("## Wait for pay").nth(1).expect("a wait section");
+    assert!(
+        wait.contains("Pay the full current balance of alpha-visa"),
+        "{text}"
+    );
+    assert!(!text.contains("## Card payments"), "{text}");
+    // The end balances leave out the waiting move and the payment that depends on it.
+    assert!(
+        text.contains("| alpha-chequing | 300.00 | 300.00 |"),
+        "{text}"
+    );
+}
+
+#[test]
+fn moves_that_still_fit_above_the_keep_go_today_the_largest_first() {
+    // The hub holds 3,000 above its keep. Alpha needs 5,500 (3,000 + 2,500), beta 1,000.
+    let p = transfers::parse(PROFILE).unwrap();
+    let b = balances(&[
+        ("hub-chequing", 18_000),
+        ("alpha-chequing", 1_000),
+        ("beta-chequing", 3_500),
+    ]);
+    let plan = transfers::plan(&p, &b).unwrap();
+    let today: Vec<u32> = plan
+        .moves
+        .iter()
+        .filter(|m| !m.wait)
+        .map(|m| m.dollars)
+        .collect();
+    assert_eq!(today, vec![3000], "{plan:?}");
+    assert!(plan.moves.iter().any(|m| m.wait), "{plan:?}");
+}

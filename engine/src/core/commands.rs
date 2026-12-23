@@ -580,6 +580,9 @@ fn command_args(name: &str) -> Vec<Arg> {
             Arg::switch("--payroll").help(
                 "edit: turn the \"(member)\" payroll rows of the accounts in [moneywiz.payroll_clearing] into transfers from their clearing account (--fixes does this too; --dry-run previews)",
             ),
+            Arg::switch("--copy-only").help(
+                "edit: write the plan and test it on a copy of the database, then stop: the live database, its backup and the checksum gate are never reached (the proof before a live save)",
+            ),
             Arg::switch("--fix").help(
                 "budgets: tick the parent and subcategories a budget misses and delete the budgets named in [moneywiz.budgets] delete (a backup first; --dry-run previews)",
             ),

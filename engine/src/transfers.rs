@@ -92,6 +92,8 @@ pub struct Payment {
     pub card: String,
     pub from: String,
     pub cents: i64,
+    /// It needs money from a move that waits for pay: not a step for today.
+    pub wait: bool,
 }
 
 #[derive(Debug, Default)]
@@ -734,6 +736,7 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
                 card: c.id.clone(),
                 from: c.paid_from.clone(),
                 cents,
+                wait: false,
             });
         }
     }
@@ -908,19 +911,46 @@ fn mark_waits(p: &Profile, balances: &BTreeMap<String, i64>, out: &mut Plan) {
         if sent == 0 || bal + instant_in - cards_of(&a.id, out) - sent >= a.keep {
             continue;
         }
-        for i in 0..out.moves.len() {
-            if out.moves[i].from != a.id {
-                continue;
+        // A receiver the move must reach today: under a fee line, or below zero
+        // after its own card payments (an overdraft or a missed payment costs more).
+        let urgent_to = |to: &str, plan: &Plan| {
+            p.accounts.iter().find(|r| r.id == to).is_some_and(|r| {
+                balances.get(&r.id).is_some_and(|b| {
+                    let left = b - cards_of(&r.id, plan);
+                    left < 0 || (r.fee_line > 0 && left < r.fee_line)
+                })
+            })
+        };
+        // What the sender can give and still hold its keep. Urgent moves go first;
+        // then the largest that still fit stay for today, the rest wait.
+        let mut room = bal + instant_in - cards_of(&a.id, out) - a.keep;
+        let mut order: Vec<usize> = (0..out.moves.len())
+            .filter(|&i| out.moves[i].from == a.id)
+            .collect();
+        order.sort_by_key(|&i| std::cmp::Reverse(out.moves[i].dollars));
+        for pass_urgent in [true, false] {
+            for &i in &order {
+                let urgent = urgent_to(&out.moves[i].to.clone(), out);
+                if urgent != pass_urgent {
+                    continue;
+                }
+                let c = i64::from(out.moves[i].dollars) * 100;
+                if urgent || c <= room {
+                    out.moves[i].wait = false;
+                    room -= c;
+                } else {
+                    out.moves[i].wait = true;
+                }
             }
-            let to = out.moves[i].to.clone();
-            let urgent = p.accounts.iter().find(|r| r.id == to).is_some_and(|r| {
-                r.fee_line > 0
-                    && balances
-                        .get(&r.id)
-                        .is_some_and(|b| b - cards_of(&r.id, out) < r.fee_line)
-            });
-            out.moves[i].wait = !urgent;
         }
+    }
+    // A card payment that needs a waiting move waits with it.
+    for i in 0..out.payments.len() {
+        let from = out.payments[i].from.clone();
+        let cards = cards_of(&from, out);
+        let short = balances.get(&from).is_some_and(|b| *b < cards);
+        let waiting_in = out.moves.iter().any(|m| m.to == from && m.wait);
+        out.payments[i].wait = short && waiting_in;
     }
 }
 
@@ -1012,10 +1042,18 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
     if !plan.moves.is_empty() && !s.ends_with("\n\n") {
         s += "\n";
     }
-    if plan.moves.iter().any(|m| m.wait) {
+    if plan.moves.iter().any(|m| m.wait) || plan.payments.iter().any(|x| x.wait) {
         s += "## Wait for pay\n\nNot today: the sender would end below its keep.\n\n";
         for m in plan.moves.iter().filter(|m| m.wait) {
             s += &format!("- {} → {}: ${}\n", m.from, m.to, dollars(m.dollars));
+        }
+        for x in plan.payments.iter().filter(|x| x.wait) {
+            s += &format!(
+                "- Pay the full current balance of {} from {} once that money is in: ${}\n",
+                x.card,
+                x.from,
+                fmt_cents(x.cents)
+            );
         }
         s += "\n";
     }
@@ -1046,9 +1084,9 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
             s += "\n";
         }
     }
-    if !plan.payments.is_empty() {
+    if plan.payments.iter().any(|x| !x.wait) {
         s += "## Card payments (once the money is in)\n\n";
-        for x in &plan.payments {
+        for x in plan.payments.iter().filter(|x| !x.wait) {
             s += &format!(
                 "- Pay the full current balance of {} from {}: ${}\n",
                 x.card,
@@ -1102,7 +1140,7 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
             - plan
                 .payments
                 .iter()
-                .filter(|x| x.from == a.id)
+                .filter(|x| x.from == a.id && !x.wait)
                 .map(|x| x.cents)
                 .sum::<i64>();
         let after = now + net;

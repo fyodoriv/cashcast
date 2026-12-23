@@ -7,7 +7,7 @@ mod app;
 
 use app::{Env, cli, grant_by_hand, read, set, unset};
 use cashcast_engine::fetch_run::{
-    self, Refusal, SiteBalance, cross_check, enabled, parse_line, read_balances,
+    self, Refusal, SiteBalance, check_balance, cross_check, enabled, parse_line, read_balances,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -52,6 +52,7 @@ while [ $# -gt 0 ]; do
 done
 mkdir -p "$inbox"
 [ -f "$FAKE_DIR/file.qfx" ] && cp "$FAKE_DIR/file.qfx" "$inbox/$svc-all-accounts-$day.qfx"
+[ -f "$FAKE_DIR/file.csv" ] && cp "$FAKE_DIR/file.csv" "$inbox/$svc-$(cat "$FAKE_DIR/csvname")-$day.csv"
 [ -f "$FAKE_DIR/balances.json" ] && cp "$FAKE_DIR/balances.json" "$bal"
 echo "user=${CASHCAST_FETCH_USERNAME_REF:-} pass=${CASHCAST_FETCH_PASSWORD_REF:-} profile=$prof token=${OP_SERVICE_ACCOUNT_TOKEN:-} session=${OP_SESSION_canary:-} bio=${OP_BIOMETRIC_UNLOCK_ENABLED:-}" > "$FAKE_DIR/env.txt"
 echo "Traceback: page text CANARY-PAGE" >&2
@@ -1131,4 +1132,178 @@ fn a_card_the_page_calls_owed_and_the_file_calls_credit_is_not_used() {
     );
     assert!(saved.contains("opposite signs"), "{saved}");
     assert!(!saved.contains("7510"), "{saved}");
+}
+
+#[test]
+fn a_named_service_keeps_one_page_balance_that_no_file_covers() {
+    let ledger: BTreeMap<String, i64> = [("8901".to_string(), 200000)].into();
+    let b = |key: &str, amount: i64| SiteBalance {
+        key: key.into(),
+        kind: "bank".into(),
+        amount,
+        signed: true,
+    };
+    // No file covers these digits, and the site gave one account of this kind: kept, and
+    // flagged as read on the site only.
+    assert_eq!(
+        check_balance("wealthsimple", &b("1111", 5), &ledger, 1),
+        Ok((5, true))
+    );
+    // Two accounts of the kind, or a service not on the list: refused as before.
+    assert_eq!(
+        check_balance("wealthsimple", &b("1111", 5), &ledger, 2),
+        Err(Refusal::NoFile)
+    );
+    assert_eq!(
+        check_balance("cibc", &b("1111", 5), &ledger, 1),
+        Err(Refusal::NoFile)
+    );
+    // A file that disagrees still refuses it; one that agrees is the normal check.
+    assert_eq!(
+        check_balance("wealthsimple", &b("8901", 1), &ledger, 1),
+        Err(Refusal::Mismatch)
+    );
+    assert_eq!(
+        check_balance("wealthsimple", &b("8901", 200000), &ledger, 1),
+        Ok((200000, false))
+    );
+    assert_eq!(
+        check_balance("wealthsimple", &b("1111", 2_000_000_000), &ledger, 1),
+        Err(Refusal::Range)
+    );
+}
+
+#[test]
+fn the_report_says_a_balance_was_read_on_the_site_with_no_file_to_compare() {
+    let o = fetch_run::Outcome {
+        service: "wealthsimple".into(),
+        status: "ok".into(),
+        site_only: 2,
+        ..fetch_run::Outcome::default()
+    };
+    let out = fetch_run::render(&[o]);
+    assert!(
+        out.contains("2 bank or card balances: read on the site, no file to compare."),
+        "{out}"
+    );
+    assert!(!out.contains("match the download"), "{out}");
+    assert!(!out.contains("No live balance from this script"), "{out}");
+}
+
+fn csv_line(name: &str) -> String {
+    format!(
+        r#"{{"service":"SVC","status":"ok","step":"done","files":[{{"name":"SVC-{name}-DAY.csv","kind":"csv"}}],"balances":0}}"#
+    )
+}
+
+fn run_with_csv(name: &str) -> (i32, String) {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "wealthsimple");
+    std::fs::write(dir.join("file.csv"), "date,amount\n2026-12-01,-1.00\n").unwrap();
+    std::fs::write(dir.join("csvname"), name).unwrap();
+    std::fs::write(dir.join("line.json"), csv_line(name)).unwrap();
+    let (code, out, err) = run(&["wealthsimple"]);
+    no_canary(&format!("{out}{err}"));
+    (code, out)
+}
+
+#[test]
+fn a_saved_file_whose_account_is_not_known_is_not_called_done() {
+    let (code, out) = run_with_csv("activity-2");
+    assert_eq!(code, 4, "{out}");
+    assert!(
+        out.contains("saved, but the account is not known for 1 file"),
+        "{out}"
+    );
+    assert!(!out.contains("done. 1 file"), "{out}");
+}
+
+#[test]
+fn a_saved_file_named_for_its_account_is_done() {
+    for name in ["chequing-activities", "credit-card-activities"] {
+        let (code, out) = run_with_csv(name);
+        assert_eq!(code, 0, "{name}: {out}");
+        assert!(!out.contains("account is not known"), "{name}: {out}");
+    }
+}
+
+#[test]
+fn the_import_knows_an_account_from_config_or_its_name() {
+    let cfg = cashcast_engine::config::parse(
+        "[accounts]\n\"wealthsimple-activity-1*\" = \"cash\"\n[moneywiz.export_aliases]\n\"wealthsimple-activity-2*\" = \"Chequing\"\n[files.\"wealthsimple-activity-3-2026-12-06.csv\"]\naccount = \"Card\"\n",
+    )
+    .unwrap();
+    let f = |n: &str| (format!("{n}-2026-12-06.csv"), "csv".to_string());
+    let files = [
+        f("wealthsimple-activity-1"),
+        f("wealthsimple-activity-2"),
+        f("wealthsimple-activity-3"),
+        f("wealthsimple-activity-4"),
+        (
+            "wealthsimple-activity-5-2026-12-06.qfx".to_string(),
+            "qfx".to_string(),
+        ),
+    ];
+    assert_eq!(fetch_run::unknown_account_files(&cfg, &files), 1);
+}
+
+/// Without an `[accounts]` entry, only a name that says its account is known. The CSV names
+/// of Casa, PayPal and Sun Life say nothing, so a run that saves them is reported until the
+/// owner names them (a key ending in `*` covers every dated download).
+#[test]
+fn a_script_csv_name_is_known_only_when_it_says_its_account() {
+    let cfg = cashcast_engine::config::Config::default();
+    let probe = |n: &str| {
+        fetch_run::unknown_account_files(&cfg, &[(format!("{n}-2026-12-06.csv"), "csv".into())])
+    };
+    for n in [
+        "wealthsimple-chequing-activities",
+        "wealthsimple-credit-card-activities",
+    ] {
+        assert_eq!(probe(n), 0, "{n}");
+    }
+    for n in [
+        "wealthsimple-activity-1",
+        "casa-transactions",
+        "paypal-activity",
+        "sunlife-history",
+    ] {
+        assert_eq!(probe(n), 1, "{n}");
+    }
+}
+
+#[test]
+fn a_run_that_reached_its_end_with_skipped_steps_says_ok_with_gaps() {
+    for (complete, word) in [(true, "td: ok with gaps"), (false, "td: stopped")] {
+        let env = Env::new();
+        let (_u, dir) = setup(&env, "td");
+        std::fs::write(
+            dir.join("file.qfx"),
+            qfx(&[("STMTRS", "xxxx8901", "2000.00")]),
+        )
+        .unwrap();
+        let line = GAP_LINE.replace(
+            r#""balances":1"#,
+            &format!(r#""balances":0,"complete":{complete}"#),
+        );
+        std::fs::write(dir.join("line.json"), line).unwrap();
+        let (code, out, err) = run(&["td"]);
+        assert_eq!(code, 4, "{out}{err}");
+        assert!(out.contains(word), "{complete}: {out}");
+    }
+}
+
+#[test]
+fn an_unsigned_card_with_no_file_is_refused_even_on_its_own_page_service() {
+    let ledger: BTreeMap<String, i64> = BTreeMap::new();
+    // Wealthsimple, one card, no sign, no file: nobody knows owed from credit.
+    assert_eq!(
+        check_balance("wealthsimple", &card(4000, false), &ledger, 1),
+        Err(Refusal::NoSign)
+    );
+    // A signed card on that page still stands, flagged as read on the site only.
+    assert_eq!(
+        check_balance("wealthsimple", &card(4000, true), &ledger, 1),
+        Ok((4000, true))
+    );
 }

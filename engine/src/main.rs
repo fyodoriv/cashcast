@@ -925,8 +925,13 @@ fn run() -> Result<(), String> {
                     } else {
                         None
                     };
-                    let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
-                    let mut resolved = moneywiz_edit::resolve_with(&store, &file, fixes, &blocked);
+let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
+                    let no_evidence = cashcast_engine::moneywiz_refund_fix::no_evidence_accounts(
+                        &store,
+                        cfg.moneywiz.as_ref(),
+                    );
+                    let mut resolved =
+                        moneywiz_edit::resolve_full(&store, &file, fixes, &blocked, &no_evidence);
                     if args.iter().any(|a| a == "--fixes") {
                         if let (Ok(h), Some(m)) =
                             (ledger::load_dir(&inbox_dir, &cfg), cfg.moneywiz.as_ref())
@@ -1122,6 +1127,51 @@ fn run() -> Result<(), String> {
                                 println!("{line}");
                             }
                         }
+                        // Rule 2: two plain rows that are one move between the
+                        // owner's accounts (`moneywiz_auto_pairs`). A pension
+                        // account is the payroll rule's: it is left out here.
+                        if let Some((bank, sync)) = fixes {
+                            let barred: Vec<&str> = cfg
+                                .moneywiz
+                                .iter()
+                                .flat_map(|m| {
+                                    m.gift_accounts
+                                        .keys()
+                                        .chain(m.not_tracked.keys())
+                                        .chain(m.payroll_clearing.keys())
+                                })
+                                .map(String::as_str)
+                                .collect();
+                            let taken = resolved
+                                .plan
+                                .rows
+                                .iter()
+                                .map(|r| r.gid.clone())
+                                .chain(resolved.plan.to_transfers.iter().flat_map(|t| {
+                                    std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
+                                }))
+                                .collect();
+                            let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
+                                &store, bank, sync, &barred, taken,
+                            );
+                            let pe = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(
+                                bank,
+                                sync,
+                                &store,
+                                cfg.moneywiz.as_ref(),
+                                &Default::default(),
+                            );
+                            let links = moneywiz::transfer_links(&db, &store).unwrap_or_default();
+                            let paired =
+                                cashcast_engine::moneywiz_auto_pairs::pairs(&store, &ev, &pe, &links);
+                            for line in cashcast_engine::moneywiz_auto_pairs::apply(
+                                &store,
+                                &paired,
+                                &mut resolved.plan,
+                            ) {
+                                println!("{line}");
+                            }
+                        }
                     }
                     // `--payroll` (also part of `--fixes`): payroll rows become transfers.
                     if let Some(m) = cfg.moneywiz.as_ref()
@@ -1147,6 +1197,48 @@ fn run() -> Result<(), String> {
                                 "Payroll rows: {} to transfers, {} unsure (left as they are), {} employer (stay income).",
                                 n.converted, n.unsure, n.employer
                             );
+                        }
+                    }
+                    // `--fixes`: refund, wrong-kind and no-category rows that one answer settles.
+                    if args.iter().any(|a| a == "--fixes") {
+                        let dir = flag("--connectors").map(PathBuf::from).unwrap_or_else(|| {
+                            PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../connectors"))
+                        });
+                        match cashcast_engine::moneywiz_history::load_inputs(
+                            &home, &cfg, None, &dir, today,
+                        ) {
+                            Ok(i) => {
+                                // Every row, not the page's capped list.
+                                let r = cashcast_engine::moneywiz_history::check_with_cap(
+                                    &i.store,
+                                    &i.ctx,
+                                    &cashcast_engine::moneywiz_history::Options {
+                                        since: i.since,
+                                        today,
+                                        by: cashcast_engine::moneywiz_history::By::Year,
+                                        large_cents: None,
+                                    },
+                                    None,
+                                );
+                                let mut by_gid: std::collections::HashMap<String, usize> = resolved
+                                    .plan
+                                    .rows
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(j, e)| (e.gid.clone(), j))
+                                    .collect();
+                                let c = cashcast_engine::moneywiz_refund_fix::edits(
+                                    &store,
+                                    &i.ctx,
+                                    &r.rows,
+                                    &mut resolved.plan,
+                                    &mut by_gid,
+                                );
+                                print!("{}", cashcast_engine::moneywiz_refund_fix::render(&c));
+                            }
+                            Err(e) => println!(
+                                "Refund, wrong-kind and no-category rows: not checked ({e})"
+                            ),
                         }
                     }
                     // `--account NAME --archived yes|no`: archive the account,
