@@ -4,6 +4,9 @@ import { Block } from "../../reportParts";
 import { Answer, type Col, DataTable, Dated, ageDays, ageWords } from "./parts";
 
 const STALE_DAYS = 7;
+const MONTHLY_STALE_DAYS = 35;
+
+const limitOf = (r: AccountRow) => (r.monthly ? MONTHLY_STALE_DAYS : STALE_DAYS);
 
 /** The count of rows that need a category decision, from the same status check as the top. */
 function categoryCount(status: SyncStatus | null): { n: number | null; link: string } | null {
@@ -23,15 +26,15 @@ export function MoneyWizSection({ data }: { data: WeeklyData }) {
       </Block>
     );
   const rows = m.rows ?? [];
-  const stale = (r: AccountRow) => r.lastDay != null && ageDays(r.lastDay, today) > STALE_DAYS;
+  const stale = (r: AccountRow) => r.lastDay != null && ageDays(r.lastDay, today) > limitOf(r);
   const need = (r: AccountRow) => !!r.off || stale(r);
   const good = rows.filter((r) => !need(r)).length;
   const cat = categoryCount(data.status);
   const toAdd = m.toAdd ?? 0;
   const look = good < rows.length || toAdd > 0 || (cat?.n ?? 0) > 0 || rows.length === 0;
-  const lastText = (iso: string) => {
+  const lastText = (r: AccountRow, iso: string) => {
     const days = ageDays(iso, today);
-    return days > STALE_DAYS ? `${dayLabel(iso)} · old, ${ageWords(days)}` : dayLabel(iso);
+    return days > limitOf(r) ? `${dayLabel(iso)} · old, ${ageWords(days)}` : dayLabel(iso);
   };
   const cols: Col<AccountRow>[] = [
     { key: "account", label: "Account", text: (r) => r.account, keep: true },
@@ -47,8 +50,8 @@ export function MoneyWizSection({ data }: { data: WeeklyData }) {
     {
       key: "last",
       label: "Last export",
-      text: (r) => (r.lastDay ? lastText(r.lastDay) : "—"),
-      cell: (r) => (r.lastDay ? <Dated iso={r.lastDay} today={today} after={STALE_DAYS} /> : "—"),
+      text: (r) => (r.lastDay ? lastText(r, r.lastDay) : "—"),
+      cell: (r) => (r.lastDay ? <Dated iso={r.lastDay} today={today} after={limitOf(r)} /> : "—"),
     },
   ];
   return (

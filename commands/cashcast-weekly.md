@@ -30,7 +30,9 @@ The owner expects exactly these 7 results, in this order:
 1. **Real data from every bank today.** Fresh downloads of all accounts, cards and investments
    (Wealthsimple, Scotiabank, TD and CIBC as QFX, Wise, E*TRADE, Sun Life, Kraken, Casa, PayPal), and
    today's balances. Investments too: Kraken daily prices and the Sun Life history (their playbooks
-   in `connectors/playbooks/`). Name each one you could not get and why. For attended runs, prefer one Playwright batch with
+   in `connectors/playbooks/`). Name each one you could not get and why. Leave out a service in `fetch.monthly` unless `fetch
+   plan` says it is due: show its last value with that date, and do not say it was checked this week. Never repeat a live test
+   run on a service that needs a text code when the test does not need it. For attended runs, prefer one Playwright batch with
    `actions:site-fetch` and enabled pending providers only. Example for two banks
    `bin/cashcast fetch run td,cibc --headed`. Watch progress, retry only failures,
    and continue with `weekly --after-fetch`. For fallback on Mac with

@@ -66,3 +66,6 @@ export const plainMethods = (text: string): string =>
   Object.keys(METHOD_LABELS)
     .sort((a, b) => b.length - a.length)
     .reduce((t, k) => t.split(k).join(METHOD_LABELS[k]), text);
+
+/** A five-day check row that passes: verified, or a monthly account's last value. */
+export const fiveDayOk = (status: string) => status === "Verified" || status.startsWith("Monthly, from ");

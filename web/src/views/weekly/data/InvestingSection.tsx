@@ -1,10 +1,13 @@
-import { dayLabel } from "../../../format";
+import { dayLabel, fiveDayOk } from "../../../format";
 import type { CalendarStep, FiveDayRow, Weekly as WeeklyData } from "../../../types";
 import { Block } from "../../reportParts";
 import { Answer, type Col, DataTable, DatedText, Fold, firstSentence, shortDates } from "./parts";
 
 /** The five calendar days rule: a date older than this is old. */
 const FIVE = 5;
+
+/** A monthly account's dates are old only after 35 days. */
+const limitOf = (r: FiveDayRow) => (r.status.startsWith("Monthly, from ") ? 35 : FIVE);
 
 const byDate = (a: CalendarStep, b: CalendarStep) => (a.by || "9999").localeCompare(b.by || "9999");
 
@@ -37,7 +40,7 @@ function Step({ s, today }: { s: CalendarStep; today: string }) {
 export function InvestingSection({ data }: { data: WeeklyData }) {
   const today = data.today;
   const rows = data.fiveDay.rows;
-  const verified = rows.filter((r) => r.status === "Verified").length;
+  const verified = rows.filter((r) => fiveDayOk(r.status)).length;
   const steps = [...data.calendar].sort(byDate);
   const overdue = steps.filter((s) => !s.done && s.by && s.by < today);
   const upcoming = steps.filter((s) => !s.done && !(s.by && s.by < today));
@@ -51,19 +54,19 @@ export function InvestingSection({ data }: { data: WeeklyData }) {
       key: "holdings",
       label: "Holdings",
       text: (r) => shortDates(r.holdings),
-      cell: (r) => <DatedText text={r.holdings} today={today} after={FIVE} />,
+      cell: (r) => <DatedText text={r.holdings} today={today} after={limitOf(r)} />,
     },
     {
       key: "balance",
       label: "Balance",
       text: (r) => shortDates(r.balance),
-      cell: (r) => <DatedText text={r.balance} today={today} after={FIVE} />,
+      cell: (r) => <DatedText text={r.balance} today={today} after={limitOf(r)} />,
     },
     {
       key: "orders",
       label: "Pending orders",
       text: (r) => shortDates(r.orders),
-      cell: (r) => <DatedText text={r.orders} today={today} after={FIVE} />,
+      cell: (r) => <DatedText text={r.orders} today={today} after={limitOf(r)} />,
     },
     {
       key: "status",
@@ -112,7 +115,7 @@ export function InvestingSection({ data }: { data: WeeklyData }) {
           cols={cols}
           label="Five-day check"
           rowKey={(r) => r.account}
-          need={(r) => r.status !== "Verified"}
+          need={(r) => !fiveDayOk(r.status)}
           calm
           more={(n, all) => (all ? `Show all ${n}, all verified` : `Show ${n} more, all verified`)}
         />

@@ -1,5 +1,6 @@
 //! The review date is local. A file's timestamp cannot date its contents.
 use super::*;
+use crate::tasks::monthly::Monthly;
 use chrono::NaiveDate;
 
 pub(super) const HOLD: &str = "Refresh before investing. Keep extra purchases, sales and transfers on hold until every account and quote is current.";
@@ -8,11 +9,17 @@ pub(super) const HOLD: &str = "Refresh before investing. Keep extra purchases, s
 /// orders do not apply to that account (a group pension has none).
 const ORDERS_NA: &str = "not-applicable";
 
+const DAYS: i64 = 5;
+
 fn recent(date: NaiveDate, day: NaiveDate) -> bool {
-    (0..=5).contains(&(day - date).num_days())
+    (0..=DAYS).contains(&(day - date).num_days())
+}
+fn within(raw: &str, day: NaiveDate, days: i64) -> bool {
+    raw.parse::<NaiveDate>()
+        .is_ok_and(|d| (0..=days).contains(&(day - d).num_days()))
 }
 pub(super) fn valid(raw: &str, day: NaiveDate) -> bool {
-    raw.parse().is_ok_and(|d| recent(d, day))
+    within(raw, day, DAYS)
 }
 pub(super) fn quote(
     price: f64,
@@ -53,8 +60,17 @@ pub(super) fn screen(
     rows: &mut Vec<Position>,
     policy: &Json,
     m: &crate::config::MoneyWiz,
+    monthly: &Monthly,
     day: NaiveDate,
 ) -> (String, bool) {
+    // A `fetch.monthly` account keeps its last value until it is stale.
+    let days = |account: &str| {
+        if monthly.account(account, m) {
+            crate::tasks::monthly::STALE_DAYS
+        } else {
+            DAYS
+        }
+    };
     let mut report = String::from(
         "\n### Account evidence\n\n|Account|Holdings|Balance|Pending orders|Status|\n|---|---|---|---|---|\n",
     );
@@ -71,7 +87,7 @@ pub(super) fn screen(
         // balance dates stay required.
         let orders = entry.map_or_else(String::new, |c| gets(c, "orders", ""));
         let orders_ok = match orders.as_str() {
-            "" => valid(&dates[2], day),
+            "" => within(&dates[2], day, days(&account)),
             ORDERS_NA => {
                 dates[2] = "not applicable".to_owned();
                 true
@@ -84,11 +100,17 @@ pub(super) fn screen(
         }
         let ok = !account.is_empty()
             && found.next().is_none()
-            && valid(&dates[0], day)
-            && valid(&dates[1], day)
+            && within(&dates[0], day, days(&account))
+            && within(&dates[1], day, days(&account))
             && orders_ok;
+        // A monthly value names its date: it was not checked this week.
+        let oldest = dates
+            .iter()
+            .filter(|d| d.parse::<NaiveDate>().is_ok() && !valid(d, day))
+            .min();
+        let shown = oldest.map(|d| format!("Monthly, from {d}"));
         let status = if ok {
-            "Verified"
+            shown.as_deref().unwrap_or("Verified")
         } else if !matches!(orders.as_str(), "" | ORDERS_NA) {
             "Fix orders: the only accepted value is \"not-applicable\""
         } else {
@@ -112,7 +134,7 @@ pub(super) fn screen(
             .source
             .strip_prefix("Profile ")
             .and_then(|s| s.split_whitespace().next())
-            && !valid(date, day)
+            && !within(date, day, days(&p.account))
         {
             p.value = None;
             p.source += " · refresh price";
@@ -167,13 +189,31 @@ mod tests {
             position("Two", "Profile 2026-11-17"),
             position("Three", "Profile 2026-11-17"),
         ];
-        assert!(screen(&mut rows, &policy, &Default::default(), day).1);
+        assert!(
+            screen(
+                &mut rows,
+                &policy,
+                &Default::default(),
+                &Default::default(),
+                day
+            )
+            .1
+        );
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].value, Some(2.));
         assert_eq!(rows[1].change(), None);
         rows.truncate(1);
         let policy=pyjson::loads(r#"{"account_checks":[{"account":"One","holdings_as_of":"2026-11-12","balance_as_of":"2026-11-17","orders_as_of":"2026-11-16"}]}"#).unwrap();
-        assert!(!screen(&mut rows, &policy, &Default::default(), day).1);
+        assert!(
+            !screen(
+                &mut rows,
+                &policy,
+                &Default::default(),
+                &Default::default(),
+                day
+            )
+            .1
+        );
     }
     fn money(not_tracked: &[&str], investments: &[&str]) -> crate::config::MoneyWiz {
         let mut m = crate::config::MoneyWiz::default();
@@ -187,7 +227,14 @@ mod tests {
     }
     fn check(policy: &str, m: &crate::config::MoneyWiz) -> (String, bool) {
         let policy = pyjson::loads(policy).unwrap();
-        screen(&mut Vec::new(), &policy, m, "2026-11-17".parse().unwrap())
+        let none = Monthly::default();
+        screen(
+            &mut Vec::new(),
+            &policy,
+            m,
+            &none,
+            "2026-11-17".parse().unwrap(),
+        )
     }
     const FRESH: &str = r#""holdings_as_of":"2026-11-16","balance_as_of":"2026-11-17""#;
     #[test]
@@ -203,6 +250,42 @@ mod tests {
         assert!(!missing, "{report}");
         assert!(report.contains("CANARY-OWN") && !report.contains("CANARY-HELD"));
         assert!(!report.contains("CANARY-OUT"));
+    }
+    #[test]
+    fn investment_review_accepts_a_monthly_account_until_it_is_stale() {
+        // No investments mapping, so the account name decides.
+        let m = money(&[], &[]);
+        let monthly = Monthly {
+            ids: vec!["sunlife".into()],
+            formats: vec![],
+        };
+        let run = |day: &str| {
+            let policy = pyjson::loads(&format!(
+                r#"{{"account_checks":[{{"account":"CANARY Sun Life","holdings_as_of":"{day}","balance_as_of":"{day}","orders":"not-applicable"}},{{"account":"CANARY Other","holdings_as_of":"2026-11-10","balance_as_of":"2026-11-10","orders_as_of":"2026-11-10"}}]}}"#
+            ))
+            .unwrap();
+            let mut rows = vec![Position {
+                account: "CANARY Sun Life".into(),
+                symbol: "ABC".into(),
+                bucket: "test".into(),
+                units: 1.,
+                cost: Some(1.),
+                value: Some(2.),
+                source: format!("Profile {day}"),
+                shared: false,
+                excluded: false,
+            }];
+            let today = "2026-11-17".parse().unwrap();
+            let (report, _) = screen(&mut rows, &policy, &m, &monthly, today);
+            (report, rows)
+        };
+        let (report, rows) = run("2026-10-13");
+        assert!(report.contains("|Monthly, from 2026-10-13|"), "{report}");
+        assert!(report.contains("|CANARY Other|2026-11-10|2026-11-10|2026-11-10|Refresh account|"));
+        assert_eq!(rows[0].value, Some(2.));
+        let (report, rows) = run("2026-10-12");
+        assert!(!report.contains("Monthly, from"), "{report}");
+        assert!(rows.is_empty());
     }
     #[test]
     fn investment_review_orders_not_applicable_is_explicit_only() {

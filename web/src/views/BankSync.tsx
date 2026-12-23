@@ -18,6 +18,9 @@ const realApi: BankSyncApi = { load: fetchBankSync, run: runAction };
 
 /** An export older than this many days asks for a fresh download. */
 export const STALE_DAYS = 7;
+export const MONTHLY_STALE_DAYS = 35;
+
+const isOld = (a: SyncAccount) => a.daysOld !== null && a.daysOld > (a.monthly ? MONTHLY_STALE_DAYS : STALE_DAYS);
 const SHOW = 5;
 // "-12.34" from the engine reads as "-$12.34".
 const cash = (s: string) => {
@@ -34,7 +37,7 @@ const day = (iso: string | null) =>
 export function accountState(a: SyncAccount): { label: string; tone: "ok" | "warn" | "accent" | "muted" } {
   if (a.held) return { label: "Held", tone: "warn" };
   if (a.conflicts > 0) return { label: `${a.conflicts} to pick`, tone: "warn" };
-  if (a.daysOld !== null && a.daysOld > STALE_DAYS) return { label: `Export ${a.daysOld} days old`, tone: "warn" };
+  if (isOld(a)) return { label: `Export ${a.daysOld} days old`, tone: "warn" };
   if (a.add.length > 0) return { label: `${a.add.length} to add`, tone: "accent" };
   if (a.fix.length > 0)
     return { label: a.fix.length === 1 ? "1 amount differs" : `${a.fix.length} amounts differ`, tone: "accent" };
@@ -189,7 +192,7 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
   const toAdd = data.accounts.reduce((n, a) => n + a.add.length, 0);
   const differ = data.accounts.reduce((n, a) => n + a.fix.length, 0);
   const conflicts = data.accounts.reduce((n, a) => n + a.conflicts, 0);
-  const stale = data.accounts.filter((a) => a.daysOld !== null && a.daysOld > STALE_DAYS);
+  const stale = data.accounts.filter(isOld);
   const gaps = data.coverage.accounts.filter((a) => a.gap);
   const nothing = data.links.toSend === 0;
 
@@ -226,7 +229,10 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
         <li className="panel">
           <h3>1. Fresh exports</h3>
           {stale.length === 0 ? (
-            <p>Every linked export is from the last {STALE_DAYS} days.</p>
+            <p>
+              Every linked export is from the last {STALE_DAYS} days
+              {data.accounts.some((a) => a.monthly) && ` (monthly ones: ${MONTHLY_STALE_DAYS} days)`}.
+            </p>
           ) : (
             <p>
               Download a new export for {stale.map((a) => a.export).join(", ")}, then collect it. The Services view

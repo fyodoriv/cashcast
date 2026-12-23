@@ -1570,9 +1570,13 @@ fn crypto_stale_limit() -> i64 {
     }
 }
 
-/// Export accounts whose every file is a format only crypto-only services
-/// read (`fetch::crypto_formats`): they get the crypto age limit.
-fn crypto_accounts(inbox: &Inbox, formats: &[String]) -> std::collections::HashSet<String> {
+/// Export accounts whose every file is one of `formats`: those only
+/// crypto-only services read (`fetch::crypto_formats`) get the crypto age
+/// limit, those only `fetch.monthly` services read get 35 days.
+pub(crate) fn accounts_only(
+    inbox: &Inbox,
+    formats: &[String],
+) -> std::collections::HashSet<String> {
     let mut crypto = std::collections::HashSet::new();
     let mut other = std::collections::HashSet::new();
     for (f, accounts) in inbox.files.iter().zip(&inbox.file_accounts) {
@@ -5080,11 +5084,12 @@ pub fn sync(
     // Any config change (export options too), a new day (stale-export
     // warnings, link states) and a new engine build must miss the cache.
     let settings = format!(
-        "{settings}|{today}|{}|{}|{}|{}",
+        "{settings}|{today}|{}|{}|{}|{}|{:?}",
         std::fs::read_to_string(home.join("cashcast.toml")).unwrap_or_default(),
         engine_build(),
         stale_limit(),
-        crypto_stale_limit()
+        crypto_stale_limit(),
+        crate::tasks::monthly::services().unwrap_or_default()
     );
     let inputs = crate::moneywiz_ledger::inputs_hash(&home.join("inbox"), db, &settings);
     let cached = std::fs::read_to_string(data.join(crate::moneywiz_ledger::REPORT_FILE)).ok();
@@ -5310,8 +5315,9 @@ pub fn sync(
     let saved = export_saved(&home.join("inbox"), inbox, today);
     let limit = stale_limit();
     let crypto = crate::tasks::connectors::load_all()
-        .map(|specs| crypto_accounts(inbox, &crate::tasks::fetch::crypto_formats(&specs)))
+        .map(|specs| accounts_only(inbox, &crate::tasks::fetch::crypto_formats(&specs)))
         .unwrap_or_default();
+    let monthly = accounts_only(inbox, &crate::tasks::monthly::Monthly::load().formats);
     let stale: Vec<String> = plan
         .accounts
         .iter()
@@ -5320,7 +5326,9 @@ pub fn sync(
                 && ap.bank_balance.as_ref().is_some_and(|b| b.cents == 0)
                 && store.balance_on(ap.mw, today) == 0;
             let got = saved.get(&ap.export_account).copied();
-            let limit = if crypto.contains(&ap.export_account) {
+            let limit = if monthly.contains(&ap.export_account) {
+                crate::tasks::monthly::STALE_DAYS
+            } else if crypto.contains(&ap.export_account) {
                 crypto_stale_limit()
             } else {
                 limit
@@ -5329,7 +5337,10 @@ pub fn sync(
         })
         .filter_map(|ap| {
             let name = &store.account(ap.mw)?.name;
-            let rows = ap.to.map_or("no rows".to_string(), |t| format!("ends {t}"));
+            let mut rows = ap.to.map_or("no rows".to_string(), |t| format!("ends {t}"));
+            if monthly.contains(&ap.export_account) {
+                rows.push_str(", monthly");
+            }
             Some(match saved.get(&ap.export_account) {
                 Some(d) => format!("{name} ({rows}, downloaded {d})"),
                 None => format!("{name} ({rows})"),
@@ -6028,7 +6039,7 @@ mod tests {
         let mut bank = Export::empty("bank.csv", "canary-bank-csv");
         bank.txns = vec![row("Canary Mixed", 3), row("Canary Bank", 4)];
         let inbox = Inbox::merge(vec![coins, bank], Vec::new());
-        let crypto = crypto_accounts(&inbox, &["canary-coin-csv".to_string()]);
+        let crypto = accounts_only(&inbox, &["canary-coin-csv".to_string()]);
         assert_eq!(
             crypto.into_iter().collect::<Vec<_>>(),
             vec!["Canary Coins".to_string()]

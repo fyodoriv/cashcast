@@ -48,6 +48,9 @@ pub struct Item {
     /// How a market value was priced, so a later change can tell like from like.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub basis: Option<String>,
+    /// From a `fetch.monthly` service: old only after 35 days.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub monthly: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
@@ -683,7 +686,14 @@ pub fn compute(input: &Input, profile: &str, mut history: Vec<Point>) -> Result<
             i.as_of
                 .as_deref()
                 .and_then(|d| NaiveDate::parse_from_str(d.get(..10).unwrap_or(d), "%Y-%m-%d").ok())
-                .is_some_and(|d| (today - d).num_days() > STALE_DAYS)
+                .is_some_and(|d| {
+                    let limit = if i.monthly {
+                        crate::tasks::monthly::STALE_DAYS
+                    } else {
+                        STALE_DAYS
+                    };
+                    (today - d).num_days() > limit
+                })
         })
         .map(|i| i.label.clone())
         .collect::<std::collections::BTreeSet<_>>()
