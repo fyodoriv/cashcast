@@ -34,7 +34,9 @@ export const sunlife: Site = {
     password: (p) => p.getByLabel(/^password$/i),
     submit: (p) => p.getByRole("button", { name: /^sign in$/i }),
   },
-  popups: [promo(/survey|feedback|new/i)],
+  // The preferences centre closes by its own Close button only.
+  errorPage: (p) => p.getByRole("heading", { name: /sorry, we cannot process your request/i }),
+  popups: [promo(/survey|feedback|new/i), promo(/^manage /i)],
   async run(s) {
     const p = s.page;
     // The plan card holds the plan's link, its amount, then a "Total balance" label

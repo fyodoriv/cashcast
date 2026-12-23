@@ -53,3 +53,17 @@ test("sunlife: an unread plan value is a gap in the report, not an ok", async ()
   assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "read plan value"], JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), [`sunlife-history-${D}.csv`]);
 });
+
+test("sunlife: a preferences pop-up over the history page is closed by its own Close, never confirmed", async () => {
+  const r = await run(SITES.sunlife, sunlife({ total: true, prefs: true }));
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`sunlife-history-${D}.csv`]);
+});
+
+test("sunlife: the bank's own error page before sign-in: the start address is opened again once", async () => {
+  const ok = await run(SITES.sunlife, sunlife({ total: true, error: "once" }));
+  assert.equal(ok.result.status, "ok", JSON.stringify(ok.result));
+  assert.deepEqual(await ls(ok.inbox), [`sunlife-history-${D}.csv`]);
+  const stuck = await run(SITES.sunlife, sunlife({ total: true, error: "always" }), { stepMs: 4000, waitMs: 3000 });
+  assert.deepEqual([stuck.result.status, stuck.result.step], ["stopped", "bank error page"], JSON.stringify(stuck.result));
+});

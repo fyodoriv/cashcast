@@ -57,3 +57,9 @@ test("etrade: the year picked first still gets its file when its option shows a 
     `etrade-gains-losses-2026-${D}.xlsx`,
   ]);
 });
+
+test("etrade: a listed year whose Download button is off has no file and no gap; the other years are saved", async () => {
+  const r = await run(SITES.etrade, etrade({ silentYears: ["2025", "2024"] }), { stepMs: 8000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual((await ls(r.inbox)).filter((f) => f.includes("gains-losses")), [`etrade-gains-losses-2026-${D}.xlsx`]);
+});

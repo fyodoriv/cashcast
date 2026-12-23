@@ -3,7 +3,7 @@ import { html, PDF, type Files } from "../../helpers.ts";
 /** The member site as seen 2026-12-22: a home page with "Workplace investments",
  * a "Manage plan" menu, the plan page with tabs, a card whose heading opens the
  * transaction history, and a documents list. Structure and control names only. */
-export function sunlife(opts: { total?: boolean; rowLink?: boolean; fr?: boolean } = {}): Files {
+export function sunlife(opts: { total?: boolean; rowLink?: boolean; fr?: boolean; prefs?: boolean; error?: "once" | "always" } = {}): Files {
   const h = "www.sunnet.sunlife.com";
   const row = (d: string, fund: string) =>
     `<tr><td>${d}</td><td>Group RRSP</td><td><strong>Contribution</strong><div>${fund}</div><div>1.5 units at $10.00</div></td><td>$15.00</td></tr>`;
@@ -18,8 +18,11 @@ export function sunlife(opts: { total?: boolean; rowLink?: boolean; fr?: boolean
     <ul id="m" hidden><li><a href="/documents.html">${fr ? "Voir les documents" : "View documents"}</a></li><li><a href="/beneficiaries.html">Manage beneficiaries</a></li></ul>
     <a href="/plan.html">${fr ? "Régime enregistré d'épargne-retraite (REER)" : "Registered Retirement Savings Plan (RRSP)"}</a><span>${money("$12,300.00")}</span>${opts.total !== false ? `<span>${fr ? "Solde total" : "Total balance"}</span><span>${money("$12,345.67")}</span>` : ""}`,
   );
+  // The bank's own error page, shown by the start address: once, or on every load.
+  const errorHome = (o: "once" | "always") =>
+    html(`<h1>Sorry, we cannot process your request</h1>`, `if (${o === "once" ? "sessionStorage.e" : "false"}) location.replace('/client-investment-portfolio'); else sessionStorage.e = 1;`);
   return {
-    [`${h}/signin/mysunlife/home.wca.html`]: home,
+    [`${h}/signin/mysunlife/home.wca.html`]: opts.error ? errorHome(opts.error) : home,
     [`${h}/client-investment-portfolio.html`]: home,
     [`${h}/plan.html`]: html(
       `<h1>${fr ? "Régime enregistré d'épargne-retraite (REER)" : "Registered Retirement Savings Plan (RRSP)"}</h1><a href="/change-investments.html">Change investments</a><a href="/beneficiaries.html">Manage beneficiaries</a>
@@ -29,10 +32,12 @@ export function sunlife(opts: { total?: boolean; rowLink?: boolean; fr?: boolean
     ),
     [`${h}/GRS_MBR/wca/transHistoryDetails.html`]: html(
       `<nav><a href="/client-investment-portfolio.html">Home</a><a href="/plan.html">Plan overview</a><a href="/put-money-in.html">Put money in</a><a href="/documents.html">Documents</a></nav>
+      ${opts.prefs ? `<div role="dialog" aria-label="Manage preferences" id="pp"><h2>Manage preferences</h2><button type="button" aria-label="Close" onclick="document.getElementById('pp').hidden=true">x</button><button type="button" onclick="location.href='/confirmed.html'">Confirm my choices</button></div>` : ""}
       <h1>View transaction history</h1><a href="#d">Summary</a><a href="#d">Details</a>
       <table class="transHistActivityDetail" id="d"><tr><th>Date</th><th>Plan</th><th>Activity/Description</th><th>Amount</th></tr>
       ${row("02 Nov 2026", "CANARY-PAYEE Balanced Fund")}${row("01 Oct 2026", "Index Fund")}</table>`,
     ),
+    [`${h}/confirmed.html`]: html(`<h1>Choices saved CANARY-PAGE</h1>`),
     [`${h}/documents.html`]: html(
       `<h1>Documents</h1><a href="/documents.html">Statements</a><a href="/documents.html">Tax slips</a><table><tr><th>Date added</th><th>Name</th><th>Type</th></tr>
       <tr><td>01 Dec 2026</td><td>${opts.rowLink === false ? "CANARY-DOC November" : '<a href="/st-nov.pdf">CANARY-DOC November</a>'}</td><td>Statements</td></tr>

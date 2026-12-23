@@ -84,6 +84,8 @@ pub struct Line {
     pub balances: i64,
     /// Why the script's own line was refused (fixed words from `parse_line`).
     pub refused_line: Option<String>,
+    /// Every step ran to the end; the run only skipped the named steps.
+    pub complete: bool,
 }
 
 fn file_name_ok(service: &str, name: &str) -> bool {
@@ -170,7 +172,9 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
     };
     let mut keys: Vec<&str> = items.iter().map(|(k, _)| k.as_str()).collect();
     keys.sort_unstable();
-    let allowed = ["balances", "files", "gaps", "reason", "service", "status", "step"];
+    let allowed = [
+        "balances", "complete", "files", "gaps", "reason", "service", "status", "step",
+    ];
     if keys.iter().any(|k| !allowed.contains(k)) || keys.len() < 5 {
         return Err("the status line has unexpected keys".into());
     }
@@ -233,6 +237,7 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
         }
         _ => return Err("files is not a list".into()),
     }
+    let complete = matches!(v.get("complete"), Some(Json::Bool(true)));
     let balances = match v.get("balances") {
         Some(Json::Int(n)) if *n >= 0 && *n < 1000 => *n,
         _ => return Err("balances is not a count".into()),
@@ -263,6 +268,7 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
         files,
         balances,
         refused_line: None,
+        complete,
     })
 }
 
@@ -483,6 +489,10 @@ pub struct Outcome {
     pub refused_line: Option<String>,
     /// Saved files whose account the import cannot tell (see `unknown_account_files`).
     pub unknown_files: usize,
+    /// The script reached its end and skipped only the named steps.
+    pub complete: bool,
+    /// The kind of each checked balance with no profile account ("bank account", "credit card").
+    pub unmapped_kinds: Vec<String>,
 }
 
 /// True when `name` is a key, or starts the prefix of a key ending in `*`.
@@ -881,6 +891,7 @@ fn launch(
                 files: Vec::new(),
                 balances: 0,
                 refused_line: refused.remove(id),
+                complete: false,
             })
         })
         .collect())
@@ -903,6 +914,7 @@ fn settle(
         reason: line.reason.clone(),
         files: line.files.clone(),
         refused_line: line.refused_line.clone(),
+        complete: line.complete,
         ..Outcome::default()
     };
     let user_config = std::fs::read_to_string(user.config())
@@ -950,6 +962,14 @@ fn settle(
                     let profile = cfg.accounts.get(&b.key).cloned();
                     if profile.is_none() {
                         out.unmapped += 1;
+                        out.unmapped_kinds.push(
+                            if b.kind == "card" {
+                                "credit card"
+                            } else {
+                                "bank account"
+                            }
+                            .into(),
+                        );
                     }
                     keep.push((b.key.clone(), b.kind.clone(), cents, profile));
                 }
@@ -1067,8 +1087,9 @@ fn push_balance_notes(s: &mut String, o: &Outcome) {
     }
     if o.unmapped > 0 {
         s.push_str(&format!(
-            "  - {} not linked to a profile account: add `[fetch.{}.accounts]` \"LAST4\" = \"profile-id\" in cashcast.toml.\n",
+            "  - {} not linked to a profile account ({}): add `[fetch.{}.accounts]` \"LAST4\" = \"profile-id\" in cashcast.toml.\n",
             plural(o.unmapped, "checked balance"),
+            o.unmapped_kinds.join(", "),
             o.service
         ));
     }
@@ -1126,7 +1147,12 @@ pub fn render(outcomes: &[Outcome]) -> String {
             }
             push_balance_notes(&mut s, o);
         } else {
-            s.push_str(&format!("- {}: {} — {}.", o.service, o.status, advice(o)));
+            let word = if o.complete && o.status == "stopped" && !o.files.is_empty() {
+                "ok with gaps"
+            } else {
+                &o.status
+            };
+            s.push_str(&format!("- {}: {word} — {}.", o.service, advice(o)));
             if !o.files.is_empty() {
                 s.push_str(&format!(" {} in the inbox.", plural(o.files.len(), "file")));
             }

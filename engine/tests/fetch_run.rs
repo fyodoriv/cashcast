@@ -1161,3 +1161,24 @@ fn a_script_csv_name_is_known_only_when_it_says_its_account() {
         assert_eq!(probe(n), 1, "{n}");
     }
 }
+
+#[test]
+fn a_run_that_reached_its_end_with_skipped_steps_says_ok_with_gaps() {
+    for (complete, word) in [(true, "td: ok with gaps"), (false, "td: stopped")] {
+        let env = Env::new();
+        let (_u, dir) = setup(&env, "td");
+        std::fs::write(
+            dir.join("file.qfx"),
+            qfx(&[("STMTRS", "xxxx8901", "2000.00")]),
+        )
+        .unwrap();
+        let line = GAP_LINE.replace(
+            r#""balances":1"#,
+            &format!(r#""balances":0,"complete":{complete}"#),
+        );
+        std::fs::write(dir.join("line.json"), line).unwrap();
+        let (code, out, err) = run(&["td"]);
+        assert_eq!(code, 4, "{out}{err}");
+        assert!(out.contains(word), "{complete}: {out}");
+    }
+}

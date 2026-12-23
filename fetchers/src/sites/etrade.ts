@@ -104,6 +104,13 @@ export const etrade: Site = {
           say("etrade", `tax year ${i + 1}: nothing to download`, false);
           return;
         }
+        // A year the page lists but holds nothing for can have no usable Download button.
+        const button = p.getByRole("button", { name: /^download$/i }).first();
+        const ready = await button.waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 5000) }).then(() => button.isEnabled(), () => false);
+        if (!ready) {
+          say("etrade", `tax year ${i + 1}: nothing to download`, false);
+          return;
+        }
         await s.download(`gains-losses-${year}`, "xlsx", downloadExpanded(s, p));
       });
     }

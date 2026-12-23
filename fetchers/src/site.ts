@@ -136,6 +136,8 @@ export interface Result {
   step: string;
   /** Other steps skipped in the same run, beside `step`. */
   gaps?: string[];
+  /** Every step ran to the end; only the named steps were skipped ("ok with gaps"). */
+  complete?: true;
   reason?: Reason;
   files: { name: string; kind: FileKind }[];
   balances: number;
@@ -726,7 +728,22 @@ async function signIn(s: Session) {
   }
   const form = site.signIn;
   const state = await s.step("sign in", async () => {
-    const either = form ? site.signedIn(page).or(form.password(page)) : site.signedIn(page);
+    let either = form ? site.signedIn(page).or(form.password(page)) : site.signedIn(page);
+    // The bank's own error page can sit where the sign-in page should be (seen in a tab
+    // opened earlier): open the start address once more, as the wait for a sign-in does.
+    if (site.errorPage) {
+      const broken = site.errorPage(page);
+      either = either.or(broken);
+      if (!onSignedInAddress(page, site)) {
+        await either.first().waitFor({ state: "visible", timeout: opts.stepMs }).catch(() => {});
+        if (await broken.first().isVisible().catch(() => false)) {
+          say(site.id, "the bank's own error page is showing; opening the start address again", false);
+          await page.goto(site.start, { timeout: opts.stepMs });
+          await either.first().waitFor({ state: "visible", timeout: opts.stepMs }).catch(() => {});
+          if (await broken.first().isVisible().catch(() => false)) throw new Stop("error", "bank error page");
+        }
+      }
+    }
     if (!form) {
       // Passkey-only: the person approves in the window.
       return (await site.signedIn(page).first().isVisible()) ? "in" : "person";
@@ -1102,6 +1119,7 @@ export async function runContext(
       result.status = "stopped";
       result.reason = s.refused ? "money-word" : "drift";
       result.step = s.refused ?? s.gaps[0];
+      result.complete = true;
     } else if (!s.files.length) {
       // "ok" always means a file was saved.
       result.status = "stopped";
