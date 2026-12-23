@@ -723,7 +723,9 @@ fn the_sent_list_is_durable_keyed_and_private() {
     sent.mark_saved(&[]);
     sent.write(&data).unwrap();
     // The web view counts them the way the sync does: gone, not to send.
-    let v = cashcast_engine::moneywiz_view::view(&db, &exports, &cfg, &home, &[], day(3)).unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let v =
+        cashcast_engine::moneywiz_view::view(&store, &exports, &cfg, &home, &[], day(3)).unwrap();
     assert_eq!(
         (v["links"]["toSend"].as_u64(), v["links"]["gone"].as_u64()),
         (Some(0), Some(5))

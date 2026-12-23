@@ -1158,6 +1158,9 @@ nav button:active {
   padding: 0;
   margin: var(--space-xs) 0;
 }
+.transfer-card[aria-current="true"] {
+  outline: 2px solid var(--accent, currentColor);
+}
 .transfer-card h4 {
   margin: 0 0 var(--space-xs);
 }
@@ -1784,6 +1787,17 @@ table[aria-labelledby="relocation-results"] th.num {
 .fix-keys {
   font-size: var(--text-sm);
 }
+.fix-review-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: var(--space-sm) 0;
+}
+.fix-kept {
+  display: block;
+  margin: var(--space-xs) 0;
+}
 .fix-box:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -2110,6 +2124,14 @@ tr.fix-done {
   font-size: var(--text-sm);
 }
 /* The status line is a warning until every check passes; only a finished sync looks calm. */
+/* The line that says where the report came from: it keeps its height, so a swap never moves the page. */
+.read-line {
+  min-height: 1.5em;
+  margin: 0 0 0.5rem;
+}
+.read-line.read-older {
+  font-weight: 600;
+}
 .sync-line {
   display: block;
   font-size: var(--text-lead);

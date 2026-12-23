@@ -10,15 +10,15 @@ export function daysBefore(today: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Reads every row of an accounts table into balances. A card's balance is
- * what it owes; `owedNegative` is true when the site prints debt with a minus. */
+/** Reads every row of an accounts table into balances. A card's table gives
+ * a size only: a minus or a CR can mean owed or credit, and the table does not
+ * say which. So a card is read unsigned and the download's sign decides. */
 export async function readAccounts(
   s: Session,
   table: ReturnType<Session["page"]["getByRole"]>,
   kind: BalanceKind,
   label: RegExp,
   amount: RegExp,
-  owedNegative = false,
 ) {
   for (const row of await s.table(table, label, amount)) {
     let cents: number;
@@ -29,6 +29,6 @@ export async function readAccounts(
     } catch {
       throw s.classify(Object.assign(new Error("drift"), { name: "TimeoutError" }));
     }
-    s.balance(key, kind, kind === "card" && owedNegative ? -cents : cents);
+    s.balance(key, kind, cents, kind !== "card");
   }
 }

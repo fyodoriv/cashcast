@@ -157,7 +157,7 @@ fn a_row_moneywiz_lacks_stays_open() {
     let (n, detail) = run("missing", &case);
     assert_eq!(n, 1);
     assert!(
-        detail.contains(duplicate_balance::M_NOT_MATCHED),
+        detail.contains(duplicate_balance::M_NO_PAIR),
         "{detail}"
     );
 }
@@ -256,4 +256,60 @@ fn the_alias_is_resolved_by_one_shared_function() {
         cashcast_engine::inbox::alias_target(&aliases, "other"),
         None
     );
+}
+
+#[test]
+fn a_group_with_one_row_moneywiz_lacks_says_how_many_have_no_pair() {
+    let case = Case {
+        mw_rows: vec![(100, -10.0, "2026-09-03")],
+        stated: Some("-20.00@2026-09-30"),
+        ..true_pair()
+    };
+    let (_, detail) = run("no-pair-count", &case);
+    assert!(detail.contains("1 row has no MoneyWiz pair"), "{detail}");
+    assert!(!detail.contains(duplicate_balance::M_READ_COUNT), "{detail}");
+}
+
+#[test]
+fn the_same_account_in_two_overlapping_files_reads_as_many_rows_as_the_summary() {
+    // activity-2 and activity-3 both hold the pair; the merge counts it once.
+    let both = "Date,Account,Description,Amount\n2026-09-03,Chequing,CANARYSHOP,-10.00\n2026-09-03,Chequing,CANARYSHOP,-10.00\n";
+    let case = Case {
+        extra_file: Some(("bank-2.csv", both)),
+        ..true_pair()
+    };
+    let (_, detail) = run("overlap", &case);
+    assert!(!detail.contains(duplicate_balance::M_READ_COUNT), "{detail}");
+}
+
+#[test]
+fn an_alias_account_with_digits_is_named_by_its_moneywiz_account_never_by_its_file_id() {
+    let case = Case {
+        alias: true,
+        stated: Some("-10.00@2026-09-30"),
+        ..true_pair()
+    };
+    let (_, detail) = run("label-alias", &case);
+    assert!(detail.contains("accounts: Canary Chequing"), "{detail}");
+    assert!(!detail.contains("Chequing-9"), "{detail}");
+}
+
+#[test]
+fn a_file_with_no_account_name_is_described_in_words() {
+    use cashcast_engine::duplicate_balance::account_label;
+    let store_dir = std::env::temp_dir().join(format!("cashcast-dupbal-label-{}", std::process::id()));
+    std::fs::create_dir_all(&store_dir).unwrap();
+    let db = store_dir.join("m.sqlite");
+    make_db(&db, "Chequing", 0.0, &[]);
+    let store = cashcast_engine::moneywiz::open(&db).unwrap();
+    assert_eq!(
+        account_label("td-credit-accountactivity5", &store, None, None),
+        "a saved TD Credit file with no account name"
+    );
+    assert_eq!(
+        account_label("wealthsimple-activity-3-2026-12-22", &store, None, None),
+        "a saved Wealthsimple Activity file with no account name"
+    );
+    assert_eq!(account_label("Chequing", &store, None, None), "Chequing");
+    let _ = std::fs::remove_dir_all(store_dir);
 }

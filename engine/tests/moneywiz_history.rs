@@ -1070,3 +1070,27 @@ fn an_account_outside_the_totals_is_never_offered_as_the_other_side() {
         "an untracked, gift or left-out account is not offered: a transfer there is spending"
     );
 }
+
+#[test]
+fn a_new_read_lists_the_rows_the_owner_decided_and_counts_the_gone_ones() {
+    let rows = vec![
+        txn(5, 1, "2026-03-08", -1_000, &[], 0),
+        txn(6, 1, "2026-03-09", -2_000, &[], 0),
+    ];
+    let o = opts("2026-01-01", By::Year);
+    // g5 is decided and still in the database; g404 is decided and gone.
+    let r = check(&store(rows.clone()), &decided(&["g5", "g404"], &[]), &o);
+    let json = cashcast_engine::moneywiz_history::check_json(&r, true);
+    let list = json["decided_rows"].as_array().unwrap();
+    assert_eq!(list.len(), 1, "{json}");
+    assert_eq!(list[0]["gid"], "g5");
+    assert_eq!(list[0]["cents"], -1_000);
+    assert_eq!(json["decided_missing"], 1);
+    // The decided row is in no group: it does not ask.
+    assert!(json["rows"].as_array().unwrap().iter().all(|x| x["gid"] != "g5"));
+    // Forget: a new read without the decision asks about the row again.
+    let again = check(&store(rows), &ctx(), &o);
+    let json = cashcast_engine::moneywiz_history::check_json(&again, true);
+    assert!(json["decided_rows"].as_array().unwrap().is_empty());
+    assert!(json["rows"].as_array().unwrap().iter().any(|x| x["gid"] == "g5"));
+}
