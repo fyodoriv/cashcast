@@ -167,29 +167,19 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if the writer cannot relink safely, keep it a proposal and name the row for the owner
   - **Anchor**: PR for `auto-settle-own-moves`; decision 0007
 
-- [ ] The page offers a one-click transfer for two rows in two currencies, keeping both amounts
+- [ ] Prove one live two-currency transfer
   - **ID**: auto-settle-cross-currency
-  - **Tags**: moneywiz, engine, writer, tests, auto-settle
-  - **Details**: The page lists pairs of plain rows in two currencies (an exchange between the owner's
-    accounts). They stay unsettled: the writer refuses a transfer between accounts of two currencies
-    (`plainToTransfer`) and `to_transfers` carries one amount for both sides. Left out on purpose until
-    the writer is proven, because the Core Data layout of a cross-currency transfer is not in the repo
-    and the writer cannot run here. Steps on the Mac: (1) run `bin/cashcast moneywiz probe --transfers` (counts and column patterns, no private value) to see how MoneyWiz stores one existing
-    cross-currency transfer in a COPY of the database (which of `originalSenderAmount`,
-    `originalRecipientAmount`, `originalAmount`, `originalExchangeRate`, `originalCurrency`
-    each leg sets, their signs and the rate direction); (2) add `from_currency`, `to_currency` and the
-    second amount (`to_expect_amount`) to `ToTransfer`, the writer and `verify`: each leg keeps its own
-    amount in its own currency, nothing is converted or changed; (3) the page suggests a pair only when
-    the implied rate is within 3 % of the day's rate (`fx_rates`), there is one candidate, and the
-    guards of `strong_suggestion` hold; `why` names both amounts, the implied rate and the day's rate;
-    (4) prove it with `bin/cashcast moneywiz edit --copy-only` on real data before any live save.
-  - **Files**: `engine/src/moneywiz_edit.rs`, `engine/moneywiz-writer/MoneyWizWriter.swift`, `engine/src/moneywiz_auto_pairs.rs`, `engine/src/moneywiz_history.rs`
-  - **Acceptance**: a fake-join test with two currencies where each leg keeps its amount; a `--copy-only` run on the owner's data verifies both amounts; a second run changes nothing
-  - **Hypothesis**: offering the exchange pairs as one-click transfers lowers the rows the page asks about
-  - **Measurement**: `bin/cashcast moneywiz history --check`, row `own-move-candidate`
-  - **Success**: the exchange pairs (8 pairs on 2026-12-22) leave the count after the owner's picks; 0 amounts changed in the verify report
-  - **Pivot**: if no existing cross-currency transfer shows the layout, keep the pairs as a plain list and do not write
-  - **Anchor**: decision 0007; PR 142; owner rule 2026-12-22 (never convert or change an amount)
+  - **Tags**: moneywiz, engine, writer, auto-settle
+  - **Details**: The rule, the writer and the read-back check are built (PRs 161 and 167). No live write ran yet: on 2026-12-23 every real
+    candidate had a named reason and 0 were ready. Next: the owner's first click on a two-currency pair, then check both amounts.
+    Also make the shop case in `each_reason_is_named_for_the_pair_the_check_lists` accept one answer, not two
+  - **Files**: `engine/src/moneywiz_auto_fx_pairs.rs`, `engine/src/moneywiz_fx_verify.rs`
+  - **Acceptance**: a `--copy-only` run, then one live pair, verify both legs
+  - **Hypothesis**: a pair the bank proves can use the layout MoneyWiz itself writes
+  - **Measurement**: `bin/cashcast moneywiz edit --fixes --dry-run`, then `--copy-only`
+  - **Success**: both legs keep their own amount, currency and rate; 0 other rows change
+  - **Pivot**: if the read-back differs on the copy, hold the pair and write nothing live
+  - **Anchor**: decision 0007; owner rule 2026-12-22 (never convert or change an amount)
 
 - [ ] Fee pairs reach the page as a one-click suggestion with the fee
   - **ID**: auto-settle-fee-pairs-on-page
@@ -208,6 +198,116 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: every held fee pair has a page row with its fee; 0 for a gap above `FEE_CENTS`
   - **Pivot**: if the fee row cannot be written safely, show the pair as a note with the fee and never as a click
   - **Anchor**: PR 142; `docs/agent-reference.md` Gotchas 2026-12-22 (fee pairs)
+
+- [ ] List the rows the automatic rules settled, with a reason and Undo
+  - **ID**: fix-settled-rows
+  - **Tags**: web, engine, moneywiz, ux
+  - **Details**: The Fix categories page names the groups the rules explain, with counts and reasons, but
+    not the rows. The rows JSON gets a `settled_by_rules` array (day, account, payee, amount, plain reason,
+    and the rule's name as a label) and each rule gets a way to take its change back: a joined transfer is
+    split again, a remembered row is forgotten. The page shows the list under "Settled by the rules" with
+    an Undo that asks first.
+  - **Files**: `engine/src/web_fix.rs`, `engine/src/moneywiz_auto_settle.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
+  - **Acceptance**: a synthetic row settled by each rule is listed with its reason; Undo brings the row
+    back to "needs a decision"; no id or config key shows on the page; a canary never reaches the `--check` text
+  - **Hypothesis**: when the owner can see and undo what the rules did, they trust the rules and stop
+    re-checking MoneyWiz by hand
+  - **Measurement**: engine tests `settled_by_rules` and web tests `Settled by the rules`; the owner's next
+    review: rows opened in MoneyWiz to check a rule
+  - **Success**: every auto-settled row of a synthetic month is listed with a reason; Undo restores 100 % of
+    them in one click each
+  - **Pivot**: if a rule's change cannot be taken back safely, list its rows without Undo and say which rule did it
+  - **Anchor**: owner feedback 2026-12-22; Nielsen 1994, "user control and freedom"
+
+- [ ] Writer ops for the three statistics-pair decisions the bank proves: relink, cash leg, unlink
+  - **ID**: statistics-pair-writer-ops
+  - **Tags**: moneywiz, engine, writer, auto-settle
+  - **Details**: Owner 2026-12-22: the statistics check should decide what the bank proves. Three of the four
+    rules need a writer op that does not exist, and the writer cannot run in a cloud session or a worktree
+    without the owner's app. (a) **Relink**: a transfer leg equal to its own bank row, linked to an unrelated
+    leg, whose true partner exists once in both banks: point both legs at each other (needs a `relink` op that
+    sets `senderTransaction`/`recipientTransaction` on two legs). (b) **Cash leg**: a wallet leg with no
+    export whose bank leg is equal to its bank row: set the wallet leg's amount and day to the bank leg's
+    (the bank wins; needs `set_amount`/`set_date` on a transfer leg, today refused for non-plain rows).
+    (c) Joining a half that sits as a plain row in another own account already ships (`moneywiz edit --fixes`, PR 142).
+    (d) **Unlink**: two linked legs, each equal to its own bank row, with no true partner for one: clear the
+    links so each leg is a plain row with its own story in Fix categories (needs an `unlink_pair` op). Each
+    rule: a dry-run line with counts, a copy-only run that proves no balance changes, the backup and verify
+    path, and two possible partners means no decision. Reuse `moneywiz_auto_pairs`; write no second matcher.
+  - **Files**: `engine/moneywiz-writer/MoneyWizWriter.swift`, `engine/src/moneywiz_edit.rs`, `engine/src/moneywiz_auto_pairs.rs`
+  - **Acceptance**: one fake-join test per rule where it acts and one per hold case; `edit --copy-only` on the owner's data verifies every balance unchanged; a second run changes nothing
+  - **Hypothesis**: settling the proven pairs leaves the statistics check only the pairs the bank cannot prove
+  - **Measurement**: `bin/cashcast weekly --status`, check `data-check-items` value, before and after one `moneywiz edit --fixes`
+  - **Success**: the 5 pairs of 2026-12-22 drop to the ones with two possible partners; 0 balances change in the verify report
+  - **Pivot**: if a writer op cannot be proven on a copy, keep that rule a dry-run proposal and list the pair with its reason
+  - **Anchor**: decision 0007 and 0011; owner request 2026-12-22
+
+- [ ] Judge the learning loop by accuracy, not by the planted name
+  - **ID**: forecast-learn-accuracy-eval
+  - **Tags**: forecast, engine, eval, learning-loop
+  - **Details**: The first eval (seed 20261222) missed its line: 20 of 40 planted worlds, 0 of 20 lumpy ones. The goal is the most
+    accurate method; the planted name was a proxy. Add `FORECAST_EVAL_SEED` (a comma list) and a new test on fresh seeds. If
+    combined methods are not better out of sample, the gate picks noise: fix the gate under this test
+  - **Files**: `engine/tests/forecast_eval.rs`, `engine/src/forecast/learn.rs`, `docs/evals/net-worth-forecast.md`
+  - **Acceptance**: the eval page shows the result per seed, misses included
+  - **Hypothesis**: the gated loop ends within 0.5 WAPE points of the planted method in most planted worlds
+  - **Measurement**: `FORECAST_EVAL_SEED=20270105,20270112,20270119 scripts/forecast-eval.sh`
+  - **Success**: at least 80 % of 120 planted worlds within 0.5 points; wrong switches in at most 5 % of null worlds; coverage 75 to 85 %; the loop at most 1 point worse than never switch
+  - **Pivot**: keep the mode manual; commit a tighter gate first, then test it on three more fresh seeds
+  - **Anchor**: FPP3 5.10 and 13.4; decision 0023
+
+- [ ] The learned method changes the shown forecast, not only its score
+  - **ID**: forecast-learned-method-shown
+  - **Tags**: forecast, engine, learning-loop
+  - **Details**: `[forecast] baseline` fills every month up to the owner's number. When it is above the learned method, `method = "auto"` can
+    switch and the page shows the same numbers. Let the champion decide: fill to the baseline only when "your own baseline" is
+    the champion or the owner named a method. Say on the page which one decides
+  - **Files**: `engine/src/forecast/model.rs`, `engine/src/forecast/learn.rs`, `docs/decisions/0023-forecast-learns-with-a-gate.md`
+  - **Acceptance**: a synthetic home in auto mode with a high baseline shows the champion's spending; a named method keeps the fill
+  - **Hypothesis**: showing the learned method lowers the month-end miss the owner sees
+  - **Measurement**: `bin/cashcast backtest --learn`, the policy line, against the shown method's row
+  - **Success**: the shown method's month-end miss is at most the "never switch" miss
+  - **Pivot**: keep the fill and show the learned number beside it
+  - **Anchor**: decision 0023; PR 178
+
+- [ ] Every surface shows names, never ids
+  - **ID**: labels-remaining-surfaces
+  - **Tags**: web, engine, ux
+  - **Details**: Forecast "Change:" lines, net worth rows, reminders, the invest plan, the strategy and the weekly status call `Labels::load`
+  - **Files**: `engine/src/labels.rs`, `tests/parity/labels-guard.sh`
+  - **Acceptance**: the guard covers each surface
+  - **Hypothesis**: one label function on every surface ends id leaks
+  - **Measurement**: `tests/parity/labels-guard.sh` and a real-user run
+  - **Success**: 0 ids shown
+  - **Pivot**: a surface that needs ids gets a separate `...Id` field
+  - **Anchor**: owner rule 2026-12-22 (labels, never ids)
+
+- [ ] Download the activity file of the account held for someone else
+  - **ID**: wealthsimple-held-account-file
+  - **Tags**: fetchers, wealthsimple, statistics
+  - **Details**: The pass-through rule has no bank evidence: `weekly --status` says "No file for the account you hold for someone else". Save that
+    account's activity file in the attended run. Read only; never move its money
+  - **Files**: `fetchers/src/sites/wealthsimple.ts`
+  - **Acceptance**: a synthetic held account gives one file in the inbox
+  - **Hypothesis**: with the file, the rule explains the held-money pairs
+  - **Measurement**: `bin/cashcast weekly --status`, the statistics items before and after
+  - **Success**: the status line is gone and at least 1 item closes
+  - **Pivot**: if the site has no activity export for it, use its monthly statement
+  - **Anchor**: PR 177; owner answer 2026-12-22 (count it as neither)
+
+- [ ] A late E*TRADE Download button is not "nothing to download"
+  - **ID**: etrade-late-button
+  - **Tags**: fetchers, etrade
+  - **Details**: A tax year whose button turns on late counts as empty. Wait up to half the step time before saying so. In the live run, note
+    which years say "its button is off"
+  - **Files**: `fetchers/src/sites/etrade.ts`
+  - **Acceptance**: a fixture button that turns on after 1.5 s still gives its file
+  - **Hypothesis**: a short wait separates a slow button from an empty year
+  - **Measurement**: the fetchers test for the late button; the live run's named years
+  - **Success**: 0 years called empty that have a file on the site
+  - **Pivot**: if the button never changes state, read the page's own empty text instead
+  - **Anchor**: PR 172
+
 - [ ] Let the owner act from the Fix categories page
   - **ID**: fix-page-actions
   - **Tags**: web, engine, moneywiz, ux
@@ -216,8 +316,9 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     order by kind, named and forgettable "Leave" decisions, one confirm dialog, picks that survive a
     reload, a "Settled for you" list with Undo, and the "Remove from totals" wording for accounts.
     Done so far: the pair-card link and picker order (PR 144); review one by one, accept all with a preview
-    and picks kept across a reload (PR A). Next (PR B): "Your decisions" with Forget, "Settled by the rules"
-    lines, one shared confirm dialog, the "Remove from totals" wording.
+    and picks kept across a reload (PR 154); "Your decisions" with Forget, "Settled by the rules" lines, one
+    shared confirm dialog and "Remove from totals" (PR 160). Left: the row-level "Settled for you" list
+    (task `fix-settled-rows`).
   - **Files**: `engine/src/open_transfers.rs`, `engine/src/moneywiz.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
   - **Acceptance**: a pair card with one candidate links in one click and applies through the same preview;
     several candidates offer no link; a refusal shows at the card line
@@ -1979,6 +2080,31 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Anchor**: Nielsen 1994, heuristic 9 (help users recognize, diagnose and recover from errors)
 
 ## P3
+
+- [ ] Update vite and vitest to versions with no open security alert
+  - **ID**: web-dev-tools-alerts
+  - **Tags**: web, security, tooling
+  - **Details**: GitHub lists 47 open alerts (8 critical, 2 high) on 2026-12-23. All are development tools of `web/` (vite, vitest, tinypool, @vitest/mocker, esbuild); none ships in the app. Update them together, keep Node and the build output working.
+  - **Files**: `web/package.json`, `web/pnpm-lock.yaml`
+  - **Acceptance**: web tests, build and the browser tests pass; no open alert for these packages
+  - **Hypothesis**: one update of the two direct packages closes all alerts
+  - **Measurement**: `gh api --method GET repos/fyodoriv/cashcast/dependabot/alerts -f state=open -F per_page=100 --jq length`
+  - **Success**: 0 open alerts
+  - **Pivot**: if a major version breaks the build, take the newest patched minor version instead
+  - **Anchor**: OWASP Top 10 2021, A06 "Vulnerable and Outdated Components"
+
+- [ ] Recording goldens in a fresh worktree keeps out the build line
+  - **ID**: parity-record-builds-web
+  - **Tags**: tests, tooling
+  - **Details**: `scripts/rust-parity.sh --record` in a fresh worktree records the one-time line "Building the web app" in `128-start.out`, and the
+    next compare fails. Build `web/dist` first, or refuse a golden with that line
+  - **Files**: `scripts/rust-parity.sh`
+  - **Acceptance**: a record in a fresh worktree changes no golden by that line
+  - **Hypothesis**: building first removes a false difference
+  - **Measurement**: record then compare in a fresh worktree
+  - **Success**: 0 differences
+  - **Pivot**: if the build is too slow, refuse with the command to run
+  - **Anchor**: seen twice on 2026-12-23 (PRs 156 and 157)
 
 - [ ] Raise the sanitized investment proposal from 6/6/6 to 8 each with the open reviewer notes
   - **ID**: invest-proposal-judge-notes
