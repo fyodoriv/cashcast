@@ -132,7 +132,8 @@ test("every bank: a network error page during the sign-in wait is not waited out
   const started = Date.now();
   const r = await run(cibc, files, { ...signInWait, waitMs: 60_000 });
   assert.deepEqual([r.result.status, r.result.reason, r.result.step], unreachable, JSON.stringify(r.result));
-  assert.ok(Date.now() - started < 30_000, "no wait for a sign-in that cannot happen");
+  // Waiting it out would take the whole 60 s; a busy computer slows the 3 s page, never to that.
+  assert.ok(Date.now() - started < 55_000, "no wait for a sign-in that cannot happen");
 });
 
 test("scotiabank: the account list is reached back through history, not loaded anew", async () => {

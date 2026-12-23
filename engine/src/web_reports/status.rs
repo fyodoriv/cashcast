@@ -614,6 +614,53 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
     }
 }
 
+/// Cards whose balance the last `fetch run` did not use, so the transfer plan
+/// cannot rest on them: the page and the download gave opposite signs, a
+/// different size, or the run held no file for the card. Only profile ids and
+/// fixed words are read, never an amount. None when no run has saved a result.
+fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
+    let (id, group, label) = (
+        "card-sign",
+        "Downloads",
+        "Card balances verified against their download",
+    );
+    let data: Value = std::fs::read_to_string(user.data().join("site-balances.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())?;
+    let mut bad: Vec<String> = Vec::new();
+    let mut seen = false;
+    for (_, entry) in data.as_object()? {
+        let Some(list) = entry["cards_unverified"].as_array() else {
+            continue;
+        };
+        seen = true;
+        for c in list {
+            bad.push(format!(
+                "{}: {}",
+                c["id"].as_str().unwrap_or("a card"),
+                c["why"].as_str().unwrap_or("not verified")
+            ));
+        }
+    }
+    if !seen {
+        return None;
+    }
+    Some(if bad.is_empty() {
+        Check::new(id, group, label, State::Pass)
+            .value("all verified", "all verified")
+            .on(today)
+    } else {
+        Check::new(id, group, label, State::Open)
+            .value(format!("{} not verified", bad.len()), "all verified")
+            .on(today)
+            .why(bad.join("; "))
+            .next(
+                "Compare each card's sign on its site with the download, then run bin/cashcast fetch run again; the transfer plan leaves these cards out until then.",
+                "agent",
+            )
+    })
+}
+
 fn consent_check(user: &UserHome, today: NaiveDate) -> Check {
     let (id, group, label) = (
         "consent-expiry",
@@ -1408,6 +1455,7 @@ pub fn collect_with(
     checks.push(data_items_check(user, today));
     checks.push(reminders_check(user, today));
     checks.push(consent_check(user, today));
+    checks.extend(card_sign_check(user, today));
     checks
 }
 
