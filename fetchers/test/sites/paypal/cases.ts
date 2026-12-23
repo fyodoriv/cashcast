@@ -46,3 +46,8 @@ test("paypal: a range pick the form loses is made again after one reload", async
   const r = await run(SITES.paypal, paypal(undefined, false, undefined, true), { stepMs: 4000, waitMs: 20_000 });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
 });
+
+test("paypal: today's report is found below an older one, and may end some days back", async () => {
+  const r = await run(SITES.paypal, paypal(undefined, true, "Jun 6, 2026 - Dec 3, 2026", false, "Nov 1, 2026 - Nov 30, 2026"), { stepMs: 4000, waitMs: 12_000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+});

@@ -39,7 +39,14 @@ export const paypal: Site = {
     const p = s.page;
     // Outlined 2026-12-21: the report form and the finished reports share one page.
     const download = p.getByRole("button", { name: /^download$/i });
-    const top = () => p.getByRole("row").filter({ has: download }).first();
+    const ready = p.getByRole("row").filter({ has: download });
+    const top = () => ready.first();
+    // Ours only: asked for today, 90 days or more, up to about now. PayPal's data can end
+    // some days back, and its list is not always newest first (2026-12-23).
+    const ours = (row: string) => {
+      const [asked, from, to] = dates(row);
+      return asked === s.opts.today && !!from && !!to && days(from, to) >= 90 && days(to, s.opts.today) <= 7;
+    };
     const refresh = () => p.getByRole("button", { name: /^refresh$/i }).first();
     // The address alone can count as signed in before the page is ready.
     await s.step("open account home", async () => {
@@ -51,7 +58,7 @@ export const paypal: Site = {
       // Older reports load after the form: let them arrive before reading the first one.
       await p.waitForLoadState("networkidle", { timeout: s.opts.stepMs }).catch(() => {});
       await top().waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 10_000) }).catch(() => {});
-      return { top: (await top().isVisible()) ? await top().innerText() : "", count: await download.count(), rows: await p.getByRole("row").count() };
+      return { ours: (await ready.allInnerTexts()).filter(ours).length, rows: await p.getByRole("row").count() };
     });
     // The page's default is "Since last download": a short report that would look
     // complete. Ask for six months and read the box back (seen 2026-12-21).
@@ -81,32 +88,35 @@ export const paypal: Site = {
       await s.click(p.getByRole("button", { name: /^create report$/i }));
     });
     await s.step("download report", async () => {
-      // Building can take minutes: wait as for the person. The new report is
-      // ready when a row was added or the first row changed. "Refresh" stays on
-      // the page either way (seen 2026-12-21), so it never means "not yet".
-      // The engine leaves 15 minutes after the longest sign-in wait: stay under it.
+      // Building can take minutes. The new report is ready when one more row is ours.
+      // "Refresh" stays on the page either way (seen 2026-12-21), so it never means
+      // "not yet". The engine leaves 15 minutes after the longest sign-in wait: stay under it.
       const end = Date.now() + Math.min(s.opts.waitMs, 600_000);
       const poll = Math.min(10_000, s.opts.stepMs);
       // PayPal can give no second report for the same day and range (seen 2026-12-23):
       // after a minute with no new row, today's finished six-month report is the answer.
       // A new row without a button is still being built: wait for it to the end.
       const patient = Date.now() + Math.min(60_000, s.opts.waitMs / 4);
+      let found = -1;
       for (;;) {
         await p.waitForTimeout(Math.min(2000, poll));
-        const now = (await top().isVisible()) ? await top().innerText() : "";
-        // Ours only: a row added or changed, asked for today, covering 90 days or more.
-        const [asked, from, to] = dates(now);
+        const texts = await ready.allInnerTexts();
         const building = (await p.getByRole("row").count()) > before.rows;
         const settled = Date.now() >= (building ? end : patient);
-        const fresh = now !== before.top || (await download.count()) > before.count;
-        if ((fresh || settled) && asked === s.opts.today && from && to && days(from, to) >= 90 && days(to, s.opts.today) <= 1) break;
-        if (Date.now() >= end) throw new Stop("drift", "download report");
+        found = texts.findIndex(ours);
+        if (found >= 0 && (texts.filter(ours).length > before.ours || settled)) break;
+        if (Date.now() >= end) {
+          // Days only, never a date or an amount: what the first report is instead.
+          const [asked, from, to] = dates(texts[0] ?? "");
+          s.notes.push(`${texts.length} finished reports; the first: ${asked && from && to ? `asked ${days(asked, s.opts.today)} days ago, covers ${days(from, to)} days, ended ${days(to, s.opts.today)} days ago` : "dates not read"}`);
+          throw new Stop("drift", "download report");
+        }
         if (await refresh().isVisible()) {
           await s.click(refresh());
           await p.waitForTimeout(poll - Math.min(2000, poll));
         }
       }
-      await s.download("activity", "csv", () => s.click(top().getByRole("button", { name: /^download$/i })));
+      await s.download("activity", "csv", () => s.click(ready.nth(found).getByRole("button", { name: /^download$/i })));
     });
   },
 };
