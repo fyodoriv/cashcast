@@ -281,7 +281,7 @@ While each site is open in step 1, collect statement and payment evidence
    the plan deletes a start row or sets an opening balance in an account that
    already equals its live balance (Wise: `api balances wise`, in the
    account's own currency), skip that account: the files are the wrong side
-   (2026-12-06, task `wise-live-balance-gap`). After clearing a quit blocker, repeat the preview before applying edits. Done means its "Balance
+   (2026-12-06, [issue #303](https://github.com/fyodoriv/cashcast/issues/303)). After clearing a quit blocker, repeat the preview before applying edits. Done means its "Balance
    over time" table reads "Last day off: none" for every account. A sync line
    "Archived in MoneyWiz, so MoneyWiz drops their links: NAME" means MoneyWiz
    threw those rows away: run the commands it prints (`moneywiz edit --account
