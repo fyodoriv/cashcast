@@ -33,6 +33,27 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     each row to the match, or stop and ask the owner for payee aliases
   - **Anchor**: Fellegi and Sunter, "A theory for record linkage" (1969): act on a match only when
     one candidate fits, else send the pair to review
+- [ ] The top of the Weekly page is scannable in one minute
+  - **ID**: weekly-top-scannable
+  - **Tags**: web, weekly, ux
+  - **Details**: Owner, 2026-12-22: "this is difficult to navigate", "group passes so that they become
+    easier to glance over". Lane W1 of two (W2 owns `web/src/views/weekly/data/`). Passed checks fold into
+    one line per group (Downloads: one line per bank); a glance header says finished or not, N of M, who
+    must act and when it was read; open checks are cards (one line, count, who, one button); Today and
+    This week are short lists with Why and Plan B folded. A problem, hold, stale number or open check is
+    never inside a closed fold.
+  - **Files**: `web/src/views/Weekly.tsx`, `web/src/views/weekly/top/`, `web/src/styles.css` (`wt-` block)
+  - **Acceptance**: every open check is visible without a click; each group line states its result
+    ("20 of 20 pass"); prints with folds open; axe clean; works at 360 px, dark and Reduce motion
+  - **Hypothesis**: grouping passes and giving each section one line of answer makes the page scannable
+  - **Measurement**: build `web/harness/weekly.html` (a synthetic report of real size: 32 checks, 30 passed)
+    for this branch and for `fix/weekly-menu`, open both at 1440 px in a headless browser, and read
+    `document.documentElement.scrollHeight`, the height above the MoneyWiz block, and the words in
+    `main` before any click
+  - **Success**: page height at least 50 % lower than `fix/weekly-menu`; every open item visible without a
+    click; axe reports 0 violations
+  - **Pivot**: if the height falls under 25 %, change the order of sections, not the spacing
+  - **Anchor**: Nielsen Norman Group, progressive disclosure
 
 - [ ] `moneywiz edit --fixes` settles the card payments the bank proves
   - **ID**: auto-settle-card-payments

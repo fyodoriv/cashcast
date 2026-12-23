@@ -883,14 +883,14 @@ function weeklyData(checks: SyncCheck[], over: Partial<WeeklyData> = {}): Weekly
 }
 
 describe("weekly report view", () => {
-  it("shows what is not finished first and folds the passed checks away", async () => {
+  it("shows what is not finished as a card and folds the passed checks into group lines", async () => {
     const data = weeklyData([check("a", "pass"), check("b", "open")]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    const left = await screen.findByRole("table", { name: "Checks not finished" });
-    expect(within(left).getAllByRole("row")).toHaveLength(2); // the header and the open check
-    const fold = screen.getByText("1 check passes: show them").closest("details");
+    const left = await screen.findByRole("list", { name: "Checks not finished" });
+    expect(within(left).getAllByRole("listitem")).toHaveLength(1); // the open check only
+    const fold = screen.getByText("1 of 2 pass, 1 open").closest("details");
     expect(fold?.open).toBe(false);
-    expect(within(fold as HTMLElement).getByRole("table", { name: "Checks that pass", hidden: true })).toBeTruthy();
+    expect(within(fold as HTMLElement).getByText(/Check a/, { selector: "li" })).toBeTruthy();
   });
 
   it("marks the current section in the section menu", async () => {
@@ -946,9 +946,9 @@ describe("weekly report view", () => {
     const data = weeklyData([check("a", "unknown")]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
     await screen.findByRole("status");
-    const row = screen.getByText("Check a").closest("tr") as HTMLElement;
-    expect(within(row).getByText(/Unknown/)).toBeTruthy();
-    expect(within(row).queryByText(/^\W*Pass$/)).toBeNull();
+    const card = screen.getByText("Check a").closest("li") as HTMLElement;
+    expect(within(card).getByText(/Unknown/)).toBeTruthy();
+    expect(within(card).queryByText(/^\W*Pass$/)).toBeNull();
   });
 
   it("names each item of a check with its count and its next step", async () => {
@@ -962,20 +962,19 @@ describe("weekly report view", () => {
     ]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
     await screen.findByRole("status");
-    const row = screen.getByText("Check a").closest("tr") as HTMLElement;
-    const items = within(row).getAllByRole("listitem");
+    const card = screen.getByText("Check a").closest("li") as HTMLElement;
+    const items = within(card).getAllByRole("listitem");
     expect(items).toHaveLength(2);
     expect(items[0].textContent).toContain("CANARY first item");
     expect(items[0].textContent).toContain("6000");
     expect(items[1].textContent).toContain("(you)");
   });
 
-  it("shows the week start column only when a baseline exists", async () => {
+  it("shows the week start value only when a baseline exists", async () => {
     const data = weeklyData([check("a", "open", { baseline: "7" })]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
     await screen.findByRole("status");
-    expect(screen.getByText("At week start")).toBeTruthy();
-    expect(screen.getByText("7")).toBeTruthy();
+    expect(screen.getByText(/at week start 7/)).toBeTruthy();
   });
 
   it("shows the week picker only with more than one week", async () => {
