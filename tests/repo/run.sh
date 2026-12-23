@@ -4,6 +4,9 @@
 # Arguments pick files by a part of the name: tests/repo/run.sh evals
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# A push from a worktree gives its hook GIT_DIR. A test that makes its own repo would
+# then change this one (2026-12-22: `git init` in a test set core.bare here).
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
 n=0
 for t in tests/repo/*.sh; do
   [ "$(basename "$t")" = run.sh ] && continue
