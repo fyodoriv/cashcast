@@ -55,6 +55,8 @@ pub struct Card {
     pub id: String,
     pub target: i64,
     pub paid_from: String,
+    /// The day the card's bill is due (`pay_by = "2027-01-12"`), when the owner gave it.
+    pub pay_by: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone)]
@@ -66,10 +68,14 @@ pub struct Profile {
     pub buffer: u32,
     /// Skip a sweep that gains less than this many dollars a year.
     pub min_sweep_gain: f64,
+    /// The next pay day (`[transfers] pay_day = "2027-01-05"`), when the owner gave it.
+    pub pay_day: Option<NaiveDate>,
     pub accounts: Vec<Account>,
     pub cards: Vec<Card>,
     /// Config values the plan did not understand and treated the safe way.
     pub warnings: Vec<String>,
+    /// The words a person reads for each id (profile name, catalog name, readable id).
+    pub labels: crate::labels::Labels,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +100,8 @@ pub struct Payment {
     pub cents: i64,
     /// It needs money from a move that waits for pay: not a step for today.
     pub wait: bool,
+    /// The card's due date, shown when the payment waits.
+    pub pay_by: Option<NaiveDate>,
 }
 
 #[derive(Debug, Default)]
@@ -174,6 +182,7 @@ pub fn records_from(
 /// counts only when its day is known and at most `MAX_RECORD_DAYS` old. The
 /// plan prints each used day. A balance already given is never replaced.
 pub fn fill_from_records(
+    labels: &crate::labels::Labels,
     balances: &mut BTreeMap<String, i64>,
     records: &[Record],
     today: NaiveDate,
@@ -192,11 +201,11 @@ pub fn fill_from_records(
             }
             Some(d) if d <= today => notes.push(format!(
                 "{}: the last recorded balance is from {d}, more than {MAX_RECORD_DAYS} days old: not used",
-                r.id
+                labels.label(&r.id)
             )),
             _ => notes.push(format!(
                 "{}: the recorded balance has no usable day: not used",
-                r.id
+                labels.label(&r.id)
             )),
         }
     }
@@ -208,6 +217,16 @@ const DEFAULT_MIN_MOVE: u32 = 100;
 const DEFAULT_BUFFER: u32 = 5;
 const MAX_BUFFER: u32 = 20;
 const DEFAULT_MIN_SWEEP_GAIN: f64 = 25.0;
+
+/// A day written as `"2027-01-12"` or as a TOML date; anything else is not known.
+fn date_of(v: Option<&toml::Value>) -> Option<NaiveDate> {
+    let text = match v? {
+        toml::Value::String(s) => s.clone(),
+        toml::Value::Datetime(d) => d.to_string(),
+        _ => return None,
+    };
+    NaiveDate::parse_from_str(text.get(..10)?, "%Y-%m-%d").ok()
+}
 
 fn cents(v: Option<&toml::Value>) -> i64 {
     match v {
@@ -339,6 +358,7 @@ pub fn parse(text: &str) -> Result<Profile, String> {
             id: id.to_string(),
             target: cents(c.get("target")),
             paid_from,
+            pay_by: date_of(c.get("pay_by")),
         });
     }
     let t = v.get("transfers");
@@ -380,15 +400,25 @@ pub fn parse(text: &str) -> Result<Profile, String> {
             .as_ref(),
     );
     warnings.extend(warning);
+    let labels = {
+        let ids: Vec<&str> = accounts
+            .iter()
+            .map(|a| a.id.as_str())
+            .chain(cards.iter().map(|c| c.id.as_str()))
+            .collect();
+        crate::labels::Labels::load(text).distinct(&ids)
+    };
     Ok(Profile {
         hub,
         buffer: buffer as u32,
         daily_limit: num("daily_limit", DEFAULT_DAILY_LIMIT),
         min_move: num("min_move", DEFAULT_MIN_MOVE),
         min_sweep_gain,
+        pay_day: date_of(t.and_then(|t| t.get("pay_day"))),
         accounts,
         cards,
         warnings,
+        labels,
     })
 }
 
@@ -737,6 +767,7 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
                 from: c.paid_from.clone(),
                 cents,
                 wait: false,
+                pay_by: c.pay_by,
             });
         }
     }
@@ -781,10 +812,11 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
                 e.1 -= need;
             }
             None if !balances.contains_key(&p.hub) => out.not_planned.push(format!(
-                "{} → {to}: ${} is short, but there is no balance for {} read within {MAX_RECORD_DAYS} days, so it cannot be a source",
-                p.hub,
+                "{} → {}: ${} is short, but there is no balance for {} read within {MAX_RECORD_DAYS} days, so it cannot be a source",
+                p.labels.label(&p.hub),
+                p.labels.label(&to),
                 dollars(need),
-                p.hub
+                p.labels.label(&p.hub)
             )),
             None => sched.send(&mut out.moves, &p.hub, &to, need),
         }
@@ -952,7 +984,13 @@ fn mark_waits(p: &Profile, balances: &BTreeMap<String, i64>, out: &mut Plan) {
         let keep = p.accounts.iter().find(|x| x.id == from).map_or(0, |x| x.keep);
         let short = balances.get(&from).is_some_and(|b| *b - cards < keep);
         let waiting_in = out.moves.iter().any(|m| m.to == from && m.wait);
-        out.payments[i].wait = short && waiting_in;
+        // A late card costs more than a low keep: the payment waits only when its
+        // due date is known and falls after the pay day. Unknown means today.
+        let late_ok = matches!(
+            (out.payments[i].pay_by, p.pay_day),
+            (Some(due), Some(pay)) if due > pay
+        );
+        out.payments[i].wait = short && waiting_in && late_ok;
     }
 }
 
@@ -984,7 +1022,7 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
     if !plan.dated.is_empty() {
         s += "## Balances read earlier\n\n";
         for (id, day) in &plan.dated {
-            s += &format!("- {id}: recorded {day}, not read today.\n");
+            s += &format!("- {}: recorded {day}, not read today.\n", p.labels.label(id));
         }
         s += "\n";
     }
@@ -1033,8 +1071,8 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         };
         s += &format!(
             "- {} → {}: **${}** ({why})\n",
-            m.from,
-            m.to,
+            p.labels.label(&m.from),
+            p.labels.label(&m.to),
             dollars(m.dollars)
         );
         if m.day == plan.moves.last().map_or(0, |l| l.day) && Some(m) == plan.moves.last() {
@@ -1047,13 +1085,21 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
     if plan.moves.iter().any(|m| m.wait) || plan.payments.iter().any(|x| x.wait) {
         s += "## Wait for pay\n\nNot today: the sender would end below its keep.\n\n";
         for m in plan.moves.iter().filter(|m| m.wait) {
-            s += &format!("- {} → {}: ${}\n", m.from, m.to, dollars(m.dollars));
+            s += &format!(
+                "- {} → {}: ${}\n",
+                p.labels.label(&m.from),
+                p.labels.label(&m.to),
+                dollars(m.dollars)
+            );
         }
         for x in plan.payments.iter().filter(|x| x.wait) {
             s += &format!(
-                "- Pay the full current balance of {} from {} once that money is in: ${}\n",
-                x.card,
-                x.from,
+                "- Pay the full current balance of {} from {} once that money is in{}: ${}\n",
+                p.labels.label(&x.card),
+                p.labels.label(&x.from),
+                x.pay_by
+                    .map(|d| format!(" (pay by {})", d.format("%-d %b")))
+                    .unwrap_or_default(),
                 fmt_cents(x.cents)
             );
         }
@@ -1078,7 +1124,7 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
                 .iter()
                 .find(|a| a.id == m.to && !a.rate_note.is_empty())
             {
-                s += &format!("- Rate of {}: {}.\n", a.id, a.rate_note);
+                s += &format!("- Rate of {}: {}.\n", p.labels.label(&a.id), a.rate_note);
                 noted = true;
             }
         }
@@ -1091,8 +1137,8 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         for x in plan.payments.iter().filter(|x| !x.wait) {
             s += &format!(
                 "- Pay the full current balance of {} from {}: ${}\n",
-                x.card,
-                x.from,
+                p.labels.label(&x.card),
+                p.labels.label(&x.from),
                 fmt_cents(x.cents)
             );
         }
@@ -1106,7 +1152,7 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
             (b < 0).then(|| {
                 format!(
                     "- {} has a credit of ${}: leave it, new purchases use it up.",
-                    c.id,
+                    p.labels.label(&c.id),
                     fmt_cents(-b)
                 )
             })
@@ -1148,7 +1194,7 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         let after = now + net;
         s += &format!(
             "| {} | {} | {} | {} | {} |\n",
-            a.id,
+            p.labels.label(&a.id),
             fmt_cents(*now),
             fmt_cents(after),
             fmt_cents(aim(p, a)),
@@ -1157,7 +1203,7 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         if after < a.keep {
             warn.push(format!(
                 "- {} ends ${} below its keep. Send less, or wait for pay to land first.",
-                a.id,
+                p.labels.label(&a.id),
                 fmt_cents(a.keep - after)
             ));
         }
@@ -1171,7 +1217,7 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         .accounts
         .iter()
         .filter(|a| !balances.contains_key(&a.id))
-        .map(|a| format!("- {}: no balance given", a.id))
+        .map(|a| format!("- {}: no balance given", p.labels.label(&a.id)))
         .collect();
     if !missing.is_empty() {
         s += "\n## Not checked\n\n";

@@ -428,8 +428,8 @@ fn the_transfer_plan_becomes_rows_with_from_to_amount_day_and_reason() {
     let rows = cashcast_engine::web_reports::transfer_rows(&transfer_text(), today());
     assert!(!rows.is_empty(), "no rows");
     let mv = rows.iter().find(|r| r["kind"] == "move").expect("a move");
-    assert_eq!(mv["from"], "hub-acct");
-    assert_eq!(mv["to"], "side-acct");
+    assert_eq!(mv["from"], "Hub acct");
+    assert_eq!(mv["to"], "Side acct");
     assert!(mv["amount"].as_str().unwrap().starts_with('$'));
     assert_eq!(mv["by"], "2026-10-18", "day 1 is today");
     assert!(!mv["why"].as_str().unwrap().is_empty());
@@ -437,8 +437,8 @@ fn the_transfer_plan_becomes_rows_with_from_to_amount_day_and_reason() {
         .iter()
         .find(|r| r["kind"] == "payment")
         .expect("a payment");
-    assert_eq!(pay["to"], "side-card");
-    assert_eq!(pay["from"], "side-acct");
+    assert_eq!(pay["to"], "Side card");
+    assert_eq!(pay["from"], "Side acct");
 }
 
 #[test]
@@ -1229,9 +1229,9 @@ fn a_savings_sweep_is_a_transfer_row_with_its_yearly_gain_in_the_reason() {
         cashcast_engine::web_reports::transfer_rows(&transfers::render(&p, &b, &plan), today());
     let mv = rows
         .iter()
-        .find(|r| r["to"] == "hub-savings")
+        .find(|r| r["to"] == "Hub savings")
         .expect("a sweep row");
-    assert_eq!(mv["from"], "hub-acct");
+    assert_eq!(mv["from"], "Hub acct");
     assert!(mv["why"].as_str().unwrap().contains("a year"), "{mv}");
 }
 
@@ -1301,6 +1301,45 @@ fn an_old_summary_without_pairs_still_gives_one_item_for_the_pair_check() {
     assert_eq!(c["value"], "1", "{c}");
     let items = c["items"].as_array().unwrap();
     assert!(items[0]["detail"].as_str().unwrap().contains("2026-03"));
+}
+
+#[test]
+fn two_accounts_with_one_name_keep_both_ids_in_the_transfer_rows() {
+    use cashcast_engine::transfers;
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let profile = r#"
+[transfers]
+hub = "hub-acct"
+buffer = 0
+[[banking.accounts]]
+id = "hub-acct"
+name = "Main"
+keep = 1000
+[[banking.accounts]]
+id = "one-acct"
+name = "Everyday"
+keep = 500
+[[banking.accounts]]
+id = "two-acct"
+name = "Everyday"
+keep = 500
+"#;
+    append(&u.profile(), profile);
+    let p = transfers::parse(profile).unwrap();
+    let mut b = std::collections::BTreeMap::new();
+    b.insert("hub-acct".to_string(), 500_000);
+    b.insert("one-acct".to_string(), 10_000);
+    b.insert("two-acct".to_string(), 10_000);
+    let plan = transfers::plan(&p, &b).unwrap();
+    let text = transfers::render(&p, &b, &plan);
+    let rows = cashcast_engine::web_reports::with_ids(
+        cashcast_engine::web_reports::transfer_rows(&text, today()),
+        &u,
+    );
+    let to: Vec<&str> = rows.iter().filter_map(|r| r["toId"].as_str()).collect();
+    assert!(to.contains(&"one-acct") && to.contains(&"two-acct"), "{rows:?}\n{text}");
+    assert!(rows.iter().all(|r| r["fromId"].is_string() && r["toId"].is_string()), "{rows:?}");
 }
 
 #[test]

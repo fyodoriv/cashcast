@@ -256,7 +256,7 @@ fn run() -> Result<(), String> {
                 .and_then(|t| cashcast_engine::core::pyjson::loads(&t));
             let records = transfers::records_from(&profile, &typed, summary.as_ref(), today);
             let (dated, record_notes) =
-                transfers::fill_from_records(&mut balances, &records, today);
+                transfers::fill_from_records(&profile.labels, &mut balances, &records, today);
             if balances.is_empty() {
                 return Err("give each balance you read: --balance ID=AMOUNT (ids: your profile's [[banking.accounts]] and [[wallet.cards]])".into());
             }

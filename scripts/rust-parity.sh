@@ -262,6 +262,7 @@ fi
 
 leaks "$WORK/out"
 bash "$ROOT/tests/parity/known-names.sh" "$WORK/out" || exit 3
+bash "$ROOT/tests/parity/labels-guard.sh" "$WORK/out" || exit 3
 if [ -z "$RECORD" ]; then  # never print a diff against a leaked golden
   # The stamp names the goldens, the checker and the leak pattern: any change checks again.
   stamp=""

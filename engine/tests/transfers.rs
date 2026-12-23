@@ -163,7 +163,7 @@ fn warns_when_the_hub_would_fall_below_its_keep() {
     let out = transfers::plan(&p, &b).unwrap();
     let text = transfers::render(&p, &b, &out);
     assert!(text.contains("below its keep"), "{text}");
-    assert!(text.contains("beta-chequing: no balance given"), "{text}");
+    assert!(text.contains("Beta chequing: no balance given"), "{text}");
 }
 
 #[test]
@@ -179,9 +179,9 @@ fn a_card_paid_from_the_hub_needs_no_transfer() {
     assert!(out.moves.is_empty(), "{:?}", out.moves);
     assert_eq!(out.payments[0].card, "hub-visa");
     let text = transfers::render(&p, &b, &out);
-    assert!(text.contains("full current balance of hub-visa"), "{text}");
+    assert!(text.contains("full current balance of Hub visa"), "{text}");
     assert!(
-        text.contains("| hub-chequing | 40,000.00 | 35,000.00 |"),
+        text.contains("| Hub chequing | 40,000.00 | 35,000.00 |"),
         "{text}"
     );
 }
@@ -200,7 +200,7 @@ fn a_bank_above_keep_gets_no_top_up_and_a_card_in_credit_is_left() {
     assert!(out.payments.is_empty());
     let text = transfers::render(&p, &b, &out);
     assert!(
-        text.contains("alpha-visa has a credit of $165.00"),
+        text.contains("Alpha visa has a credit of $165.00"),
         "{text}"
     );
 }
@@ -1148,12 +1148,13 @@ fn no_move_out_of_an_account_with_no_balance() {
     assert_eq!(plan.not_planned.len(), 1, "{plan:?}");
     let text = transfers::render(&p, &b, &plan);
     assert!(text.contains("## Not planned"), "{text}");
-    assert!(text.contains("no balance for hub-chequing read within 5 days"), "{text}");
+    assert!(text.contains("no balance for Hub chequing read within 5 days"), "{text}");
 }
 
 #[test]
 fn recorded_balances_fill_the_gaps_and_print_their_day() {
     let today = day("2026-12-22");
+    let p0 = transfers::parse(PROFILE).unwrap();
     let mut b = balances(&[("alpha-chequing", 1000)]);
     let rec = |id: &str, cents: i64, date: Option<&str>| transfers::Record {
         id: id.into(),
@@ -1161,6 +1162,7 @@ fn recorded_balances_fill_the_gaps_and_print_their_day() {
         date: date.map(day),
     };
     let (used, notes) = transfers::fill_from_records(
+        &p0.labels,
         &mut b,
         &[
             rec("hub-chequing", 2_000_000, Some("2026-12-18")),
@@ -1179,14 +1181,14 @@ fn recorded_balances_fill_the_gaps_and_print_their_day() {
     // No day at all is no proof either.
     let mut c = balances(&[]);
     let (used, notes) =
-        transfers::fill_from_records(&mut c, &[rec("hub-chequing", 5, None)], today);
+        transfers::fill_from_records(&p0.labels, &mut c, &[rec("hub-chequing", 5, None)], today);
     assert!(used.is_empty() && c.is_empty() && notes[0].contains("no usable day"));
     // A plan from the filled balances names the day.
     let p = transfers::parse(PROFILE).unwrap();
     let mut plan = transfers::plan(&p, &b).unwrap();
     plan.dated = vec![("hub-chequing".into(), day("2026-12-18"))];
     let text = transfers::render(&p, &b, &plan);
-    assert!(text.contains("hub-chequing: recorded 2026-12-18, not read today"), "{text}");
+    assert!(text.contains("Hub chequing: recorded 2026-12-18, not read today"), "{text}");
 }
 
 #[test]
@@ -1240,7 +1242,7 @@ fn a_move_out_of_a_short_account_waits_for_pay() {
     assert!(text.contains("## Wait for pay"), "{text}");
     assert!(!text.contains("## Day 1"), "{text}");
     // The table after today's moves leaves the hub where it is.
-    assert!(text.contains("| hub-chequing | 15,500.00 | 15,500.00 |"), "{text}");
+    assert!(text.contains("| Hub chequing | 15,500.00 | 15,500.00 |"), "{text}");
 }
 
 #[test]
@@ -1279,31 +1281,69 @@ fn a_receiver_that_would_go_below_zero_gets_its_move_today() {
     assert!(!moves.is_empty() && moves.iter().all(|m| !m.wait), "{plan:?}");
 }
 
-#[test]
-fn a_card_payment_that_needs_a_waiting_move_waits_too() {
+fn with_dates(pay_day: Option<&str>, pay_by: Option<&str>) -> String {
+    let mut t = PROFILE.to_string();
+    if let Some(d) = pay_day {
+        t = t.replacen("[transfers]\n", &format!("[transfers]\npay_day = \"{d}\"\n"), 1);
+    }
+    if let Some(d) = pay_by {
+        t = t.replacen(
+            "id = \"alpha-visa\"\n",
+            &format!("id = \"alpha-visa\"\npay_by = \"{d}\"\n"),
+            1,
+        );
+    }
+    t
+}
+
+fn waiting_move_case() -> BTreeMap<String, i64> {
     // alpha holds 600 and owes 500 on its card: paying takes it far under its keep,
     // and the move that would refill it waits (the hub would end under its keep).
-    let p = transfers::parse(PROFILE).unwrap();
-    let b = balances(&[
+    balances(&[
         ("hub-chequing", 15_500),
         ("alpha-chequing", 600),
         ("alpha-visa", 500),
-    ]);
+    ])
+}
+
+#[test]
+fn a_card_payment_waits_only_when_its_due_date_is_after_the_pay_day() {
+    let p = transfers::parse(&with_dates(Some("2027-01-05"), Some("2027-01-12"))).unwrap();
+    let b = waiting_move_case();
     let plan = transfers::plan(&p, &b).unwrap();
     assert!(plan.moves.iter().all(|m| m.wait), "{plan:?}");
     assert!(plan.payments.iter().all(|x| x.wait), "{plan:?}");
     let text = transfers::render(&p, &b, &plan);
     let wait = text.split("## Wait for pay").nth(1).expect("a wait section");
     assert!(
-        wait.contains("Pay the full current balance of alpha-visa"),
+        wait.contains("Pay the full current balance of Alpha visa") && wait.contains("pay by 12 Jan"),
         "{text}"
     );
     assert!(!text.contains("## Card payments"), "{text}");
     // The end balances leave out the waiting move and the payment that depends on it.
     assert!(
-        text.contains("| alpha-chequing | 600.00 | 600.00 |"),
+        text.contains("| Alpha chequing | 600.00 | 600.00 |"),
         "{text}"
     );
+}
+
+#[test]
+fn a_card_payment_stays_for_today_when_the_card_is_due_before_the_pay_day() {
+    let p = transfers::parse(&with_dates(Some("2027-01-05"), Some("2027-01-03"))).unwrap();
+    let plan = transfers::plan(&p, &waiting_move_case()).unwrap();
+    assert!(plan.payments.iter().all(|x| !x.wait), "{plan:?}");
+}
+
+#[test]
+fn a_card_payment_stays_for_today_when_the_due_date_is_not_known() {
+    for text in [PROFILE.to_string(), with_dates(Some("2027-01-05"), None), with_dates(None, Some("2027-01-12"))] {
+        let p = transfers::parse(&text).unwrap();
+        let b = waiting_move_case();
+        let plan = transfers::plan(&p, &b).unwrap();
+        assert!(!plan.payments.is_empty() && plan.payments.iter().all(|x| !x.wait), "{plan:?}");
+        let out = transfers::render(&p, &b, &plan);
+        assert!(out.contains("## Card payments"), "{out}");
+    }
 }
 
 #[test]
@@ -1324,4 +1364,25 @@ fn moves_that_still_fit_above_the_keep_go_today_the_largest_first() {
         .collect();
     assert_eq!(today, vec![3000], "{plan:?}");
     assert!(plan.moves.iter().any(|m| m.wait), "{plan:?}");
+}
+
+#[test]
+fn two_accounts_with_one_name_read_differently_in_the_plan() {
+    let named = PROFILE
+        .replace("id = \"alpha-chequing\"\n", "id = \"alpha-chequing\"\nname = \"Everyday\"\n")
+        .replace("id = \"beta-chequing\"\n", "id = \"beta-chequing\"\nname = \"Everyday\"\n");
+    let p = transfers::parse(&named).unwrap();
+    assert_ne!(p.labels.label("alpha-chequing"), p.labels.label("beta-chequing"));
+    let b = balances(&[
+        ("hub-chequing", 40_000),
+        ("alpha-chequing", 1_000),
+        ("beta-chequing", 1_000),
+    ]);
+    let plan = transfers::plan(&p, &b).unwrap();
+    let text = transfers::render(&p, &b, &plan);
+    assert!(!text.contains("Everyday → Everyday"), "{text}");
+    assert!(
+        text.contains(&p.labels.label("alpha-chequing")) && text.contains(&p.labels.label("beta-chequing")),
+        "{text}"
+    );
 }
