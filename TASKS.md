@@ -115,6 +115,27 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: every pair proven by the rule text settles; 0 pairs with two candidates settle
   - **Pivot**: if the sync would not re-add a joined pair as one transfer, hold that pair
   - **Anchor**: PR for `auto-settle-card-payments`; decision 0007
+- [ ] List the rows the automatic rules settled, with a reason and Undo
+  - **ID**: fix-settled-rows
+  - **Tags**: web, engine, moneywiz, ux
+  - **Details**: The Fix categories page names the groups the rules explain, with counts and reasons, but
+    not the rows. After the auto-refund and auto-pair rules (PR 140 and PR 142) are on main, the rows JSON
+    gets a `settled_by_rules` array (day, account, payee, amount, plain reason, and the rule's name as a
+    label) and each rule gets a way to take its change back: a joined transfer is split again, a
+    remembered row is forgotten. The page shows the list under "Settled by the rules" with an Undo that
+    asks first. Start only after PR 140 and PR 142 are merged: those PRs change the same rule code.
+  - **Files**: `engine/src/web_fix.rs`, `engine/src/moneywiz_auto_settle.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
+  - **Acceptance**: a synthetic row settled by each rule is listed with its reason; Undo brings the row
+    back to "needs a decision"; no id or config key shows on the page; a canary never reaches the `--check` text
+  - **Hypothesis**: when the owner can see and undo what the rules did, they trust the rules and stop
+    re-checking MoneyWiz by hand
+  - **Measurement**: engine tests `settled_by_rules` and web tests `Settled by the rules`; the owner's next
+    review: rows opened in MoneyWiz to check a rule
+  - **Success**: every auto-settled row of a synthetic month is listed with a reason; Undo restores 100 % of
+    them in one click each
+  - **Pivot**: if a rule's change cannot be taken back safely, list its rows without Undo and say which rule did it
+  - **Anchor**: owner feedback 2026-12-22; Nielsen 1994, "user control and freedom"
+
 - [ ] Let the owner act from the Fix categories page
   - **ID**: fix-page-actions
   - **Tags**: web, engine, moneywiz, ux
@@ -123,8 +144,9 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     order by kind, named and forgettable "Leave" decisions, one confirm dialog, picks that survive a
     reload, a "Settled for you" list with Undo, and the "Remove from totals" wording for accounts.
     Done so far: the pair-card link and picker order (PR 144); review one by one, accept all with a preview
-    and picks kept across a reload (PR A). Next (PR B): "Your decisions" with Forget, "Settled by the rules"
-    lines, one shared confirm dialog, the "Remove from totals" wording.
+    and picks kept across a reload (PR 154); "Your decisions" with Forget, "Settled by the rules" lines, one
+    shared confirm dialog and "Remove from totals" (this PR). Left: the row-level "Settled for you" list
+    (task `fix-settled-rows`).
   - **Files**: `engine/src/open_transfers.rs`, `engine/src/moneywiz.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
   - **Acceptance**: a pair card with one candidate links in one click and applies through the same preview;
     several candidates offer no link; a refusal shows at the card line

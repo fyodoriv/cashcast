@@ -8,6 +8,7 @@ import type {
   FixMatch,
   FixRow,
   FixRows,
+  FixSettled,
   FixStageRequest,
   FixStageResult,
   MoneyWizCategories,
@@ -228,6 +229,52 @@ function pairWhy(reason: string): string {
 
 /** The rows a link may name: plain rows the writer can join, not already a transfer. */
 const linkables = (r: FixRow) => (r.story?.others ?? []).filter((o) => o.linkable && !o.linked && o.gid);
+
+/**
+ * One confirm step for every change that is hard to see: a title, what happens, an optional tick box,
+ * and one button that shows a loading state. The same part asks before an apply, a forget and a removal.
+ */
+export function ConfirmDialog({
+  label,
+  children,
+  confirmLabel,
+  tick,
+  busy = false,
+  onConfirm,
+  onCancel,
+  cancelLabel = "Cancel",
+}: {
+  label: string;
+  children: ReactNode;
+  confirmLabel: string;
+  /** When set, the confirm button stays off until this box is ticked. */
+  tick?: { text: string; checked: boolean; onChange: (on: boolean) => void };
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel?: () => void;
+  cancelLabel?: string;
+}) {
+  return (
+    <fieldset className="cat-confirm" aria-label={label}>
+      {children}
+      {tick && (
+        <label className="cat-check">
+          <input type="checkbox" checked={tick.checked} onChange={(e) => tick.onChange(e.target.checked)} /> {tick.text}
+        </label>
+      )}
+      <div className="cat-buttons">
+        <Btn primary onClick={onConfirm} disabled={tick ? !tick.checked : false} busy={busy}>
+          {confirmLabel}
+        </Btn>
+        {onCancel && (
+          <Btn onClick={onCancel} disabled={busy}>
+            {cancelLabel}
+          </Btn>
+        )}
+      </div>
+    </fieldset>
+  );
+}
 
 /** A link staged from a pair card: the row it starts from and its pair. */
 export interface CardLink {
@@ -550,7 +597,11 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [yes, setYes] = useState(false);
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState<ActionResult | null>(null);
-  const [accountPicks, setAccountPicks] = useState<Record<string, "count" | "leave">>({});
+  const [accountPicks, setAccountPicks] = useState<Record<string, "count" | "leave" | "remove">>({});
+  const [removing, setRemoving] = useState("");
+  const [forgetting, setForgetting] = useState<FixSettled | null>(null);
+  const [forgetBusy, setForgetBusy] = useState(false);
+  const [forgetError, setForgetError] = useState("");
   const [accountsFile, setAccountsFile] = useState("");
   const [transfers, setTransfers] = useState<TransferState>({ status: "loading" });
   const [tBusy, setTBusy] = useState("");
@@ -691,6 +742,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const offAccounts = (data.off_net_worth_accounts ?? []).filter((a) => a.needs_decision);
   const countAccounts = offAccounts.filter((a) => accountPicks[a.account] === "count");
   const leaveAccounts = offAccounts.filter((a) => accountPicks[a.account] === "leave");
+  const removeAccounts = offAccounts.filter((a) => accountPicks[a.account] === "remove");
   const changes = edits.length + countAccounts.length;
   const accepted = rows.flatMap((r) => {
     const d = decisions[key(r)];
@@ -716,7 +768,22 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     setYes(false);
     setResult(null);
   };
-  const pickAccount = (account: string, pick: "count" | "leave" | null) => {
+  /** Takes one saved decision back: the row asks again. The list is read again from the server. */
+  const forget = async (r: FixSettled) => {
+    setForgetBusy(true);
+    setForgetError("");
+    try {
+      await api.stage(user, { edits: [], accepted: [], reopen: [r.gid] });
+      setForgetting(null);
+      load();
+    } catch (e) {
+      setForgetError(e instanceof Error ? e.message : String(e));
+      setForgetting(null);
+    } finally {
+      setForgetBusy(false);
+    }
+  };
+  const pickAccount = (account: string, pick: "count" | "leave" | "remove" | null) => {
     setAccountPicks((all) => {
       const { [account]: _gone, ...rest } = all;
       return pick ? { ...rest, [account]: pick } : rest;
@@ -880,7 +947,12 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     edits: final ? [] : edits,
     accepted: final ? accepted : [],
     ...(final
-      ? { accepted_accounts: leaveAccounts.map((a) => ({ account: a.account, reason: "stop asking" })) }
+      ? {
+          accepted_accounts: leaveAccounts.map((a) => ({ account: a.account, reason: "stop asking" })),
+          ...(removeAccounts.length > 0
+            ? { not_tracked: removeAccounts.map((a) => ({ account: a.account, reason: "remove from totals" })) }
+            : {}),
+        }
       : { accounts: countAccounts.map((a) => ({ name: a.account, net_worth: true })) }),
   });
   /**
@@ -970,7 +1042,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           return;
         }
       }
-      if (accepted.length > 0 || leaveAccounts.length > 0) await api.stage(user, payload(true));
+      if (accepted.length > 0 || leaveAccounts.length > 0 || removeAccounts.length > 0) {
+        await api.stage(user, payload(true));
+      }
       setDecisions({});
       forgetPicks(user);
       setKeptNote("");
@@ -1136,7 +1210,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                               <span className="chip cat-ok">
                                 {p === "count"
                                   ? `Count this account in net worth (${a.rows} rows)`
-                                  : "Stop asking, keep its rows"}
+                                  : p === "remove"
+                                    ? `Removed from totals (${a.rows} rows)`
+                                    : "Stop asking, keep its rows"}
                               </span>
                               <Btn onClick={() => pickAccount(a.account, null)} label="Undo account pick">
                                 Undo
@@ -1150,6 +1226,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                               <Btn onClick={() => pickAccount(a.account, "leave")}>
                                 {`Stop asking, keep its rows (${a.rows} rows)`}
                               </Btn>
+                              <Btn onClick={() => setRemoving(a.account)}>{`Remove from totals (${a.rows} rows)`}</Btn>
                             </div>
                           )}
                         </td>
@@ -1161,8 +1238,27 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
               <p className="muted">
                 Either way, the rows of these accounts already count in earned and spent. "Count this account" adds the
                 account to your net worth when you apply. "Stop asking, keep its rows" changes nothing in MoneyWiz: the
-                rows still count in earned and spent, net worth stays as it is, and the check stops asking.
+                rows still count in earned and spent, net worth stays as it is, and the check stops asking. "Remove from
+                totals" is different: the account's rows stop counting in earned and spent. Nothing changes in MoneyWiz
+                either way.
               </p>
+              {removing && (
+                <ConfirmDialog
+                  label="confirm remove"
+                  confirmLabel="Yes, remove it"
+                  onConfirm={() => {
+                    pickAccount(removing, "remove");
+                    setRemoving("");
+                  }}
+                  onCancel={() => setRemoving("")}
+                >
+                  <p>
+                    Remove {removing} from your totals?{" "}
+                    {`${offAccounts.find((x) => x.account === removing)?.rows ?? 0} rows stop counting in earned and spent, in every year.`}{" "}
+                    Nothing changes in MoneyWiz. You can take this pick back before you save.
+                  </p>
+                </ConfirmDialog>
+              )}
             </TableWrap>
           )}
         </div>
@@ -1612,16 +1708,54 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       )}
 
       {explained.length > 0 && (
-        <details className="fix-explained">
-          <summary>Already explained ({explained.reduce((n, g) => n + g.count, 0)})</summary>
+        <fieldset className="panel cat-panel" aria-label="Settled by the rules">
+          <h3>Settled by the rules ({explained.reduce((n, g) => n + g.count, 0)})</h3>
           <ul className="cat-list">
             {explained.map((g) => (
               <li key={g.word}>
-                {g.title}: {g.note}
+                {g.title}: {g.count} {g.count === 1 ? "row" : "rows"}. {g.note}
               </li>
             ))}
           </ul>
-        </details>
+        </fieldset>
+      )}
+
+      {(data.settled ?? []).length > 0 && (
+        <fieldset className="panel cat-panel" aria-label="Your decisions">
+          <details open>
+            <summary>Your decisions ({(data.settled ?? []).length})</summary>
+            <p className="muted">
+              You answered these rows earlier, so they do not ask again. Forget one and it comes back to this page.
+            </p>
+            {forgetError && <p role="alert">{forgetError}</p>}
+            <ul className="cat-list">
+              {(data.settled ?? []).map((r) => (
+                <li key={r.gid}>
+                  {dateLabel(r.day)} · {r.account} · {r.text} · {money(r.cents, r.currency)} ·{" "}
+                  {r.reason || "left as it is"}
+                  {r.decided && ` (decided ${dateLabel(r.decided)})`}{" "}
+                  <Btn onClick={() => setForgetting(r)} disabled={forgetBusy} label={`Forget decision: ${r.text}`}>
+                    Forget
+                  </Btn>
+                </li>
+              ))}
+            </ul>
+          </details>
+          {forgetting && (
+            <ConfirmDialog
+              label="confirm forget"
+              confirmLabel="Forget it"
+              busy={forgetBusy}
+              onConfirm={() => forget(forgetting)}
+              onCancel={() => setForgetting(null)}
+            >
+              <p>
+                Forget your decision for {forgetting.text}? cashcast will ask about this row again. Nothing changes in
+                MoneyWiz.
+              </p>
+            </ConfirmDialog>
+          )}
+        </fieldset>
       )}
 
       <div className="panel cat-panel">
@@ -1655,6 +1789,12 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                 changed for them.
               </li>
             )}
+            {removeAccounts.length > 0 && (
+              <li>
+                {removeAccounts.length} {removeAccounts.length === 1 ? "account is" : "accounts are"} removed from your
+                totals. MoneyWiz is not changed for {removeAccounts.length === 1 ? "it" : "them"}.
+              </li>
+            )}
           </ul>
         )}
         <div className="cat-buttons">
@@ -1678,7 +1818,14 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           </pre>
         )}
         {confirming && changes > 0 && (
-          <fieldset className="cat-confirm" aria-label="confirm apply">
+          <ConfirmDialog
+            label="confirm apply"
+            confirmLabel="Back up and apply"
+            tick={{ text: "Yes, change these rows in MoneyWiz", checked: yes, onChange: setYes }}
+            busy={busy === "apply"}
+            onConfirm={doApply}
+            onCancel={() => setConfirming(false)}
+          >
             <p>This will change MoneyWiz:</p>
             <ul className="cat-list">
               {summarize(edits).map((l) => (
@@ -1694,14 +1841,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
               cashcast first copies your MoneyWiz database to a backup folder, then tests the change on a copy, then
               writes it, then checks it. MoneyWiz closes while it writes and opens again after.
             </p>
-            <label className="cat-check">
-              <input type="checkbox" checked={yes} onChange={(e) => setYes(e.target.checked)} /> Yes, change these rows
-              in MoneyWiz
-            </label>
-            <Btn primary onClick={doApply} disabled={!yes} busy={busy === "apply"}>
-              Back up and apply
-            </Btn>
-          </fieldset>
+          </ConfirmDialog>
         )}
       </div>
 
