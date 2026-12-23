@@ -278,29 +278,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     2 earlier rows; if any settled row was a real duplicate, require a bank row on the same day
   - **Anchor**: Kohavi, Tang, Xu 2020 (trustworthy experiments); the real-data counts of 2026-12-22
 
-- [ ] Remove the temporary copies that a stopped run leaves behind
-  - **ID**: remove-leftover-temp-copies
-  - **Tags**: privacy, engine, tests, disk
-  - **Details**: Found 2026-12-21 by the tooling cleanup. Two kinds of folders stay in the macOS temp
-    folder. (1) `snapshot()` in `engine/src/moneywiz.rs` copies the MoneyWiz database, and `open()`
-    deletes the copy at the end. A killed process never gets there, and an error during the copy
-    returns before the delete. 21 copies of dead processes stayed after a few minutes of work, about
-    8 GB. They are full copies of private data. (2) `run()` in `fetchers/test/helpers.ts` makes a
-    `cashcast-run-*` folder for each test and nothing deletes it: 3,349 folders, 22 GB in 35 hours.
-    The leftovers of that day are deleted. Fix: delete the copy in a `Drop` guard, so an error also
-    deletes it. At the start of `open()`, delete `cashcast-moneywiz-<pid>-*` folders whose process is
-    gone. In the tests, delete each work folder after the test file ends.
-  - **Files**: `engine/src/moneywiz.rs`, `fetchers/test/helpers.ts`
-  - **Acceptance**: a killed import leaves a copy that the next import deletes; a copy that fails leaves
-    nothing; a full fetcher test run leaves no `cashcast-run-*` folder
-  - **Hypothesis**: a guard plus a start-up sweep keeps 0 private copies in the temp folder
-  - **Measurement**: `ls -d "$(getconf DARWIN_USER_TEMP_DIR)"cashcast-* | wc -l` after one full check
-    run, and a new engine test that plants a folder with a dead process id
-  - **Success**: 0 folders older than 10 minutes after a full check run
-  - **Pivot**: if more than 1 folder still stays after a kill, open the database in place, read-only,
-    with a private copy of the WAL files only
-  - **Anchor**: CWE-459, Incomplete Cleanup (https://cwe.mitre.org/data/definitions/459.html), 2006
-
 - [ ] Fix categories picks survive a page reload
   - **ID**: fix-view-picks-survive-reload
   - **Tags**: web, fix-categories, tests
