@@ -6,7 +6,8 @@
 [forecast]
 # start_month = "2026-10"         # default: this month
 # horizon_months = 15
-# method = "trailing-12 average"  # or "trailing-12 median", "same month last year", "flat baseline"
+# method = "trailing-12 average"  # or "trailing-12 median", "same month last year", "flat baseline",
+#                                 # or "auto": the forecast picks, behind a gate (decision 0023)
 # baseline = 0                    # your own monthly spending estimate; 0 = none
 # floor = 10000                   # cash to keep untouched; default: 3 months of spending
 # use_suggestions = true          # add the recurring extra income the import found

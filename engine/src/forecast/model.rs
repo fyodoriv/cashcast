@@ -23,6 +23,10 @@ pub const METHODS: [&str; 4] = [
     "same month last year",
     "flat baseline",
 ];
+/// `[forecast] method = "auto"`: the learning loop picks the method (decision 0023).
+pub const AUTO: &str = "auto";
+/// Combined forecasts: the mean or the median of the methods, per category.
+pub const COMBINED: [&str; 2] = ["mean of methods", "median of methods"];
 pub const SCHEDULES: [&str; 5] = ["weekly", "biweekly", "semimonthly", "monthly", "none"];
 pub const ZERO: Decimal = Decimal::ZERO;
 
@@ -564,8 +568,8 @@ pub fn inputs_from(
             .map(str::to_string)
             .unwrap_or_else(|| v.to_string()),
     };
-    if !METHODS.contains(&method.as_str()) {
-        problems.push("forecast.method must be one of ('trailing-12 average', 'trailing-12 median', 'same month last year', 'flat baseline')".into());
+    if !METHODS.contains(&method.as_str()) && method != AUTO {
+        problems.push("forecast.method must be one of ('trailing-12 average', 'trailing-12 median', 'same month last year', 'flat baseline', 'auto')".into());
     }
     let mut extra: Vec<ExtraItem> = Vec::new();
     if let Some(items) = table(cfg, "extra_income") {
@@ -799,18 +803,78 @@ pub struct Row {
     pub month_end: Decimal,
 }
 
+/// The "flat baseline" scale: baseline minus rent over last-12 spending. None
+/// when the method does not need it (a combined method skips a zero history).
+fn flat_scale_of(inputs: &Inputs, t12: Decimal) -> Result<Option<Decimal>, Failure> {
+    let combined = COMBINED.contains(&inputs.method.as_str());
+    if inputs.method != "flat baseline" && !combined {
+        return Ok(None);
+    }
+    if t12.is_zero() {
+        if combined {
+            return Ok(None);
+        }
+        return Err(Failure(
+            "decimal.DivisionByZero: no spending in the last 12 months to scale".into(),
+        ));
+    }
+    Ok(Some((inputs.baseline - inputs.rent()) / t12))
+}
+
+/// One category's forecast for `month` before the flat-baseline scale. A
+/// combined method takes the mean or median of the methods (decision 0023).
+pub fn category_base(
+    inputs: &Inputs,
+    s: &[Decimal],
+    idx: &[usize],
+    month: NaiveDate,
+    flat_scale: Option<Decimal>,
+    hist: &History,
+) -> Decimal {
+    let by = |method: &str| -> Decimal {
+        if method == "same month last year" {
+            idx.iter()
+                .filter(|&&i| hist.months[i].month() == month.month())
+                .map(|&i| s[i])
+                .sum()
+        } else if method == "trailing-12 median" {
+            median12(s, idx)
+        } else {
+            idx.iter().map(|&i| s[i]).sum::<Decimal>() / Decimal::from(12)
+        }
+    };
+    if !COMBINED.contains(&inputs.method.as_str()) {
+        return by(&inputs.method);
+    }
+    let mut all = vec![
+        by("trailing-12 average"),
+        by("trailing-12 median"),
+        by("same month last year"),
+    ];
+    if let Some(k) = flat_scale {
+        all.push(by("trailing-12 average") * k);
+    }
+    all.sort();
+    if inputs.method == "mean of methods" {
+        all.iter().copied().sum::<Decimal>() / Decimal::from(all.len())
+    } else {
+        let mid = all.len() / 2;
+        if all.len() % 2 == 1 {
+            all[mid]
+        } else {
+            (all[mid - 1] + all[mid]) / Decimal::from(2)
+        }
+    }
+}
+
 pub fn run(inputs: &Inputs, hist: &History) -> Result<Vec<Row>, Failure> {
     let idx = hist.last12(inputs.start);
     let cats = forecast_categories(inputs, hist);
     let pays = paydays(inputs, 80);
     let t12 = spending_excl_rent(inputs, hist, &idx);
+    let flat_scale = flat_scale_of(inputs, t12)?;
     let scale = if inputs.method == "flat baseline" {
-        if t12.is_zero() {
-            return Err(Failure(
-                "decimal.DivisionByZero: no spending in the last 12 months to scale".into(),
-            ));
-        }
-        (inputs.baseline - inputs.rent()) / t12
+        flat_scale.unwrap_or(Decimal::ONE)
     } else {
         Decimal::ONE
     };
@@ -844,16 +908,7 @@ pub fn run(inputs: &Inputs, hist: &History) -> Result<Vec<Row>, Failure> {
                 continue;
             }
             let s = hist.spend(c).expect("category from history");
-            let base = if inputs.method == "same month last year" {
-                idx.iter()
-                    .filter(|&&i| hist.months[i].month() == month.month())
-                    .map(|&i| s[i])
-                    .sum()
-            } else if inputs.method == "trailing-12 median" {
-                median12(s, &idx)
-            } else {
-                idx.iter().map(|&i| s[i]).sum::<Decimal>() / Decimal::from(12)
-            };
+            let base = category_base(inputs, s, &idx, month, flat_scale, hist);
             spend.push((c.clone(), round2(base * scale)));
         }
         let categories_total: Decimal = spend.iter().map(|(_, v)| *v).sum();

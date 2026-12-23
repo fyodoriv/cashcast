@@ -7,6 +7,33 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] The forecast loop ends within 0.5 points of the best method's own accuracy (new pre-registration)
+  - **ID**: forecast-learn-accuracy-eval
+  - **Tags**: forecast, engine, eval, learning-loop
+  - **Details**: Found 2026-12-22. The first eval (seed 20261222, decision 0023) missed line 2: the loop
+    ended on the planted method in 20 of 40 worlds, 0 of 20 lumpy ones. Finding the best accuracy is the
+    goal; finding the exact name was a proxy. This task replaces the proxy and runs on seeds the first run
+    never used. The first run's tally says where lumpy worlds ended (see `docs/evals/net-worth-forecast.md`).
+    If combined methods are not better out of sample, the gate is choosing noise: fix the gate under THIS
+    test, not the first one. Add `FORECAST_EVAL_SEED` (comma list) to `engine/tests/forecast_eval.rs`.
+  - **Files**: `engine/tests/forecast_eval.rs`, `engine/src/forecast/learn.rs`, `docs/evals/net-worth-forecast.md`
+  - **Acceptance**: the eval prints, per planted world, loop WAPE minus the planted method's own WAPE on the
+    same scored origins, and passes or fails the line below; the result is written down either way
+  - **Hypothesis**: the gated loop ends within 0.5 WAPE points of the planted method's own accuracy
+    in most worlds where one method is built to be better, whatever name it ends on
+  - **Measurement**: `FORECAST_EVAL_SEED=20270105,20270112,20270119 scripts/forecast-eval.sh`
+    (20 households per kind per seed; the planted method's own WAPE is
+    `nested_policy(runs, planted).never_switch`, same origins as the loop)
+  - **Success**: in at least 80 % of the 120 planted worlds (seasonal and lumpy, 3 seeds), loop WAPE is at
+    most the planted method's WAPE plus 0.5 points; and, on the same seeds, wrong switches at most 5 % of
+    null worlds, 80 % ranges cover 75 % to 85 %, loop not worse than never switch by 1 point or more
+  - **Pivot**: if the line fails, keep `method = "auto"` as advice only (`mode` stays manual, page says
+    so) and write the miss down. If the first run's lumpy tally shows combined methods lost out of
+    sample, tighten the gate (for example require the gain to exceed its standard error over the paired
+    origins), commit that change and its new threshold first, then test on three more fresh seeds
+  - **Anchor**: Hyndman and Athanasopoulos, FPP3 5.10 and 13.4 (combinations are not always better);
+    decision 0023
+
 - [ ] `moneywiz edit --fixes` settles the card payments the bank proves
   - **ID**: auto-settle-card-payments
   - **Tags**: moneywiz, engine, tests, auto-settle

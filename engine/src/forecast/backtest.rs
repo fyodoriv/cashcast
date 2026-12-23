@@ -417,6 +417,20 @@ pub fn save_snapshot(
     rows: &[Row],
     made: NaiveDate,
 ) -> Result<PathBuf, Failure> {
+    save_snapshot_ext(home, inputs, rows, made, &[], &[])
+}
+
+/// `save_snapshot` plus the learning loop's additive keys: `shadow` (each
+/// challenger's prediction) and, per month, `net_worth` (cents by part). Old
+/// files without them still load.
+pub fn save_snapshot_ext(
+    home: &Path,
+    inputs: &Inputs,
+    rows: &[Row],
+    made: NaiveDate,
+    shadow: &[Json],
+    parts: &[super::learn::PartForecast],
+) -> Result<PathBuf, Failure> {
     let folder = snapshot_dir(home);
     std::fs::create_dir_all(&folder).map_err(|e| Failure(e.to_string()))?;
     chmod(&folder, 0o700);
@@ -440,6 +454,10 @@ pub fn save_snapshot(
             }
         }
         m.push(("spending".into(), Json::Obj(sp)));
+        let key = r.month.format("%Y-%m").to_string();
+        if let Some(p) = parts.iter().find(|p| p.month == key) {
+            m.push(("net_worth".into(), p.to_json()));
+        }
         months.push(Json::Obj(m));
     }
     let data = Json::Obj(vec![
@@ -458,6 +476,13 @@ pub fn save_snapshot(
         ),
         ("months".into(), Json::List(months)),
     ]);
+    let data = match data {
+        Json::Obj(mut f) if !shadow.is_empty() => {
+            f.push(("shadow".into(), Json::List(shadow.to_vec())));
+            Json::Obj(f)
+        }
+        other => other,
+    };
     let path = folder.join(format!("{}.json", made.format("%Y-%m-%d")));
     std::fs::write(&path, pyjson::dumps(&data, Some(1), true) + "\n")
         .map_err(|e| Failure(e.to_string()))?;

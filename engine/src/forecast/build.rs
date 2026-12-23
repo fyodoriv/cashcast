@@ -721,6 +721,26 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
                 &hist.last12(inp.start),
             )
             .normalize();
+            if super::model::COMBINED.contains(&inp.method.as_str()) {
+                // A combined method has no sheet form: written as the value at build time.
+                let idx = hist.last12(inp.start);
+                let t12 = super::model::spending_excl_rent(inp, hist, &idx);
+                let flat = if t12.is_zero() {
+                    None
+                } else {
+                    Some((inp.baseline - inp.rent()) / t12)
+                };
+                let v = super::model::category_base(
+                    inp,
+                    hist.spend(c).expect("category from history"),
+                    &idx,
+                    super::model::add_months(inp.start, n as i32),
+                    flat,
+                    hist,
+                );
+                put(c, f(format!("ROUND({}*{},2)", v.normalize(), r["scale"])));
+                continue;
+            }
             put(
                 c,
                 f(format!(

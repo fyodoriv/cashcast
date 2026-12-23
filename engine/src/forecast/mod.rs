@@ -16,6 +16,7 @@ pub mod backtest;
 pub mod book;
 pub mod build;
 pub mod formula;
+pub mod learn;
 pub mod model;
 pub mod verify;
 
@@ -30,6 +31,8 @@ use std::path::{Path, PathBuf};
 struct Out {
     text: String,
     code: i32,
+    /// `backtest --learn`: always print the learning section (auto mode prints it anyway).
+    learn: bool,
 }
 
 macro_rules! say {
@@ -41,9 +44,11 @@ pub fn main(args: &[String]) -> i32 {
     let mut cmd = None;
     let mut home = None;
     let mut today = None;
+    let mut learn = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
+            "--learn" => learn = true,
             "--home" => home = it.next().cloned(),
             "--today" => today = it.next().cloned(),
             c if cmd.is_none()
@@ -77,6 +82,7 @@ pub fn main(args: &[String]) -> i32 {
     let mut o = Out {
         text: String::new(),
         code: 0,
+        learn,
     };
     let result = match cmd.as_str() {
         "status" => cmd_status(&home, today, &mut o),
@@ -302,6 +308,10 @@ fn load_inputs(
             let sit = crate::strategy::situation::Situation::load_for_cash(home, today)
                 .map_err(|e| Failure(e.0))?;
             crate::strategy::cash::apply_opening(&mut inputs, &sit).map_err(|e| Failure(e.0))?;
+            // `method = "auto"`: the learning loop's champion (decision 0023).
+            if inputs.method == model::AUTO {
+                inputs.method = learn::Registry::load(home).0.champion;
+            }
             Ok(Some((inputs, model::load_history(&summary)?)))
         }
         Err(MissingInputs(problems)) => {
@@ -524,7 +534,18 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
             hi.low_month
         );
     }
-    let snap = backtest::save_snapshot(home, &inputs, &base.rows, today)?;
+    let snap = backtest::save_snapshot_ext(
+        home,
+        &inputs,
+        &base.rows,
+        today,
+        &learn::shadow(&inputs, &hist),
+        &learn::cash_parts(&base.rows),
+    )?;
+    if learn::configured_method(home).as_deref() == Some(model::AUTO) {
+        let l = learn::refresh(home, today, model::AUTO, &inputs, &hist)?;
+        say!(o, "Learning: champion {}. {}", l.champion, l.last_decision.as_ref().map_or("", |d| d.why.as_str()));
+    }
     let rel = |p: &Path| p.strip_prefix(home).unwrap_or(p).display().to_string();
     say!(o, "\nWorkbook: {}. Formula check: {check}.", rel(&xlsx));
     say!(
@@ -822,6 +843,11 @@ fn cmd_backtest(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
         fmt(mean(&hist.invested), 0, false)
     );
     let _ = LABELS;
+    let configured = learn::configured_method(home).unwrap_or_else(|| inputs.method.clone());
+    if o.learn || configured == model::AUTO {
+        let l = learn::refresh(home, today, &configured, &inputs, &hist)?;
+        o.text.push_str(&learn::render(&l));
+    }
     Ok(())
 }
 
