@@ -25,6 +25,28 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if a view cannot use the shared part, fix the shared part, not a copy
   - **Anchor**: Nielsen's response time limits (0.1 / 1 / 10 s); WCAG 2.2 success criterion 4.1.3 (status messages)
 
+- [ ] The top of the Weekly page is scannable in one minute
+  - **ID**: weekly-top-scannable
+  - **Tags**: web, weekly, ux
+  - **Details**: Owner, 2026-12-22: "this is difficult to navigate", "group passes so that they become
+    easier to glance over". Lane W1 of two (W2 owns `web/src/views/weekly/data/`). Passed checks fold into
+    one line per group (Downloads: one line per bank); a glance header says finished or not, N of M, who
+    must act and when it was read; open checks are cards (one line, count, who, one button); Today and
+    This week are short lists with Why and Plan B folded. A problem, hold, stale number or open check is
+    never inside a closed fold.
+  - **Files**: `web/src/views/Weekly.tsx`, `web/src/views/weekly/top/`, `web/src/styles.css` (`wt-` block)
+  - **Acceptance**: every open check is visible without a click; each group line states its result
+    ("20 of 20 pass"); prints with folds open; axe clean; works at 360 px, dark and Reduce motion
+  - **Hypothesis**: grouping passes and giving each section one line of answer makes the page scannable
+  - **Measurement**: build `web/harness/weekly.html` (a synthetic report of real size: 32 checks, 30 passed)
+    for this branch and for `fix/weekly-menu`, open both at 1440 px in a headless browser, and read
+    `document.documentElement.scrollHeight`, the height above the MoneyWiz block, and the words in
+    `main` before any click
+  - **Success**: page height at least 50 % lower than `fix/weekly-menu`; every open item visible without a
+    click; axe reports 0 violations
+  - **Pivot**: if the height falls under 25 %, change the order of sections, not the spacing
+  - **Anchor**: Nielsen Norman Group, progressive disclosure
+
 - [ ] `moneywiz edit --fixes` settles the card payments the bank proves
   - **ID**: auto-settle-card-payments
   - **Tags**: moneywiz, engine, tests, auto-settle
@@ -65,6 +87,23 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: every pair proven by the rule text settles; 0 pairs with two candidates settle
   - **Pivot**: if the sync would not re-add a joined pair as one transfer, hold that pair
   - **Anchor**: PR for `auto-settle-card-payments`; decision 0007
+- [ ] Let the owner act from the Fix categories page
+  - **ID**: fix-page-actions
+  - **Tags**: web, engine, moneywiz, ux
+  - **Details**: Follow-up to `fix-row-story`. First the Link action on a pair card (the payload names the
+    one plain row a left-over row can join), then review one by one, accept all with a preview, picker
+    order by kind, named and forgettable "Leave" decisions, one confirm dialog, picks that survive a
+    reload, a "Settled for you" list with Undo, and the "Remove from totals" wording for accounts.
+  - **Files**: `engine/src/open_transfers.rs`, `engine/src/moneywiz.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
+  - **Acceptance**: a pair card with one candidate links in one click and applies through the same preview;
+    several candidates offer no link; a refusal shows at the card line
+  - **Hypothesis**: with the link on the card, the 6 open transfer pairs close without opening MoneyWiz
+  - **Measurement**: web tests `Link on a pair card`; engine tests `join` in `moneywiz`; the owner's next
+    review: open pairs on the page
+  - **Success**: every pair with exactly one candidate links in one click; 0 links offered for 0 or 2+ candidates
+  - **Pivot**: if the writer refuses more than 1 of 6 offered links, offer links only for proven pairs
+  - **Anchor**: owner feedback 2026-12-22; page review `fix-page-review.md` (12 findings)
+
 - [ ] Show the story of each row in Fix categories
   - **ID**: fix-row-story
   - **Tags**: web, engine, moneywiz, ux

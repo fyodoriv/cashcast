@@ -1134,3 +1134,157 @@ describe("linking over a pick, and refusals that are not links", () => {
     expect(t).toMatch(/This row's category \(Salary\) goes too/);
   });
 });
+
+describe("Link on a pair card", () => {
+  const join = (over: Partial<NonNullable<TransferPair["lines"][0]["join"]>> = {}) => ({
+    gid: "gL1",
+    account: `Bank ${CANARY}`,
+    day: "2026-03-01",
+    cents: 20000,
+    text: `MOVE ${CANARY}77`,
+    category: "",
+    with: `Card ${CANARY}`,
+    other_gid: "gL2",
+    other_day: "2026-03-03",
+    other_cents: -20000,
+    other_text: `PAY ${CANARY}88`,
+    other_category: "",
+    ...over,
+  });
+  const offered = (j = join()) => {
+    const p = pair();
+    return pair({ lines: [{ ...p.lines[0], linked: null, trace: null, candidates: 1, join: j }] });
+  };
+  const open = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: /Transfers to check/ }));
+    await screen.findByRole("list", { name: "Transfers to check" });
+  };
+
+  it("offers one Link button that names both rows, only when exactly one row can join", async () => {
+    setup({ transfers: async () => ({ pairs: [offered()] }) });
+    await open();
+    const card = screen.getByRole("list", { name: "Transfers to check" });
+    expect(card.textContent).toMatch(/can join it: Mar 3, 2026, Card .*PAY CANARY88/);
+    expect(screen.getAllByRole("button", { name: /^Link rows:/ })).toHaveLength(1);
+  });
+
+  it("says several candidates exist and offers no link", async () => {
+    const p = pair();
+    setup({ transfers: async () => ({ pairs: [pair({ lines: [{ ...p.lines[0], candidates: 3, join: null }] })] }) });
+    await open();
+    expect(screen.queryByRole("button", { name: /^Link rows:/ })).toBeNull();
+    expect(screen.getByRole("list", { name: "Transfers to check" }).textContent).toMatch(/3 rows could join/);
+  });
+
+  it("stages the exact link in the batch, warns when a category goes, and undo takes it out", async () => {
+    const calls = setup({
+      transfers: async () => ({ pairs: [offered(join({ category: "Salary", other_category: "Gifts" }))] }),
+    });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /^Link rows:/ }));
+    const text = screen.getByRole("list", { name: "Transfers to check" }).textContent ?? "";
+    expect(text).toMatch(/This row's category \(Salary\) goes too/);
+    expect(text).toMatch(/That row's category \(Gifts\) goes/);
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    await waitFor(() => expect(calls.stage.length).toBeGreaterThan(0));
+    expect(calls.stage[0].edits).toEqual([
+      {
+        gid: "gL1",
+        account: `Bank ${CANARY}`,
+        day: "2026-03-01",
+        cents: 20000,
+        text: `MOVE ${CANARY}77`,
+        category: "",
+        transfer_with: `Card ${CANARY}`,
+        other_gid: "gL2",
+      },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /^Undo link:/ }));
+    expect(screen.getByRole("button", { name: /^Link rows:/ })).toBeTruthy();
+  });
+
+  it("shows the writer's refusal at the card line and forgets the pick", async () => {
+    const calls = setup({
+      transfers: async () => ({ pairs: [offered()] }),
+      stage: async (_u, req) => {
+        calls_.push(req);
+        return { edits: req.edits.length, remembered: 0 };
+      },
+      run: async (_u, _n, v) =>
+        v.dry_run
+          ? { action: "moneywiz", argv: [], exit: 1, output: "row #1: the other row moved on" }
+          : { action: "moneywiz", argv: [], exit: 0, output: "ok" },
+    });
+    void calls;
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: /^Link rows:/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    await waitFor(() =>
+      expect(screen.getByRole("list", { name: "Transfers to check" }).textContent).toMatch(
+        /Not linked: the other row moved on/,
+      ),
+    );
+    expect(calls_.at(-1)?.forget).toEqual([
+      { account: `Bank ${CANARY}`, day: "2026-03-01", cents: 20000, text: `MOVE ${CANARY}77` },
+    ]);
+    expect(screen.getByRole("button", { name: /^Link rows:/ })).toBeTruthy();
+  });
+});
+const calls_: FixStageRequest[] = [];
+
+describe("the category picker order", () => {
+  const kinds = (list: [string, "income" | "expense"][]) =>
+    ({
+      tree: "",
+      categories: list.map(([path, kind]) => ({ path, kind })),
+      missing: [],
+      suggestions: [],
+      applied: 0,
+      lastApplied: null,
+      pending: [],
+    }) as unknown as MoneyWizCategories;
+  const options = () =>
+    within(screen.getByRole("list", { name: "Matching categories" }))
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+
+  it("offers the right kind first: income for money in, expense for money out", async () => {
+    setup({
+      categories: async () =>
+        kinds([
+          ["Food/Groceries", "expense"],
+          ["Food/Coffee", "expense"],
+          ["Salary", "income"],
+          ["Refund", "income"],
+        ]),
+      load: async () => ({ ...data, rows: [row(1, { cents: 250000 }), row(2, { cents: -4000 })] }),
+    });
+    await table();
+    const box = screen.getByRole("group", { name: "Fix rows" });
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "c" });
+    await screen.findByRole("combobox", { name: "Category" });
+    const first = options();
+    // Money in: income categories lead, under their own header.
+    expect(first.slice(0, 2).sort()).toEqual(["Refund", "Salary"]);
+    expect(screen.getByRole("list", { name: "Matching categories" }).textContent).toMatch(/Likely for/);
+  });
+
+  it("keeps plain filtering once the owner types", async () => {
+    setup({
+      categories: async () =>
+        kinds([
+          ["Food/Groceries", "expense"],
+          ["Salary", "income"],
+        ]),
+      load: async () => ({ ...data, rows: [row(1, { cents: 250000 })] }),
+    });
+    await table();
+    const box = screen.getByRole("group", { name: "Fix rows" });
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "c" });
+    const input = (await screen.findByRole("combobox", { name: "Category" })) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "groc" } });
+    expect(options()).toEqual(["Food/Groceries"]);
+  });
+});
