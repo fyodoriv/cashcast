@@ -7,6 +7,33 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] Browser tests are cheap and queued
+  - **ID**: cheap-queued-browser-tests
+  - **Tags**: tests, fetchers, speed, check
+  - **Details**: Owner, 2026-12-22: "cashcast browser testing must be optimized and follow a queue."
+    Ten `git push` runs each ran `scripts/check.sh fast`, which runs every fetchers test with real
+    Chrome and is not queued. Load reached 396 on 10 cores; each push took about 30 minutes; 13 of 14
+    branches had no change under `fetchers/`. Fix: `fast` runs the browser tests only when a browser
+    input changed, queues them through `heavy-run` (`--browser` when it exists), and the tests share
+    one browser per file. `scripts/public-readiness.sh` private-pattern `git grep` also used about
+    5 minutes of CPU: find why.
+  - **Files**: `scripts/check.sh`, `scripts/browser-inputs.sh`, `fetchers/test/*.test.ts`, `scripts/public-readiness.sh`, `docs/agent-reference.md`
+  - **Acceptance**: a push with no fetchers change starts 0 browsers; no test removed; the hosted
+    `fetchers` job and the full gate still run every test
+  - **Hypothesis**: skipping browser tests for branches that do not touch their inputs, queueing the
+    rest, and reusing one browser per file removes the load spike without losing coverage
+  - **Measurement**: count Chrome main-process starts (a `CASHCAST_FETCH_CHROME` wrapper that logs
+    each start) and wall time of `pnpm -s test` in `fetchers/` through `heavy-run`, before and after;
+    `scripts/check.sh fast` on a branch with no fetchers change counts 0 starts
+  - **Success**: 0 browser starts for a push with no fetchers change; a full fetchers run starts at
+    most half as many browsers as the baseline; no test removed; at most one browser run at a time
+    on the Mac
+  - **Pivot**: if a file needs its own browser to stay correct, keep it and report the count; if the
+    skip rule misses a real input (a browser test passes only by luck), run the browser tests always
+    and cut browsers only
+  - **Anchor**: AGENTS.md gotcha 2026-12-06 (fetchers froze the runner); docs/agent-reference.md
+    Commands; owner request 2026-12-22
+
 - [ ] `moneywiz edit --fixes` settles the card payments the bank proves
   - **ID**: auto-settle-card-payments
   - **Tags**: moneywiz, engine, tests, auto-settle
