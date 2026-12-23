@@ -1302,3 +1302,31 @@ fn an_old_summary_without_pairs_still_gives_one_item_for_the_pair_check() {
     let items = c["items"].as_array().unwrap();
     assert!(items[0]["detail"].as_str().unwrap().contains("2026-03"));
 }
+
+#[test]
+fn passed_through_rows_inform_and_a_move_nothing_explains_asks_once() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("summary.json"),
+        r#"{"checks":[
+        {"name":"rows passed through, not yours","count":4,"detail":"CANARY info"},
+        {"name":"pass-through moves with no single matching deposit","count":2,"detail":"CANARY detail"}]}"#,
+    )
+    .unwrap();
+    let s = status::build(&u, today());
+    let c = find(&s, "data-check-items");
+    assert_eq!(c["value"], "1", "the passed-through rows are information: {c}");
+    let item = &c["items"][0];
+    assert_eq!(item["kind"], "check", "{item}");
+    assert_eq!(item["count"], 2, "{item}");
+    assert_eq!(item["next"]["who"], "you", "{item}");
+    assert!(
+        item["ask"].as_str().unwrap().contains("from someone else"),
+        "{item}"
+    );
+    assert!(!item.to_string().contains("CANARY"), "{item}");
+    let text = status::cli_text(&s);
+    assert!(text.contains("Passed through, not yours: 4 rows"), "{text}");
+}
