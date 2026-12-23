@@ -325,7 +325,7 @@ licensed financial advice.
   every method's prediction each run, scores them when the months pass, and
   switches by itself only behind a gate (8 past forecasts, at least 1 point
   better, still better without its best forecast, 60 days apart). It goes back
-  if the new method loses. A named method always wins. In auto mode `bin/cashcast backtest`
+  if the new method loses. A named method always wins. `bin/cashcast backtest --learn` (always printed in auto mode)
   shows the champion, why it stayed, the honest "loop vs never switch"
   line and the 80 % range hit rate ([decision 0023](docs/decisions/0023-forecast-learns-with-a-gate.md),
   public eval in [docs/evals](docs/evals/net-worth-forecast.md)). "Net cash flow WAPE if one line were

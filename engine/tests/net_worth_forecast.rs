@@ -161,3 +161,35 @@ fn a_blocked_cash_forecast_still_shows_the_start() {
     let text = pyjson::dumps(get(nw, "warnings"), None, false);
     assert!(!text.contains("No net total yet"), "{text}");
 }
+
+#[test]
+fn the_plan_and_the_command_carry_the_learning_object_and_only_read() {
+    // Manual mode too: the owner's named method is the one in use.
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let plan = cashcast_engine::web::plan_payload(&u, today())
+        .map_err(|e| e.0)
+        .unwrap();
+    let nw = get(&plan, "netWorthForecast");
+    let learning = get(nw, "learning");
+    assert_eq!(get(learning, "champion").py_str(), "trailing-12 average");
+    assert_eq!(get(learning, "mode").py_str(), "trailing-12 average");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashcast-engine"))
+        .args(["forecast-run", "forecast", "--home"])
+        .arg(&u.home)
+        .args(["--today", &today().to_string(), "--json-net-worth"])
+        .output()
+        .unwrap();
+    let from_cli = pyjson::loads(&String::from_utf8_lossy(&out.stdout)).expect("JSON");
+    assert_eq!(get(&from_cli, "learning"), learning, "the command and the plan say the same");
+    // Auto mode: reading the plan never writes the learning registry.
+    std::fs::write(u.config(), "[forecast]\nmethod = \"auto\"\n").unwrap();
+    let plan = cashcast_engine::web::plan_payload(&u, today())
+        .map_err(|e| e.0)
+        .unwrap();
+    assert_eq!(get(get(get(&plan, "netWorthForecast"), "learning"), "mode").py_str(), "auto");
+    assert!(
+        !u.data().join("forecasts").join("model-registry.json").exists(),
+        "the web plan is read only"
+    );
+}

@@ -36,6 +36,7 @@ fn inputs() -> Inputs {
         floor_parts: vec![("Bank".into(), n(1500))],
         method: "trailing-12 average".into(),
         baseline: n(0),
+        fill_to_baseline: true,
         skip_categories: vec![],
         extra_income: vec![],
         taxes: vec![],

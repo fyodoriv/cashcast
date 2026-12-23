@@ -31,8 +31,39 @@ const MIN_RANGE_PRIORS: usize = 5;
 const MIN_SCALE_POINTS: usize = 6;
 const REGISTRY: &str = "model-registry.json";
 
+/// The owner's `[forecast] baseline` as a candidate with its own name.
+pub const OWN_BASELINE: &str = "your own baseline";
+
 pub fn candidates() -> Vec<&'static str> {
-    METHODS.iter().chain(COMBINED.iter()).copied().collect()
+    METHODS
+        .iter()
+        .chain(COMBINED.iter())
+        .copied()
+        .chain([OWN_BASELINE])
+        .collect()
+}
+
+/// The inputs to score `method` with: its own prediction, not filled up to the
+/// owner's baseline (a baseline above every method would make them all tie). The
+/// baseline itself is the candidate `OWN_BASELINE`: the average, filled to it.
+/// None when the method is not a candidate for these inputs.
+pub fn trial_inputs(inputs: &Inputs, method: &str) -> Option<Inputs> {
+    let mut trial = inputs.clone();
+    if method == OWN_BASELINE {
+        if inputs.baseline.is_zero() {
+            return None;
+        }
+        trial.method = "trailing-12 average".into();
+        trial.fill_to_baseline = true;
+    } else {
+        // "flat baseline" needs the owner's own spending estimate; without one it is not a candidate.
+        if method == "flat baseline" && inputs.baseline.is_zero() {
+            return None;
+        }
+        trial.method = method.into();
+        trial.fill_to_baseline = false;
+    }
+    Some(trial)
 }
 
 fn rank(method: &str) -> usize {
@@ -107,11 +138,8 @@ pub fn obs_from(misses: &[Miss]) -> Vec<Obs> {
 pub fn run_candidates(inputs: &Inputs, hist: &History) -> Vec<Run> {
     candidates()
         .into_iter()
-        // "flat baseline" needs the owner's own spending estimate; without one it is not a candidate.
-        .filter(|m| *m != "flat baseline" || !inputs.baseline.is_zero())
         .filter_map(|method| {
-            let mut trial = inputs.clone();
-            trial.method = method.into();
+            let trial = trial_inputs(inputs, method)?;
             let misses = backtest::backtest(&trial, hist).ok()?;
             Some(Run {
                 method: method.into(),
@@ -754,6 +782,23 @@ pub struct Learning {
     pub warnings: Vec<String>,
     /// Manual mode only: what the gate would do. Never applied.
     pub advice: Option<String>,
+    /// One plain line when the owner's baseline, not a method, decides the spending.
+    pub baseline_note: Option<String>,
+}
+
+/// Says when `[forecast] baseline` fills the spending instead of a method.
+fn baseline_note(inputs: &Inputs, hist: &History) -> Option<String> {
+    if inputs.baseline.is_zero() {
+        return None;
+    }
+    let rows = model::run(inputs, hist).ok()?;
+    let filled = rows.iter().filter(|r| r.untracked > rust_decimal::Decimal::ZERO).count();
+    (filled > 0).then(|| {
+        format!(
+            "Your own baseline decides the spending in {filled} of {} forecast months, not a method. Each method is scored on its own prediction, and your baseline is scored as one more candidate.",
+            rows.len()
+        )
+    })
 }
 
 /// Runs the loop for `today`. In auto mode it records the decision in the
@@ -765,6 +810,29 @@ pub fn refresh(
     configured: &str,
     inputs: &Inputs,
     hist: &History,
+) -> Result<Learning, Failure> {
+    refresh_with(home, today, configured, inputs, hist, true)
+}
+
+/// The same answer as `refresh`, but writes nothing: for the web page and the
+/// JSON, which only read. A decision it would make today is shown, not saved.
+pub fn preview(
+    home: &Path,
+    today: NaiveDate,
+    configured: &str,
+    inputs: &Inputs,
+    hist: &History,
+) -> Result<Learning, Failure> {
+    refresh_with(home, today, configured, inputs, hist, false)
+}
+
+fn refresh_with(
+    home: &Path,
+    today: NaiveDate,
+    configured: &str,
+    inputs: &Inputs,
+    hist: &History,
+    write: bool,
 ) -> Result<Learning, Failure> {
     let auto = configured == AUTO;
     let (mut reg, mut warnings) = Registry::load(home);
@@ -842,7 +910,9 @@ pub fn refresh(
         if let Some(s) = interval_scale(&champ_ratios, cut) {
             reg.interval_scale = s;
         }
-        if let Err(e) = reg.save(home) {
+        if !write {
+            // Reading only: the registry stays as it is.
+        } else if let Err(e) = reg.save(home) {
             warnings.push(format!(
                 "The learning state could not be saved ({}). The forecast and its snapshot are saved; the champion is not remembered.",
                 e.0
@@ -896,6 +966,7 @@ pub fn refresh(
         misses,
         warnings,
         advice,
+        baseline_note: baseline_note(inputs, hist),
     })
 }
 
@@ -905,11 +976,10 @@ pub fn refresh(
 pub fn shadow(inputs: &Inputs, hist: &History) -> Vec<Json> {
     let mut out = Vec::new();
     for method in candidates() {
-        if method == inputs.method || (method == "flat baseline" && inputs.baseline.is_zero()) {
+        if method == inputs.method {
             continue;
         }
-        let mut trial = inputs.clone();
-        trial.method = method.into();
+        let Some(trial) = trial_inputs(inputs, method) else { continue };
         let Ok(rows) = model::run(&trial, hist) else { continue };
         let months: Vec<Json> = rows
             .iter()
@@ -1059,6 +1129,9 @@ pub fn render(l: &Learning) -> String {
         (Some(d), _) => put(format!("Last decision ({}): {}. {}", d.date, d.action, d.why)),
         (None, Some(a)) => put(a.clone()),
         _ => put("No decision yet. Set `[forecast] method = \"auto\"` to turn the loop on.".into()),
+    }
+    if let Some(n) = &l.baseline_note {
+        put(n.clone());
     }
     if let Some(a) = &l.advice {
         if l.last_decision.is_some() {
@@ -1272,5 +1345,94 @@ mod tests {
         let s = interval_scale(&r, d(2030, 1)).unwrap();
         assert!(s >= 2.0, "{s}");
         assert!(interval_scale(&r[..3], d(2030, 1)).is_none());
+    }
+}
+
+impl Learning {
+    /// The `learning` object of the net worth JSON, exactly the web type
+    /// `NetWorthLearning` (web/src/types.ts): camelCase, `mode` is "auto" or the
+    /// method the owner named.
+    pub fn web_json(&self) -> Json {
+        fn num(v: Option<f64>) -> Json {
+            v.map_or(Json::Null, Json::Float)
+        }
+        fn text(v: &str) -> Json {
+            Json::Str(v.into())
+        }
+        let obj = |v: Vec<(&str, Json)>| Json::Obj(v.into_iter().map(|(k, v)| (k.to_string(), v)).collect());
+        let decision = |e: &Entry| obj(vec![("date", text(&e.date)), ("action", text(&e.action)), ("why", text(&e.why))]);
+        let scores = self
+            .scores
+            .iter()
+            .map(|r| {
+                obj(vec![
+                    ("method", text(&r.method)),
+                    ("monthEndWape", num(r.month_end_wape)),
+                    ("netWape", num(r.net_wape)),
+                    ("coverage80", num(r.coverage80)),
+                    ("role", text(&r.role)),
+                ])
+            })
+            .collect();
+        let history = self
+            .history
+            .iter()
+            .map(|e| {
+                obj(vec![
+                    ("date", text(&e.date)),
+                    ("action", text(&e.action)),
+                    ("from", text(&e.from)),
+                    ("to", text(&e.to)),
+                    ("why", text(&e.why)),
+                ])
+            })
+            .collect();
+        let misses = self
+            .misses
+            .iter()
+            .map(|m| {
+                let part = |k: &str| Json::Float(m.by_part.get(k).copied().unwrap_or(0.0));
+                obj(vec![
+                    ("made", text(&m.made)),
+                    ("month", text(&m.month)),
+                    ("forecast", Json::Float(m.forecast)),
+                    ("actual", Json::Float(m.actual)),
+                    ("low", num(m.low)),
+                    ("high", num(m.high)),
+                    ("inside", m.inside.map_or(Json::Null, Json::Bool)),
+                    (
+                        "byPart",
+                        obj(vec![
+                            ("cash", part("cash")),
+                            ("investments", part("investments")),
+                            ("crypto", part("crypto")),
+                            ("debts", part("debts")),
+                        ]),
+                    ),
+                ])
+            })
+            .collect();
+        obj(vec![
+            ("mode", text(if self.mode == "auto" { "auto" } else { &self.champion })),
+            ("champion", text(&self.champion)),
+            ("since", self.since.as_deref().map_or(Json::Null, text)),
+            ("intervalScale", Json::Float(self.interval_scale)),
+            ("origins", Json::Int(self.origins as i64)),
+            ("matured", Json::Int(self.matured as i64)),
+            ("scores", Json::List(scores)),
+            (
+                "policy",
+                self.policy.as_ref().map_or(Json::Null, |p| {
+                    obj(vec![
+                        ("loop", num(p.loop_wape)),
+                        ("neverSwitch", num(p.never_switch)),
+                        ("naive", num(p.naive)),
+                    ])
+                }),
+            ),
+            ("lastDecision", self.last_decision.as_ref().map_or(Json::Null, decision)),
+            ("history", Json::List(history)),
+            ("misses", Json::List(misses)),
+        ])
     }
 }

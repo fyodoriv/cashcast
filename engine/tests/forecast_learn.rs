@@ -30,6 +30,7 @@ fn inputs() -> Inputs {
         floor_parts: vec![("Bank".into(), n(1500))],
         method: "trailing-12 average".into(),
         baseline: n(0),
+        fill_to_baseline: true,
         skip_categories: vec![],
         extra_income: vec![],
         taxes: vec![],
@@ -353,5 +354,219 @@ fn matured_counts_before_the_list_is_cut() {
     let (misses, matured) = learn::score_matured(&home, d(2026, 12, 15));
     assert!(matured > 36, "counted {matured}");
     assert!(misses.len() <= 36);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn every_candidate_counts_the_first_month_the_same_part_month_way() {
+    // PR 170: from mid-month the first month counts only what is still ahead.
+    // The champion and every challenger go through `model::run`, so the rule is the same.
+    let h = history(40, wave);
+    let mut inp = inputs();
+    inp.start = d(2027, 5, 1);
+    inp.as_of = Some(d(2027, 5, 16)); // 15 of 31 days are left
+    assert_eq!(inp.days_left(), (15, 31));
+    let whole = inp.whole_month();
+    let mut seen = 0;
+    for method in learn::candidates() {
+        if method == "flat baseline" {
+            continue; // needs the owner's own estimate; it is no candidate with baseline 0
+        }
+        let (mut part, mut full) = (inp.clone(), whole.clone());
+        part.method = method.into();
+        full.method = method.into();
+        let p = food_of(&cashcast_engine::forecast::model::run(&part, &h).unwrap(), "Food");
+        let f = food_of(&cashcast_engine::forecast::model::run(&full, &h).unwrap(), "Food");
+        let want = f * n(15) / n(31);
+        assert!(p < f, "{method}: a part month must be smaller than a whole one");
+        assert!((p - want).abs() < Decimal::new(2, 2), "{method}: part {p}, want {want}");
+        seen += 1;
+    }
+    assert!(seen >= 5, "every candidate was checked, saw {seen}");
+    // The saved challengers are whole months, like the saved champion (scored against whole months).
+    let mut champion = whole.clone();
+    champion.method = "trailing-12 average".into();
+    let saved = learn::shadow(&champion, &h);
+    for entry in &saved {
+        let method = match entry.get("method") {
+            Some(cashcast_engine::core::pyjson::Json::Str(m)) => m.clone(),
+            _ => panic!("no method"),
+        };
+        let mut full = whole.clone();
+        full.method = method.clone();
+        let rows = cashcast_engine::forecast::model::run(&full, &h).unwrap();
+        let first = match entry.get("months") {
+            Some(cashcast_engine::core::pyjson::Json::List(m)) => m[0].clone(),
+            _ => panic!("no months"),
+        };
+        let cents = match first.get("net_cash_flow") {
+            Some(cashcast_engine::core::pyjson::Json::Int(c)) => *c,
+            _ => panic!("no cents"),
+        };
+        assert_eq!(cents, backtest::cents(rows[0].net_cash_flow), "{method}");
+    }
+}
+
+fn with_baseline() -> Inputs {
+    let mut i = inputs();
+    i.baseline = n(5000); // far above what any method predicts (rent 1000 + food about 300)
+    i
+}
+
+#[test]
+fn a_baseline_above_every_method_does_not_make_them_all_tie() {
+    let h = history(40, wave);
+    let mut inp = with_baseline();
+    inp.start = d(2027, 5, 1);
+    // The shown forecast fills each month up to the baseline: every plain method predicts the same.
+    let shown = |method: &str| {
+        let mut i = inp.clone();
+        i.method = method.into();
+        cashcast_engine::forecast::model::run(&i, &h).unwrap()[0].net_cash_flow
+    };
+    assert_eq!(shown("trailing-12 average"), shown("same month last year"));
+    assert_eq!(shown("trailing-12 average"), shown("trailing-12 median"));
+    // The loop scores each method's own prediction, so they differ and it can learn.
+    let runs = learn::run_candidates(&with_baseline(), &h);
+    let net = |m: &str| -> Vec<f64> {
+        runs.iter().find(|r| r.method == m).unwrap_or_else(|| panic!("no run for {m}")).obs.iter().map(|o| o.net_f).collect()
+    };
+    assert_ne!(net("trailing-12 average"), net("same month last year"));
+    // The owner's baseline is one more candidate, with its own name.
+    assert!(runs.iter().any(|r| r.method == learn::OWN_BASELINE), "the baseline is a candidate");
+    assert_ne!(net(learn::OWN_BASELINE), net("trailing-12 average"));
+    // Learning works: the seasonal pattern wins even though the baseline hides it on screen.
+    let policy = learn::nested_policy(&runs, "trailing-12 average");
+    assert_eq!(policy.final_champion, "same month last year");
+    // The displayed forecast did not change: still filled to the baseline.
+    let own = {
+        let mut i = inp.clone();
+        i.method = learn::OWN_BASELINE.into();
+        cashcast_engine::forecast::model::run(&i, &h).unwrap()
+    };
+    assert_eq!(own[0].expenses, n(5000));
+    assert_eq!(own[0].net_cash_flow, shown("trailing-12 average"));
+}
+
+#[test]
+fn a_baseline_that_decides_is_said_in_one_plain_line() {
+    let home = home("baseline-line");
+    let h = history(40, wave);
+    let l = learn::refresh(&home, d(2027, 4, 10), AUTO, &with_baseline(), &h).unwrap();
+    let text = learn::render(&l);
+    assert!(text.contains("Your own baseline"), "{text}");
+    // With no baseline the line is not there.
+    let none = learn::refresh(&home, d(2027, 4, 10), AUTO, &inputs(), &h).unwrap();
+    assert!(!learn::render(&none).contains("Your own baseline"));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// The keys of `interface <name> { ... }` in web/src/types.ts: (key, optional, inline object keys).
+fn ts_fields(name: &str) -> Vec<(String, bool, Vec<String>)> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/src/types.ts");
+    let text = std::fs::read_to_string(path).unwrap();
+    let start = text.find(&format!("export interface {name} {{")).unwrap_or_else(|| panic!("no {name}"));
+    let body = &text[start..];
+    let end = body.find("\n}").unwrap();
+    let mut out = Vec::new();
+    for line in body[..end].lines().skip(1) {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with("//") || t.starts_with("/*") || t.starts_with('*') {
+            continue;
+        }
+        let Some((key, rest)) = t.split_once(':') else { continue };
+        let key = key.trim();
+        let optional = key.ends_with('?');
+        let key = key.trim_end_matches('?').to_string();
+        let inner = match (rest.find('{'), rest.rfind('}')) {
+            (Some(a), Some(b)) if a < b => rest[a + 1..b]
+                .split(';')
+                .filter_map(|f| f.split_once(':').map(|(k, _)| k.trim().to_string()))
+                .collect(),
+            _ => Vec::new(),
+        };
+        out.push((key, optional, inner));
+    }
+    out
+}
+
+fn keys_of(j: &cashcast_engine::core::pyjson::Json) -> Vec<String> {
+    match j {
+        cashcast_engine::core::pyjson::Json::Obj(items) => items.iter().map(|(k, _)| k.clone()).collect(),
+        other => panic!("not an object: {other:?}"),
+    }
+}
+
+/// Every key the engine writes is in the type, and every required key of the type is written.
+fn matches_type(json: &cashcast_engine::core::pyjson::Json, interface: &str) {
+    let fields = ts_fields(interface);
+    let have = keys_of(json);
+    for k in &have {
+        assert!(fields.iter().any(|(f, _, _)| f == k), "{interface}: the engine writes `{k}`, the type does not have it");
+    }
+    for (f, optional, inner) in &fields {
+        if !optional {
+            assert!(have.contains(f), "{interface}: the type needs `{f}`, the engine does not write it");
+        }
+        if !inner.is_empty() {
+            if let Some(v @ cashcast_engine::core::pyjson::Json::Obj(_)) = json.get(f) {
+                let mut got = keys_of(v);
+                let mut want = inner.clone();
+                got.sort();
+                want.sort();
+                assert_eq!(got, want, "{interface}.{f}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_learning_json_has_exactly_the_keys_of_the_web_type() {
+    // Months are scored from the net worth model's own key, as in the matured test above.
+    use cashcast_engine::core::pyjson::Json;
+    let home = home("webtype");
+    let h = history(40, wave);
+    let mut inp = inputs();
+    inp.start = d(2027, 4, 1);
+    let rows = cashcast_engine::forecast::model::run(&inp, &h).unwrap();
+    let path = backtest::save_snapshot_ext(&home, &inp, &rows, d(2027, 3, 20), &[]).unwrap();
+    attach_net_worth(&path, &["2027-04", "2027-05"], 1000.0, 5000.0, 200.0, 300.0, 5500.0, 6500.0);
+    let points = r#"[
+      {"date":"2027-04-30","total":6100.0,"by_kind":{"cash":1100.0,"investment":5100.0,"crypto":250.0,"debt":-350.0}},
+      {"date":"2027-05-31","total":6200.0,"by_kind":{"cash":1100.0,"investment":5100.0,"crypto":250.0,"debt":-300.0}}
+    ]"#;
+    std::fs::write(home.join("data").join("net-total-history.json"), points).unwrap();
+    let l = learn::refresh(&home, d(2027, 6, 10), AUTO, &inputs(), &h).unwrap();
+    assert!(!l.misses.is_empty(), "the fixture must hold scored months");
+    let json = l.web_json();
+    matches_type(&json, "NetWorthLearning");
+    let Some(Json::List(scores)) = json.get("scores") else { panic!("scores") };
+    assert!(!scores.is_empty());
+    for s in scores {
+        matches_type(s, "NetWorthScore");
+    }
+    let Some(Json::List(misses)) = json.get("misses") else { panic!("misses") };
+    for m in misses {
+        matches_type(m, "NetWorthMiss");
+    }
+    let Some(Json::List(history)) = json.get("history") else { panic!("history") };
+    assert!(!history.is_empty(), "auto mode keeps a decision log");
+    for e in history {
+        matches_type(e, "NetWorthDecision");
+    }
+    // Manual mode: the owner's method is the mode, never a loop.
+    let manual = learn::preview(&home, d(2027, 6, 10), "trailing-12 average", &inputs(), &h).unwrap().web_json();
+    matches_type(&manual, "NetWorthLearning");
+    assert_eq!(manual.get("mode"), Some(&Json::Str("trailing-12 average".into())));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_preview_writes_nothing() {
+    let home = home("preview");
+    let h = history(40, wave);
+    let l = learn::preview(&home, d(2027, 4, 10), AUTO, &inputs(), &h).unwrap();
+    assert_eq!(l.mode, "auto");
+    assert!(!learn::registry_path(&home).exists(), "reading the page must not write the registry");
     let _ = std::fs::remove_dir_all(&home);
 }

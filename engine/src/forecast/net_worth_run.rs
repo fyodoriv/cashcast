@@ -37,6 +37,20 @@ pub fn payroll_json(cfg: &Json) -> Option<Decimal> {
     .filter(|d| *d >= Decimal::ZERO)
 }
 
+/// The `netWorthForecast` JSON with the `learning` object (web type `NetWorthLearning`),
+/// read from the same plan run. One function for the web plan and `forecast --json-net-worth`.
+pub fn to_json(report: &Report, ctx: &Ctx) -> Json {
+    let mut json = report.to_json();
+    let learning = match ctx.result("forecast").map(|s| &s.data) {
+        Some(Data::Forecast(fc)) => fc.learning.clone(),
+        _ => None,
+    };
+    if let (Json::Obj(items), Some(l)) = (&mut json, learning) {
+        items.push(("learning".into(), l));
+    }
+    json
+}
+
 /// The registry's `interval_scale`, 1.0 when there is no registry.
 pub fn scale(home: &Path) -> f64 {
     let path = home

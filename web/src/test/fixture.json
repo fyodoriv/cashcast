@@ -163,7 +163,17 @@
   },
   {
    "agent_note": null,
-   "args": [],
+   "args": [
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--learn",
+     "help": "also print how the forecast learns: the method in use, the past forecasts scored, the last decision",
+     "kind": "flag",
+     "name": "learn",
+     "required": false
+    }
+   ],
    "command": "bin/cashcast backtest",
    "confirm": null,
    "confirm_choices": {},
@@ -3980,6 +3990,59 @@
     }
    ],
    "doNothingNote": "New money kept as cash, before cash interest.",
+   "learning": {
+    "champion": "trailing-12 average",
+    "history": [],
+    "intervalScale": 1.0,
+    "lastDecision": null,
+    "matured": 0,
+    "misses": [],
+    "mode": "trailing-12 average",
+    "origins": 0,
+    "policy": {
+     "loop": null,
+     "naive": null,
+     "neverSwitch": null
+    },
+    "scores": [
+     {
+      "coverage80": null,
+      "method": "trailing-12 average",
+      "monthEndWape": null,
+      "netWape": null,
+      "role": "champion"
+     },
+     {
+      "coverage80": null,
+      "method": "trailing-12 median",
+      "monthEndWape": null,
+      "netWape": null,
+      "role": "challenger"
+     },
+     {
+      "coverage80": null,
+      "method": "same month last year",
+      "monthEndWape": null,
+      "netWape": null,
+      "role": "challenger"
+     },
+     {
+      "coverage80": null,
+      "method": "mean of methods",
+      "monthEndWape": null,
+      "netWape": null,
+      "role": "challenger"
+     },
+     {
+      "coverage80": null,
+      "method": "median of methods",
+      "monthEndWape": null,
+      "netWape": null,
+      "role": "challenger"
+     }
+    ],
+    "since": null
+   },
    "months": [
     {
      "cash": 34989.5,

@@ -36,6 +36,8 @@ pub struct ForecastData {
     /// Set when the first month counts only what is still ahead: the as-of day, the days of
     /// spending left and the days in the month.
     pub part_month: Option<(NaiveDate, i64, i64)>,
+    /// How the forecast learns, as the net worth JSON `learning` object. Read only.
+    pub learning: Option<crate::core::pyjson::Json>,
     /// What the forecast assumes for spending, pay and extra income, and the spending
     /// scenario. For the net worth assumptions.
     pub spending: Option<crate::forecast::spending_check::SpendingFacts>,
@@ -76,6 +78,14 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     };
     let hist = model::load_history(summary).map_err(fail)?;
     let rows = model::run(&inputs, &hist).map_err(fail)?;
+    // How the forecast learns, for the net worth JSON. Read only: nothing is saved here.
+    let learning = {
+        let configured = crate::forecast::learn::configured_method(&sit.home)
+            .unwrap_or_else(|| inputs.method.clone());
+        crate::forecast::learn::preview(&sit.home, sit.today, &configured, &inputs, &hist)
+            .ok()
+            .map(|l| l.web_json())
+    };
     // The journal scores this against a whole month, so it uses the whole first month.
     let whole_rows = match inputs.part_month() {
         Some(_) => model::run(&inputs.whole_month(), &hist).map_err(fail)?,
@@ -198,6 +208,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
             let (left, dim) = inputs.days_left();
             (d, left, dim)
         }),
+        learning,
         spending: crate::forecast::spending_check::check(&inputs, &hist, &whole_rows),
     });
     Ok(sec)
