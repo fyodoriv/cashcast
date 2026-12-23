@@ -33,6 +33,20 @@ use crate::text;
 const CORE_DATA_EPOCH: i64 = 978_307_200;
 /// The memo every transaction added by cashcast carries.
 pub const ADDED_MEMO: &str = "Added by cashcast";
+/// Two category paths are the same, ignoring case.
+pub fn same_category(a: &[String], b: &[String]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.eq_ignore_ascii_case(y))
+}
+
+/// The one test for "this category came only from the import": cashcast added
+/// the row and its category still equals what the bank file gave it. `bank` is
+/// the bank file's category for the row's one bank pair, None when there is no
+/// pair (the file is gone): then nothing is known, so the answer is false and
+/// the category is treated as the owner's.
+pub fn category_from_import(t: &MwTxn, bank: Option<&[String]>) -> bool {
+    t.memo.starts_with(ADDED_MEMO) && bank.is_some_and(|b| same_category(b, &t.category))
+}
+
 /// Memo prefix of a correction; the MoneyWiz key of the fixed row follows.
 pub const FIX_MEMO: &str = "cashcast fix #";
 /// Memo of a correction that makes the balance match the bank.

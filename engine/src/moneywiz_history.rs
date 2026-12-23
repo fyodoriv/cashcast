@@ -91,6 +91,10 @@ pub struct Context {
     /// Accounts the owner chose to leave out of earned and spent
     /// (`[moneywiz.accepted_accounts]`).
     pub accepted_accounts: HashSet<i64>,
+    /// MoneyWiz row key -> the category the bank file gave the one bank row
+    /// that equals it (only rows whose file gave a category). A category that
+    /// still equals this, on a row cashcast added, came only from the import.
+    pub bank_category: HashMap<i64, Vec<String>>,
     /// `[moneywiz.gift_accounts]` by account: the category path a move into
     /// or out of it gets (People/Gifts when the value is empty).
     pub gift_accounts: BTreeMap<i64, Vec<String>>,
@@ -241,6 +245,15 @@ pub fn context(
         .filter(|a| cfg.is_some_and(|c| c.accepted_accounts.contains_key(&a.name)))
         .map(|a| a.pk)
         .collect();
+    let bank_category = plan
+        .accounts
+        .iter()
+        .flat_map(|ap| &ap.pairs)
+        .filter_map(|&(pk, i)| {
+            let b = inbox.txns.get(i)?;
+            (b.category_from_file && !b.category.is_empty()).then(|| (pk, b.category.clone()))
+        })
+        .collect();
     let gift_accounts = store
         .accounts
         .iter()
@@ -278,6 +291,7 @@ pub fn context(
         bank_backed,
         accepted_rows,
         accepted_accounts,
+        bank_category,
         gift_accounts,
         account_notes,
         link_blocked: crate::moneywiz_edit::link_blocked(store, cfg),
@@ -1113,9 +1127,9 @@ type Flagged = (
 /// Most rows the owner list returns.
 const FIX_ROWS_CAP: usize = 2000;
 /// A refund is looked for in purchases up to this many days earlier.
-const REFUND_WINDOW_DAYS: i64 = 120;
-/// A payee word that this many purchases share says nothing about one row.
-const COMMON_WORD_PURCHASES: usize = 4;
+pub const REFUND_WINDOW_DAYS: i64 = 120;
+/// A payee word that this many different payees use says nothing about one row.
+pub const COMMON_WORD_PAYEES: usize = 4;
 
 /// Category names that mark money lent or repaid, by role: the debt given
 /// and the debt returned.
@@ -1128,7 +1142,7 @@ const LOAN_ENDINGS: &[&str] = &[
 
 /// A category is a loan when one of its words is a loan word, whole: "Debt
 /// given" and "Loans" are, "Valentine", "Calendar" and "Lentils" are not.
-fn is_loan(path: &[String]) -> bool {
+pub fn is_loan(path: &[String]) -> bool {
     path.iter().any(|p| {
         p.to_lowercase()
             .split(|c: char| !c.is_alphabetic())
@@ -1175,6 +1189,25 @@ pub struct FixMatch {
     pub linkable: bool,
     /// The category the row holds (a transfer has none, so a link drops it).
     pub category: String,
+}
+
+/// The row as the owner's page shows it beside another row.
+pub fn fix_match(store: &Store, t: &MwTxn) -> FixMatch {
+    FixMatch {
+        day: t.date,
+        account: store
+            .account(t.account)
+            .map_or(String::new(), |a| a.name.clone()),
+        text: t.text.clone(),
+        cents: t.cents,
+        currency: store
+            .account(t.account)
+            .map_or(String::new(), |a| a.currency.clone()),
+        linked: linked_of(store, t),
+        gid: t.gid.clone(),
+        linkable: plain_row(t),
+        category: t.category.join("/"),
+    }
 }
 
 /// An earlier row with the same payee text.
@@ -1237,6 +1270,8 @@ pub struct FixRow {
     pub why: Option<String>,
     pub group: &'static str,
     pub matched: Option<FixMatch>,
+    /// Why an automatic run leaves this row to the owner (plain words, no names).
+    pub held: Option<String>,
     pub story: FixStory,
 }
 
@@ -1266,7 +1301,7 @@ pub struct CheckResult {
 }
 
 /// Payee-like words: 4+ characters with a letter, minus words every receipt has.
-fn payee_words(text: &str) -> BTreeSet<String> {
+pub fn payee_words(text: &str) -> BTreeSet<String> {
     const STOP: &[&str] = &[
         "refund",
         "return",
@@ -1471,6 +1506,17 @@ fn decided_row(ctx: &Context, gid: &str) -> bool {
 /// The statistics check: every kind of anomaly in the report's rows, as a
 /// group with a count and a per-year split. It never holds an amount.
 pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
+    check_with_cap(store, ctx, o, Some(FIX_ROWS_CAP))
+}
+
+/// `check` with its own cap on the rows listed (None: every row). The page's
+/// list is capped; the automatic fixes read every row.
+pub fn check_with_cap(
+    store: &Store,
+    ctx: &Context,
+    o: &Options,
+    cap: Option<usize>,
+) -> CheckResult {
     let mut items = build_items(store, ctx, o);
     let extra = own_moves(&items, false);
     let mut by_hand = Tally::default();
@@ -1497,40 +1543,6 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             *e = (*e).min(t.date);
         }
     }
-    let purchases: Vec<(&MwTxn, BTreeSet<String>)> = store
-        .txns
-        .iter()
-        .filter(|t| {
-            t.cents < 0
-                && !t.category.is_empty()
-                && t.category_kind != Some(2)
-                && t.entity == "WithdrawTransaction"
-        })
-        .map(|t| (t, payee_words(&t.text)))
-        .collect();
-    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
-    for (_, w) in &purchases {
-        for word in w {
-            *seen.entry(word.as_str()).or_default() += 1;
-        }
-    }
-    let common: BTreeSet<String> = seen
-        .into_iter()
-        .filter(|(_, n)| *n >= COMMON_WORD_PURCHASES)
-        .map(|(w, _)| w.to_string())
-        .collect();
-    // The one category an uncategorised row's exact text has elsewhere.
-    let mut by_text: BTreeMap<String, BTreeMap<Vec<String>, usize>> = BTreeMap::new();
-    for t in &store.txns {
-        if !t.category.is_empty() && !t.text.trim().is_empty() {
-            *by_text
-                .entry(t.text.trim().to_lowercase())
-                .or_default()
-                .entry(t.category.clone())
-                .or_default() += 1;
-        }
-    }
-
     // Earlier rows by payee text (exact, lower case), for "same payee before".
     let mut by_payee: BTreeMap<String, Vec<&MwTxn>> = BTreeMap::new();
     for t in &store.txns {
@@ -1550,21 +1562,7 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
     let mut biggest_cache: HashMap<(String, i32, u32), Vec<FixMatch>> = HashMap::new();
     // Flagged rows, in priority order (a row is listed once).
     let mut flagged: Vec<Flagged> = Vec::new();
-    let matched_of = |t: &MwTxn| FixMatch {
-        day: t.date,
-        account: store
-            .account(t.account)
-            .map_or(String::new(), |a| a.name.clone()),
-        text: t.text.clone(),
-        cents: t.cents,
-        currency: store
-            .account(t.account)
-            .map_or(String::new(), |a| a.currency.clone()),
-        linked: linked_of(store, t),
-        gid: t.gid.clone(),
-        linkable: plain_row(t),
-        category: t.category.join("/"),
-    };
+    let matched_of = |t: &MwTxn| fix_match(store, t);
     let mut wrong = Tally::default();
     let mut refunds = Tally::default();
     let mut uncat = Tally::default();
@@ -1601,59 +1599,13 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             });
         if counted && refund_named {
             refunds.add(t.date);
-            let words: BTreeSet<String> = payee_words(&t.text)
-                .into_iter()
-                .filter(|w| !common.contains(w))
-                .collect();
-            let cats: BTreeSet<&Vec<String>> = purchases
-                .iter()
-                .filter(|(p, w)| {
-                    let age = (t.date - p.date).num_days();
-                    (0..=REFUND_WINDOW_DAYS).contains(&age)
-                        && -p.cents >= t.cents
-                        && w.iter().any(|x| words.contains(x))
-                })
-                .map(|(p, _)| &p.category)
-                .collect();
-            let (sug, why) = match cats.iter().collect::<Vec<_>>()[..] {
-                [one] => (
-                    Some(one.join("/")),
-                    Some("an earlier purchase with the same payee words".to_string()),
-                ),
-                _ => (None, None),
-            };
-            // The latest matching purchase in that one category.
-            let bought = match cats.iter().collect::<Vec<_>>()[..] {
-                [one] => purchases
-                    .iter()
-                    .filter(|(p, w)| {
-                        &&p.category == one
-                            && (0..=REFUND_WINDOW_DAYS).contains(&(t.date - p.date).num_days())
-                            && -p.cents >= t.cents
-                            && w.iter().any(|x| words.contains(x))
-                    })
-                    .max_by_key(|(p, _)| (p.date, p.pk))
-                    .map(|(p, _)| matched_of(p)),
-                _ => None,
-            };
-            flagged.push(("refund-in-income", i, sug, why, bought));
+            // The suggestion comes from the one matcher, in `refund_fix::annotate`.
+            flagged.push(("refund-in-income", i, None, None, None));
             continue;
         }
         if counted && t.category.is_empty() {
             uncat.add(t.date);
-            let (sug, why) = by_text
-                .get(&t.text.trim().to_lowercase())
-                .filter(|m| m.len() == 1 && !t.text.trim().is_empty())
-                .and_then(|m| m.iter().next())
-                .map_or((None, None), |(path, n)| {
-                    (
-                        Some(path.join("/")),
-                        Some(format!(
-                            "the same payee text is in this category in {n} rows"
-                        )),
-                    )
-                });
-            flagged.push(("uncategorized", i, sug, why, None));
+            flagged.push(("uncategorized", i, None, None, None));
         }
     }
     for (a, b, _) in &candidates {
@@ -2028,12 +1980,16 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             why,
             group,
             matched: matched.clone(),
+            held: None,
             story,
         });
     }
     let rows_total = rows.len();
     rows.sort_by_key(|r| (std::cmp::Reverse(r.day), r.pk));
-    rows.truncate(FIX_ROWS_CAP);
+    crate::moneywiz_refund_fix::annotate(store, ctx, &mut rows);
+    if let Some(cap) = cap {
+        rows.truncate(cap);
+    }
     let mut decision_pks = seen_pk;
     decision_pks.extend(off_rows);
 
@@ -2195,6 +2151,20 @@ pub fn render_check(r: &CheckResult, _o: &Options) -> String {
     for g in &r.groups {
         out.push_str(&format!("- {}: {}\n", g.word, g.note));
     }
+    if r.rows_total > r.rows.len() {
+        out.push_str(&format!(
+            "\n{} rows are left out of the row list (it shows the newest {}). The automatic fixes read every row.\n",
+            r.rows_total - r.rows.len(),
+            r.rows.len()
+        ));
+    }
+    let held = crate::moneywiz_refund_fix::hold_counts(&r.rows);
+    if !held.is_empty() {
+        out.push_str("\nRows an automatic run leaves to the owner, by reason (counts only):\n\n");
+        for (reason, n) in held {
+            out.push_str(&format!("- {n} rows: {reason}\n"));
+        }
+    }
     if !r.off_kinds.is_empty() {
         out.push_str("\nAccounts left out of net worth that hold counted rows, by kind (a bank or card account needs a decision; the rest is expected):\n\n| Account kind | Accounts | Rows | Status |\n|---|---:|---:|---|\n");
         for (k, a, n, d) in &r.off_kinds {
@@ -2316,6 +2286,7 @@ pub fn check_json(r: &CheckResult, with_rows: bool) -> serde_json::Value {
                     "suggested": x.suggested,
                     "why": x.why,
                     "group": x.group,
+                    "held": x.held,
                     "matched": x.matched.as_ref().map(match_json),
                     "story": story_json(&x.story),
                 })
