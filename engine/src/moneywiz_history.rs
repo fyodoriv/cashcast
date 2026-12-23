@@ -1659,7 +1659,24 @@ pub fn check_with_cap(
             } else {
                 (items[*b].t, items[*a].t)
             };
-            crate::moneywiz_auto_pairs::strong_suggestion(store, &ctx.bank_proof, o, n)
+            if *across {
+                // Two currencies: rule 2b's judge, the same tests and the same
+                // words as the fix preview. Links are not known here, so a
+                // nearby transfer leg only makes the page offer less.
+                let links = HashMap::new();
+                crate::moneywiz_auto_fx_pairs::Judge {
+                    store,
+                    backed: &ctx.bank_proof.proven,
+                    taken: &HashSet::new(),
+                    pe: &ctx.bank_proof,
+                    links: &links,
+                    rates: &ctx.rates,
+                    barred: ctx.bank_proof.barred.clone(),
+                }
+                .suggestion(o, n)
+            } else {
+                crate::moneywiz_auto_pairs::strong_suggestion(store, &ctx.bank_proof, o, n)
+            }
         };
         for (i, other) in [(*a, *b), (*b, *a)] {
             cand.add(items[i].t.date);

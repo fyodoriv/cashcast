@@ -119,6 +119,10 @@ or an account name. The code is `engine/src/moneywiz_pair_reasons.rs`.
   click), another fix already changes a row, the rule's own verdicts (a
   category you chose, income, a Return or Refund), two rows that could be the
   other half. A pair that fails none is "ready": the next fix run joins it.
+  A pair in two currencies is judged by rule 2b (below) and gets its own
+  reasons: no exchange rate for a currency on that day, converted sizes more
+  than 3 % apart, then the same tests, with the bank row told by side ("on the
+  withdrawal only" or "on the deposit only", with or without a click).
 - **Outlier rows held as "reads like a move" or "possible own move"**. Each
   row gets one reason why no partner was found: an equal opposite row exists
   (then the pair's own reason), the other side is in an account with no bank
@@ -142,6 +146,18 @@ another when bank evidence proves one move. The code is
   currency at the day's rate, they are within 3 % of each other. Each row is
   the other's only candidate, both ways, and no equal row of the same currency
   competes. With no rate for a day, nothing is joined.
+- **One judge, so the preview and the plan agree.** `Judge::reason` names the
+  first test a pair fails. The rule joins a pair exactly when that reason is
+  "ready", and the preview counts the same reason for every pair the check
+  lists. A pair counted as joined is in `to_transfers`. Rows the check does not
+  list stay silent.
+- **When only a bank row or the transfer text is missing, you decide.** A pair
+  that holds every other test, with an equal bank row on one row only or no
+  transfer mark or text, is a one-click suggestion on the Fix categories page
+  (`Judge::suggestion`, the same path as one-currency pairs). The click names
+  the exact other row, and the writer then keeps both amounts. The 3 %, the
+  one-candidate rule and the hand-category rule are never loosened: a click is
+  your word, not a looser rule.
 - **The writer keeps both amounts.** Each side keeps its own day, payee, notes
   and ids. The withdrawal holds a sent, the deposit holds b received, and both
   legs hold the rate b / a and both currencies, as your own transfers do.

@@ -226,7 +226,7 @@ pub(crate) fn names_other(pe: &PairEvidence, t: &MwTxn) -> bool {
 
 /// The deposit is income: an Employer, Income or Salary category, or text of
 /// payroll, a tax refund or cashback.
-fn income_like(t: &MwTxn) -> bool {
+pub(crate) fn income_like(t: &MwTxn) -> bool {
     t.category.first().is_some_and(|c| {
         let c = c.to_lowercase();
         ["employer", "income", "salary", "payroll", "wage"]
@@ -236,7 +236,7 @@ fn income_like(t: &MwTxn) -> bool {
 }
 
 /// The deposit sits in a top-level Return or Refund category.
-fn refund_like(t: &MwTxn) -> bool {
+pub(crate) fn refund_like(t: &MwTxn) -> bool {
     matches!(t.category.as_slice(), [c] if ["return", "refund"].contains(&c.to_lowercase().as_str()))
 }
 

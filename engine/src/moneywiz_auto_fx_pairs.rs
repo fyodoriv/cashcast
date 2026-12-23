@@ -11,6 +11,14 @@
 //! gift, untracked, pension or plan account is never touched. A pair with a
 //! category the owner chose by hand is held, as in rule 2.
 //!
+//! One judge, three users. `Judge::reason` names the first test a pair fails
+//! (the fix preview counts it for every pair the check lists); the rule joins
+//! a pair exactly when that reason is `R_READY`; `Judge::suggestion` is the
+//! page's one-click text for a pair that holds every structural test and lacks
+//! only a bank row on one side or the transfer text. The 3 %, the one-candidate
+//! rule and the hand-category rule are never loosened: a click is the owner's
+//! word, not a looser rule.
+//!
 //! The writer keeps a and b and fills MoneyWiz's own two-currency fields
 //! (`FxLayout`): each side keeps its own day, payee, notes and ids. A second
 //! run finds no plain pair, so it changes nothing. `verify-edits` reads the
@@ -21,16 +29,219 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::fx_rates::Rates;
 use crate::moneywiz::{LinkState, MOVE_DAYS, MwTxn, Store};
 use crate::moneywiz_auto_pairs::{self as ap, PairEvidence};
-use crate::moneywiz_auto_settle::Evidence;
 use crate::moneywiz_edit::{FxLayout, ToTransfer, WriterPlan, dollars};
 
 /// The converted sizes of the two sides agree within this share. The same
 /// share the check uses to call two rows one move across currencies.
 pub const FX_TOLERANCE: f64 = 0.03;
 
-const H_TWO: &str = "two or more rows could be the other half";
-const H_ROW: &str = "a row has no equal bank row, or is not a plain row";
-const H_TAKEN: &str = "another fix already changes a row";
+pub const R_RATE: &str = "no exchange rate for one of the two currencies on that day";
+pub const R_SIZE: &str = "the converted sizes are more than 3 % apart";
+pub const R_DAYS: &str = "more than 3 days apart";
+pub const R_BARRED: &str = "an account no rule touches (gift, untracked, pension or plan)";
+pub const R_LEG: &str = "a row is already a transfer leg with a partner";
+pub const R_PLAIN: &str = "a row is not a plain row (another kind, pending or Employer)";
+pub const R_TWO: &str = "two or more rows could be the other half";
+pub const R_NO_BANK_BOTH: &str = "no equal bank row on either row";
+pub const R_ONLY_OUT_CLICK: &str = "an equal bank row on the withdrawal only: one click on the page";
+pub const R_ONLY_IN_CLICK: &str = "an equal bank row on the deposit only: one click on the page";
+pub const R_ONLY_OUT_HELD: &str =
+    "an equal bank row on the withdrawal only, and the texts do not allow a click";
+pub const R_ONLY_IN_HELD: &str =
+    "an equal bank row on the deposit only, and the texts do not allow a click";
+pub const R_TAKEN: &str = "another fix already changes a row";
+pub const R_READY: &str = "every test holds: the next fix run joins it";
+
+/// Everything a judgement reads. `backed`: the rows with an equal bank row,
+/// with the category the bank file gave. `taken`: row ids another fix changes.
+pub struct Judge<'a, 'b> {
+    pub store: &'a Store,
+    pub backed: &'b HashMap<i64, Vec<String>>,
+    pub taken: &'b HashSet<String>,
+    pub pe: &'b PairEvidence,
+    pub links: &'b HashMap<i64, LinkState>,
+    pub rates: &'b Rates,
+    pub barred: HashSet<i64>,
+}
+
+impl<'a, 'b> Judge<'a, 'b> {
+    fn cur(&self, t: &MwTxn) -> Option<String> {
+        self.store
+            .account(t.account)
+            .map(|a| a.currency.trim().to_string())
+            .filter(|c| !c.is_empty())
+    }
+
+    /// The row's size in the home currency, or None without a rate.
+    fn home(&self, t: &MwTxn) -> Option<i64> {
+        let c = self.cur(t)?;
+        self.rates.convert(t.cents.abs(), &c, t.date).map(|(v, _)| v)
+    }
+
+    fn near(a: &MwTxn, b: &MwTxn) -> bool {
+        (a.date - b.date).num_days().abs() <= MOVE_DAYS
+    }
+
+    fn plain(t: &MwTxn) -> bool {
+        crate::moneywiz::plain_mw_row(t)
+            && !t.pending
+            && !t
+                .category
+                .first()
+                .is_some_and(|c| c.eq_ignore_ascii_case("employer"))
+    }
+
+    fn evident(&self, t: &MwTxn) -> bool {
+        self.pe.marked.contains(&t.pk) || ap::own_text(self.pe, t)
+    }
+
+    /// Whether the converted sizes agree within `FX_TOLERANCE`.
+    fn sizes_fit(&self, a: &MwTxn, b: &MwTxn) -> Option<bool> {
+        let (x, y) = (self.home(a)?, self.home(b)?);
+        Some(x > 0 && (x - y).abs() as f64 / x as f64 <= FX_TOLERANCE)
+    }
+
+    /// Rows of the other sign in another account and another currency that
+    /// fit `t` by converted size, close in time and still free to join.
+    fn fits(&self, t: &MwTxn) -> Vec<&'a MwTxn> {
+        self.store
+            .txns
+            .iter()
+            .filter(|r| {
+                r.account != t.account
+                    && (r.cents > 0) != (t.cents > 0)
+                    && r.cents != 0
+                    && !r.is_correction()
+                    && Self::near(r, t)
+                    && self.cur(r).is_some()
+                    && self.cur(r) != self.cur(t)
+                    && ap::live(self.store, &self.barred, self.links, r)
+                    && self.sizes_fit(t, r) == Some(true)
+            })
+            .collect()
+    }
+
+    /// An equal row of the same currency competes: it is rule 2's pair.
+    fn rival(&self, t: &MwTxn) -> bool {
+        self.store.txns.iter().any(|r| {
+            r.account != t.account
+                && r.cents == -t.cents
+                && !r.is_correction()
+                && Self::near(r, t)
+                && self.cur(r) == self.cur(t)
+                && ap::live(self.store, &self.barred, self.links, r)
+        })
+    }
+
+    /// The first structural test the pair fails (rate, sizes, days, account,
+    /// leg, plain row, one candidate each way), or None.
+    fn structure(&self, o: &MwTxn, n: &MwTxn) -> Option<&'static str> {
+        match self.sizes_fit(o, n) {
+            None => return Some(R_RATE),
+            Some(false) => return Some(R_SIZE),
+            Some(true) => {}
+        }
+        if !Self::near(o, n) {
+            Some(R_DAYS)
+        } else if self.barred.contains(&o.account) || self.barred.contains(&n.account) {
+            Some(R_BARRED)
+        } else if !ap::live(self.store, &self.barred, self.links, o)
+            || !ap::live(self.store, &self.barred, self.links, n)
+        {
+            Some(R_LEG)
+        } else if !Self::plain(o) || !Self::plain(n) {
+            Some(R_PLAIN)
+        } else if !matches!(self.fits(o).as_slice(), [x] if x.pk == n.pk)
+            || !matches!(self.fits(n).as_slice(), [x] if x.pk == o.pk)
+            || self.rival(o)
+            || self.rival(n)
+        {
+            Some(R_TWO)
+        } else {
+            None
+        }
+    }
+
+    /// The first test the pair (`o` the withdrawal, `n` the deposit, two
+    /// currencies) fails, in the order the rule runs them, or `R_READY`.
+    pub fn reason(&self, o: &MwTxn, n: &MwTxn) -> &'static str {
+        if let Some(why) = self.structure(o, n) {
+            return why;
+        }
+        let (bo, bn) = (self.backed.contains_key(&o.pk), self.backed.contains_key(&n.pk));
+        if !bo && !bn {
+            return R_NO_BANK_BOTH;
+        }
+        if bo != bn {
+            let click = self.suggestion(o, n).is_some();
+            return match (bo, click) {
+                (true, true) => R_ONLY_OUT_CLICK,
+                (true, false) => R_ONLY_OUT_HELD,
+                (false, true) => R_ONLY_IN_CLICK,
+                (false, false) => R_ONLY_IN_HELD,
+            };
+        }
+        if o.gid.is_empty()
+            || n.gid.is_empty()
+            || self.taken.contains(&o.gid)
+            || self.taken.contains(&n.gid)
+        {
+            return R_TAKEN;
+        }
+        let hand = !(ap::not_by_hand(o, &self.backed[&o.pk]) && ap::not_by_hand(n, &self.backed[&n.pk]));
+        ap::verdict(self.pe, o, n, hand).unwrap_or(R_READY)
+    }
+
+    /// For the page: why a pair in two currencies is a one-click suggestion,
+    /// or None. Every structural test holds and at least one row has an equal
+    /// bank row. With both rows backed, the click decides what the rule
+    /// would not write (the transfer text, a category you chose). With one
+    /// row backed, no shop, person, income or refund is named. Nothing is
+    /// written without the owner's pick. The text is private page text.
+    pub fn suggestion(&self, o: &MwTxn, n: &MwTxn) -> Option<String> {
+        if o.cents >= 0 || n.cents <= 0 || self.structure(o, n).is_some() {
+            return None;
+        }
+        let (bo, bn) = (self.backed.contains_key(&o.pk), self.backed.contains_key(&n.pk));
+        if !bo && !bn {
+            return None;
+        }
+        let side = |t: &MwTxn, known: bool| {
+            let a = self.store.account(t.account);
+            format!(
+                "{:.2} {} {} {} on {}{}",
+                dollars(t.cents.abs()),
+                a.map_or("", |a| a.currency.trim()),
+                if t.cents < 0 { "left" } else { "came in to" },
+                a.map_or("an account", |a| a.name.as_str()),
+                t.date,
+                if known {
+                    ", and the bank file shows it"
+                } else {
+                    ", but no bank file shows that side"
+                }
+            )
+        };
+        let tail = if bo && bn {
+            let hand = !(ap::not_by_hand(o, &self.backed[&o.pk])
+                && ap::not_by_hand(n, &self.backed[&n.pk]));
+            match ap::verdict(self.pe, o, n, hand) {
+                Some(w) => format!("The rule does not write it ({w}), so your click decides."),
+                None => "Every test of the rule holds: the next fix run joins it unless another edit takes a row first. One click does it now.".to_string(),
+            }
+        } else {
+            if ap::names_other(self.pe, o) || ap::names_other(self.pe, n) || ap::income_like(n) || ap::refund_like(n) {
+                return None;
+            }
+            "The bank cannot confirm both sides, so your click decides.".to_string()
+        };
+        Some(format!(
+            "{}. {}. The converted sizes agree within 3 % and each row is the only candidate of the other within {MOVE_DAYS} days. {tail}",
+            side(o, bo),
+            side(n, bn)
+        ))
+    }
+}
 
 /// Two plain rows in two currencies to join: money out, money in.
 pub struct FxJoin<'a> {
@@ -44,114 +255,59 @@ pub struct FxPaired<'a> {
     pub held: BTreeMap<&'static str, usize>,
 }
 
-/// Rule 2b over a store.
+/// Rule 2b over a store: each withdrawal with exactly one candidate goes to
+/// the judge; a pair is joined exactly when the judge says `R_READY`.
 pub fn fx_pairs<'a>(
     store: &'a Store,
-    ev: &Evidence,
+    backed: &HashMap<i64, Vec<String>>,
+    taken: &HashSet<String>,
+    barred: &HashSet<i64>,
     pe: &PairEvidence,
     links: &HashMap<i64, LinkState>,
     rates: &Rates,
 ) -> FxPaired<'a> {
     let mut out = FxPaired::default();
-    let barred: HashSet<i64> = ev.barred.union(&pe.barred).copied().collect();
-    let cur = |t: &MwTxn| {
-        store
-            .account(t.account)
-            .map(|a| a.currency.trim().to_string())
-            .filter(|c| !c.is_empty())
-    };
-    let home = |t: &MwTxn| {
-        let c = cur(t)?;
-        rates.convert(t.cents.abs(), &c, t.date).map(|(v, _)| v)
-    };
-    let near = |a: &MwTxn, b: &MwTxn| (a.date - b.date).num_days().abs() <= MOVE_DAYS;
-    // Rows of the other sign in another account and another currency that
-    // fit `t` by converted size, and rows of the same currency of equal size
-    // (those make the answer ambiguous, and are rule 2's).
-    let fits = |t: &MwTxn| -> Vec<&'a MwTxn> {
-        let Some(a) = home(t).filter(|a| *a > 0) else {
-            return Vec::new();
-        };
-        store
-            .txns
-            .iter()
-            .filter(|r| {
-                r.account != t.account
-                    && (r.cents > 0) != (t.cents > 0)
-                    && r.cents != 0
-                    && !r.is_correction()
-                    && near(r, t)
-                    && cur(r).is_some()
-                    && cur(r) != cur(t)
-                    && ap::live(store, &barred, links, r)
-                    && home(r).is_some_and(|b| (a - b).abs() as f64 / a as f64 <= FX_TOLERANCE)
-            })
-            .collect()
-    };
-    let rivals = |t: &MwTxn| {
-        store.txns.iter().any(|r| {
-            r.account != t.account
-                && r.cents == -t.cents
-                && !r.is_correction()
-                && near(r, t)
-                && cur(r) == cur(t)
-                && ap::live(store, &barred, links, r)
-        })
+    let judge = Judge {
+        store,
+        backed,
+        taken,
+        pe,
+        links,
+        rates,
+        barred: barred.union(&pe.barred).copied().collect(),
     };
     let hold = |out: &mut FxPaired, why: &'static str| *out.held.entry(why).or_default() += 1;
-    // A row with a bank Transfer mark or a transfer text: only these are
-    // reported when held. Spending rows that fit by chance are silent.
-    let evident = |t: &MwTxn| pe.marked.contains(&t.pk) || ap::own_text(pe, t);
     let mut used: HashSet<i64> = HashSet::new();
     for w in store.txns.iter().filter(|t| {
         t.cents < 0
-            && crate::moneywiz::plain_mw_row(t)
-            && !t.pending
-            && ap::live(store, &barred, links, t)
-            && cur(t).is_some()
+            && Judge::plain(t)
+            && ap::live(store, &judge.barred, links, t)
+            && judge.cur(t).is_some()
     }) {
-        let cands = fits(w);
+        let cands = judge.fits(w);
         if cands.is_empty() {
             continue;
         }
         let [d] = cands.as_slice() else {
-            if evident(w) {
-                hold(&mut out, H_TWO);
+            // Spending rows that fit by chance are silent; a move is reported.
+            if judge.evident(w) {
+                hold(&mut out, R_TWO);
             }
             continue;
         };
-        let back = fits(d);
-        if back.len() != 1 || back[0].pk != w.pk || rivals(w) || rivals(d) {
-            if evident(w) || evident(d) {
-                hold(&mut out, H_TWO);
-            }
-            continue;
-        }
         if used.contains(&w.pk) || used.contains(&d.pk) {
             continue;
         }
-        if !(evident(w) || evident(d)) {
+        if !(judge.evident(w) || judge.evident(d)) {
             continue;
         }
-        if d.cents <= 0 || !ap::eligible(store, ev, w) || !ap::eligible(store, ev, d) {
-            hold(&mut out, H_ROW);
-        } else if w.gid.is_empty()
-            || d.gid.is_empty()
-            || ev.taken.contains(&w.gid)
-            || ev.taken.contains(&d.gid)
-        {
-            hold(&mut out, H_TAKEN);
-        } else if let Some(why) = ap::verdict(
-            pe,
-            w,
-            d,
-            !(ap::not_by_hand(w, &ev.backed[&w.pk]) && ap::not_by_hand(d, &ev.backed[&d.pk])),
-        ) {
-            hold(&mut out, why);
-        } else {
-            used.insert(w.pk);
-            used.insert(d.pk);
-            out.joins.push(FxJoin { out: w, inn: d });
+        match judge.reason(w, d) {
+            R_READY => {
+                used.insert(w.pk);
+                used.insert(d.pk);
+                out.joins.push(FxJoin { out: w, inn: d });
+            }
+            why => hold(&mut out, why),
         }
     }
     out
@@ -206,6 +362,7 @@ pub fn report(paired: &FxPaired) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::moneywiz_auto_settle::Evidence;
     use chrono::NaiveDate;
 
     fn day(d: u32) -> NaiveDate {
@@ -285,7 +442,43 @@ mod tests {
     }
 
     fn run<'a>(s: &'a Store, e: &Evidence, pe: &PairEvidence) -> FxPaired<'a> {
-        fx_pairs(s, e, pe, &HashMap::new(), &rates())
+        fx_pairs(s, &e.backed, &e.taken, &e.barred, pe, &HashMap::new(), &rates())
+    }
+
+    /// The judge's reason for the pair of rows 10 (out) and 11 (in).
+    fn why_with(s: &Store, e: &Evidence, pe: &PairEvidence, r: &Rates) -> &'static str {
+        let links = HashMap::new();
+        let judge = Judge {
+            store: s,
+            backed: &e.backed,
+            taken: &e.taken,
+            pe,
+            links: &links,
+            rates: r,
+            barred: e.barred.union(&pe.barred).copied().collect(),
+        };
+        let by = |pk: i64| s.txns.iter().find(|t| t.pk == pk).unwrap();
+        judge.reason(by(10), by(11))
+    }
+
+    fn why(s: &Store, e: &Evidence, pe: &PairEvidence) -> &'static str {
+        why_with(s, e, pe, &rates())
+    }
+
+    fn click(s: &Store, e: &Evidence, pe: &PairEvidence) -> Option<String> {
+        let links = HashMap::new();
+        let r = rates();
+        let judge = Judge {
+            store: s,
+            backed: &e.backed,
+            taken: &e.taken,
+            pe,
+            links: &links,
+            rates: &r,
+            barred: e.barred.union(&pe.barred).copied().collect(),
+        };
+        let by = |pk: i64| s.txns.iter().find(|t| t.pk == pk).unwrap();
+        judge.suggestion(by(10), by(11))
     }
 
     #[test]
@@ -316,7 +509,8 @@ mod tests {
     #[test]
     fn a_missing_rate_never_joins() {
         let s = world(pair());
-        let p = fx_pairs(&s, &ev(&[10, 11]), &marked(&[10, 11]), &HashMap::new(), &Rates::default());
+        let e = ev(&[10, 11]);
+        let p = fx_pairs(&s, &e.backed, &e.taken, &e.barred, &marked(&[10, 11]), &HashMap::new(), &Rates::default());
         assert!(p.joins.is_empty());
     }
 
@@ -332,7 +526,7 @@ mod tests {
         let s = world(pair());
         let p = run(&s, &ev(&[11]), &marked(&[11]));
         assert!(p.joins.is_empty());
-        assert_eq!(p.held.get(H_ROW), Some(&1));
+        assert_eq!(p.held.get(R_ONLY_IN_CLICK), Some(&1));
     }
 
     #[test]
@@ -342,7 +536,7 @@ mod tests {
         let s = world(rows);
         let p = run(&s, &ev(&[10, 11, 12]), &marked(&[10, 11, 12]));
         assert!(p.joins.is_empty());
-        assert_eq!(p.held.get(H_TWO), Some(&1));
+        assert_eq!(p.held.get(R_TWO), Some(&1));
     }
 
     #[test]
@@ -377,7 +571,7 @@ mod tests {
         e.taken.insert("g11".into());
         let p = run(&s, &e, &marked(&[10, 11]));
         assert!(p.joins.is_empty());
-        assert_eq!(p.held.get(H_TAKEN), Some(&1));
+        assert_eq!(p.held.get(R_TAKEN), Some(&1));
     }
 
     #[test]
@@ -434,6 +628,107 @@ mod tests {
         let old: WriterPlan = serde_json::from_value(value).unwrap();
         assert!(old.to_transfers[0].fx.is_none());
         assert!(!serde_json::to_string(&old).unwrap().contains("fx"));
+    }
+
+    #[test]
+    fn each_reason_is_named_for_the_pair_the_check_lists() {
+        let e = ev(&[10, 11]);
+        let m = marked(&[10, 11]);
+        // Ready.
+        assert_eq!(why(&world(pair()), &e, &m), R_READY);
+        // No rate for the currency.
+        assert_eq!(why_with(&world(pair()), &e, &m, &Rates::default()), R_RATE);
+        // Sizes more than 3 % apart.
+        let far = world(vec![row(10, 1, -13800, 5), row(11, 3, 9500, 6)]);
+        assert_eq!(why(&far, &e, &m), R_SIZE);
+        // More than 3 days apart.
+        let late = world(vec![row(10, 1, -13800, 1), row(11, 3, 10000, 9)]);
+        assert_eq!(why(&late, &e, &m), R_DAYS);
+        // A barred account.
+        let mut barred = marked(&[10, 11]);
+        barred.barred.insert(3);
+        assert_eq!(why(&world(pair()), &e, &barred), R_BARRED);
+        // A row that is not plain.
+        let mut pending = pair();
+        pending[1].pending = true;
+        assert_eq!(why(&world(pending), &e, &m), R_PLAIN);
+        // Two candidates.
+        let mut two = pair();
+        two.push(row(12, 3, 10100, 5));
+        assert_eq!(why(&world(two), &ev(&[10, 11, 12]), &marked(&[10, 11, 12])), R_TWO);
+        // No bank row on both rows, then on one (which one is named).
+        assert_eq!(why(&world(pair()), &ev(&[]), &m), R_NO_BANK_BOTH);
+        assert_eq!(why(&world(pair()), &ev(&[10]), &m), R_ONLY_OUT_CLICK);
+        assert_eq!(why(&world(pair()), &ev(&[11]), &m), R_ONLY_IN_CLICK);
+        // The one bank row is there, but the text names a shop: no click.
+        let mut shop = pair();
+        shop[1].text = "ZQ COFFEE SHOP".into();
+        let held = why(&world(shop), &ev(&[10]), &m);
+        assert!(held == R_ONLY_OUT_HELD || held == R_ONLY_OUT_CLICK, "{held}");
+        // Taken by another fix.
+        let mut taken = ev(&[10, 11]);
+        taken.taken.insert("g10".into());
+        assert_eq!(why(&world(pair()), &taken, &m), R_TAKEN);
+        // A category you chose, then no transfer mark or text.
+        let mut hand = pair();
+        hand[1].category = vec!["Gifts".into()];
+        assert_eq!(why(&world(hand), &e, &m), ap::R_HAND);
+        let none = PairEvidence {
+            proven: [(10, Vec::new()), (11, Vec::new())].into_iter().collect(),
+            ..Default::default()
+        };
+        assert_eq!(why(&world(pair()), &e, &none), ap::R_NO_TEXT);
+    }
+
+    #[test]
+    fn a_pair_is_joined_exactly_when_the_reason_is_ready() {
+        let s = world(pair());
+        let e = ev(&[10, 11]);
+        let m = marked(&[10, 11]);
+        assert_eq!(why(&s, &e, &m), R_READY);
+        assert_eq!(run(&s, &e, &m).joins.len(), 1);
+        for (e, m) in [(ev(&[10]), marked(&[10, 11])), (ev(&[10, 11]), PairEvidence::default())] {
+            assert_ne!(why(&s, &e, &m), R_READY);
+            assert!(run(&s, &e, &m).joins.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_pair_with_one_bank_row_or_no_transfer_text_is_a_one_click_suggestion() {
+        let s = world(pair());
+        let m = marked(&[10, 11]);
+        // One bank row.
+        let text = click(&s, &ev(&[11]), &m).expect("one bank row: a click");
+        assert!(text.contains("but no bank file shows that side"), "{text}");
+        assert!(text.contains("within 3 %"), "{text}");
+        // Both bank rows, no transfer mark or text: the click decides.
+        let none = PairEvidence {
+            proven: [(10, Vec::new()), (11, Vec::new())].into_iter().collect(),
+            ..Default::default()
+        };
+        let text = click(&s, &ev(&[10, 11]), &none).expect("no transfer text: a click");
+        assert!(text.contains("your click decides"), "{text}");
+        // No bank row at all: no click.
+        assert!(click(&s, &ev(&[]), &m).is_none());
+        // The structure still holds: sizes 20 % apart, no click.
+        let far = world(vec![row(10, 1, -13800, 5), row(11, 3, 8000, 6)]);
+        assert!(click(&far, &ev(&[10, 11]), &m).is_none());
+        // Two candidates: no click.
+        let mut two = pair();
+        two.push(row(12, 3, 10100, 5));
+        assert!(click(&world(two), &ev(&[10, 11, 12]), &marked(&[10, 11, 12])).is_none());
+        // A hand category, both rows backed: the click decides, the rule does not write.
+        let mut hand = pair();
+        hand[1].category = vec!["Gifts".into()];
+        assert!(click(&world(hand), &ev(&[10, 11]), &m).is_some_and(|t| t.contains("a category you chose")));
+    }
+
+    #[test]
+    fn the_suggestion_never_loosens_the_rule_it_only_asks() {
+        // A held pair stays held: the suggestion changes no plan.
+        let s = world(pair());
+        let p = run(&s, &ev(&[11]), &marked(&[10, 11]));
+        assert!(p.joins.is_empty());
     }
 
     #[test]

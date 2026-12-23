@@ -1253,14 +1253,26 @@ let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                                 );
                                 print!("{}", cashcast_engine::moneywiz_refund_fix::render(&c));
                                 // Rule 2b: the same move in two currencies.
-                                if let Some((ev, pe, links)) = pair_state.as_ref() {
-                                    let mut ev = ev.clone();
-                                    ev.taken.extend(resolved.plan.rows.iter().map(|r| r.gid.clone()));
-                                    ev.taken.extend(resolved.plan.to_transfers.iter().flat_map(|t| {
+                                // `fx_ev` is the evidence as rule 2b sees it: every row
+                                // another fix already changes is taken.
+                                let mut fx_ev = pair_state.as_ref().map(|(ev, _, _)| ev.clone());
+                                if let (Some((_, pe, links)), Some(fx_ev)) =
+                                    (pair_state.as_ref(), fx_ev.as_mut())
+                                {
+                                    fx_ev
+                                        .taken
+                                        .extend(resolved.plan.rows.iter().map(|r| r.gid.clone()));
+                                    fx_ev.taken.extend(resolved.plan.to_transfers.iter().flat_map(|t| {
                                         std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
                                     }));
                                     let fx = cashcast_engine::moneywiz_auto_fx_pairs::fx_pairs(
-                                        &store, &ev, pe, links, &i.ctx.rates,
+                                        &store,
+                                        &fx_ev.backed,
+                                        &fx_ev.taken,
+                                        &fx_ev.barred,
+                                        pe,
+                                        links,
+                                        &i.ctx.rates,
                                     );
                                     for line in cashcast_engine::moneywiz_auto_fx_pairs::apply(
                                         &store,
@@ -1273,10 +1285,19 @@ let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                                 // Why each own-move candidate pair and each outlier
                                 // row that reads like a move is not settled. Counts
                                 // and fixed sentences only.
-                                if let Some((ev, pe, links)) = pair_state.as_ref() {
+                                if let (Some((ev, pe, links)), Some(fx_ev)) =
+                                    (pair_state.as_ref(), fx_ev.as_ref())
+                                {
                                     use cashcast_engine::moneywiz_pair_reasons as why;
-                                    let pairs =
-                                        why::pair_reasons(&store, ev, pe, links, &r.pair_candidates);
+                                    let pairs = why::pair_reasons(
+                                        &store,
+                                        ev,
+                                        fx_ev,
+                                        pe,
+                                        links,
+                                        &i.ctx.rates,
+                                        &r.pair_candidates,
+                                    );
                                     let outliers = why::outlier_reasons(
                                         &store,
                                         ev,

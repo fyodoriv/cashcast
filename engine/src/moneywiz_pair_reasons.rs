@@ -13,11 +13,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::fx_rates::Rates;
 use crate::moneywiz::{LinkState, MOVE_DAYS, MwTxn, Store};
+use crate::moneywiz_auto_fx_pairs as fx;
 use crate::moneywiz_auto_pairs::{self as ap, PairEvidence};
 use crate::moneywiz_auto_settle::Evidence;
 use crate::moneywiz_outliers::{FEE_CENTS, FEE_PER_MILLE, OWN_MOVE_DAYS};
 
-const P_CURRENCIES: &str = "two currencies (the two-currency rule decides: see its line)";
 const P_BARRED: &str = "an account no rule touches (gift, untracked, pension or plan)";
 const P_LEG: &str = "a row is already a transfer leg with a partner";
 const P_PLAIN: &str = "a row is not a plain row (another kind, pending or Employer)";
@@ -29,12 +29,16 @@ const P_TAKEN: &str = "another fix already changes a row";
 const P_TWO: &str = "two or more rows could be the other half";
 const P_READY: &str = "every test holds: the next fix run joins it";
 
-/// Pairs by reason: (reason, pairs). Rows are twice the pairs.
+/// Pairs by reason: (reason, pairs). Rows are twice the pairs. A pair in two
+/// currencies is judged by rule 2b (`moneywiz_auto_fx_pairs::Judge`) with
+/// `fx_ev`, the evidence as that rule saw it: a pair it joins reads "ready".
 pub fn pair_reasons(
     store: &Store,
     ev: &Evidence,
+    fx_ev: &Evidence,
     pe: &PairEvidence,
     links: &HashMap<i64, LinkState>,
+    rates: &Rates,
     pairs: &[(i64, i64, bool)],
 ) -> BTreeMap<&'static str, usize> {
     let mut out: BTreeMap<&'static str, usize> = BTreeMap::new();
@@ -45,8 +49,21 @@ pub fn pair_reasons(
             continue;
         };
         let (o, n) = if x.cents < 0 { (x, y) } else { (y, x) };
-        *out.entry(pair_reason(store, ev, pe, links, &barred, o, n, across))
-            .or_default() += 1;
+        let why = if across {
+            fx::Judge {
+                store,
+                backed: &fx_ev.backed,
+                taken: &fx_ev.taken,
+                pe,
+                links,
+                rates,
+                barred: barred.clone(),
+            }
+            .reason(o, n)
+        } else {
+            pair_reason(store, ev, pe, links, &barred, o, n)
+        };
+        *out.entry(why).or_default() += 1;
     }
     out
 }
@@ -60,11 +77,7 @@ pub fn pair_reason(
     barred: &HashSet<i64>,
     o: &MwTxn,
     n: &MwTxn,
-    across: bool,
 ) -> &'static str {
-    if across {
-        return P_CURRENCIES;
-    }
     if barred.contains(&o.account) || barred.contains(&n.account) {
         return P_BARRED;
     }
@@ -178,7 +191,7 @@ pub fn outlier_reasons(
         let same_cur: Vec<&&MwTxn> = near.iter().filter(|r| cur(r) == cur(t)).collect();
         let reason: String = if let Some(r) = same_cur.iter().find(|r| r.cents == -t.cents) {
             let (o, n) = if t.cents < 0 { (t, **r) } else { (**r, t) };
-            format!("{O_EQUAL}{}", pair_reason(store, ev, pe, links, &barred, o, n, false))
+            format!("{O_EQUAL}{}", pair_reason(store, ev, pe, links, &barred, o, n))
         } else if same_cur
             .iter()
             .any(|r| (r.cents.abs() - t.cents.abs()).abs() <= slack && !with_export.contains(&r.account))
@@ -326,7 +339,7 @@ mod tests {
     }
 
     fn why(s: &Store, e: &Evidence, pe: &PairEvidence, pairs: &[(i64, i64, bool)]) -> Vec<(&'static str, usize)> {
-        pair_reasons(s, e, pe, &HashMap::new(), pairs).into_iter().collect()
+        pair_reasons(s, e, e, pe, &HashMap::new(), &rates(), pairs).into_iter().collect()
     }
 
     fn pair() -> Store {
@@ -339,10 +352,39 @@ mod tests {
         assert_eq!(r, [(P_READY, 1)]);
     }
 
+    /// 138.00 CAD out, 100.00 USD in, at 1.38.
+    fn fx_world() -> Store {
+        world(vec![row(10, 1, -13800, 5), row(11, 3, 10000, 6)])
+    }
+
     #[test]
-    fn two_currencies_are_named() {
-        let r = why(&pair(), &ev(&[]), &PairEvidence::default(), &[(10, 11, true)]);
-        assert_eq!(r, [(P_CURRENCIES, 1)]);
+    fn a_pair_in_two_currencies_gets_the_two_currency_rules_reason() {
+        let pairs = [(10, 11, true)];
+        let m = marked(&[10, 11]);
+        assert_eq!(why(&fx_world(), &ev(&[10, 11]), &m, &pairs), [(fx::R_READY, 1)]);
+        assert_eq!(why(&fx_world(), &ev(&[]), &m, &pairs), [(fx::R_NO_BANK_BOTH, 1)]);
+        assert_eq!(why(&fx_world(), &ev(&[11]), &m, &pairs), [(fx::R_ONLY_IN_CLICK, 1)]);
+        let far = world(vec![row(10, 1, -13800, 5), row(11, 3, 9000, 6)]);
+        assert_eq!(why(&far, &ev(&[10, 11]), &m, &pairs), [(fx::R_SIZE, 1)]);
+        let none = PairEvidence {
+            proven: [(10, Vec::new()), (11, Vec::new())].into_iter().collect(),
+            ..Default::default()
+        };
+        assert_eq!(why(&fx_world(), &ev(&[10, 11]), &none, &pairs), [(ap::R_NO_TEXT, 1)]);
+    }
+
+    #[test]
+    fn no_rate_is_named_for_a_pair_in_two_currencies() {
+        let r = pair_reasons(
+            &fx_world(),
+            &ev(&[10, 11]),
+            &ev(&[10, 11]),
+            &marked(&[10, 11]),
+            &HashMap::new(),
+            &Rates::default(),
+            &[(10, 11, true)],
+        );
+        assert_eq!(r.into_iter().collect::<Vec<_>>(), [(fx::R_RATE, 1)]);
     }
 
     #[test]
@@ -418,7 +460,7 @@ mod tests {
             row(21, 2, 5000, 6),
         ]);
         let pairs = [(10, 11, false), (20, 21, false)];
-        let r = pair_reasons(&s, &ev(&[10, 11]), &marked(&[10, 11]), &HashMap::new(), &pairs);
+        let r = pair_reasons(&s, &ev(&[10, 11]), &ev(&[10, 11]), &marked(&[10, 11]), &HashMap::new(), &rates(), &pairs);
         assert_eq!(r.values().sum::<usize>(), pairs.len());
         let text = lines(pairs.len(), &r, &BTreeMap::new()).join("\n");
         assert!(text.contains("2 pairs (4 rows)"), "{text}");
@@ -429,7 +471,7 @@ mod tests {
         let mut s = world(vec![row(10, 1, -90000, 5), row(11, 2, 90000, 6), row(30, 1, -12345, 9)]);
         s.txns[2].text = "ZQ CANARYPAYEE e-transfer to CANARYPERSON".into();
         let (e, pe) = (ev(&[10, 11]), marked(&[10, 11]));
-        let p = pair_reasons(&s, &e, &pe, &HashMap::new(), &[(10, 11, false)]);
+        let p = pair_reasons(&s, &e, &e, &pe, &HashMap::new(), &rates(), &[(10, 11, false)]);
         let o = outlier_reasons(&s, &e, &pe, &HashMap::new(), &rates(), &[30]);
         let text = lines(1, &p, &o).join("\n");
         for private in ["CANARY", "900", "123.45", "12345", "2026", "Chequing", "Savings"] {
