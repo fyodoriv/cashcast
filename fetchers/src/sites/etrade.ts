@@ -90,6 +90,12 @@ export const etrade: Site = {
       await s.click(options().first());
       return n;
     });
+    // A year whose Download button is shown but turned off says the year holds nothing.
+    // A year with no Download button at all, and no empty message, may mean a renamed
+    // button: a named gap. When no year gave a file and none said it was empty, the
+    // run fails: a year with sales gives a file, and a button that never turns on, or
+    // never shows, is a page change.
+    let given = 0, said = 0, off = 0, silent = 0;
     for (let i = 0; i < count; i++) {
       await s.soft(`gains and losses ${i + 1}`, async () => {
         await s.click(taxYearBox(p));
@@ -101,19 +107,29 @@ export const etrade: Site = {
         // A year without sales shows the page's own empty message: not a gap.
         const empty = p.getByText(/\bno (data|results|records|transactions|gains|sales|activity)\b/i).first();
         if (await empty.isVisible()) {
+          said++;
           say("etrade", `tax year ${i + 1}: nothing to download`, false);
           return;
         }
         // A year the page lists but holds nothing for can have no usable Download button.
         const button = p.getByRole("button", { name: /^download$/i }).first();
-        const ready = await button.waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 5000) }).then(() => button.isEnabled(), () => false);
-        if (!ready) {
-          say("etrade", `tax year ${i + 1}: nothing to download`, false);
+        const shown = await button.waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 5000) }).then(() => true, () => false);
+        if (!shown) {
+          silent++;
+          say("etrade", `tax year ${i + 1}: no Download button and no empty message`, false);
+          s.gaps.push(`gains and losses ${i + 1}`);
+          return;
+        }
+        if (!(await button.isEnabled())) {
+          off++;
+          say("etrade", `tax year ${i + 1}: nothing to download (its button is off)`, false);
           return;
         }
         await s.download(`gains-losses-${year}`, "xlsx", downloadExpanded(s, p));
+        given++;
       });
     }
+    if (given === 0 && said === 0 && silent + off > 0) throw new Stop("drift", "gains and losses");
     if (!s.opts.monthly) return;
     // The Documents page, its timeframe list and its Download menu were seen; a
     // row checkbox click and the ZIP itself were not, so a change there shows as
