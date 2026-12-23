@@ -3991,6 +3991,7 @@
    ],
    "doNothingNote": "New money kept as cash, before cash interest.",
    "learning": {
+    "advice": null,
     "champion": "trailing-12 average",
     "history": [],
     "intervalScale": 1.0,

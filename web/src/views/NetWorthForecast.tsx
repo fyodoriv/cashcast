@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { NetWorthFan } from "../ForecastFan";
 import { TableWrap } from "../TableWrap";
-import { dateLabel, money, monthLabel, pct, sign } from "../format";
+import { dateLabel, methodLabel, money, monthLabel, pct, plainMethods, sign } from "../format";
 import type { NetWorthAssumption, NetWorthForecast, NetWorthLearning, NetWorthMiss } from "../types";
 
 // Net worth by month, the assumptions behind it, and how the forecast is learning.
@@ -319,6 +319,48 @@ function MonthTable({ data, noRange }: { data: NetWorthForecast; noRange: boolea
   );
 }
 
+/** How each method did on past forecasts, best first. Nothing when there are no scores. */
+function MethodScores({ learning: l }: { learning: NetWorthLearning }) {
+  if (l.scores.length === 0) return null;
+  const rows = [...l.scores].sort(
+    (a, b) => (a.monthEndWape ?? Number.POSITIVE_INFINITY) - (b.monthEndWape ?? Number.POSITIVE_INFINITY),
+  );
+  return (
+    <>
+      <p>
+        These scores come from {l.origins === 1 ? "1 past forecast" : `${l.origins} past forecasts`}.
+        {l.origins < 12 && " That is a small sample, so read them as a hint."}
+      </p>
+      <TableWrap>
+        <table>
+          <caption className="sr-only">How each method did on past forecasts</caption>
+          <thead>
+            <tr>
+              <th>Method</th>
+              <th className="num">Month-end miss</th>
+              <th className="num">Net miss</th>
+              <th className="num">In range</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.method}>
+                <td>
+                  {methodLabel(r.method)}
+                  {r.method === l.champion && <b> (in use)</b>}
+                </td>
+                <td className="num">{pct(r.monthEndWape, 0)}</td>
+                <td className="num">{pct(r.netWape, 0)}</td>
+                <td className="num">{pct(r.coverage80, 0)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+    </>
+  );
+}
+
 function Learning({ learning: l, firstMonth }: { learning: NetWorthLearning; firstMonth: string | null }) {
   const held = l.misses.filter((m) => m.inside != null);
   const inside = held.filter((m) => m.inside).length;
@@ -328,20 +370,24 @@ function Learning({ learning: l, firstMonth }: { learning: NetWorthLearning; fir
     <section className="panel learning" aria-labelledby="nw-learning">
       <h3 id="nw-learning">How the forecast is learning</h3>
       <p>
-        Method in use: <b>{l.champion}</b>
+        Method in use: <b>{methodLabel(l.champion)}</b>
         {l.mode === "auto"
           ? " (the forecast may switch method on its own, with a gate)"
           : " (you chose it; it never switches)"}
         {l.since ? `, since ${dateLabel(l.since)}` : ""}.
       </p>
+      <MethodScores learning={l} />
+      {l.mode !== "auto" && l.advice && <p className="legend">{plainMethods(l.advice)}</p>}
       <p>
         Last decision:{" "}
         {l.lastDecision ? (
           <>
-            <b>{dateLabel(l.lastDecision.date)}</b>, {l.lastDecision.action}. {l.lastDecision.why}
+            <b>{dateLabel(l.lastDecision.date)}</b>, {l.lastDecision.action}. {plainMethods(l.lastDecision.why)}
           </>
-        ) : (
+        ) : l.mode === "auto" ? (
           "none yet. The forecast keeps its method until the evidence is strong enough to switch."
+        ) : (
+          "none. You chose this method, so the forecast never switches."
         )}
       </p>
       {lastRollback && (
