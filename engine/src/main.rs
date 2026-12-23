@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cashcast_engine::{
-    bills, cards, charges, config, inbox, inspect, invest_plan, knowledge, ledger, money, moneywiz,
+    bills, cards, charges, config, inbox, inspect, invest_plan, knowledge, ledger, money, moneywiz, duplicate_balance,
     moneywiz_categorize, moneywiz_coverage, moneywiz_diagnose, moneywiz_edit, moneywiz_ledger,
     net_total, summarize, transfers, write_private,
 };
@@ -160,7 +160,10 @@ fn run() -> Result<(), String> {
                 None => chrono::Local::now().date_naive(),
             };
             let inbox = inbox::load_dir(&inbox_dir, &cfg)?;
-            let summary = summarize::summarize(&inbox, &cfg, today)?;
+            let mut summary = summarize::summarize(&inbox, &cfg, today)?;
+            // A group the file's own balance column cannot close: the MoneyWiz
+            // balance may (a sync read; counts only).
+            duplicate_balance::close_from_moneywiz(&mut summary, &inbox_dir, &cfg);
             let data = home.join("data");
             std::fs::create_dir_all(&data)
                 .map_err(|e| format!("cannot create {}: {e}", data.display()))?;
@@ -907,7 +910,8 @@ fn run() -> Result<(), String> {
                     } else {
                         None
                     };
-                    let mut resolved = moneywiz_edit::resolve(&store, &file, fixes);
+                    let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
+                    let mut resolved = moneywiz_edit::resolve_with(&store, &file, fixes, &blocked);
                     if args.iter().any(|a| a == "--fixes") {
                         if let (Ok(h), Some(m)) =
                             (ledger::load_dir(&inbox_dir, &cfg), cfg.moneywiz.as_ref())

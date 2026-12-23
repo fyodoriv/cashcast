@@ -5,23 +5,28 @@ use cashcast_engine::paperwork::citizenship::{answers as A, collect as C, draft 
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::Once;
+use std::sync::OnceLock;
 
 const TODAY: &str = "2026-11-07";
-static ENV: Once = Once::new();
+static HOME: OnceLock<PathBuf> = OnceLock::new();
 
-/// One test home and test key for the whole binary (set once: no env races).
+/// One test home, test key and temp folder for the whole binary (set once: no env races).
+/// The judge also looks for leftover answer files in the temp folder, so the tests use an
+/// empty one of their own: a file in the computer's shared folder must not fail them.
 fn env() -> PathBuf {
-    let home = std::env::temp_dir().join(format!("cashcast-cz-{}", std::process::id()));
-    ENV.call_once(|| {
+    HOME.get_or_init(|| {
+        let tmp = std::env::temp_dir().join(format!("cashcast-cz-{}", std::process::id()));
+        let home = tmp.join("home");
         std::fs::create_dir_all(&home).unwrap();
         // SAFETY: set once, before any test reads them.
         unsafe {
+            std::env::set_var("TMPDIR", &tmp);
             std::env::set_var("CASHCAST_PRIVATE", &home);
             std::env::set_var("CASHCAST_TEST_VAULT_KEY", "ab".repeat(32));
         }
-    });
-    home
+        home
+    })
+    .clone()
 }
 fn user(tag: &str) -> PathBuf {
     let d = env().join("users").join(tag);

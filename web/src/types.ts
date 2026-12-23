@@ -436,6 +436,43 @@ export interface FixMatch {
   text: string;
   cents: number;
   currency: string;
+  /** The account this row is already a transfer with, when it is one. */
+  linked?: string | null;
+  /** The row's id: a link names its other row by it. */
+  gid?: string;
+  /** A plain, whole row the writer can join into a transfer. */
+  linkable?: boolean;
+  /** The category the row holds: a link drops it (a transfer has none). */
+  category?: string;
+}
+
+/** An earlier row with the same payee text. */
+export interface FixBefore {
+  day: string;
+  cents: number;
+  currency: string;
+  category: string;
+}
+
+/** For an outlier: what is usual for the category and the biggest rows of the period. */
+export interface FixUsual {
+  category: string;
+  /** YYYY-MM for a month, YYYY for a year. */
+  period: string;
+  total_cents: number;
+  usual_cents: number | null;
+  biggest: FixMatch[];
+}
+
+/** The story of a flagged row: only in the owner's rows JSON, never in the check text. */
+export interface FixStory {
+  what: string;
+  others: FixMatch[];
+  no_other: string | null;
+  before: FixBefore[];
+  before_counts: { category: string; count: number }[];
+  effects: { choice: "now" | "set" | "transfer" | "leave"; text: string }[];
+  usual: FixUsual | null;
 }
 
 export interface FixRow {
@@ -454,10 +491,13 @@ export interface FixRow {
   why: string | null;
   group: string;
   matched?: FixMatch | null;
+  story?: FixStory;
 }
 
 export interface FixRows {
   error?: string;
+  /** The currency the totals are in. */
+  home?: string;
   decisions: number;
   rows_total?: number;
   groups: FixGroup[];
@@ -515,10 +555,17 @@ export interface FixEdit {
   day: string;
   cents: number;
   text: string;
+  /** Empty for a transfer pick. */
   category: string;
+  /** The other account: `moneywiz edit` joins the row with its equal and opposite row there. */
+  transfer_with?: string;
+  /** With `transfer_with`: the exact other row; the edit uses it or is refused. */
+  other_gid?: string;
 }
 export interface FixStageRequest {
   edits: FixEdit[];
+  /** Staged picks to take back out of the edits file (refused links). */
+  forget?: { account: string; day: string; cents: number; text: string }[];
   accepted: { gid: string; reason: string }[];
   /** Accounts to count (or not) in net worth: applied through `moneywiz edit --accounts-file`. */
   accounts?: { name: string; net_worth: boolean }[];
