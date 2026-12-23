@@ -96,13 +96,13 @@ Last checked: 2026-10-18
 
 `bin/cashcast fetch run wealthsimple` runs these steps as a script: `fetchers/src/sites/wealthsimple.ts`, tested on synthetic pages in `fetchers/test/sites/wealthsimple/fixture.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape wealthsimple` prints a masked outline of the page where it stopped (decision 0018).
 
-A greeting can replace the Home heading. The Activity menu together with
-Add account identifies this dashboard. When its grouped lists omit account
-digits, the script continues to the activity export. No bank balances are
-verified from that layout. Check the balance count before planning transfers.
+Seen live on 2026-12-22 (owner's Chrome, already signed in at `/app/home`):
 
-On the current Activity page choose **Download activities**, **CSV**, then
-**Next**. Use **All accounts** and **Download CSV**. Check the number of
-files against the account choices. If bulk downloads are blocked, repeat
-with one account selected at a time and check each file through Cashcast.
-Expand each investment group on Home for individual live values.
+- **Sign-in:** passkey. The script notices the finished sign-in from the address (`my.wealthsimple.com`, `/app/home`) or the account landmark (Activity menu item with the Add account button).
+- **Activity export:** menu item **Activity** > button **Download activities** > **CSV** (already chosen) > **Next** > checkbox **All accounts** > **Download CSV**. One click gave 3 files. The script keeps the files that arrive and names a gap when there are fewer than the account boxes. Each file is saved as `wealthsimple-chequing-activities-DATE.csv` or `wealthsimple-credit-card-activities-DATE.csv`, told from the file itself (its account column against the digits read on the chequing and card pages, or the card layout), never from the order. A file whose account is not told, or a second file for one account, is saved as `wealthsimple-activity-N-DATE.csv` and named as the gap `name activity files`; `fetch run` then says "saved, but the account is not known".
+- **Monthly statements:** button **Profile and settings** > menu item **Documents** (`/app/docs`) > **Statements** > one **CSV** button per row. The script reads the month from the row or the header above it, saves the newest month's rows and names a gap when no month is readable.
+- **Balances:** Home lists accounts as links with no text of their own; the name and amount are in the list item. Investments come in type groups (TFSA, FHSA, Non-registered, ...). The script records one total per type. A non-registered account with a nickname is never counted as Personal (one can be held for someone else); it is left out, and that is not a gap. Two accounts of one type without a nickname, or a type the script does not know, are the gap `read other investment balances`. Chequing and the card: no digits show on Home, so the script opens each one's own page. That page shows its last digits (`View account details` button; the card has `Manage card ••`) and its balance together. The engine keeps such a balance only for a service it lists by name (Wealthsimple), only when the site gave one account of that kind and no download covers it. A download that disagrees still refuses it. The report says "read on the site, no file to compare".
+- **Money:** the rail has a transfers page, and account pages show Add money, Transfer money, Interac e-Transfer, wire and bank draft controls. The tab never opens `/transfer`, `/payments`, trade or funding paths and never clicks a control whose name says transfer, pay or send.
+- **Savings accounts** (the Savings group under Spend and Save) are never opened or read.
+
+Check the balance count before planning transfers.

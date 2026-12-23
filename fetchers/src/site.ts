@@ -136,6 +136,8 @@ export interface Result {
   step: string;
   /** Other steps skipped in the same run, beside `step`. */
   gaps?: string[];
+  /** Every step ran to the end; only the named steps were skipped ("ok with gaps"). */
+  complete?: true;
   reason?: Reason;
   files: { name: string; kind: FileKind }[];
   balances: number;
@@ -532,18 +534,34 @@ export class Session {
   }
 
   /** Collects every download `trigger` starts until `names.length` arrived.
-   * A failed or cancelled download stops the step; the listener is removed. */
-  async downloads(names: string[], kind: FileKind, trigger: () => Promise<void>) {
+   * A failed or cancelled download stops the step; the listener is removed.
+   * `settle.name` names a file from its own bytes (and its place), before it is saved. */
+  async downloads(
+    names: string[],
+    kind: FileKind,
+    trigger: () => Promise<void>,
+    settle?: { settleMs: number; name?: (bytes: Buffer, i: number) => string },
+  ): Promise<number> {
     const got: Buffer[] = [];
     let stop: (() => void) | undefined;
     let timer: NodeJS.Timeout | undefined;
+    let quiet: NodeJS.Timeout | undefined;
     const done = new Promise<void>((resolve, reject) => {
-      timer = setTimeout(() => reject(Object.assign(new Error("downloads"), { name: "TimeoutError" })), this.opts.stepMs);
+      timer = setTimeout(() => {
+        if (settle && got.length) resolve();
+        else reject(Object.assign(new Error("downloads"), { name: "TimeoutError" }));
+      }, this.opts.stepMs);
       stop = this.fileSource.on((file) => {
         file
           .then((bytes) => {
             got.push(bytes);
             if (got.length === names.length) resolve();
+            // `settle`: the page's own count can differ from the files it gives. Done
+            // when no new file came for `settleMs`; the caller names a shortfall.
+            else if (settle) {
+              clearTimeout(quiet);
+              quiet = setTimeout(resolve, settle.settleMs);
+            }
           })
           .catch(() => reject(new Stop("blocked", this.current)));
       });
@@ -554,9 +572,11 @@ export class Session {
       await done;
     } finally {
       clearTimeout(timer);
+      clearTimeout(quiet);
       stop?.();
     }
-    for (const [i, bytes] of got.entries()) await this.save(names[i], kind, bytes);
+    for (const [i, bytes] of got.entries()) await this.save(settle?.name?.(bytes, i) ?? names[i], kind, bytes);
+    return got.length;
   }
 
   /** A request through the browser's own signed-in session (same cookies).
@@ -708,7 +728,22 @@ async function signIn(s: Session) {
   }
   const form = site.signIn;
   const state = await s.step("sign in", async () => {
-    const either = form ? site.signedIn(page).or(form.password(page)) : site.signedIn(page);
+    let either = form ? site.signedIn(page).or(form.password(page)) : site.signedIn(page);
+    // The bank's own error page can sit where the sign-in page should be (seen in a tab
+    // opened earlier): open the start address once more, as the wait for a sign-in does.
+    if (site.errorPage) {
+      const broken = site.errorPage(page);
+      either = either.or(broken);
+      if (!onSignedInAddress(page, site)) {
+        await either.first().waitFor({ state: "visible", timeout: opts.stepMs }).catch(() => {});
+        if (await broken.first().isVisible().catch(() => false)) {
+          say(site.id, "the bank's own error page is showing; opening the start address again", false);
+          await page.goto(site.start, { timeout: opts.stepMs });
+          await either.first().waitFor({ state: "visible", timeout: opts.stepMs }).catch(() => {});
+          if (await broken.first().isVisible().catch(() => false)) throw new Stop("error", "bank error page");
+        }
+      }
+    }
     if (!form) {
       // Passkey-only: the person approves in the window.
       return (await site.signedIn(page).first().isVisible()) ? "in" : "person";
@@ -1084,6 +1119,7 @@ export async function runContext(
       result.status = "stopped";
       result.reason = s.refused ? "money-word" : "drift";
       result.step = s.refused ?? s.gaps[0];
+      result.complete = true;
     } else if (!s.files.length) {
       // "ok" always means a file was saved.
       result.status = "stopped";
