@@ -25,6 +25,24 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if a view cannot use the shared part, fix the shared part, not a copy
   - **Anchor**: Nielsen's response time limits (0.1 / 1 / 10 s); WCAG 2.2 success criterion 4.1.3 (status messages)
 
+- [ ] The Weekly page data sections give one line of answer, then at most five rows
+  - **ID**: weekly-data-sections
+  - **Tags**: web, weekly, ux
+  - **Details**: Found 2026-12-22 (owner: "this is difficult to navigate"). Lane W2 builds
+    MoneyWiz, Cards, Forecast, Investing, Transfers, Budgets, Open items and Checked as
+    components in `web/src/views/weekly/data/`. Each starts with a mark and one line of answer,
+    shows needs first, and folds the finished rows with their count. A problem, a hold, a stale
+    number or an open check never sits in a closed fold. Lane W1 wires them into `Weekly.tsx`.
+  - **Files**: `web/src/views/weekly/data/`, `web/src/styles.css`
+  - **Acceptance**: each section has an answer line and a mark; at most five fine rows show;
+    stale numbers say "old" with their age; phone rows are cards; axe is clean
+  - **Hypothesis**: one line of answer per section plus folded fine rows makes the page scannable
+  - **Measurement**: on a synthetic report of real size (32 checks, 30 passed), page height at
+    1440 px and words visible before any click, `fix/weekly-menu` against this branch
+  - **Success**: height at least 50 % lower, every open item visible without a click, axe clean
+  - **Pivot**: if the height falls under 25 %, change the order of the sections, not the spacing
+  - **Anchor**: Nielsen Norman Group, progressive disclosure
+
 
 - [ ] Settle refund, wrong-kind and no-category rows in `moneywiz edits --fixes`
   - **ID**: moneywiz-auto-refunds
@@ -52,6 +70,7 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     each row to the match, or stop and ask the owner for payee aliases
   - **Anchor**: Fellegi and Sunter, "A theory for record linkage" (1969): act on a match only when
     one candidate fits, else send the pair to review
+
 - [ ] The top of the Weekly page is scannable in one minute
   - **ID**: weekly-top-scannable
   - **Tags**: web, weekly, ux
