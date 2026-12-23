@@ -43,7 +43,7 @@ const taxYearBox = (p: Page) =>
   p.locator("label").filter({ hasText: /^tax year$/i }).locator("xpath=following::button[@role='combobox'][1]");
 
 /** The words of a page that failed: never an empty year. */
-const FAILURE = /wrong|error|again|retry|unable|unavailable|sorry|later/i;
+const FAILURE = /wrong|error|again|retry|unable|unavailable|sorry|later|could\s?n.?t|did\s?n.?t|can.?t|cannot|load|temporar|problem|issue/i;
 const KNOWN_WORDS = ["wrong", "error", "again", "retry", "unable", "unavailable", "sorry", "later", "no", "not", "any", "find", "found", "data", "results", "gains", "losses", "sales", "sold", "year", "filter", "filters", "select", "adjust", "change", "try", "load"];
 
 export const etrade: Site = {
