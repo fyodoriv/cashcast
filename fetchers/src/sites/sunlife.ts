@@ -35,7 +35,8 @@ export const sunlife: Site = {
     submit: (p) => p.getByRole("button", { name: /^sign in$/i }),
   },
   // The preferences centre closes by its own Close button only.
-  errorPage: (p) => p.getByRole("heading", { name: /sorry, we cannot process your request/i }),
+  // Plain bold text, not a heading (seen live 2026-12-23). The page shows both languages.
+  errorPage: (p) => p.getByText(/sorry, we cannot process your request/i),
   popups: [promo(/survey|feedback|new/i), promo(/^manage /i)],
   async run(s) {
     const p = s.page;

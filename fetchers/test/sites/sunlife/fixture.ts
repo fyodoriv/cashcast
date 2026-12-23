@@ -18,9 +18,9 @@ export function sunlife(opts: { total?: boolean; rowLink?: boolean; fr?: boolean
     <ul id="m" hidden><li><a href="/documents.html">${fr ? "Voir les documents" : "View documents"}</a></li><li><a href="/beneficiaries.html">Manage beneficiaries</a></li></ul>
     <a href="/plan.html">${fr ? "Régime enregistré d'épargne-retraite (REER)" : "Registered Retirement Savings Plan (RRSP)"}</a><span>${money("$12,300.00")}</span>${opts.total !== false ? `<span>${fr ? "Solde total" : "Total balance"}</span><span>${money("$12,345.67")}</span>` : ""}`,
   );
-  // The bank's own error page, shown by the start address: once, or on every load.
+  // The bank's own error page (plain bold text, no heading role: seen live 2026-12-23), shown by the start address: once, or on every load.
   const errorHome = (o: "once" | "always") =>
-    html(`<h1>Sorry, we cannot process your request</h1>`, `if (${o === "once" ? "sessionStorage.e" : "false"}) location.replace('/client-investment-portfolio'); else sessionStorage.e = 1;`);
+    html(`<p><b>Sorry, we cannot process your request</b></p>`, `if (${o === "once" ? "sessionStorage.e" : "false"}) location.replace('/client-investment-portfolio'); else sessionStorage.e = 1;`);
   return {
     [`${h}/signin/mysunlife/home.wca.html`]: opts.error ? errorHome(opts.error) : home,
     [`${h}/client-investment-portfolio.html`]: home,
