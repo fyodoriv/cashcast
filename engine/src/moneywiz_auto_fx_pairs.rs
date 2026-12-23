@@ -45,12 +45,28 @@ pub const R_TWO: &str = "two or more rows could be the other half";
 pub const R_NO_BANK_BOTH: &str = "no equal bank row on either row";
 pub const R_ONLY_OUT_CLICK: &str = "an equal bank row on the withdrawal only: one click on the page";
 pub const R_ONLY_IN_CLICK: &str = "an equal bank row on the deposit only: one click on the page";
-pub const R_ONLY_OUT_HELD: &str =
-    "an equal bank row on the withdrawal only, and the texts do not allow a click";
-pub const R_ONLY_IN_HELD: &str =
-    "an equal bank row on the deposit only, and the texts do not allow a click";
+pub const R_OUT_NAMED: &str =
+    "an equal bank row on the withdrawal only, and a person or shop is named: no click";
+pub const R_IN_NAMED: &str =
+    "an equal bank row on the deposit only, and a person or shop is named: no click";
+pub const R_OUT_INCOME: &str =
+    "an equal bank row on the withdrawal only, and the deposit reads like income: no click";
+pub const R_IN_INCOME: &str =
+    "an equal bank row on the deposit only, and the deposit reads like income: no click";
+pub const R_OUT_REFUND: &str =
+    "an equal bank row on the withdrawal only, and the deposit reads like a refund: no click";
+pub const R_IN_REFUND: &str =
+    "an equal bank row on the deposit only, and the deposit reads like a refund: no click";
 pub const R_TAKEN: &str = "another fix already changes a row";
 pub const R_READY: &str = "every test holds: the next fix run joins it";
+
+/// Which text test stopped a one-bank-row click.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Stop {
+    Named,
+    Income,
+    Refund,
+}
 
 /// Everything a judgement reads. `backed`: the rows with an equal bank row,
 /// with the category the bank file gave. `taken`: row ids another fix changes.
@@ -103,7 +119,7 @@ impl<'a, 'b> Judge<'a, 'b> {
 
     /// Rows of the other sign in another account and another currency that
     /// fit `t` by converted size, close in time and still free to join.
-    fn fits(&self, t: &MwTxn) -> Vec<&'a MwTxn> {
+    pub fn fits(&self, t: &MwTxn) -> Vec<&'a MwTxn> {
         self.store
             .txns
             .iter()
@@ -162,6 +178,20 @@ impl<'a, 'b> Judge<'a, 'b> {
         }
     }
 
+    /// With one bank row only, the text test that stops a click: a person or
+    /// shop is named, the deposit reads like income, or like a refund.
+    fn text_stop(&self, o: &MwTxn, n: &MwTxn) -> Option<Stop> {
+        if ap::names_other(self.pe, o) || ap::names_other(self.pe, n) {
+            Some(Stop::Named)
+        } else if ap::income_like(n) {
+            Some(Stop::Income)
+        } else if ap::refund_like(n) {
+            Some(Stop::Refund)
+        } else {
+            None
+        }
+    }
+
     /// The first test the pair (`o` the withdrawal, `n` the deposit, two
     /// currencies) fails, in the order the rule runs them, or `R_READY`.
     pub fn reason(&self, o: &MwTxn, n: &MwTxn) -> &'static str {
@@ -173,12 +203,15 @@ impl<'a, 'b> Judge<'a, 'b> {
             return R_NO_BANK_BOTH;
         }
         if bo != bn {
-            let click = self.suggestion(o, n).is_some();
-            return match (bo, click) {
-                (true, true) => R_ONLY_OUT_CLICK,
-                (true, false) => R_ONLY_OUT_HELD,
-                (false, true) => R_ONLY_IN_CLICK,
-                (false, false) => R_ONLY_IN_HELD,
+            return match (bo, self.text_stop(o, n)) {
+                (true, None) => R_ONLY_OUT_CLICK,
+                (true, Some(Stop::Named)) => R_OUT_NAMED,
+                (true, Some(Stop::Income)) => R_OUT_INCOME,
+                (true, Some(Stop::Refund)) => R_OUT_REFUND,
+                (false, None) => R_ONLY_IN_CLICK,
+                (false, Some(Stop::Named)) => R_IN_NAMED,
+                (false, Some(Stop::Income)) => R_IN_INCOME,
+                (false, Some(Stop::Refund)) => R_IN_REFUND,
             };
         }
         if o.gid.is_empty()
@@ -230,7 +263,7 @@ impl<'a, 'b> Judge<'a, 'b> {
                 None => "Every test of the rule holds: the next fix run joins it unless another edit takes a row first. One click does it now.".to_string(),
             }
         } else {
-            if ap::names_other(self.pe, o) || ap::names_other(self.pe, n) || ap::income_like(n) || ap::refund_like(n) {
+            if self.text_stop(o, n).is_some() {
                 return None;
             }
             "The bank cannot confirm both sides, so your click decides.".to_string()
@@ -662,9 +695,18 @@ mod tests {
         assert_eq!(why(&world(pair()), &ev(&[11]), &m), R_ONLY_IN_CLICK);
         // The one bank row is there, but the text names a shop: no click.
         let mut shop = pair();
-        shop[1].text = "ZQ COFFEE SHOP".into();
-        let held = why(&world(shop), &ev(&[10]), &m);
-        assert!(held == R_ONLY_OUT_HELD || held == R_ONLY_OUT_CLICK, "{held}");
+        shop[1].text = "UBER EATS 123".into();
+        assert_eq!(why(&world(shop.clone()), &ev(&[10]), &m), R_OUT_NAMED);
+        assert_eq!(why(&world(shop), &ev(&[11]), &m), R_IN_NAMED);
+        // The deposit reads like income, or sits in a Refund category.
+        let mut pay = pair();
+        pay[1].text = "PAYROLL DEPOSIT".into();
+        assert_eq!(why(&world(pay.clone()), &ev(&[10]), &m), R_OUT_INCOME);
+        assert_eq!(why(&world(pay), &ev(&[11]), &m), R_IN_INCOME);
+        let mut back = pair();
+        back[1].category = vec!["Refund".into()];
+        assert_eq!(why(&world(back.clone()), &ev(&[10]), &m), R_OUT_REFUND);
+        assert_eq!(why(&world(back), &ev(&[11]), &m), R_IN_REFUND);
         // Taken by another fix.
         let mut taken = ev(&[10, 11]);
         taken.taken.insert("g10".into());

@@ -343,3 +343,68 @@ fn pay_into_a_cash_wallet_or_foreign_balance_is_not_outside_cash() {
     let line = s.income_cents.get("salary_other_accounts").expect("income line");
     assert_eq!(line.iter().sum::<i64>(), 20_000);
 }
+
+/// The other half sits in a saved card file that the config excludes from the
+/// totals. With the file's alias to the card declared, it is the card's row.
+const CARD_FILE_ROWS: [Row; 3] = [
+    ("Bank A", "2026-03-01", "200.00", "Card B", ""),
+    ("Card B", "2026-03-20", "-1.00", "", "Food > Snacks"),
+    ("card-b-activity5", "2026-03-03", "-200.00", "", "Food > Groceries"),
+];
+const CARD_FILE_EXCLUDED: &str = "\n[currencies]\nbase = \"CAD\"\n\n[accounts]\n\"card-b-activity5\" = \"excluded\"\n";
+const CARD_FILE_ALIAS: &str = "\n[moneywiz]\nimport = false\n\n[moneywiz.export_aliases]\n\"card-b-activity*\" = \"Card B\"\n";
+
+#[test]
+fn an_excluded_file_that_is_the_other_halfs_card_by_alias_closes_the_pair() {
+    let extra = format!("{CARD_FILE_EXCLUDED}{CARD_FILE_ALIAS}");
+    let (s, text) = run("alias-proof", &CARD_FILE_ROWS, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 0, "{detail}");
+    assert!(s.pair_items.is_empty(), "{:?}", s.pair_items);
+    // Its row is proof only: it is counted in no category.
+    assert!(!text.contains("Groceries"), "the excluded row was counted");
+}
+
+#[test]
+fn an_excluded_file_with_no_declared_alias_names_the_one_config_line_to_add() {
+    let (s, _) = run("alias-missing", &CARD_FILE_ROWS, CARD_FILE_EXCLUDED);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+    assert!(
+        detail.contains(
+            "add \"card-b-activity*\" = \"Card B\" under [moneywiz.export_aliases]"
+        ),
+        "{detail}"
+    );
+    assert!(
+        detail.contains("a saved Card B file"),
+        "the file is described, not named: {detail}"
+    );
+    assert!(!detail.contains("activity5"), "{detail}");
+}
+
+#[test]
+fn an_excluded_file_aliased_to_another_account_stays_open_and_shows_that_account() {
+    let extra = format!(
+        "{CARD_FILE_EXCLUDED}\n[moneywiz]\nimport = false\n\n[moneywiz.export_aliases]\n\"card-b-activity*\" = \"Wallet Z\"\n"
+    );
+    let (s, _) = run("alias-other", &CARD_FILE_ROWS, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+    assert!(detail.contains("a row in Wallet Z (an excluded account"), "{detail}");
+    assert!(!detail.contains("activity5"), "{detail}");
+}
+
+#[test]
+fn two_left_rows_wanting_one_excluded_card_row_stay_open() {
+    let rows = [
+        ("Bank A", "2026-03-01", "200.00", "Card B", ""),
+        ("Bank A", "2026-03-02", "200.00", "Card B", ""),
+        ("Card B", "2026-03-20", "-1.00", "", "Food > Snacks"),
+        ("card-b-activity5", "2026-03-03", "-200.00", "", ""),
+    ];
+    let extra = format!("{CARD_FILE_EXCLUDED}{CARD_FILE_ALIAS}");
+    let (s, _) = run("alias-shared", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "one card row cannot close two transfers: {detail}");
+}

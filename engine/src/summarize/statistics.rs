@@ -42,6 +42,11 @@ pub struct PairLeft {
     pub reason: String,
     /// The same reasons, one entry each (`reason` joins them).
     pub reasons: Vec<String>,
+    /// Left rows whose other half is a row of a saved file that the config
+    /// excludes but declares as an alias of the pair's other account. That
+    /// row is proof: these rows leave the pair; the excluded rows stay
+    /// counted nowhere.
+    pub proved_cents: i64,
 }
 
 /// One own-account pair that does not net to zero, as the check sees it.
@@ -110,6 +115,7 @@ pub fn explain_pair(
     txns: &[Txn],
     plain: &[bool],
     classes: &std::collections::BTreeMap<String, Class>,
+    aliases: &BTreeMap<String, String>,
 ) -> PairLeft {
     settle_transfer_pairs(&mut left);
     settle_groups(&mut left);
@@ -121,6 +127,7 @@ pub fn explain_pair(
         }
     };
     let mut unmatched = false;
+    let mut proved: Vec<usize> = Vec::new();
     for r in &left {
         // 1. A plain row of equal and opposite amount: the partner account
         //    first, then any counted account, then an excluded one.
@@ -160,10 +167,17 @@ pub fn explain_pair(
         match hits.as_slice() {
             [i] if !shared(*i) => {
                 let t = &txns[*i];
-                add(if classes.get(&t.account) == Some(&Class::Excluded) {
+                let excluded = classes.get(&t.account) == Some(&Class::Excluded);
+                let target = crate::inbox::alias_target(aliases, &t.account);
+                if excluded && target.as_deref() == Some(other_of(key, &r.account)) {
+                    proved.push(r.idx);
+                    continue;
+                }
+                add(if excluded {
                     format!(
-                        "the other half is a row in {} (an excluded account, counted nowhere)",
-                        t.account
+                        "the other half is a row in {} (an excluded account, counted nowhere){}",
+                        crate::duplicate_balance::export_label(&t.account, aliases),
+                        alias_hint(&t.account, target.is_some(), key, &r.account)
                     )
                 } else {
                     format!(
@@ -196,6 +210,12 @@ pub fn explain_pair(
             unmatched = true;
         }
     }
+    let proved_cents: i64 = left
+        .iter()
+        .filter(|r| proved.contains(&r.idx))
+        .map(|r| r.cents)
+        .sum();
+    left.retain(|r| !proved.contains(&r.idx));
     if unmatched {
         let sum: i64 = left.iter().map(|r| r.cents).sum();
         let both =
@@ -212,7 +232,29 @@ pub fn explain_pair(
         months: months_of(left.iter().map(|r| &r.date)),
         reason: reasons.join(" and "),
         reasons,
+        proved_cents,
     }
+}
+
+/// When a saved file has no declared alias, the one config line that would
+/// make its rows the pair's other account's own: the pair's side whose name
+/// holds every word of the file's name. Nothing when no side fits.
+fn alias_hint(file: &str, declared: bool, key: &(String, String), account: &str) -> String {
+    if declared {
+        return String::new();
+    }
+    let words: Vec<String> = file
+        .split(['-', '_', ' '])
+        .take_while(|w| !w.is_empty() && !w.chars().any(|c| c.is_ascii_digit()))
+        .map(str::to_lowercase)
+        .collect();
+    let side = other_of(key, account);
+    let side_words: Vec<String> = side.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() || !words.iter().all(|w| side_words.contains(w)) {
+        return String::new();
+    }
+    let pattern = format!("{}*", file.trim_end_matches(|c: char| c.is_ascii_digit()));
+    format!("; add \"{pattern}\" = \"{side}\" under [moneywiz.export_aliases]")
 }
 
 fn other_of<'a>(key: &'a (String, String), account: &str) -> &'a str {
