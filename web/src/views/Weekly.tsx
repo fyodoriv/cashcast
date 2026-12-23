@@ -32,12 +32,21 @@ const realApi: WeeklyApi = {
   text: fetchWeeklyText,
 };
 
-/** "14:02" in the reader's zone, from an ISO time. */
-export function clock(iso: string): string {
+/**
+ * "14:02" in the reader's zone, from an ISO time. A read from another day also
+ * shows the date ("20 Dec, 14:02"), and the year when it is not this year.
+ */
+export function clock(iso: string, now: Date = new Date()): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? "an unknown time"
-    : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (Number.isNaN(d.getTime())) return "an unknown time";
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return time;
+  const day = d.toLocaleDateString([], {
+    day: "numeric",
+    month: "short",
+    ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
+  return `${day}, ${time}`;
 }
 
 /** Where the report on screen came from. It keeps its place on the page: only its words change. */
@@ -45,11 +54,9 @@ function ReadLine({ kept, readAt, busy }: { kept: WeeklyKept["kept"] | null; rea
   let text = "";
   if (kept) {
     const when = clock(kept.readAt);
-    if (!busy) text = `Read at ${when}. The refresh did not finish: this is the last good report.`;
-    else
-      text = kept.older
-        ? `Older data, read at ${when}: your files changed since. Refreshing…`
-        : `Read at ${when}, refreshing…`;
+    const lead = kept.older ? `Older data, read at ${when}.` : `Read at ${when}.`;
+    if (!busy) text = `${lead} The refresh did not finish: this is the last good report.`;
+    else text = kept.older ? `${lead} Refreshing…` : `Read at ${when}, refreshing…`;
   } else if (readAt) {
     text = busy ? `Read at ${clock(readAt)}, refreshing…` : `Read at ${clock(readAt)}.`;
   }

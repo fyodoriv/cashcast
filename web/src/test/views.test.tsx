@@ -17,7 +17,7 @@ import { type DocsApi, Documents } from "../views/Documents";
 import { Groceries, type GroceriesApi, belowPriciest, parseItems } from "../views/Groceries";
 import { applyWhatIf } from "../views/PlanAhead";
 import { Strategy } from "../views/Strategy";
-import { Weekly } from "../views/Weekly";
+import { Weekly, clock } from "../views/Weekly";
 
 // jsdom has no ResizeObserver; Recharts' ResponsiveContainer needs one.
 globalThis.ResizeObserver ??= class {
@@ -1244,7 +1244,18 @@ describe("investing labels", () => {
 });
 
 describe("weekly report opens fast", () => {
-  const readAt = "2026-01-04T09:41:00-05:00";
+  // Today at 09:41 in the reader's zone, so the line shows the time only.
+  const readAt = (() => {
+    const d = new Date();
+    d.setHours(9, 41, 0, 0);
+    return d.toISOString();
+  })();
+  const daysAgo = (n: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() - n);
+    d.setHours(14, 2, 0, 0);
+    return d.toISOString();
+  };
   const textParts = (data: WeeklyData) => ({
     today: data.today,
     week: data.week,
@@ -1295,7 +1306,43 @@ describe("weekly report opens fast", () => {
       />,
     );
     await screen.findByText(/Older data, read at \d{1,2}:\d{2}/);
-    expect(document.body.textContent).toMatch(/your files changed since/);
+    // The cause can be a new day or a new engine build, so the line names none.
+    expect(document.body.textContent).toMatch(/Older data, read at [^.]*\. Refreshing…/);
+    expect(document.body.textContent).not.toMatch(/your files changed/);
+  });
+
+  it("shows the date too when the kept report was read on another day", async () => {
+    const old = weeklyData([check("a", "pass")]);
+    render(
+      <Weekly
+        user="alex"
+        api={{
+          load: () => new Promise(() => {}),
+          kept: async () => ({ kept: { readAt: daysAgo(2), older: false }, report: old }),
+        }}
+      />,
+    );
+    const day = new Date(daysAgo(2)).toLocaleDateString([], { day: "numeric", month: "short" });
+    await screen.findByText(new RegExp(`Read at ${day}, \\d{1,2}:\\d{2}`));
+    expect(document.body.textContent).toMatch(new RegExp(`measured at ${day}, \\d{1,2}:\\d{2}.*, not now`));
+    expect(clock(readAt)).toMatch(/^\d{1,2}:\d{2}/);
+  });
+
+  it("keeps saying older data when the refresh fails on an older kept report", async () => {
+    const old = weeklyData([check("a", "pass")]);
+    render(
+      <Weekly
+        user="alex"
+        api={{
+          load: async () => {
+            throw new Error("MoneyWiz is locked");
+          },
+          kept: async () => ({ kept: { readAt, older: true }, report: old }),
+        }}
+      />,
+    );
+    await screen.findByText(/The refresh did not finish/);
+    expect(document.body.textContent).toMatch(/Older data, read at [^.]*\. The refresh did not finish/);
   });
 
   it("says the refresh did not finish when it fails, and keeps the last good report", async () => {
