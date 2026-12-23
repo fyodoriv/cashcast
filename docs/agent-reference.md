@@ -22,6 +22,7 @@ Run from the repo root.
 | Fix loop / fast gate | `scripts/check.sh changed` / `fast` |
 | Fetchers tests: no-browser set, browser set (Chrome) or both. `fast` runs the browser set only when `fetchers/` or its check scripts changed since `origin/main`, through `heavy-run --browser` (`CHECK_BROWSER_TESTS=1` forces it) | `scripts/fetchers-tests.sh plain\|browser\|all` · `scripts/browser-inputs.sh` · `scripts/browser-queue.sh CMD` |
 | Full gate with e2e (before "done"; cached by input hash) | `scripts/check.sh` (`NO_CACHE=1` reruns all) |
+| One part of the full gate (hosted CI runs each as its own step; `tests/repo/ci-parts.sh` keeps `ci.yml` in step) | `scripts/check.sh parts` lists them · `scripts/check.sh part engine` · on a runner `scripts/ci-part.sh NAME` (memory and time limit, peaks printed) |
 | E2E only (arguments pick stories by file name) | `scripts/e2e.sh` · `scripts/e2e.sh us29` |
 | Speed report | `scripts/metrics.sh` |
 | Weekly page speed (cold, kept, warm) | `scripts/weekly-speed.sh [ROWS] [FILES]`; `CASHCAST_PROFILE=1` prints a part / seconds / calls table |
