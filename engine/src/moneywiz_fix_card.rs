@@ -297,7 +297,8 @@ impl Facts<'_> {
             && currency(t.account) == currency(d.account)
             && !self.ctx.link_blocked.contains(&t.account)
             && !self.ctx.link_blocked.contains(&w.account)
-            && ![&t.gid, &w.gid, &d.gid].iter().any(|g| g.is_empty());
+            && ![&t.gid, &w.gid, &d.gid].iter().any(|g| g.is_empty())
+            && crate::moneywiz_edit::never_moves(self.store, &[t, w, d]).is_none();
         if !fits {
             return None;
         }
@@ -643,13 +644,23 @@ fn judge(f: &Facts, row: &FixRow, others: &[&MwTxn]) -> Verdict {
             ),
             None => format!("This row is unusually large for {}.", row.category),
         };
-        let (confidence, reason) = if usual_here > 0 {
+        // A row its own bank files do not show is never called real.
+        let (pick, confidence, reason) = if mine == Some(false) {
             (
+                f.later(),
+                Confidence::NotSure,
+                "Your bank files cover this day and do not show this row. Check it in MoneyWiz."
+                    .to_string(),
+            )
+        } else if usual_here > 0 {
+            (
+                f.leave(group),
                 Confidence::Likely,
                 format!("Earlier rows from this payee are in the same category ({usual_here})."),
             )
         } else {
             (
+                f.leave(group),
                 Confidence::NotSure,
                 "Check the receipt or statement that this amount is right.".to_string(),
             )
@@ -657,7 +668,7 @@ fn judge(f: &Facts, row: &FixRow, others: &[&MwTxn]) -> Verdict {
         return Verdict {
             kind: "unusually-big",
             sentence,
-            pick: f.leave(group),
+            pick,
             confidence,
             reason,
         };

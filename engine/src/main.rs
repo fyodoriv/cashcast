@@ -846,7 +846,15 @@ fn run() -> Result<(), String> {
                     let edits_path = std::env::var_os("CASHCAST_MONEYWIZ_EDITS")
                         .map(PathBuf::from)
                         .unwrap_or_else(|| inbox_dir.join(moneywiz_edit::EDITS_FILE));
-                    let mut file = moneywiz_edit::load(&edits_path)?;
+                    // `--expect-edits`: apply only the files a preview read.
+                    let (mut file, previewed_accounts) = match flag("--expect-edits") {
+                        Some(want) => moneywiz_edit::load_previewed(
+                            &edits_path,
+                            flag("--accounts-file").as_deref().map(Path::new),
+                            &want,
+                        )?,
+                        None => (moneywiz_edit::load(&edits_path)?, None),
+                    };
                     if !file.recategorize.is_empty() {
                         // Match a typed row by the bank's name for it too.
                         // No exports or no plan: match MoneyWiz's own text only.
@@ -1355,7 +1363,10 @@ fn run() -> Result<(), String> {
                         if flag("--account").is_some() {
                             return Err("use --accounts-file or --account, not both".into());
                         }
-                        let file = moneywiz_edit::load_accounts(Path::new(&path))?;
+                        let file = match previewed_accounts {
+                            Some(file) => file,
+                            None => moneywiz_edit::load_accounts(Path::new(&path))?,
+                        };
                         let (archive, net_worth, already) =
                             moneywiz_edit::account_flag_edits(&store, &file)?;
                         resolved.plan.archive.extend(archive);

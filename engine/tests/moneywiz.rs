@@ -7332,3 +7332,32 @@ fn a_link_is_not_moved_off_a_row_the_owner_accepted() {
     let _ = std::fs::remove_dir_all(open);
     let _ = std::fs::remove_dir_all(settled);
 }
+
+#[test]
+fn edits_refuses_a_file_that_is_not_the_previewed_one() {
+    let home = wrong_link_world("expect-edits", "");
+    let file = home.join("inbox").join("moneywiz-edits.toml");
+    let run = || {
+        let o = engine_output(
+            &home,
+            &["moneywiz", "edits", "--expect-edits", "0000000000000000"],
+        );
+        let text = String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).into_owned();
+        (o.status.success(), text)
+    };
+    let refused = |what: &str| {
+        let (ok, text) = run();
+        assert!(!ok && text.contains("not the one you previewed"), "{what}: {text}");
+    };
+    refused("different");
+    std::fs::write(&file, "").unwrap();
+    refused("empty");
+    std::fs::remove_file(&file).unwrap();
+    refused("missing");
+    // The previewed file itself is taken.
+    std::fs::write(&file, "").unwrap();
+    let digest = cashcast_engine::moneywiz_edit::file_digest(&file, None);
+    let o = engine_output(&home, &["moneywiz", "edits", "--expect-edits", &digest]);
+    assert!(o.status.success(), "{o:?}");
+    let _ = std::fs::remove_dir_all(home);
+}

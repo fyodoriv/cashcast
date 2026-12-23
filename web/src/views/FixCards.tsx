@@ -57,6 +57,8 @@ export interface FixCardsProps {
   onCategory: (r: FixRow, category: string) => void;
   onUndo: (r: FixRow) => void;
   onFinish: () => void;
+  /** Apply is writing: keys pick nothing. */
+  locked?: boolean;
 }
 
 /** One row at a time: everything about it, one recommendation and the options. */
@@ -152,7 +154,7 @@ export function FixCards(props: FixCardsProps) {
       e.key === "Enter" &&
       Date.now() - shownAt.current < 400 &&
       (t.closest("button") ? t.closest("[data-removes]") !== null : options[0]?.removes === true);
-    if ((e.repeat && picks) || early) {
+    if (props.locked || (e.repeat && picks) || early) {
       e.preventDefault();
       e.stopPropagation();
     }

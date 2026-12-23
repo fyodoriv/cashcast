@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 let view: ReturnType<typeof render>;
 
-function setup(data: FixRows = cardData) {
+function setup(data: FixRows = cardData, over: Partial<FixCategoriesApi> = {}) {
   const staged: FixStageRequest[] = [];
   const api: FixCategoriesApi = {
     load: async () => data,
@@ -26,6 +26,7 @@ function setup(data: FixRows = cardData) {
       return { edits: req.edits.length, remembered: req.accepted.length };
     },
     run: async () => ({ action: "moneywiz", argv: [], exit: 0, output: "preview text" }),
+    ...over,
   };
   view = render(<FixCategories user="alex" api={api} />);
   return staged;
@@ -281,5 +282,63 @@ describe("Fix categories, a row counted wrongly", () => {
     expect(screen.getAllByRole("button", { name: /Decide later/ })).toHaveLength(1);
     fireEvent.keyDown(box(), { key: "Enter" });
     expect(screen.getByRole("status", { name: "batch count" }).textContent).toBe("0 decided, 1 left");
+  });
+});
+
+describe("Fix categories, apply is bound to its preview", () => {
+  const done = (exit: number, output: string) => ({ action: "moneywiz", argv: [], exit, output });
+  /** One pick, previewed, then confirmed. */
+  async function applyOne(run: FixCategoriesApi["run"]) {
+    const staged: FixStageRequest[] = [];
+    setup(cardData, {
+      stage: async (_u, req) => {
+        staged.push(req);
+        return { edits: req.edits.length, remembered: 0, digest: `d${staged.length}` };
+      },
+      run,
+    });
+    await ready();
+    fireEvent.click(option(/Food > Groceries.*spending/));
+    preview();
+    fireEvent.click(await screen.findByRole("button", { name: "Apply to MoneyWiz" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Yes, change these rows in MoneyWiz" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back up and apply" }));
+    return staged;
+  }
+
+  it("ignores every pick, Undo and Preview while Apply runs", async () => {
+    let finish = () => {};
+    const running = new Promise<void>((done) => {
+      finish = done;
+    });
+    const staged = await applyOne(async (_u, _n, values) => {
+      if (!values.dry_run) await running;
+      return done(0, "ok");
+    });
+    const off = (name: string) => screen.getByRole("button", { name, hidden: true }).matches(":disabled");
+    expect([off("Preview changes"), off("Undo")]).toEqual([true, true]);
+    fireEvent.keyDown(box(), { key: "1" });
+    fireEvent.click(screen.getByRole("button", { name: "Undo", hidden: true }));
+    expect(batch()).toBe("1 decided, 2 left");
+    expect(staged).toHaveLength(1);
+    finish();
+  });
+
+  it("sends the digest of the preview to the preview and the apply", async () => {
+    const sent: unknown[] = [];
+    await applyOne(async (_u, _n, values) => {
+      sent.push(values.expect_edits);
+      return done(0, "ok");
+    });
+    await waitFor(() => expect(sent).toEqual(["d1", "d1"]));
+  });
+
+  it("keeps the picks and asks for a new preview when the apply is refused", async () => {
+    await applyOne(async (_u, _n, values) =>
+      values.dry_run ? done(0, "ok") : done(1, "The edits file is not the one you previewed."),
+    );
+    await screen.findByText(/is not the one you previewed/);
+    expect(batch()).toBe("1 decided, 2 left");
+    expect(screen.queryByRole("button", { name: "Apply to MoneyWiz" })).toBeNull();
   });
 });

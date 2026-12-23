@@ -576,6 +576,9 @@ fn command_args(name: &str) -> Vec<Arg> {
             Arg::option("--accounts-file").help(
                 "edit: a TOML file of [[account]] tables (name, net_worth, archived) to set in one MoneyWiz write",
             ),
+            Arg::option("--expect-edits").help(
+                "edit: change nothing unless the edits files still have this digest (the web page's preview)",
+            ),
             Arg::option("--from").help("resync: first day to check again, YYYY-MM-DD"),
             Arg::option("--to").help("resync: last day to check again, YYYY-MM-DD"),
             Arg::switch("--check").help(

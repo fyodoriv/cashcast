@@ -195,6 +195,8 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
    move_kind = "expense"
    ```
 
+   `moneywiz edit --expect-edits <digest>` applies only the files the web page previewed (the page passes it); any other file changes nothing.
+
    The sync never names a category with a slash in a link, or a category of the other type (an expense category on a deposit): MoneyWiz would read each slash as a level and make new categories. Such a row comes in uncategorized, and `moneywiz categorize` sets it with exact parts. A `set_category` edit with no `text` that matches two rows picks the one with no category yet. `set_category_kind = "expense"` (or `"income"`) picks between two categories that share a path. To keep the edits file out of the inbox (an agent may not write there), point `CASHCAST_MONEYWIZ_EDITS=<path>` at it.
 
    **Move every row of a vendor to one category.** A `[[recategorize]]` block moves each expense, income or refund row since a day whose payee, memo, or paired bank row text holds one of the words (case-insensitive). Transfers stay. The bank text counts because a row you typed by hand keeps your own payee. The preview prints how many rows each word matched, so a word that matches too much shows up. Words are tried in order, so each row counts once. An earlier `[[row]]` or `[[recategorize]]` edit of the same row wins.

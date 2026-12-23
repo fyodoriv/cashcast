@@ -10,6 +10,7 @@
 //! anything. Reports hold counts and edit numbers only.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
 use chrono::NaiveDate;
@@ -256,6 +257,9 @@ pub struct WriterPlan {
     /// Wrong transfer links to move to the row the bank proves.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relinks: Vec<Relink>,
+    /// The edits file's row number per MoneyWiz id: the writer names it when it refuses.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub numbers: BTreeMap<String, usize>,
 }
 
 /// A cash account to create, counted out of net worth. Skipped when an
@@ -627,8 +631,44 @@ pub fn load(path: &Path) -> Result<EditsFile, String> {
     }
     let text =
         std::fs::read_to_string(path).map_err(|e| format!("cannot read {EDITS_FILE}: {e}"))?;
+    parse_edits(&text)
+}
+
+/// A short name for the exact contents of the edits and accounts files.
+fn digest(edits: Option<&str>, accounts: Option<&str>) -> String {
+    let mut h = DefaultHasher::new();
+    (edits, accounts).hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+/// The digest of the files as they are now. A missing file is not an empty one.
+pub fn file_digest(edits: &Path, accounts: Option<&Path>) -> String {
+    let text = |p: &Path| std::fs::read_to_string(p).ok();
+    digest(text(edits).as_deref(), accounts.and_then(text).as_deref())
+}
+
+/// Reads both files once and refuses them unless they are the previewed ones,
+/// so what is parsed is exactly what was checked.
+pub fn load_previewed(
+    edits: &Path,
+    accounts: Option<&Path>,
+    expect: &str,
+) -> Result<(EditsFile, Option<AccountsFile>), String> {
+    let text = |p: &Path| std::fs::read_to_string(p).ok();
+    let (rows, flags) = (text(edits), accounts.and_then(text));
+    if digest(rows.as_deref(), flags.as_deref()) != expect {
+        return Err(
+            "the edits file is not the one you previewed: nothing was changed. Preview the changes again."
+                .into(),
+        );
+    }
+    let file = rows.map_or_else(|| Ok(EditsFile::default()), |t| parse_edits(&t))?;
+    Ok((file, flags.map(|t| parse_accounts(&t)).transpose()?))
+}
+
+fn parse_edits(text: &str) -> Result<EditsFile, String> {
     // The parse error can quote a line of the file, so it is not shown.
-    toml::from_str(&text).map_err(|_| {
+    toml::from_str(text).map_err(|_| {
         format!("{EDITS_FILE} is not valid: each [[row]] needs account, date, amount and a set_ field; each [[category]] one of add, rename (with to) or delete")
     })
 }
@@ -819,6 +859,7 @@ pub fn resolve_full(
                         problems.push(format!("row #{n}: another edit already changes these rows"));
                     } else {
                         by_gid.extend(ids.map(|g| (g.clone(), IN_TRANSFER)));
+                        plan.numbers.insert(r.gid.clone(), n);
                         plan.relinks.push(r);
                     }
                 }
@@ -837,6 +878,7 @@ pub fn resolve_full(
                     } else {
                         by_gid.insert(to.gid.clone(), IN_TRANSFER);
                         by_gid.insert(gone, IN_TRANSFER);
+                        plan.numbers.insert(to.gid.clone(), n);
                         plan.to_transfers.push(to);
                     }
                 }
@@ -857,6 +899,7 @@ pub fn resolve_full(
                     problems.push(format!("row #{n}: another edit already changes this row"));
                 } else {
                     by_gid.insert(edit.gid.clone(), plan.rows.len());
+                    plan.numbers.insert(edit.gid.clone(), n);
                     plan.rows.push(edit);
                 }
             }
@@ -1379,6 +1422,22 @@ fn second_copy(store: &Store, spec: &RowSpec, proof: &RelinkProof) -> Result<(),
     Err("no bank proof: the bank files must hold the kept row and cover this day without this one".into())
 }
 
+/// What the writer always refuses to move, so the card never offers it and the
+/// preview says so: an investment or forex account (a coin account is one) and a
+/// row on a holding.
+pub fn never_moves(store: &Store, rows: &[&MwTxn]) -> Option<&'static str> {
+    let investment = |t: &&MwTxn| {
+        store
+            .account(t.account)
+            .is_some_and(|a| matches!(a.kind.as_str(), "InvestmentAccount" | "ForexAccount"))
+    };
+    if rows.iter().any(investment) {
+        return Some("a link is not moved into or out of an investment account");
+    }
+    let held = rows.iter().any(|t| t.holding.is_some());
+    held.then_some("a row with a holding is not moved")
+}
+
 fn relink(
     store: &Store,
     spec: &RowSpec,
@@ -1456,6 +1515,9 @@ fn relink(
     };
     if d.account == here.pk || from.pk == here.pk {
         return Err("the link already names this account".into());
+    }
+    if let Some(why) = never_moves(store, &[t, w, d]) {
+        return Err(why.into());
     }
     let currency = |pk: i64| store.account(pk).map(|a| a.currency.as_str());
     if currency(here.pk) != currency(from.pk) || currency(here.pk) != currency(d.account) {

@@ -511,9 +511,19 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
     if !req.edits.is_empty() || !req.accounts.is_empty() {
         std::fs::create_dir_all(user.inbox()).map_err(|e| e.to_string())?;
     }
-    // The file holds exactly the picks the page shows: a pick the owner took
-    // back must never stay behind to be applied.
-    let all = req.edits;
+    // `replace`: the file holds exactly the picks the page shows. Without it,
+    // another caller's earlier picks stay and a row picked again is updated.
+    let mut all = req.edits;
+    if !req.replace && !all.is_empty() {
+        let key = |p: &EditPick| (p.account.clone(), p.day.clone(), p.cents, p.text.clone());
+        let fresh: BTreeSet<_> = all.iter().map(key).collect();
+        let mut kept: Vec<EditPick> = earlier_picks(&path)
+            .into_iter()
+            .filter(|p| !fresh.contains(&key(p)))
+            .collect();
+        kept.append(&mut all);
+        all = kept;
+    }
     if !all.is_empty() {
         crate::write_private(&path, &edits_toml(&all))?;
     } else if req.replace && path.exists() && writable(&path) {
@@ -528,6 +538,9 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
         out["accounts"] = json!(req.accounts.len());
         out["accounts_file"] = json!(accounts_path.to_string_lossy());
     }
+    // The preview and the apply name these exact files.
+    let flags = (!req.accounts.is_empty()).then_some(accounts_path.as_path());
+    out["digest"] = json!(crate::moneywiz_edit::file_digest(&path, flags));
     Ok(out)
 }
 

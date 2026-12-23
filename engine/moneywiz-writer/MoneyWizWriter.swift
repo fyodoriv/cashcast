@@ -44,6 +44,8 @@ struct Plan: Decodable {
     let new_accounts: [NewAccount]?
     let to_transfers: [ToTransfer]?
     let relinks: [Relink]?
+    /// The edits file's row number per MoneyWiz id, to name a refused row.
+    let numbers: [String: Int]?
 }
 
 /// A transfer withdrawal linked to the wrong account: it moves to the account
@@ -633,7 +635,14 @@ func apply(_ plan: Plan, _ ctx: NSManagedObjectContext) throws -> [String: Int] 
         try requireKeys(c.entity, ["GID", "status"], ctx)
         try set(try one(c.entity, gid: c.gid, ctx), "status", 2)
     }
-    for e in plan.rows { try edit(e, ctx, cats) }
+    /// A refusal names the edits file row, so the page can mark it and keep the rest.
+    func named(_ gid: String, _ work: () throws -> Void) throws {
+        do { try work() } catch {
+            if let n = plan.numbers?[gid] { throw Fail("row #\(n): \(error)") }
+            throw error
+        }
+    }
+    for e in plan.rows { try named(e.gid) { try edit(e, ctx, cats) } }
     for tr in plan.trades ?? [] { try addTrade(tr, ctx) }
     for (holding, h) in holdings {
         try set(holding, "openningNumberOfShares", h.opening)
@@ -653,8 +662,8 @@ func apply(_ plan: Plan, _ ctx: NSManagedObjectContext) throws -> [String: Int] 
     for op in plan.categories where op.op == "delete" { try cats.delete(op.path, moveTo: op.move_to, kind: op.kind, moveKind: op.move_kind) }
     for b in plan.budgets ?? [] { try budgetEdit(b, ctx, cats) }
     for a in plan.new_accounts ?? [] { try newAccount(a, ctx) }
-    for e in plan.to_transfers ?? [] { try plainToTransfer(e, ctx) }
-    for r in plan.relinks ?? [] { try relink(r, ctx) }
+    for e in plan.to_transfers ?? [] { try named(e.gid) { try plainToTransfer(e, ctx) } }
+    for r in plan.relinks ?? [] { try named(r.gid) { try relink(r, ctx) } }
     let inserted = ctx.insertedObjects.count
     try ctx.obtainPermanentIDs(for: Array(ctx.insertedObjects))
     if ctx.hasChanges { try ctx.save() }

@@ -557,3 +557,69 @@ fn rows_decided_before_the_read_come_from_the_engine_list_and_accounts_are_liste
     assert!(!text.contains("Gift pot") && !text.contains("Old card"), "{text}");
     assert!(text.contains("gA"));
 }
+
+#[test]
+fn stage_keeps_earlier_picks_that_are_not_applied_yet() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let at = |gid: &str, text: &str, category: &str| {
+        let mut p = pick(gid, category);
+        p["text"] = json!(format!("{text} {CANARY}"));
+        p
+    };
+    web_fix::stage(
+        &u,
+        &body(
+            vec![at("g1", "alpha", "Work"), at("g2", "beta", "Food")],
+            vec![],
+        ),
+        today(),
+    )
+    .unwrap();
+    let r = web_fix::stage(
+        &u,
+        &body(
+            vec![at("g3", "gamma", "Fun"), at("g1", "alpha", "Pets")],
+            vec![],
+        ),
+        today(),
+    )
+    .unwrap();
+    let file = moneywiz_edit::load(&u.inbox().join(moneywiz_edit::EDITS_FILE)).unwrap();
+    let mut got: Vec<(String, String)> = file
+        .row
+        .iter()
+        .map(|r| {
+            (
+                r.text
+                    .clone()
+                    .unwrap_or_default()
+                    .split(' ')
+                    .next()
+                    .unwrap()
+                    .to_string(),
+                r.set_category.clone().unwrap_or_default(),
+            )
+        })
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        [
+            ("alpha".to_string(), "Pets".to_string()),
+            ("beta".to_string(), "Food".to_string()),
+            ("gamma".to_string(), "Fun".to_string()),
+        ]
+    );
+    assert_eq!(r["edits"], 3, "the reply counts the whole staged file: {r}");
+}
+
+#[test]
+fn stage_returns_a_digest_that_changes_with_the_file() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let one = web_fix::stage(&u, &body(vec![pick("g1", "Work")], vec![]), today()).unwrap();
+    let two = web_fix::stage(&u, &body(vec![pick("g2", "Food")], vec![]), today()).unwrap();
+    let (one, two) = (one["digest"].as_str(), two["digest"].as_str());
+    assert!(one.is_some() && two.is_some() && one != two, "{one:?} {two:?}");
+}

@@ -69,6 +69,10 @@ impl World {
     }
 
     fn apply(&self, plan: &WriterPlan) -> (bool, String) {
+        self.apply_json(&serde_json::to_value(plan).unwrap())
+    }
+
+    fn apply_json(&self, plan: &Value) -> (bool, String) {
         let path = self.dir.join("plan.json");
         std::fs::write(&path, serde_json::to_string(plan).unwrap()).unwrap();
         run(
@@ -198,5 +202,17 @@ fn a_moved_link_keeps_both_balances_and_removes_the_false_deposit() {
     let (ok, log) = w.apply(&plan);
     assert!(!ok, "{log}");
     assert_eq!(w.dump(), after);
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+#[test]
+fn a_refused_row_is_named_by_its_number() {
+    let w = World::new("numbered");
+    let before = w.dump();
+    let mut plan = serde_json::to_value(move_plan("invest")).unwrap();
+    plan["numbers"] = serde_json::json!({ "invest": 3 });
+    let (ok, log) = w.apply_json(&plan);
+    assert!(!ok && log.contains("row #3: "), "{log}");
+    assert_eq!(w.dump(), before);
     let _ = std::fs::remove_dir_all(&w.dir);
 }

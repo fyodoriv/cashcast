@@ -1569,3 +1569,35 @@ fn wrong_link_evidence_wins_over_a_usual_category_and_another_open_side() {
     let open = check(&store(rows), &proof(&[1], &[3]), &recent("2026-01-01"));
     assert_eq!(card_of(&open, 1).choices[0].action, "relink");
 }
+
+#[test]
+fn an_investment_account_or_a_holding_is_never_offered_a_move() {
+    let card = |change: &dyn Fn(&mut Store)| {
+        let mut rows = vec![txn(1, 1, "2026-04-08", 45600, &[], 0)];
+        rows.extend(linked_elsewhere(2, 3, "2026-04-08", 45600));
+        let mut s = store(rows);
+        change(&mut s);
+        let r = check(&s, &proof(&[1], &[3]), &recent("2026-01-01"));
+        card_of(&r, 1).clone()
+    };
+    assert_eq!(offered(&card(&|_| {}))[0], "relink");
+    for i in [0, 1, 3] {
+        let c = card(&|s| s.accounts[i].kind = "InvestmentAccount".into());
+        assert!(!offered(&c).contains(&"relink"), "account {i}: {}", c.sentence);
+    }
+    let c = card(&|s| s.txns[0].holding = Some(String::new()));
+    assert!(!offered(&c).contains(&"relink"), "{}", c.sentence);
+}
+
+#[test]
+fn a_row_missing_from_its_bank_files_is_never_called_real() {
+    let mut rows = Vec::new();
+    for m in 1..=8 {
+        rows.push(txn(m, 1, &format!("2025-{m:02}-10"), -10_000, &["Fun"], 1));
+    }
+    rows.push(txn(20, 1, "2025-09-10", -120_000, &["Fun"], 1));
+    let r = check(&store(rows), &proof(&[], &[20]), &opts("2025-01-01", By::Year));
+    let card = card_of(&r, 20);
+    assert_eq!(card.choices[0].action, "later", "{}", card.reason);
+    assert!(card.reason.contains("do not show this row"), "{}", card.reason);
+}

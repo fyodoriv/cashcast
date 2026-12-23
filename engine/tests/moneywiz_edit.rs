@@ -2605,6 +2605,45 @@ mod transfer_join {
         store(vec![row(1, 1, "2026-04-01", 30_000), kept, sent])
     }
 
+    fn moved(s: &Store) -> moneywiz_edit::Resolved {
+        let mut f = file(MOVE);
+        f.relink_proof.proven = [1].into();
+        f.relink_proof.absent = [3].into();
+        moneywiz_edit::resolve(s, &f, None)
+    }
+
+    #[test]
+    fn a_move_is_refused_for_an_investment_account_or_a_holding() {
+        assert_eq!(moved(&wrong_link()).plan.relinks.len(), 1);
+        for i in 0..3 {
+            for kind in ["InvestmentAccount", "ForexAccount"] {
+                let mut s = wrong_link();
+                s.accounts[i].kind = kind.into();
+                let r = moved(&s);
+                assert!(r.plan.relinks.is_empty(), "account {i} {kind}");
+                assert!(r.problems[0].contains("investment"), "{:?}", r.problems);
+            }
+            let mut s = wrong_link();
+            s.txns[i].holding = Some(String::new());
+            let r = moved(&s);
+            assert!(r.plan.relinks.is_empty(), "holding on row {i}");
+            assert!(r.problems[0].contains("holding"), "{:?}", r.problems);
+        }
+    }
+
+    #[test]
+    fn the_plan_numbers_each_page_row_for_the_writer() {
+        let number = |r: moneywiz_edit::Resolved, gid: &str| {
+            serde_json::to_value(&r.plan).unwrap()["numbers"][gid].clone()
+        };
+        assert_eq!(number(moved(&wrong_link()), "g1"), 1);
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 2, "2026-04-01", -30_000),
+        ]);
+        assert_eq!(number(moneywiz_edit::resolve(&s, &file(PICK), None), "g1"), 1);
+    }
+
     #[test]
     fn a_page_delete_is_refused_once_its_proof_no_longer_holds() {
         let s = second_copy();

@@ -109,4 +109,6 @@ the engine, tested on a copy, backed up and verified after the write:
   the two real accounts do not change. The engine asks for bank proof here,
   proof of absence there (its files must cover the day) and all three row ids.
   Payee and tags are kept. The writer refuses an investment or forex account
-  (a coin account is one) and a row with a holding.
+  (a coin account is one) and a row with a holding; the engine refuses the
+  same at preview. The writer names the edits file row it refuses (`numbers`
+  in the plan).

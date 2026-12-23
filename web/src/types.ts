@@ -697,6 +697,8 @@ export interface FixStageResult {
   accounts?: number;
   accounts_file?: string;
   reopened?: number;
+  /** Names the exact files staged: preview and apply refuse any other. */
+  digest?: string;
 }
 
 // GET /api/weekly and GET /api/strategy (engine/src/web_reports.rs): this week's report, from the engine.

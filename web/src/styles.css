@@ -1794,6 +1794,10 @@ table[aria-labelledby="relocation-results"] th.num {
   gap: var(--space-sm);
   margin: var(--space-sm) 0;
 }
+/* Disables everything while Apply writes, and lays out as if it were not there. */
+.fix-lock {
+  display: contents;
+}
 .fix-kept {
   display: block;
   margin: var(--space-xs) 0;
