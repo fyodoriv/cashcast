@@ -534,6 +534,14 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
         money(t12),
         money(inputs.baseline)
     );
+    let counted = hist.without(&inputs.skip_categories).monthly_spending(inputs.start);
+    if counted != t12 {
+        say!(
+            o,
+            "Without the categories your forecast skips: {} per month. Compare the baseline with this number.",
+            money(counted)
+        );
+    }
     say!(
         o,
         "\n## Sensitivity (-10% | +10%): change in total to invest; lowest month-end cash\n"

@@ -397,7 +397,14 @@ impl Assumptions {
             avg,
             avg,
             "per_month",
-            "your imported spending".into(),
+            if f.skipped.is_zero() {
+                "your imported spending".into()
+            } else {
+                format!(
+                    "your imported spending, without the categories your forecast skips ({} a month)",
+                    crate::net_total::dollars(num(f.skipped))
+                )
+            },
             "Your imported exports: run `bin/cashcast import`",
         ));
         self.rows.push(row(
@@ -1290,6 +1297,7 @@ mod tests {
             source: "your setting".into(),
             decider: super::super::spending_check::Decider::Setting,
             last12: d(last12),
+            skipped: d(0),
             typical: d(last12 - 100),
             left_out: vec![("Trips".into(), NaiveDate::from_ymd_opt(2029, 7, 1).unwrap())],
             unusual_months: 1,

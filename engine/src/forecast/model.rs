@@ -147,6 +147,13 @@ impl History {
         total / Decimal::from(12)
     }
 
+    /// The same history without these spending categories (`[forecast] skip`).
+    pub fn without(&self, skip: &[String]) -> History {
+        let mut h = self.clone();
+        h.spending.retain(|(c, _)| !skip.contains(c));
+        h
+    }
+
     pub fn spend(&self, cat: &str) -> Option<&Vec<Decimal>> {
         self.spending.iter().find(|(c, _)| c == cat).map(|(_, v)| v)
     }
