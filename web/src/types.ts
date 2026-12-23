@@ -19,6 +19,8 @@ export interface ForecastRow {
   /** 80 % range for month-end cash, from past forecast misses (backtest). */
   low?: number;
   high?: number;
+  /** Set on the first month when it counts only what is still ahead of the as-of day. */
+  partMonth?: { asOf: string; daysLeft: number; daysInMonth: number };
 }
 
 /** Share of the past the forecast got right (1 - WAPE), from `bin/cashcast backtest`. */
