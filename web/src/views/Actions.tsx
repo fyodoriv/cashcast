@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { LoadArea, TaskButton, TaskNote, failIfExit, useRead, useTask } from "../LoadStatus";
 import { fetchActions, runAction } from "../api";
 import { Markdown } from "../markdown";
 import type { Action, ActionArg, ActionResult } from "../types";
 
 export interface ActionsApi {
-  list: () => Promise<Action[]>;
+  list: (signal?: AbortSignal) => Promise<Action[]>;
   run: (
     user: string,
     name: string,
@@ -73,8 +74,7 @@ function ActionCard({ action, user, api }: { action: Action; user: string; api: 
   const [values, setValues] = useState(() => initial(action));
   const [confirmed, setConfirmed] = useState(false);
   const [result, setResult] = useState<ActionResult | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const task = useTask();
   if (action.terminal_only) {
     return (
       <li className="action">
@@ -97,16 +97,12 @@ function ActionCard({ action, user, api }: { action: Action; user: string; api: 
   const needsConfirm =
     action.confirm ?? action.confirm_choices[choice] ?? (values.yes === true ? "changes something hard to undo" : null);
   const go = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      setResult(await api.run(user, action.name, values, confirmed));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-      setConfirmed(false); // a yes covers one run only
-    }
+    await task.run(async () => {
+      const r = await api.run(user, action.name, values, confirmed);
+      setResult(r);
+      failIfExit(r);
+    }, `${action.name} finished.`);
+    setConfirmed(false); // a yes covers one run only
   };
   return (
     <li className="action">
@@ -135,13 +131,19 @@ function ActionCard({ action, user, api }: { action: Action; user: string; api: 
                 {needsConfirm}
               </label>
             )}
-            <button type="button" className="primary" disabled={busy || (!!needsConfirm && !confirmed)} onClick={go}>
-              {busy ? "Running…" : `Run ${action.name}`}
-            </button>
+            <TaskButton
+              task={task}
+              className="primary"
+              disabled={!!needsConfirm && !confirmed}
+              busyText="Running…"
+              onClick={go}
+            >
+              {`Run ${action.name}`}
+            </TaskButton>
+            <TaskNote task={task} />
           </>
         )}
       </div>
-      {error && <p role="alert">{error}</p>}
       {result && (
         <div className="action-output" aria-label={`${action.name} output`}>
           <code className="muted">{`$ ${result.argv.join(" ")}  (exit ${result.exit})`}</code>
@@ -156,16 +158,9 @@ function ActionCard({ action, user, api }: { action: Action; user: string; api: 
 
 /** Every CLI command, runnable here; the same list agents read with `bin/cashcast actions`. */
 export function Actions({ user, api = realApi }: { user: string; api?: ActionsApi }) {
-  const [list, setList] = useState<Action[] | null>(null);
-  const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
-  useEffect(() => {
-    api
-      .list()
-      .then(setList)
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-  }, [api]);
-  const shown = (list ?? [])
+  const read = useRead("actions", (signal) => api.list(signal));
+  const shown = (read.data ?? [])
     .filter((a) => `${a.name} ${a.help}`.toLowerCase().includes(filter.toLowerCase()))
     // Actions with a form come first; terminal-only ones go last.
     .sort((a, b) => Number(Boolean(a.terminal_only)) - Number(Boolean(b.terminal_only)));
@@ -183,13 +178,22 @@ export function Actions({ user, api = realApi }: { user: string; api?: ActionsAp
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
       />
-      {error && <p role="alert">{error}</p>}
-      {list === null && !error && <p className="muted">Loading…</p>}
-      <ul className="actions">
-        {shown.map((a) => (
-          <ActionCard key={a.name} action={a} user={user} api={api} />
-        ))}
-      </ul>
+      <LoadArea
+        isEmpty={(list) => list.length === 0}
+        empty="There are no actions yet."
+        read={read}
+        what="Reading the list of actions"
+        failed="Could not read the list of actions."
+        minHeight="12rem"
+      >
+        {() => (
+          <ul className="actions">
+            {shown.map((a) => (
+              <ActionCard key={a.name} action={a} user={user} api={api} />
+            ))}
+          </ul>
+        )}
+      </LoadArea>
     </section>
   );
 }

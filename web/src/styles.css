@@ -3245,4 +3245,71 @@ tr.fix-done {
     transition: none !important;
     animation: none !important;
   }
+/* ---- Loading status: one shared look for every read and action (LoadStatus.tsx) ---- */
+.load-area {
+  margin: var(--space-sm) 0;
+}
+.load-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+.load-status:not([data-state="busy"]):not([data-state="failed"]) .load-words:empty {
+  display: none;
+}
+.load-words {
+  color: var(--ink);
+}
+.load-status[data-state="failed"] .load-words {
+  color: var(--neg);
+  font-weight: 600;
+}
+.load-detail {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.load-seconds {
+  font-variant-numeric: tabular-nums;
+}
+.load-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, transform 150ms ease, filter 150ms ease;
+}
+.load-btn:hover {
+  background: var(--accent-soft);
+}
+.load-btn:active {
+  transform: scale(0.97);
+  filter: brightness(0.93);
+}
+.load-skeleton {
+  margin-top: var(--space-sm);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .load-skeleton {
+    background: linear-gradient(90deg, var(--surface-2) 0%, var(--line) 50%, var(--surface-2) 100%);
+    background-size: 200% 100%;
+    animation: load-shimmer 1.4s ease-in-out infinite;
+  }
+}
+@keyframes load-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.load-empty {
+  margin: var(--space-sm) 0;
+}
+.task-note:empty {
+  display: none;
 }
