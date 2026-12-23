@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { LoadLine, reading, useRead } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchWeekly, fetchWeeklyKept, fetchWeeklyStatus, fetchWeeklyText } from "../api";
 import { dayLabel, friendlyDates } from "../format";
@@ -19,7 +20,7 @@ import { ActionsList, ShortList, withoutActions } from "./weekly/top/ActionsList
 import { StatusTop, usePrintOpen } from "./weekly/top/StatusTop";
 
 export interface WeeklyApi {
-  load: (user: string, week?: string, refresh?: boolean) => Promise<WeeklyData>;
+  load: (user: string, week?: string, refresh?: boolean, signal?: AbortSignal) => Promise<WeeklyData>;
   /** The live status table alone, to paint before the full report arrives. */
   status?: (user: string) => Promise<SyncStatus>;
   /** The last good report, shown at once while the fresh one is read (null: none kept). */
@@ -107,38 +108,52 @@ export function StatusBlock({
 
 /** The weekly report: what the Sunday page showed, rendered from the engine's data. */
 export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi }) {
-  const [data, setData] = useState<WeeklyData | null>(null);
+  const [week, setWeek] = useState<string | undefined>(undefined);
+  const force = useRef(false);
+  const read = useRead(
+    `weekly|${user}|${week ?? ""}`,
+    (signal) => {
+      const fresh = force.current;
+      force.current = false;
+      return api.load(user, week, fresh || undefined, signal);
+    },
+    { route: "/api/weekly" },
+  );
+  const [keptData, setKeptData] = useState<WeeklyData | null>(null);
+  const [weeks, setWeeks] = useState<string[]>([]);
+  const data = read.data ?? keptData;
+  const busy = reading(read);
+  const readAt = read.readAt ? read.readAt.toISOString() : null;
   const [early, setEarly] = useState<SyncStatus | null>(null);
   const [kept, setKept] = useState<WeeklyKept["kept"] | null>(null);
-  const [readAt, setReadAt] = useState<string | null>(null);
   const [text, setText] = useState<WeeklyText | null>(null);
-  const [week, setWeek] = useState<string | undefined>(undefined);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [tick, setTick] = useState(0);
-  const force = useRef(false);
   usePrintOpen();
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tick re-runs the read on "Refresh"
+  useEffect(() => {
+    if (read.data) setWeeks(read.data.weeks);
+  }, [read.data]);
+
+  // The best-effort early parts (kept report, text, status). The slow read is `read` above.
   useEffect(() => {
     let live = true;
-    setBusy(true);
-    const fresh = force.current;
-    force.current = false;
+    setKeptData(null);
+    setKept(null);
+    setText(null);
+    setEarly(null);
     let arrived = false;
     // The last good report and the profile's text need no slow read: show them
     // at once, labelled, and let the fresh read replace them in place.
-    if (!fresh && api.kept) {
+    if (api.kept) {
       api
         .kept(user, week)
         .then((k) => {
           if (!live || arrived || !k) return;
-          setData(k.report);
+          setKeptData(k.report);
           setKept(k.kept);
         })
         .catch(() => {});
     }
-    if (!fresh && api.text) {
+    if (api.text) {
       api
         .text(user, week)
         .then((t) => live && !arrived && setText(t))
@@ -151,22 +166,19 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
         .then((st) => live && setEarly(st))
         .catch(() => {});
     }
-    api
-      .load(user, week, fresh || undefined)
-      .then((d) => {
-        if (!live) return;
-        arrived = true;
-        setData(d);
-        setKept(null);
-        setReadAt(new Date().toISOString());
-        setError("");
-      })
-      .catch((e: Error) => live && setError(e.message))
-      .finally(() => live && setBusy(false));
     return () => {
       live = false;
+      arrived = true;
     };
-  }, [user, week, api, tick]);
+  }, [user, week, api]);
+
+  // The slow read arrived: the kept report is replaced in place.
+  useEffect(() => {
+    if (read.data) {
+      setKeptData(null);
+      setKept(null);
+    }
+  }, [read.data]);
 
   return (
     <section className="report">
@@ -174,14 +186,18 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
         <h2>Weekly report</h2>
         <p className="lead">Read from your data when you open it. Nothing leaves this computer.</p>
         <div className="report-tools">
-          {data && data.weeks.length > 1 && (
+          {weeks.length > 1 && (
             <label className="report-week">
               <span>Week</span>
-              <select value={data.week} onChange={(e) => setWeek(e.target.value)} aria-label="week">
-                {data.weeks.map((w) => (
+              <select
+                value={week ?? data?.week ?? weeks[0]}
+                onChange={(e) => setWeek(e.target.value)}
+                aria-label="week"
+              >
+                {weeks.map((w) => (
                   <option key={w} value={w}>
                     {dayLabel(w)}
-                    {w === data.weeks[0] ? " (latest)" : ""}
+                    {w === weeks[0] ? " (latest)" : ""}
                   </option>
                 ))}
               </select>
@@ -190,7 +206,7 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
           <ReportButton
             onClick={() => {
               force.current = true;
-              setTick(tick + 1);
+              read.reload();
             }}
             busy={busy}
           >
@@ -199,15 +215,18 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
           <ReportButton onClick={() => window.print()}>Print or save as PDF</ReportButton>
         </div>
       </div>
-      {error && (
-        <p className="banner" role="alert">
-          {error}
-        </p>
+      {(!data || read.error || read.phase >= 2) && (
+        <LoadLine
+          read={read}
+          what="Reading this week's report"
+          failed="Could not read this week's report."
+          minHeight={data ? "0" : "12rem"}
+        />
       )}
-      {!data && !error && <p className="muted">Reading this week's report…</p>}
       {(data || readAt) && <ReadLine kept={kept} readAt={readAt} busy={busy} />}
-      {!data && early && <StatusBlock status={early} />}
       {!data && text && <TextParts text={text} />}
+      {/* Below the text, so its late arrival pushes nothing down. */}
+      {!data && early && <StatusBlock status={early} />}
       {data && <Body data={data} keptAt={kept?.readAt} />}
     </section>
   );
