@@ -257,6 +257,7 @@ pub struct Mw {
     fix: bool,
     payroll: bool,
     copy_only: bool,
+    transfers: bool,
     list: bool,
     record_since: Option<String>,
     pair: Option<String>,
@@ -585,6 +586,7 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             fix: ns.flag("fix"),
             payroll: ns.flag("payroll"),
             copy_only: ns.flag("copy_only"),
+            transfers: ns.flag("transfers"),
             list: ns.flag("list"),
             record_since: s("record_since"),
             pair: s("pair"),
@@ -2768,7 +2770,7 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
         ));
     }
     match mw.action.as_str() {
-        "probe" => return Ok(app::probe_command(user, mw.ui)),
+        "probe" if !mw.transfers => return Ok(app::probe_command(user, mw.ui)),
         "edit" => {
             // The engine may run in another folder: pass the file's full path.
             let file = mw.accounts_file.as_deref().map(|f| {
@@ -2849,6 +2851,7 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
     let dir = dir.to_string_lossy().to_string();
     let args: Vec<&str> = match mw.action.as_str() {
         "status" => vec!["moneywiz", "status"],
+        "probe" => vec!["moneywiz", "fx-probe"],
         "diagnose" => vec!["moneywiz", "diagnose"],
         "income" => {
             let mut a = vec![

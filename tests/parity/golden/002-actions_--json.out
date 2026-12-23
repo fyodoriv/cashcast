@@ -1652,6 +1652,15 @@
     "default": null
    },
    {
+    "name": "transfers",
+    "flag": "--transfers",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "probe: report how MoneyWiz stores the transfers it holds in two currencies (which columns each leg fills, signs, relations): counts and patterns only, never an amount, date, payee or account name",
+    "default": null
+   },
+   {
     "name": "copy_only",
     "flag": "--copy-only",
     "kind": "flag",

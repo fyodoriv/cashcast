@@ -502,6 +502,15 @@ fn run() -> Result<(), String> {
                         cashcast_engine::moneywiz_budgets::render(&store, &tops, today, cut)
                     );
                 }
+                Some("fx-probe") => {
+                    // `moneywiz probe --transfers`: counts and patterns only.
+                    let store = moneywiz::open(&db)?;
+                    let links = moneywiz::transfer_links(&db, &store)?;
+                    print!(
+                        "{}",
+                        cashcast_engine::moneywiz_fx_probe::report(&db, &store, &links)?
+                    );
+                }
                 Some("diagnose") => {
                     let store = moneywiz::open(&db)?;
                     let exports = inbox::load_exports(&inbox_dir, &cfg)?;
