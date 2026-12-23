@@ -11,7 +11,8 @@ use chrono::NaiveDate;
 
 const WINDOW: &str = "[window]\nfirst_month = \"2026-01\"\nlast_month = \"2026-09\"\n\n[currencies]\nbase = \"CAD\"\n\n[accounts]\n\"Bank A\" = \"cash\"\n\"Bank B\" = \"cash\"\n\"Fund X\" = \"excluded\"\n\"Fund Y\" = \"excluded\"\n";
 const OFF: &str = "\n[moneywiz]\nimport = false\n";
-const ON: &str = "\n[moneywiz]\nimport = false\n\n[moneywiz.pass_through]\naccounts = [\"Fund X\"]\n";
+const ON: &str =
+    "\n[moneywiz]\nimport = false\n\n[moneywiz.pass_through]\naccounts = [\"Fund X\"]\n";
 
 type Row = (
     &'static str,
@@ -287,4 +288,111 @@ fn two_deposits_that_fit_the_same_two_moves_decide_nothing() {
     assert_eq!((earned(&s), spent(&s)), (100000, 50000));
     assert_eq!(count(&s, summarize::HELD_PASS_CHECK), 0);
     assert_eq!(count(&s, summarize::HELD_ASK_CHECK), 2);
+}
+
+// ---- bank evidence: the held account's own file, not a transfer column ----
+
+/// No name of a held account may reach any check line.
+fn assert_no_name(s: &summarize::Summary) {
+    for c in s.checks.iter().filter(|c| {
+        c.name.starts_with(summarize::HELD_PASS_CHECK)
+            || c.name.starts_with(summarize::HELD_ASK_CHECK)
+            || c.name.starts_with(summarize::HELD_NOFILE_CHECK)
+    }) {
+        assert!(
+            !c.name.contains("Fund X") && !c.detail.contains("Fund X"),
+            "the held account's name reached a check line: {} {}",
+            c.name,
+            c.detail
+        );
+    }
+}
+
+/// A deposit from outside, a withdrawal with no transfer column (as an OFX
+/// row), and the same amount arriving in the held account's own file.
+fn bank_evidence() -> Vec<Row> {
+    vec![
+        ("Bank A", "2026-03-01", "500.00", "", ""),
+        ("Bank A", "2026-03-05", "-500.00", "", ""),
+        ("Fund X", "2026-03-06", "500.00", "", ""),
+    ]
+}
+
+#[test]
+fn a_withdrawal_and_an_equal_deposit_in_the_held_file_are_a_move_to_the_held_account() {
+    let (s, _) = run("bank-one", &bank_evidence(), ON);
+    assert_eq!((earned(&s), spent(&s)), (0, 0));
+    assert_eq!(count(&s, summarize::HELD_PASS_CHECK), 2);
+    assert_eq!(count(&s, summarize::HELD_ASK_CHECK), 0);
+    assert_eq!(count(&s, summarize::HELD_NOFILE_CHECK), 0);
+    assert_no_name(&s);
+}
+
+#[test]
+fn the_same_rows_without_the_config_line_stay_as_they_are() {
+    let (s, _) = run("bank-off", &bank_evidence(), OFF);
+    assert_eq!((earned(&s), spent(&s)), (50000, 50000));
+}
+
+#[test]
+fn two_possible_withdrawals_decide_nothing() {
+    let rows = [
+        ("Bank A", "2026-03-01", "500.00", "", ""),
+        ("Bank A", "2026-03-04", "-500.00", "", ""),
+        ("Bank A", "2026-03-05", "-500.00", "", ""),
+        ("Fund X", "2026-03-06", "500.00", "", ""),
+    ];
+    let (s, _) = run("bank-two-out", &rows, ON);
+    assert_eq!((earned(&s), spent(&s)), (50000, 100000));
+    assert_eq!(count(&s, summarize::HELD_PASS_CHECK), 0);
+    assert_eq!(count(&s, summarize::HELD_ASK_CHECK), 1);
+    assert_no_name(&s);
+}
+
+#[test]
+fn two_possible_deposits_in_the_held_file_decide_nothing() {
+    let rows = [
+        ("Bank A", "2026-03-01", "500.00", "", ""),
+        ("Bank A", "2026-03-05", "-500.00", "", ""),
+        ("Fund X", "2026-03-06", "500.00", "", ""),
+        ("Fund X", "2026-03-07", "500.00", "", ""),
+    ];
+    let (s, _) = run("bank-two-in", &rows, ON);
+    assert_eq!((earned(&s), spent(&s)), (50000, 50000));
+    assert_eq!(count(&s, summarize::HELD_PASS_CHECK), 0);
+    assert!(count(&s, summarize::HELD_ASK_CHECK) >= 1);
+}
+
+#[test]
+fn a_deposit_in_the_held_file_more_than_three_days_after_is_not_matched() {
+    let rows = [
+        ("Bank A", "2026-03-01", "500.00", "", ""),
+        ("Bank A", "2026-03-05", "-500.00", "", ""),
+        ("Fund X", "2026-03-09", "500.00", "", ""),
+    ];
+    let (s, _) = run("bank-late", &rows, ON);
+    assert_eq!((earned(&s), spent(&s)), (50000, 50000));
+    // Three days is still inside.
+    let rows = [
+        ("Bank A", "2026-03-01", "500.00", "", ""),
+        ("Bank A", "2026-03-05", "-500.00", "", ""),
+        ("Fund X", "2026-03-08", "500.00", "", ""),
+    ];
+    let (s, _) = run("bank-edge", &rows, ON);
+    assert_eq!((earned(&s), spent(&s)), (0, 0));
+}
+
+#[test]
+fn a_configured_rule_with_no_file_for_the_account_says_so() {
+    let rows = [("Bank A", "2026-03-01", "500.00", "", "")];
+    let (s, text) = run("nofile", &rows, ON);
+    assert_eq!(count(&s, summarize::HELD_NOFILE_CHECK), 1);
+    assert!(text.contains("no file for the account you hold for someone else"));
+    assert_no_name(&s);
+    // With the file there is no such line.
+    let (s, _) = run("hasfile", &bank_evidence(), ON);
+    assert_eq!(count(&s, summarize::HELD_NOFILE_CHECK), 0);
+    // Not configured: no line at all.
+    let (s, _) = run("nocfg", &rows, OFF);
+    assert_eq!(count(&s, summarize::HELD_NOFILE_CHECK), 0);
 }

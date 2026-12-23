@@ -408,3 +408,29 @@ fn two_left_rows_wanting_one_excluded_card_row_stay_open() {
     let (count, detail) = pairs(&s);
     assert_eq!(count, 1, "one card row cannot close two transfers: {detail}");
 }
+
+/// The alias points at the bank's name of the card ("Card B"); the pair uses
+/// the MoneyWiz name ("Card MW"). `[moneywiz.accounts]` joins the two.
+const MW_NAME_ROWS: [Row; 3] = [
+    ("Bank A", "2026-03-01", "200.00", "Card MW", ""),
+    ("Card MW", "2026-03-20", "-1.00", "", "Food > Snacks"),
+    ("card-b-activity5", "2026-03-03", "-200.00", "", "Food > Groceries"),
+];
+const MW_NAME_MAP: &str = "\n[moneywiz.accounts]\n\"Card MW\" = \"Card B\"\n";
+
+#[test]
+fn an_alias_to_the_banks_name_closes_the_pair_through_the_moneywiz_account_map() {
+    let extra = format!("{CARD_FILE_EXCLUDED}{CARD_FILE_ALIAS}{MW_NAME_MAP}");
+    let (s, _) = run("alias-map", &MW_NAME_ROWS, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 0, "{detail}");
+}
+
+#[test]
+fn the_same_config_without_the_map_line_keeps_the_pair_open() {
+    let extra = format!("{CARD_FILE_EXCLUDED}{CARD_FILE_ALIAS}");
+    let (s, _) = run("alias-no-map", &MW_NAME_ROWS, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+    assert!(!detail.contains("activity5"), "{detail}");
+}

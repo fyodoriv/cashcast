@@ -74,11 +74,17 @@ test("owner mode with no remote debugging blocks every bank and prints no path",
 /** One stand-in Chrome with two foreign tabs; `delayed` shows the bank's signed-in page only after 4 s. */
 async function attachedRun(t: import("node:test").TestContext, delayed: boolean, interrupt?: "SIGINT" | "SIGTERM", popup = false, ownerSaves = false) {
   const hits: Record<string, number> = {};
+  let ownerSaving = true;
+  let ownFiles = 0;
   const server: Server = createServer((req, res) => {
     hits[req.url ?? ""] = (hits[req.url ?? ""] ?? 0) + 1;
     if (req.url!.startsWith("/own-file")) {
+      if (!ownerSaving) return void res.writeHead(204).end(); // no content: Chrome saves nothing
+      ownFiles++;
       res.writeHead(200, { "content-type": "text/csv", "content-disposition": `attachment; filename="${req.url!.slice(1)}.csv"` });
-      return void res.end("a,b\n");
+      // A slow file: Chrome keeps it as "Unconfirmed N.crdownload" until it ends.
+      res.write("a,b\n");
+      return void setTimeout(() => res.end(), 600);
     }
     res.setHeader("content-type", "text/html");
     // The owner's own tab saves a file of theirs again and again.
@@ -177,15 +183,15 @@ async function attachedRun(t: import("node:test").TestContext, delayed: boolean,
   assert.ok(results[0].files.length >= 1);
   if (ownerSaves) {
     // Every file the owner's tab asked for is in the owner's folder, and nothing else is.
-    const asked = Object.keys(hits).filter((u) => u.startsWith("/own-file")).length;
-    // Wait for the files asked for so far, then name any that never arrived: the
-    // tab goes on saving, so a count alone would hide files lost while attached.
+    // The tab goes on saving, so stop it first: a half-saved file has no name of its own yet.
+    ownerSaving = false;
+    // Name the files that never arrived: a count alone would hide files lost while attached.
     const missing = async () => {
       const names = new Set(await readdir(ownDownloads));
-      return Array.from({ length: asked - 1 }, (_, i) => `own-file${i}.csv`).filter((n) => !names.has(n));
+      return Array.from({ length: ownFiles }, (_, i) => `own-file${i}.csv`).filter((n) => !names.has(n));
     };
-    await until(async () => ((await missing()).length ? undefined : true), 5_000).catch(() => {});
-    assert.ok(asked > 4, `the owner's tab asked for only ${asked} files`);
+    await until(async () => ((await missing()).length ? undefined : true), 10_000).catch(() => {});
+    assert.ok(ownFiles > 4, `the owner's tab asked for only ${ownFiles} files`);
     assert.deepEqual(await missing(), [], "files the owner asked for never reached their folder");
     const saved = await readdir(ownDownloads);
     assert.deepEqual(saved.filter((n) => !n.startsWith("own-file") && !n.startsWith(".")), [], "no bank file in the owner's folder");
