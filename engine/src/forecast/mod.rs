@@ -545,7 +545,7 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
     // method: in manual mode they are the evidence that says if auto is worth it
     // (decision 0023). The net worth by part is the net worth model's own key.
     let auto = learn::configured_method(home).as_deref() == Some(model::AUTO);
-    let nw = net_worth_for_cli(home, today);
+    let (nw, nw_json) = net_worth_for_cli(home, today);
     say!(o, "\n{}", nw.render());
     // A saved forecast is scored against whole months, so its first month counts in full.
     let whole = match inputs.part_month() {
@@ -579,7 +579,7 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
     }
     o.code = if diffs.is_empty() { 0 } else { 1 };
     if o.json_nw {
-        o.text = pyjson::dumps(&nw.to_json(), Some(1), false) + "\n";
+        o.text = pyjson::dumps(&nw_json, Some(1), false) + "\n";
     }
     Ok(())
 }
@@ -587,14 +587,22 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
 /// The net worth report: one plan run, the same function the web plan uses.
 /// The cash forecast needs no profile and the plan does, so a plan that cannot
 /// run gives a report with the reason, never a failed forecast.
-fn net_worth_for_cli(home: &Path, today: NaiveDate) -> net_worth::Report {
+fn net_worth_for_cli(home: &Path, today: NaiveDate) -> (net_worth::Report, Json) {
     let name = home
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().to_string());
     let user = crate::core::paths::UserHome::new(&name, home.to_path_buf());
     match crate::strategy::plan::run(&user, today) {
-        Ok((ctx, _)) => net_worth_run::from_ctx(home, &ctx),
-        Err(e) => net_worth::Report::unavailable(today, &e.0),
+        Ok((ctx, _)) => {
+            let report = net_worth_run::from_ctx(home, &ctx);
+            let json = net_worth_run::to_json(&report, &ctx);
+            (report, json)
+        }
+        Err(e) => {
+            let report = net_worth::Report::unavailable(today, &e.0);
+            let json = report.to_json();
+            (report, json)
+        }
     }
 }
 

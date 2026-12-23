@@ -811,6 +811,29 @@ pub fn refresh(
     inputs: &Inputs,
     hist: &History,
 ) -> Result<Learning, Failure> {
+    refresh_with(home, today, configured, inputs, hist, true)
+}
+
+/// The same answer as `refresh`, but writes nothing: for the web page and the
+/// JSON, which only read. A decision it would make today is shown, not saved.
+pub fn preview(
+    home: &Path,
+    today: NaiveDate,
+    configured: &str,
+    inputs: &Inputs,
+    hist: &History,
+) -> Result<Learning, Failure> {
+    refresh_with(home, today, configured, inputs, hist, false)
+}
+
+fn refresh_with(
+    home: &Path,
+    today: NaiveDate,
+    configured: &str,
+    inputs: &Inputs,
+    hist: &History,
+    write: bool,
+) -> Result<Learning, Failure> {
     let auto = configured == AUTO;
     let (mut reg, mut warnings) = Registry::load(home);
     let champion = resolve_method(configured, &reg);
@@ -887,7 +910,9 @@ pub fn refresh(
         if let Some(s) = interval_scale(&champ_ratios, cut) {
             reg.interval_scale = s;
         }
-        if let Err(e) = reg.save(home) {
+        if !write {
+            // Reading only: the registry stays as it is.
+        } else if let Err(e) = reg.save(home) {
             warnings.push(format!(
                 "The learning state could not be saved ({}). The forecast and its snapshot are saved; the champion is not remembered.",
                 e.0
@@ -1320,5 +1345,94 @@ mod tests {
         let s = interval_scale(&r, d(2030, 1)).unwrap();
         assert!(s >= 2.0, "{s}");
         assert!(interval_scale(&r[..3], d(2030, 1)).is_none());
+    }
+}
+
+impl Learning {
+    /// The `learning` object of the net worth JSON, exactly the web type
+    /// `NetWorthLearning` (web/src/types.ts): camelCase, `mode` is "auto" or the
+    /// method the owner named.
+    pub fn web_json(&self) -> Json {
+        fn num(v: Option<f64>) -> Json {
+            v.map_or(Json::Null, Json::Float)
+        }
+        fn text(v: &str) -> Json {
+            Json::Str(v.into())
+        }
+        let obj = |v: Vec<(&str, Json)>| Json::Obj(v.into_iter().map(|(k, v)| (k.to_string(), v)).collect());
+        let decision = |e: &Entry| obj(vec![("date", text(&e.date)), ("action", text(&e.action)), ("why", text(&e.why))]);
+        let scores = self
+            .scores
+            .iter()
+            .map(|r| {
+                obj(vec![
+                    ("method", text(&r.method)),
+                    ("monthEndWape", num(r.month_end_wape)),
+                    ("netWape", num(r.net_wape)),
+                    ("coverage80", num(r.coverage80)),
+                    ("role", text(&r.role)),
+                ])
+            })
+            .collect();
+        let history = self
+            .history
+            .iter()
+            .map(|e| {
+                obj(vec![
+                    ("date", text(&e.date)),
+                    ("action", text(&e.action)),
+                    ("from", text(&e.from)),
+                    ("to", text(&e.to)),
+                    ("why", text(&e.why)),
+                ])
+            })
+            .collect();
+        let misses = self
+            .misses
+            .iter()
+            .map(|m| {
+                let part = |k: &str| Json::Float(m.by_part.get(k).copied().unwrap_or(0.0));
+                obj(vec![
+                    ("made", text(&m.made)),
+                    ("month", text(&m.month)),
+                    ("forecast", Json::Float(m.forecast)),
+                    ("actual", Json::Float(m.actual)),
+                    ("low", num(m.low)),
+                    ("high", num(m.high)),
+                    ("inside", m.inside.map_or(Json::Null, Json::Bool)),
+                    (
+                        "byPart",
+                        obj(vec![
+                            ("cash", part("cash")),
+                            ("investments", part("investments")),
+                            ("crypto", part("crypto")),
+                            ("debts", part("debts")),
+                        ]),
+                    ),
+                ])
+            })
+            .collect();
+        obj(vec![
+            ("mode", text(if self.mode == "auto" { "auto" } else { &self.champion })),
+            ("champion", text(&self.champion)),
+            ("since", self.since.as_deref().map_or(Json::Null, text)),
+            ("intervalScale", Json::Float(self.interval_scale)),
+            ("origins", Json::Int(self.origins as i64)),
+            ("matured", Json::Int(self.matured as i64)),
+            ("scores", Json::List(scores)),
+            (
+                "policy",
+                self.policy.as_ref().map_or(Json::Null, |p| {
+                    obj(vec![
+                        ("loop", num(p.loop_wape)),
+                        ("neverSwitch", num(p.never_switch)),
+                        ("naive", num(p.naive)),
+                    ])
+                }),
+            ),
+            ("lastDecision", self.last_decision.as_ref().map_or(Json::Null, decision)),
+            ("history", Json::List(history)),
+            ("misses", Json::List(misses)),
+        ])
     }
 }

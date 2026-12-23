@@ -459,3 +459,113 @@ fn a_baseline_that_decides_is_said_in_one_plain_line() {
     assert!(!learn::render(&none).contains("Your own baseline"));
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// The keys of `interface <name> { ... }` in web/src/types.ts: (key, optional, inline object keys).
+fn ts_fields(name: &str) -> Vec<(String, bool, Vec<String>)> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/src/types.ts");
+    let text = std::fs::read_to_string(path).unwrap();
+    let start = text.find(&format!("export interface {name} {{")).unwrap_or_else(|| panic!("no {name}"));
+    let body = &text[start..];
+    let end = body.find("\n}").unwrap();
+    let mut out = Vec::new();
+    for line in body[..end].lines().skip(1) {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with("//") || t.starts_with("/*") || t.starts_with('*') {
+            continue;
+        }
+        let Some((key, rest)) = t.split_once(':') else { continue };
+        let key = key.trim();
+        let optional = key.ends_with('?');
+        let key = key.trim_end_matches('?').to_string();
+        let inner = match (rest.find('{'), rest.rfind('}')) {
+            (Some(a), Some(b)) if a < b => rest[a + 1..b]
+                .split(';')
+                .filter_map(|f| f.split_once(':').map(|(k, _)| k.trim().to_string()))
+                .collect(),
+            _ => Vec::new(),
+        };
+        out.push((key, optional, inner));
+    }
+    out
+}
+
+fn keys_of(j: &cashcast_engine::core::pyjson::Json) -> Vec<String> {
+    match j {
+        cashcast_engine::core::pyjson::Json::Obj(items) => items.iter().map(|(k, _)| k.clone()).collect(),
+        other => panic!("not an object: {other:?}"),
+    }
+}
+
+/// Every key the engine writes is in the type, and every required key of the type is written.
+fn matches_type(json: &cashcast_engine::core::pyjson::Json, interface: &str) {
+    let fields = ts_fields(interface);
+    let have = keys_of(json);
+    for k in &have {
+        assert!(fields.iter().any(|(f, _, _)| f == k), "{interface}: the engine writes `{k}`, the type does not have it");
+    }
+    for (f, optional, inner) in &fields {
+        if !optional {
+            assert!(have.contains(f), "{interface}: the type needs `{f}`, the engine does not write it");
+        }
+        if !inner.is_empty() {
+            if let Some(v @ cashcast_engine::core::pyjson::Json::Obj(_)) = json.get(f) {
+                let mut got = keys_of(v);
+                let mut want = inner.clone();
+                got.sort();
+                want.sort();
+                assert_eq!(got, want, "{interface}.{f}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_learning_json_has_exactly_the_keys_of_the_web_type() {
+    // Months are scored from the net worth model's own key, as in the matured test above.
+    use cashcast_engine::core::pyjson::Json;
+    let home = home("webtype");
+    let h = history(40, wave);
+    let mut inp = inputs();
+    inp.start = d(2027, 4, 1);
+    let rows = cashcast_engine::forecast::model::run(&inp, &h).unwrap();
+    let path = backtest::save_snapshot_ext(&home, &inp, &rows, d(2027, 3, 20), &[]).unwrap();
+    attach_net_worth(&path, &["2027-04", "2027-05"], 1000.0, 5000.0, 200.0, 300.0, 5500.0, 6500.0);
+    let points = r#"[
+      {"date":"2027-04-30","total":6100.0,"by_kind":{"cash":1100.0,"investment":5100.0,"crypto":250.0,"debt":-350.0}},
+      {"date":"2027-05-31","total":6200.0,"by_kind":{"cash":1100.0,"investment":5100.0,"crypto":250.0,"debt":-300.0}}
+    ]"#;
+    std::fs::write(home.join("data").join("net-total-history.json"), points).unwrap();
+    let l = learn::refresh(&home, d(2027, 6, 10), AUTO, &inputs(), &h).unwrap();
+    assert!(!l.misses.is_empty(), "the fixture must hold scored months");
+    let json = l.web_json();
+    matches_type(&json, "NetWorthLearning");
+    let Some(Json::List(scores)) = json.get("scores") else { panic!("scores") };
+    assert!(!scores.is_empty());
+    for s in scores {
+        matches_type(s, "NetWorthScore");
+    }
+    let Some(Json::List(misses)) = json.get("misses") else { panic!("misses") };
+    for m in misses {
+        matches_type(m, "NetWorthMiss");
+    }
+    let Some(Json::List(history)) = json.get("history") else { panic!("history") };
+    assert!(!history.is_empty(), "auto mode keeps a decision log");
+    for e in history {
+        matches_type(e, "NetWorthDecision");
+    }
+    // Manual mode: the owner's method is the mode, never a loop.
+    let manual = learn::preview(&home, d(2027, 6, 10), "trailing-12 average", &inputs(), &h).unwrap().web_json();
+    matches_type(&manual, "NetWorthLearning");
+    assert_eq!(manual.get("mode"), Some(&Json::Str("trailing-12 average".into())));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_preview_writes_nothing() {
+    let home = home("preview");
+    let h = history(40, wave);
+    let l = learn::preview(&home, d(2027, 4, 10), AUTO, &inputs(), &h).unwrap();
+    assert_eq!(l.mode, "auto");
+    assert!(!learn::registry_path(&home).exists(), "reading the page must not write the registry");
+    let _ = std::fs::remove_dir_all(&home);
+}

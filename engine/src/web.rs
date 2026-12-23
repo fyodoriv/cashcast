@@ -329,9 +329,10 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
 }
 
 /// `plan.netWorthForecast`: the same object as `forecast --json-net-worth`
-/// (the learning fields are added by the learning lane).
+/// (with the `learning` object).
 fn net_worth_forecast(user: &UserHome, ctx: &strategy::Ctx) -> Json {
-    crate::forecast::net_worth_run::from_ctx(&user.home, ctx).to_json()
+    let report = crate::forecast::net_worth_run::from_ctx(&user.home, ctx);
+    crate::forecast::net_worth_run::to_json(&report, ctx)
 }
 
 fn net_total_json(nd: &Json) -> Json {

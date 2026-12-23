@@ -223,6 +223,7 @@ mod tests {
             ranges: vec![],
             accuracy: Some((0.7, 0.6, 0.3)),
             origin_misses: vec![],
+            learning: None,
             opening_cash: Decimal::ZERO,
             part_month: None,
         }
