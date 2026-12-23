@@ -6245,15 +6245,23 @@ fn a_pair_with_nothing_left_over_prints_no_line() {
 
 // --- End to end: the trace loads the same inbox as `import` ------------------
 
-fn engine(home: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashcast-engine"))
+/// The engine started on a test home. HOME is the test home too: the engine
+/// looks for a MoneyWiz database under $HOME, and a test must never find the
+/// owner's own one. A test names its synthetic database in `[moneywiz] db`.
+fn engine_output(home: &Path, args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_cashcast-engine"))
         .args(args)
         .arg("--home")
         .arg(home)
         .arg("--today")
         .arg("2026-12-20")
+        .env("HOME", home)
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn engine(home: &Path, args: &[&str]) -> String {
+    let out = engine_output(home, args);
     let stdout = String::from_utf8(out.stdout).unwrap();
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(out.status.success(), "{args:?} failed: {stderr}");
@@ -7161,44 +7169,6 @@ fn no_link_is_offered_for_none_or_for_several_candidates() {
     let _ = std::fs::remove_dir_all(home);
 }
 
-#[test]
-fn the_fixes_preview_explains_every_own_move_candidate_pair_and_no_private_value() {
-    let (home, _db, _cfg) = plain_pair_world("why-held-preview", 1, 4);
-    let out = engine(&home, &["moneywiz", "edits", "--fixes"]);
-    let start = out
-        .lines()
-        .position(|l| l.starts_with("Own-move candidates on the Fix categories page: "))
-        .unwrap_or_else(|| panic!("no candidate lines:\n{out}"));
-    let head = out.lines().nth(start).unwrap();
-    // "N pairs (2N rows)": the reasons below add up to N.
-    let n: usize = head
-        .trim_start_matches("Own-move candidates on the Fix categories page: ")
-        .split(' ')
-        .next()
-        .unwrap()
-        .parse()
-        .unwrap();
-    assert!(n >= 1, "{head}");
-    let sum: usize = out
-        .lines()
-        .skip(start + 1)
-        .take_while(|l| l.starts_with("  "))
-        .map(|l| l.trim().split(' ').next().unwrap().parse::<usize>().unwrap())
-        .sum();
-    assert_eq!(sum, n, "reasons add up to the pairs:\n{out}");
-    // Only the new lines are checked: an older line names an account.
-    let mine: String = out
-        .lines()
-        .skip(start)
-        .take_while(|l| !l.starts_with('#') && !l.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
-    for private in ["CANARY", "900.00", "Chequing", "Savings", "2026-"] {
-        assert!(!mine.contains(private), "{private} in:\n{mine}");
-    }
-    let _ = std::fs::remove_dir_all(home);
-}
-
 /// A synthetic store with MoneyWiz's own cross-currency transfer layout
 /// guessed by the test (the probe must report it, whatever it is), plus a
 /// one-currency pair. Canary strings sit in every private field.
@@ -7261,5 +7231,22 @@ fn the_fx_probe_says_so_when_there_is_no_two_currency_transfer() {
     let out = cashcast_engine::moneywiz_fx_probe::report(&db, &store, &Default::default()).unwrap();
     assert!(out.contains("in two currencies: 0"), "{out}");
     assert!(!out.contains("CANARY"));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn an_engine_test_without_a_db_setting_never_finds_the_owners_database() {
+    // No `[moneywiz] db`: the engine searches $HOME, which the helper points at
+    // the empty test home. On any computer the answer is the same.
+    let home = scratch("no-db-setting");
+    std::fs::write(
+        home.join("cashcast.toml"),
+        "[window]\nfirst_month = \"2026-01\"\nlast_month = \"2026-12\"\n",
+    )
+    .unwrap();
+    let out = engine_output(&home, &["moneywiz", "edits", "--fixes"]);
+    assert!(!out.status.success());
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("no MoneyWiz database found"), "{err}");
     let _ = std::fs::remove_dir_all(home);
 }

@@ -641,6 +641,18 @@ fn check_lists_own_move_candidates_and_explains_the_by_hand_pairs() {
 }
 
 #[test]
+fn check_hands_the_own_move_candidates_and_the_move_like_outliers_to_the_preview() {
+    // The same world as the candidate list: one pair of rows, two accounts.
+    let rows = vec![
+        txn(1, 1, "2026-04-01", -30_000, &["Fun"], 1),
+        txn(2, 2, "2026-04-02", 30_000, &["Misc"], 2),
+    ];
+    let r = check(&store(rows), &ctx(), &opts("2026-01-01", By::Year));
+    assert_eq!(r.pair_candidates, [(1, 2, false)]);
+    assert!(r.move_outliers.is_empty());
+}
+
+#[test]
 fn check_lists_counted_rows_in_an_account_left_out_of_net_worth() {
     let mut s = store(vec![
         txn(1, 4, "2026-04-01", -3_000, &["Fun"], 1),

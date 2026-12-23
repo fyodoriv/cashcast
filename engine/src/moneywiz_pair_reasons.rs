@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use crate::fx_rates::Rates;
 use crate::moneywiz::{LinkState, MOVE_DAYS, MwTxn, Store};
 use crate::moneywiz_auto_pairs::{self as ap, PairEvidence};
 use crate::moneywiz_auto_settle::Evidence;
@@ -128,7 +129,10 @@ pub fn pair_reason(
 
 const O_EQUAL: &str = "an equal opposite row exists in another account: ";
 const O_NO_EXPORT: &str = "the other side is in an account with no bank export";
-const O_CURRENCY: &str = "the other side is in another currency";
+const O_CURRENCY: &str = "the other side is in another currency, and its converted amount fits";
+/// The converted amounts of two sides agree within this share (the check's own
+/// tolerance for a pair in two currencies).
+const FX_TOLERANCE: f64 = 0.03;
 const O_AMOUNT: &str = "the other side has a different amount (a fee or an edit)";
 const O_MARK: &str = "no opposite row in any account within 5 days; the bank row carries a Transfer mark";
 const O_OWN_TEXT: &str = "no opposite row in any account within 5 days; the text matches an account of the owner";
@@ -142,6 +146,7 @@ pub fn outlier_reasons(
     ev: &Evidence,
     pe: &PairEvidence,
     links: &HashMap<i64, LinkState>,
+    rates: &Rates,
     rows: &[i64],
 ) -> BTreeMap<String, usize> {
     let mut out: BTreeMap<String, usize> = BTreeMap::new();
@@ -153,6 +158,11 @@ pub fn outlier_reasons(
         .map(|t| t.account)
         .collect();
     let cur = |t: &MwTxn| store.account(t.account).map(|a| a.currency.clone());
+    // Home-currency size of a row, or None without a rate.
+    let home = |t: &MwTxn| {
+        let c = cur(t)?;
+        rates.convert(t.cents.abs(), c.trim(), t.date).map(|(v, _)| v)
+    };
     for t in store.txns.iter().filter(|t| rows.contains(&t.pk)) {
         let near: Vec<&MwTxn> = store
             .txns
@@ -179,7 +189,11 @@ pub fn outlier_reasons(
             .any(|r| (r.cents.abs() - t.cents.abs()).abs() <= slack)
         {
             O_AMOUNT.into()
-        } else if near.iter().any(|r| cur(r) != cur(t)) {
+        } else if near.iter().any(|r| {
+            cur(r) != cur(t)
+                && matches!((home(t), home(r)), (Some(a), Some(b))
+                    if a > 0 && (a - b).abs() as f64 / a as f64 <= FX_TOLERANCE)
+        }) {
             O_CURRENCY.into()
         } else if pe.marked.contains(&t.pk) {
             O_MARK.into()
@@ -416,15 +430,22 @@ mod tests {
         s.txns[2].text = "ZQ CANARYPAYEE e-transfer to CANARYPERSON".into();
         let (e, pe) = (ev(&[10, 11]), marked(&[10, 11]));
         let p = pair_reasons(&s, &e, &pe, &HashMap::new(), &[(10, 11, false)]);
-        let o = outlier_reasons(&s, &e, &pe, &HashMap::new(), &[30]);
+        let o = outlier_reasons(&s, &e, &pe, &HashMap::new(), &rates(), &[30]);
         let text = lines(1, &p, &o).join("\n");
         for private in ["CANARY", "900", "123.45", "12345", "2026", "Chequing", "Savings"] {
             assert!(!text.contains(private), "{private} in {text}");
         }
     }
 
+    /// One US dollar is 1.38 Canadian dollars on every day.
+    fn rates() -> Rates {
+        let mut r = Rates::default();
+        r.daily.insert("USD".into(), vec![(day(1), 1.38)]);
+        r
+    }
+
     fn outliers(s: &Store, e: &Evidence, pe: &PairEvidence, pk: i64) -> Vec<String> {
-        outlier_reasons(s, e, pe, &HashMap::new(), &[pk]).into_keys().collect()
+        outlier_reasons(s, e, pe, &HashMap::new(), &rates(), &[pk]).into_keys().collect()
     }
 
     #[test]
@@ -459,6 +480,16 @@ mod tests {
         // The other side is in another currency.
         let c = world(vec![row(10, 1, -90000, 5), row(13, 3, 65000, 6)]);
         assert_eq!(outliers(&c, &ev(&[10]), &PairEvidence::default(), 10), [O_CURRENCY]);
+    }
+
+    #[test]
+    fn an_unrelated_foreign_row_nearby_is_not_named() {
+        // 100.00 USD is about 138 CAD: nowhere near 900.00 CAD.
+        let c = world(vec![row(10, 1, -90000, 5), row(13, 3, 10000, 6)]);
+        assert_eq!(outliers(&c, &ev(&[10]), &PairEvidence::default(), 10), [O_NONE]);
+        // Without a rate nothing can be said, so nothing is named either.
+        let no_rate = outlier_reasons(&c, &ev(&[10]), &PairEvidence::default(), &HashMap::new(), &Rates::default(), &[10]);
+        assert_eq!(no_rate.into_keys().collect::<Vec<_>>(), [O_NONE]);
     }
 
     #[test]

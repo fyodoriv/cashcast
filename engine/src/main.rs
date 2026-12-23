@@ -1248,6 +1248,7 @@ let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                                         ev,
                                         pe,
                                         links,
+                                        &i.ctx.rates,
                                         &r.move_outliers,
                                     );
                                     for line in
