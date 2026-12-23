@@ -1642,6 +1642,15 @@
     "default": null
    },
    {
+    "name": "copy_only",
+    "flag": "--copy-only",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "edit: write the plan and test it on a copy of the database, then stop: the live database, its backup and the checksum gate are never reached (the proof before a live save)",
+    "default": null
+   },
+   {
     "name": "fix",
     "flag": "--fix",
     "kind": "flag",
