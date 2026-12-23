@@ -708,7 +708,10 @@ async function watchPopups(s: Session) {
     // The first one only triggers: two open dialogs must not break the watcher.
     dialogs.first(),
     async () => {
-      for (const d of await dialogs.all()) {
+      // The run can end, and the browser close, while this looks at a dialog
+      // that has just drawn: that is not a failure of the run.
+      const list = await dialogs.all().catch(() => []);
+      for (const d of list) {
         if (!(await d.isVisible().catch(() => false))) continue;
         const name = (await d.getAttribute("aria-label").catch(() => null)) ?? (await d.innerText().catch(() => ""));
         if (known.some((k) => k.test(name))) continue;
