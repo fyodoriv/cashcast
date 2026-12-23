@@ -92,7 +92,8 @@ pub fn view_with(
             _ => to_send += 1,
         }
     }
-    let accounts: Vec<Value> = plan
+    let monthly = moneywiz::accounts_only(inbox, &crate::tasks::monthly::Monthly::load().formats);
+    let mut accounts: Vec<Value> = plan
         .accounts
         .iter()
         .map(|ap| {
@@ -142,6 +143,12 @@ pub fn view_with(
             })
         })
         .collect();
+    // A `fetch.monthly` export is old only after 35 days: the view says so.
+    for (out, ap) in accounts.iter_mut().zip(&plan.accounts) {
+        if monthly.contains(&ap.export_account) {
+            out["monthly"] = json!(true);
+        }
+    }
     let pct = |a: usize, b: usize| {
         if b == 0 {
             None

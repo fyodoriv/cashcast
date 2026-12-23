@@ -101,6 +101,12 @@ While each site is open in step 1, collect statement and payment evidence
    weekly session, open all pending sign-ins together. Build the list from
    `bin/cashcast fetch plan --all`. Skip API-only services, completed checks
    and providers with no active accounts. Reuse this session's open tabs.
+   **Monthly services:** leave out a service in `fetch.monthly` unless `fetch
+   plan` says it is due (its line reads "monthly: next due DATE"). While it is
+   not due, open no tab, ask for no sign-in and run no `api download` that needs
+   the owner. A route that needs no person may still refresh it. Never repeat a
+   live test run on a service that needs a text code when the test does not need
+   it.
    Prefer Playwright for pending, enabled providers with `actions:site-fetch`.
    Use a single command such as `bin/cashcast fetch run td,cibc --headed`.
    One-window rule: every attended path (`fetch run --headed`, `open-signins.ts`)
@@ -190,7 +196,10 @@ While each site is open in step 1, collect statement and payment evidence
    when `fetch plan` calls one "fresh" (`skills/fetch-exports`
    step 3, each service's playbook): Wealthsimple (chequing, card, investments),
    Scotiabank, TD, CIBC, Wise (`api`), E*TRADE, Sun Life, Kraken, Casa and PayPal
-   in readiness order. Then `bin/cashcast fetch collect`. TD and CIBC: always QFX, never CSV.
+   in readiness order. The one exception: leave out a service in
+   `fetch.monthly` unless `fetch plan` says it is due. Show its last value with
+   its date. Do not call it missing or stale until `fetch plan` does, and never
+   say it was checked this week. Then `bin/cashcast fetch collect`. TD and CIBC: always QFX, never CSV.
    Their CSVs hold no account, so cashcast names the account after the file
    (`accountactivity`, `Download (1)`), and each one shows up in "Not up to
    date" as an export with no MoneyWiz account. TD's Accounts Overview
@@ -209,6 +218,9 @@ While each site is open in step 1, collect statement and payment evidence
    market value in its own currency. A service total, an export or an old
    quote cannot verify an individual account. Name every missing live value,
    the reason and the next step. Keep the session open while any are missing.
+   Exception: leave out a service in `fetch.monthly` unless `fetch plan` says
+   it is due. Its accounts count with their last value and date until stale, so
+   they do not keep the session open.
    With `agent:browser-read` granted, read today's balance of each
    bank account and card while signed in (`skills/bank-balances`). `bin/cashcast
    consent list` shows the grant; it lasts 35 days, and `weekly` warns under

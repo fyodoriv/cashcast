@@ -1276,11 +1276,28 @@ pub fn render(outcomes: &[Outcome]) -> String {
 pub fn run(user: &UserHome, opts: &Opts, day: NaiveDate) -> Result<(String, i32), AppError> {
     let setting = settings::get("fetch.scripts")?.py_str();
     let on = enabled(&setting)?;
-    let requested = match &opts.service {
+    let mut requested = match &opts.service {
         Some(s) if opts.headed => s.split(',').map(|id| id.trim().to_owned()).collect(),
         Some(s) => vec![s.clone()],
         None => on.clone(),
     };
+    // A run with no names leaves a monthly service that is not due.
+    let mut skipped = String::new();
+    if opts.service.is_none() {
+        let monthly = crate::tasks::monthly::services()?;
+        let specs = crate::tasks::connectors::load_all().map_err(|e| err(e.0))?;
+        let later = crate::tasks::fetch::not_due(&user.home, &specs, day, &monthly)
+            .map_err(|e| err(e.0))?;
+        requested.retain(|s| match later.iter().find(|(id, _)| id == s) {
+            Some((_, next)) => {
+                skipped += &format!(
+                    "- {s}: skipped, monthly: next due {next}. `bin/cashcast fetch run {s}` downloads it now.\n"
+                );
+                false
+            }
+            None => true,
+        });
+    }
     let mut todo = Vec::new();
     let mut configs = BTreeMap::new();
     for s in requested {
@@ -1341,7 +1358,12 @@ pub fn run(user: &UserHome, opts: &Opts, day: NaiveDate) -> Result<(String, i32)
     } else {
         4
     };
-    Ok((render(&outcomes), code))
+    let report = match (skipped.is_empty(), outcomes.is_empty()) {
+        (true, _) => render(&outcomes),
+        (false, true) => format!("# Scripted downloads\n\n{skipped}"),
+        (false, false) => format!("{}\n{skipped}", render(&outcomes)),
+    };
+    Ok((report, code))
 }
 
 /// What `fetch downloads` keeps about a bank's last runs: counts, sizes and

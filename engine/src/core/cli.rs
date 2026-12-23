@@ -2453,8 +2453,9 @@ fn connectors(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppErro
                 settings::Value::Int(n) => n,
                 _ => limit,
             };
-            let needs =
-                fetch::plan(&user.home, &specs, day, *all, limit, crypto_limit).map_err(back)?;
+            let monthly = crate::tasks::monthly::services()?;
+            let needs = fetch::plan(&user.home, &specs, day, *all, limit, crypto_limit, &monthly)
+                .map_err(back)?;
             let shared = fetch::unnamed(&user.home, &specs).map_err(back)?;
             events::log(
                 user,

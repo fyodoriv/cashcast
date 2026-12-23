@@ -1156,6 +1156,7 @@ fn a_download_pass_never_shows_a_value_outside_its_target() {
         downloaded: Some("2026-10-16".into()),
         stale: false,
         limit: 6,
+        monthly: None,
         route: "manual",
         login_url: String::new(),
         action: String::new(),

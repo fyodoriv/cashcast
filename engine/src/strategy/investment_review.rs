@@ -22,7 +22,7 @@ use crate::{
         settings,
     },
     ledger,
-    tasks::{connectors, fetch},
+    tasks::{connectors, fetch, monthly::Monthly},
 };
 
 use document::Snapshot;
@@ -73,7 +73,7 @@ fn remaining(goal: f64, posted: f64, left: Option<f64>, future: f64) -> f64 {
     (amount * 100.0 + 1e-7).floor() / 100.0
 }
 
-fn freshness(ctx: &Ctx, policy: &Json) -> (String, bool) {
+fn freshness(ctx: &Ctx, policy: &Json, monthly: &Monthly) -> (String, bool) {
     let limit = |k| match settings::get(k) {
         Ok(settings::Value::Int(n)) => Some(n),
         _ => None,
@@ -86,6 +86,7 @@ fn freshness(ctx: &Ctx, policy: &Json) -> (String, bool) {
             false,
             limit("fetch.stale_days")?,
             limit("fetch.crypto_stale_days")?,
+            &monthly.ids,
         )
         .ok()
     })();
@@ -102,15 +103,22 @@ fn freshness(ctx: &Ctx, policy: &Json) -> (String, bool) {
             .as_ref()
             .and_then(|ns| ns.iter().find(|n| n.service == provider))
         {
-            let expired =
-                n.stale || !age::valid(n.downloaded.as_deref().unwrap_or_default(), ctx.sit.today);
+            let saved = n.downloaded.as_deref().unwrap_or_default();
+            let expired = n.stale || (n.monthly.is_none() && !age::valid(saved, ctx.sit.today));
+            // A monthly provider shows the date of its last download.
+            let last = n.monthly.as_ref().and_then(|m| m.last_good);
+            let saved = last.map(|d| d.to_string()).or(n.downloaded.clone());
             blocked |= expired;
             md += &format!(
                 "|{}|{}|{}|{}|\n",
                 clean(&provider),
                 n.newest.as_deref().unwrap_or("—"),
-                n.downloaded.as_deref().unwrap_or("—"),
-                if expired { "Refresh" } else { "Export only" }
+                saved.as_deref().unwrap_or("—"),
+                match (expired, last) {
+                    (true, _) => "Refresh",
+                    (false, Some(_)) => "Export only, monthly",
+                    (false, None) => "Export only",
+                }
             );
         } else {
             blocked = true;
@@ -351,8 +359,9 @@ fn build(
     };
     let mut rows = portfolio::positions(h, m, &names(policy, "exclude_accounts"), &mut quote);
     portfolio::personal_costs(&mut rows, personal);
-    let (sources, stale) = freshness(ctx, policy);
-    let (coverage, missing) = age::screen(&mut rows, policy, m, day);
+    let monthly = Monthly::load();
+    let (sources, stale) = freshness(ctx, policy, &monthly);
+    let (coverage, missing) = age::screen(&mut rows, policy, m, &monthly, day);
     let stale = stale || missing;
     let weekly_notes = list(policy, "weekly_hold");
     let cash = if weekly_notes.is_empty() {

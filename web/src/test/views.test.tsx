@@ -426,6 +426,10 @@ describe("the Bank sync view previews every row and sends only after a confirm",
     expect(accountState({ ...base, conflicts: 2 }).label).toBe("2 to pick");
     expect(accountState({ ...base, conflicts: 0, daysOld: 30 }).label).toBe("Export 30 days old");
     expect(accountState({ ...base, conflicts: 0, daysOld: 1, add: [], fix: [] }).label).toBe("Up to date");
+    // A monthly export is old only after 35 days.
+    const monthly = { ...base, conflicts: 0, monthly: true, add: [], fix: [] };
+    expect(accountState({ ...monthly, daysOld: 35 }).label).toBe("Up to date");
+    expect(accountState({ ...monthly, daysOld: 36 }).label).toBe("Export 36 days old");
   });
 
   it("shows the ledger, a held account and the sync history, and asks a resync per account", async () => {
