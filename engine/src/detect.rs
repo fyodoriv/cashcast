@@ -92,6 +92,9 @@ const BANK_WORDS: &[&str] = &[
 ];
 
 /// Guesses an account's class from its name, statement type and currency.
+/// The reason `guess_class` gives when nothing in a name tells the class.
+pub const UNKNOWN_REASON: &str = "unknown: please confirm";
+
 pub fn guess_class(
     name: &str,
     kind: Option<AccountKind>,
@@ -128,7 +131,7 @@ pub fn guess_class(
     } else if any(BANK_WORDS) {
         (Class::Cash, "bank-like name")
     } else {
-        (Class::Other, "unknown: please confirm")
+        (Class::Other, UNKNOWN_REASON)
     }
 }
 
