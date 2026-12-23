@@ -955,8 +955,34 @@ describe("weekly report view", () => {
     const data = weeklyData([
       check("a", "open", {
         items: [
-          { id: "CANARY first item", kind: "check", title: "CANARY first item", name: "CANARY first item", count: 6000, rows: 6000, months: [], gap: null, reasons: [], ask: "Decide it.", link: null, next: { text: "Decide CANARY first item.", who: "agent" } },
-          { id: "CANARY second item", kind: "check", title: "CANARY second item", name: "CANARY second item", count: 3, rows: 3, months: [], gap: null, reasons: [], ask: "Decide it.", link: null, next: { text: "Decide CANARY second item.", who: "you" } },
+          {
+            id: "CANARY first item",
+            kind: "check",
+            title: "CANARY first item",
+            name: "CANARY first item",
+            count: 6000,
+            rows: 6000,
+            months: [],
+            gap: null,
+            reasons: [],
+            ask: "Decide it.",
+            link: null,
+            next: { text: "Decide CANARY first item.", who: "agent" },
+          },
+          {
+            id: "CANARY second item",
+            kind: "check",
+            title: "CANARY second item",
+            name: "CANARY second item",
+            count: 3,
+            rows: 3,
+            months: [],
+            gap: null,
+            reasons: [],
+            ask: "Decide it.",
+            link: null,
+            next: { text: "Decide CANARY second item.", who: "you" },
+          },
         ],
       }),
     ]);
