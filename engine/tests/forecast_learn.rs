@@ -233,7 +233,8 @@ fn matured_months_score_by_part_and_a_month_that_began_does_not_count() {
     // Contract: forecast - actual = cash + investments + crypto - debts, each as forecast - actual.
     let p = &may.by_part;
     assert_eq!(may.forecast - may.actual, p["cash"] + p["investments"] + p["crypto"] - p["debts"]);
-    assert_eq!(may.inside, Some(false));
+    // The real 6150 sits inside the saved 5500 to 6500 range.
+    assert_eq!(may.inside, Some(true));
     // June: the first point from month end to 7 days after is the 30th.
     assert_eq!(misses[1].actual, 7000.0);
     let _ = std::fs::remove_dir_all(&home);
