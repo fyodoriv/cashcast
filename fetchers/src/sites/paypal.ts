@@ -3,7 +3,7 @@
 // balance comes from the API (`bin/cashcast api balances paypal`). Sign-in may
 // ask for the person's passkey or code in the window.
 
-import { promo, Stop, type Site } from "../site.ts";
+import { promo, say, Stop, type Site } from "../site.ts";
 import { MONEY_PAGES } from "../money-guard.ts";
 
 /** The dates in a text such as "Dec 21, 2026", as YYYY-MM-DD, in order. */
@@ -14,6 +14,8 @@ function dates(text: string): string[] {
   });
 }
 const days = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
+/** The last day of the month before `today`. */
+const lastMonthEnd = (today: string) => new Date(Date.parse(`${today.slice(0, 7)}-01`) - 86_400_000).toISOString().slice(0, 10);
 const spanDays = (text: string) => {
   const [from, to] = dates(text);
   return from && to ? days(from, to) : 0;
@@ -41,11 +43,13 @@ export const paypal: Site = {
     const download = p.getByRole("button", { name: /^download$/i });
     const ready = p.getByRole("row").filter({ has: download });
     const top = () => ready.first();
-    // Ours only: asked for today, 90 days or more, up to about now. PayPal's data can end
-    // some days back, and its list is not always newest first (2026-12-23).
+    // Ours only: asked for today, 90 days or more, up to about now or to the end of the
+    // last month: "Past 6 months" can be six whole months (2026-12-23). PayPal's list is
+    // not always newest first.
     const ours = (row: string) => {
       const [asked, from, to] = dates(row);
-      return asked === s.opts.today && !!from && !!to && days(from, to) >= 90 && days(to, s.opts.today) <= 7;
+      return asked === s.opts.today && !!from && !!to && days(from, to) >= 90 &&
+        (days(to, s.opts.today) <= 7 || to === lastMonthEnd(s.opts.today));
     };
     const refresh = () => p.getByRole("button", { name: /^refresh$/i }).first();
     // The address alone can count as signed in before the page is ready.
@@ -108,7 +112,11 @@ export const paypal: Site = {
         const added = texts.findIndex((t) => ours(t) && !(left.includes(t) && left.splice(left.indexOf(t), 1)));
         found = added >= 0 ? added : settled ? texts.findIndex(ours) : -1;
         // The list can move while it is read: the row must still be the same one.
-        if (found >= 0 && (await ready.nth(found).innerText().catch(() => "")) === texts[found]) break;
+        if (found >= 0 && (await ready.nth(found).innerText().catch(() => "")) === texts[found]) {
+          const late = days(dates(texts[found]!)[2]!, s.opts.today);
+          if (late > 7) say("paypal", `the report ends ${late} days ago: newer rows are not in it`, false);
+          break;
+        }
         if (Date.now() >= end) {
           // Days only, never a date or an amount: what the first report is instead.
           const [asked, from, to] = dates(texts[0] ?? "");
