@@ -2,16 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { TableWrap } from "../TableWrap";
 import { fetchWeekly, fetchWeeklyStatus } from "../api";
 import { dayLabel, friendlyDates, money, monthLabel, pct } from "../format";
-import type {
-  AccountRow,
-  BudgetsBlock,
-  CheckState,
-  SyncCheck,
-  SyncStatus,
-  TransferRow,
-  Weekly as WeeklyData,
-} from "../types";
-import { ActionsTable, Block, Calendar, FiveDayTable, Lines, ReportButton, SectionNav } from "./reportParts";
+import type { AccountRow, BudgetsBlock, SyncStatus, TransferRow, Weekly as WeeklyData } from "../types";
+import { Block, Calendar, FiveDayTable, Lines, ReportButton, SectionNav } from "./reportParts";
+import { ActionsList, ShortList } from "./weekly/top/ActionsList";
+import { StatusTop, usePrintOpen } from "./weekly/top/StatusTop";
 
 export interface WeeklyApi {
   load: (user: string, week?: string, refresh?: boolean) => Promise<WeeklyData>;
@@ -20,13 +14,6 @@ export interface WeeklyApi {
 }
 
 const realApi: WeeklyApi = { load: fetchWeekly, status: fetchWeeklyStatus };
-
-const WORD: Record<CheckState, string> = {
-  pass: "Pass",
-  open: "Open",
-  blocked: "Blocked on you",
-  unknown: "Unknown",
-};
 
 const SECTIONS = [
   { id: "status", label: "Sync status" },
@@ -51,98 +38,9 @@ const EMPTY = {
   checked: "How it was checked has no note yet. The weekly run lists the checks it ran (key checked).",
 };
 
-function StateMark({ state }: { state: CheckState }) {
-  // A word and a shape, never colour alone.
-  const shape = state === "pass" ? "✓" : state === "unknown" ? "?" : state === "blocked" ? "■" : "▲";
-  return (
-    <span className={`state state-${state}`}>
-      <span aria-hidden="true">{shape}</span> {WORD[state]}
-    </span>
-  );
-}
-
-function ChecksTable({ checks, hasBase, label }: { checks: SyncCheck[]; hasBase: boolean; label: string }) {
-  return (
-    <TableWrap>
-      <table className="status-table" aria-label={label}>
-        <thead>
-          <tr>
-            <th scope="col">State</th>
-            <th scope="col">Check</th>
-            <th scope="col">Now</th>
-            <th scope="col">Target</th>
-            {hasBase && <th scope="col">At week start</th>}
-            <th scope="col">Measured</th>
-            <th scope="col">Next step</th>
-          </tr>
-        </thead>
-        <tbody>
-          {checks.map((c: SyncCheck) => (
-            <tr key={c.id} className={`row-${c.state}`}>
-              <td>
-                <StateMark state={c.state} />
-              </td>
-              <td>
-                <b>{c.label}</b>
-                {c.why && <span className="muted block"> {friendlyDates(c.why)}</span>}
-                {c.items && c.items.length > 0 && (
-                  <ul className="muted">
-                    {c.items.map((i) => (
-                      <li key={i.name}>
-                        {i.name}: {i.count}. {i.next.text} ({i.next.who === "you" ? "you" : "agent"})
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </td>
-              <td>{friendlyDates(c.value)}</td>
-              <td>{c.target}</td>
-              {hasBase && <td>{c.baseline ? friendlyDates(c.baseline) : "—"}</td>}
-              <td>{c.measuredOn ? dayLabel(c.measuredOn) : "—"}</td>
-              <td>
-                {c.state === "pass" ? (
-                  "—"
-                ) : (
-                  <>
-                    {c.next.text} <span className="muted">({c.next.who === "you" ? "you" : "agent"})</span>
-                    {c.link && (
-                      <>
-                        {" "}
-                        <a href={c.link}>Open</a>
-                      </>
-                    )}
-                  </>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableWrap>
-  );
-}
-
-/** The first block: one computed line, what is not finished, then the passed checks folded away. */
-export function StatusBlock({ status }: { status: SyncStatus }) {
-  const { overall } = status;
-  const hasBase = status.checks.some((c) => c.baseline);
-  const left = status.checks.filter((c) => c.state !== "pass");
-  const passed = status.checks.filter((c) => c.state === "pass");
-  return (
-    <Block id="status" title="Weekly sync status">
-      <output className={`sync-line sync-${overall.style}`}>{overall.line}</output>
-      {status.baselineOn && <p className="muted">Start of week values were read on {dayLabel(status.baselineOn)}.</p>}
-      {left.length > 0 && <ChecksTable checks={left} hasBase={hasBase} label="Checks not finished" />}
-      {passed.length > 0 && (
-        <details className="passed-checks">
-          <summary>
-            {passed.length} {passed.length === 1 ? "check passes" : "checks pass"}: show them
-          </summary>
-          <ChecksTable checks={passed} hasBase={hasBase} label="Checks that pass" />
-        </details>
-      )}
-    </Block>
-  );
+/** The first block: the glance header, the open checks as cards, then the passed checks by group. */
+export function StatusBlock({ status, readOn, today }: { status: SyncStatus; readOn?: string; today?: string }) {
+  return <StatusTop status={status} readOn={readOn} today={today} />;
 }
 
 /** The budgets check as a table, its count line and the fixes it names. */
@@ -196,6 +94,7 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   const force = useRef(false);
+  usePrintOpen();
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick re-runs the read on "Refresh"
   useEffect(() => {
@@ -420,23 +319,25 @@ function Body({ data }: { data: WeeklyData }) {
   return (
     <>
       <SectionNav items={SECTIONS} />
-      <StatusBlock status={data.status} />
+      <StatusBlock status={data.status} readOn={data.numbersAsOf} today={data.today} />
       <Block id="today" title="Today">
         <Lines items={n.today} empty={EMPTY.today} />
-        <ActionsTable block={data.actions} only={(w) => /today/i.test(w)} />
+        <ActionsList block={data.actions} only={(w) => /today/i.test(w)} />
         <h4>Transfer plan</h4>
         <TransfersTable block={data.transfers} />
       </Block>
       <Block id="rest" title="Rest of this week">
         <Lines items={n.restOfWeek} empty={EMPTY.rest} />
-        <ActionsTable block={{ ...data.actions, stale: false }} only={(w) => !/today/i.test(w)} />
+        <ActionsList block={{ ...data.actions, stale: false }} only={(w) => !/today/i.test(w)} />
       </Block>
-      <Block id="changed" title="What changed since last week">
-        <Lines items={n.changed} empty={EMPTY.changed} />
-      </Block>
-      <Block id="improvements" title="Improvements made this week">
-        <Lines items={n.improvements} empty={EMPTY.improvements} />
-      </Block>
+      <div className="wt-pair">
+        <Block id="changed" title="What changed since last week">
+          <ShortList items={n.changed} empty={EMPTY.changed} />
+        </Block>
+        <Block id="improvements" title="Improvements made this week">
+          <ShortList items={n.improvements} empty={EMPTY.improvements} />
+        </Block>
+      </div>
       <Block id="moneywiz" title="MoneyWiz">
         {data.moneywiz.error ? (
           <p className="banner">Bank sync not read: {friendlyDates(data.moneywiz.error)}</p>

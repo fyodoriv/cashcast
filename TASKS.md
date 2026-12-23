@@ -20,9 +20,10 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Acceptance**: every open check is visible without a click; each group line states its result
     ("20 of 20 pass"); prints with folds open; axe clean; works at 360 px, dark and Reduce motion
   - **Hypothesis**: grouping passes and giving each section one line of answer makes the page scannable
-  - **Measurement**: `web/src/test/weekly-top-height.test.tsx` renders a synthetic report of real size
-    (32 checks, 30 passed) and prints the page height at 1440 px in a real browser run
-    (`scripts/weekly-top-shots.mjs`) and the words visible before any click; compare with `fix/weekly-menu`
+  - **Measurement**: build `web/harness/weekly.html` (a synthetic report of real size: 32 checks, 30 passed)
+    for this branch and for `fix/weekly-menu`, open both at 1440 px in a headless browser, and read
+    `document.documentElement.scrollHeight`, the height above the MoneyWiz block, and the words in
+    `main` before any click
   - **Success**: page height at least 50 % lower than `fix/weekly-menu`; every open item visible without a
     click; axe reports 0 violations
   - **Pivot**: if the height falls under 25 %, change the order of sections, not the spacing

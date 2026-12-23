@@ -65,6 +65,8 @@ fetchers/node_modules/
 !web/tsconfig.json
 !web/biome.json
 !web/src/test/fixture.json
+!web/harness/
+!web/harness/*
 !fetchers/package.json
 !fetchers/tsconfig.json
 !tests/parity/fixture/api-balances.json
