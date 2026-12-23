@@ -360,6 +360,9 @@ fn the_page_payload_holds_the_rows_and_only_there() {
     assert_eq!(lines[0]["account"], "Bank A");
     assert_eq!(lines[0]["cents"], 20000);
     assert!(lines[0]["text"].as_str().unwrap().contains(CANARY));
+    // Without a MoneyWiz database no link is offered, and the keys are still there.
+    assert!(lines[0].get("join").is_some_and(|j| j.is_null()));
+    assert!(lines[0].get("candidates").is_some());
 }
 
 fn headers(token: &str) -> Vec<(String, String)> {

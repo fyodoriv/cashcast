@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cashcast_engine::{
-    bills, cards, charges, config, inbox, inspect, invest_plan, knowledge, ledger, money, moneywiz,
+    bills, cards, charges, config, inbox, inspect, invest_plan, knowledge, ledger, money, moneywiz, duplicate_balance,
     moneywiz_categorize, moneywiz_coverage, moneywiz_diagnose, moneywiz_edit, moneywiz_ledger,
     net_total, summarize, transfers, write_private,
 };
@@ -160,7 +160,10 @@ fn run() -> Result<(), String> {
                 None => chrono::Local::now().date_naive(),
             };
             let inbox = inbox::load_dir(&inbox_dir, &cfg)?;
-            let summary = summarize::summarize(&inbox, &cfg, today)?;
+            let mut summary = summarize::summarize(&inbox, &cfg, today)?;
+            // A group the file's own balance column cannot close: the MoneyWiz
+            // balance may (a sync read; counts only).
+            duplicate_balance::close_from_moneywiz(&mut summary, &inbox_dir, &cfg);
             let data = home.join("data");
             std::fs::create_dir_all(&data)
                 .map_err(|e| format!("cannot create {}: {e}", data.display()))?;
@@ -907,8 +910,13 @@ fn run() -> Result<(), String> {
                     } else {
                         None
                     };
-                    let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
-                    let mut resolved = moneywiz_edit::resolve_with(&store, &file, fixes, &blocked);
+let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
+                    let no_evidence = cashcast_engine::moneywiz_refund_fix::no_evidence_accounts(
+                        &store,
+                        cfg.moneywiz.as_ref(),
+                    );
+                    let mut resolved =
+                        moneywiz_edit::resolve_full(&store, &file, fixes, &blocked, &no_evidence);
                     if args.iter().any(|a| a == "--fixes") {
                         if let (Ok(h), Some(m)) =
                             (ledger::load_dir(&inbox_dir, &cfg), cfg.moneywiz.as_ref())
@@ -1129,6 +1137,48 @@ fn run() -> Result<(), String> {
                                 "Payroll rows: {} to transfers, {} unsure (left as they are), {} employer (stay income).",
                                 n.converted, n.unsure, n.employer
                             );
+                        }
+                    }
+                    // `--fixes`: refund, wrong-kind and no-category rows that one answer settles.
+                    if args.iter().any(|a| a == "--fixes") {
+                        let dir = flag("--connectors").map(PathBuf::from).unwrap_or_else(|| {
+                            PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../connectors"))
+                        });
+                        match cashcast_engine::moneywiz_history::load_inputs(
+                            &home, &cfg, None, &dir, today,
+                        ) {
+                            Ok(i) => {
+                                // Every row, not the page's capped list.
+                                let r = cashcast_engine::moneywiz_history::check_with_cap(
+                                    &i.store,
+                                    &i.ctx,
+                                    &cashcast_engine::moneywiz_history::Options {
+                                        since: i.since,
+                                        today,
+                                        by: cashcast_engine::moneywiz_history::By::Year,
+                                        large_cents: None,
+                                    },
+                                    None,
+                                );
+                                let mut by_gid: std::collections::HashMap<String, usize> = resolved
+                                    .plan
+                                    .rows
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(j, e)| (e.gid.clone(), j))
+                                    .collect();
+                                let c = cashcast_engine::moneywiz_refund_fix::edits(
+                                    &store,
+                                    &i.ctx,
+                                    &r.rows,
+                                    &mut resolved.plan,
+                                    &mut by_gid,
+                                );
+                                print!("{}", cashcast_engine::moneywiz_refund_fix::render(&c));
+                            }
+                            Err(e) => println!(
+                                "Refund, wrong-kind and no-category rows: not checked ({e})"
+                            ),
                         }
                     }
                     // `--account NAME --archived yes|no`: archive the account,
