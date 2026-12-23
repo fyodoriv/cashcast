@@ -141,8 +141,11 @@ export async function runAction(
   return body as ActionResult;
 }
 
-export const fetchWeekly = (user: string, week?: string, refresh?: boolean) =>
-  get<Weekly>(`/api/weekly?${q(user)}${week ? `&week=${encodeURIComponent(week)}` : ""}${refresh ? "&refresh=1" : ""}`);
+export const fetchWeekly = (user: string, week?: string, refresh?: boolean, signal?: AbortSignal) =>
+  get<Weekly>(
+    `/api/weekly?${q(user)}${week ? `&week=${encodeURIComponent(week)}` : ""}${refresh ? "&refresh=1" : ""}`,
+    signal,
+  );
 /** The status table alone: it paints first while the rest of the report loads. */
 export const fetchWeeklyStatus = (user: string) =>
   get<{ status: SyncStatus }>(`/api/weekly-status?${q(user)}`).then((r) => r.status);
