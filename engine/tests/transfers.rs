@@ -1281,11 +1281,12 @@ fn a_receiver_that_would_go_below_zero_gets_its_move_today() {
 
 #[test]
 fn a_card_payment_that_needs_a_waiting_move_waits_too() {
-    // alpha holds 300 and owes 500 on its card; the hub would end under its keep.
+    // alpha holds 600 and owes 500 on its card: paying takes it far under its keep,
+    // and the move that would refill it waits (the hub would end under its keep).
     let p = transfers::parse(PROFILE).unwrap();
     let b = balances(&[
         ("hub-chequing", 15_500),
-        ("alpha-chequing", 300),
+        ("alpha-chequing", 600),
         ("alpha-visa", 500),
     ]);
     let plan = transfers::plan(&p, &b).unwrap();
@@ -1300,7 +1301,7 @@ fn a_card_payment_that_needs_a_waiting_move_waits_too() {
     assert!(!text.contains("## Card payments"), "{text}");
     // The end balances leave out the waiting move and the payment that depends on it.
     assert!(
-        text.contains("| alpha-chequing | 300.00 | 300.00 |"),
+        text.contains("| alpha-chequing | 600.00 | 600.00 |"),
         "{text}"
     );
 }

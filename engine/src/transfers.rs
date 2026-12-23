@@ -948,7 +948,9 @@ fn mark_waits(p: &Profile, balances: &BTreeMap<String, i64>, out: &mut Plan) {
     for i in 0..out.payments.len() {
         let from = out.payments[i].from.clone();
         let cards = cards_of(&from, out);
-        let short = balances.get(&from).is_some_and(|b| *b < cards);
+        // The payment would take the account under its keep: it relies on the move.
+        let keep = p.accounts.iter().find(|x| x.id == from).map_or(0, |x| x.keep);
+        let short = balances.get(&from).is_some_and(|b| *b - cards < keep);
         let waiting_in = out.moves.iter().any(|m| m.to == from && m.wait);
         out.payments[i].wait = short && waiting_in;
     }
