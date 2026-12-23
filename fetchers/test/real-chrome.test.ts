@@ -45,7 +45,8 @@ test("no CDP connection before a signed-in URL, one after", async t => {
   t.after(() => srv.close());
   const pattern = new RegExp(`^https://${CANARY.replaceAll(".", "\\.")}/home`);
   const waiting = waitForSignedIn({ port: srv.port, pattern, timeoutMs: 5000, pollMs: 20 });
-  await new Promise(r => setTimeout(r, 200));
+  // Wait for the third poll, not a fixed 200 ms: a busy computer polled fewer times (2026-12-22).
+  for (let i = 0; i < 250 && srv.hits.list < 3; i++) await new Promise(r => setTimeout(r, 20));
   assert.ok(srv.hits.list >= 3);
   assert.equal(srv.hits.other, 0);
   assert.equal(srv.hits.upgrades, 0);
