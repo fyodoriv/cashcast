@@ -305,6 +305,9 @@ fn the_loop_is_scored_against_its_pre_registered_lines() {
         both!("| {name} | {got} | {verdict} |");
     }
     both!("\nRight switches: {planted_right} of {planted_total}. Wrong switches: {null_wrong} of {null_total}.");
+    if right_rate < 0.80 {
+        both!("\nLine 2 failed: {} ({planted_right} of {planted_total}), target 80 %. It is a known miss (task {KNOWN_MISS_TASK}); the cause and the next test are in decision 0023.", pct(right_rate));
+    }
     both!("The net worth identity (every month: net worth = cash + investments + crypto - debts) is tested with the net worth model, not here.");
     let _ = writeln!(out, "(eval took {:.1} s)", started.elapsed().as_secs_f64());
     print!("{out}");

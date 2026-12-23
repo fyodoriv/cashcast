@@ -67,3 +67,31 @@ better. So the switch needs a gate, an undo and an honest test.
 - A method switch can now happen without the owner. The page and the CLI show
   the last decision and why. `mode = "manual"` (a named method) turns it off.
 - A failed success line is written down in `docs/evals/net-worth-forecast.md`.
+
+## Outcome of the first eval (2026-12-22, seed 20261222, 20 households per kind)
+
+Written as it came out. Nothing was tuned to pass.
+
+| Line | Target | Result |
+|---|---|---|
+| 80 % range coverage, out of sample | 75 % to 85 % | 80.5 % (15075 of 18720): pass |
+| Loop ends on the planted method | at least 80 % | **50.0 % (20 of 40): failed** |
+| Wrong switches in worlds with no better method | at most 5 % | 3.8 % (3 of 80): pass |
+| Loop vs never switching, all worlds | not worse by 1 point | 4.6 % against 5.3 %: pass |
+
+- Seasonal worlds: 20 of 20 ended on "same month last year".
+- Lumpy worlds: 0 of 20 ended on "trailing-12 median". The loop switched in
+  11 of 20 and went back, and 19 of 20 ended on "trailing-12 average". So the
+  combined methods are not the cause. In lumpy worlds the loop scored 16.6 %
+  against 15.5 % for never switching: switching and going back cost 1.1 points.
+- Likely cause (not confirmed; the new task checks it): the gate scores
+  month-end cash, a running total. A median forecasts the typical month, which
+  helps monthly error but biases a running total when spikes are one-sided. The
+  planted label "the median is better" matched monthly error, not the gate's
+  score. Finding the best accuracy was the goal; finding the name was a proxy.
+- Decision: line 2 stays a published miss. The eval prints it as FAIL, and
+  fails the gate only if it falls below 50 %. Task `forecast-learn-accuracy-eval`
+  holds a new pre-registration on fresh seeds: the loop must end within 0.5
+  WAPE points of the planted method's own accuracy. If the combined methods are
+  no better out of sample there, the gate is choosing noise, and it is fixed
+  under that test, not this one.

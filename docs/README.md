@@ -32,6 +32,7 @@ One row per doc: the question it answers and who reads it.
 | [decisions/0020](decisions/0020-one-cash-definition.md) | What counts as cash, which cash floor does every view read, and why are food budgets never proposed? | both |
 | [decisions/0021](decisions/0021-job-facts-live-in-careerbrew.md) | Which app owns job facts, and how does cashcast read them? | both |
 | [decisions/0022](decisions/0022-owner-chrome-attach.md) | Why may the download scripts drive the owner's own Chrome, one new tab per bank? | both |
+| [evals/net-worth-forecast](evals/net-worth-forecast.md) | Does the forecast learning loop beat never switching, on synthetic households? | both |
 | [decisions/0023](decisions/0023-forecast-learns-with-a-gate.md) | Why may the forecast switch its own cash method, and what stops a lucky switch? | both |
 | [paperwork.md](paperwork.md) | How do I use the citizenship paperwork and application, step by step? | owner |
 | [paperwork-threat-model.md](paperwork-threat-model.md) | What does paperwork protect, from whom, and what not? | both |
