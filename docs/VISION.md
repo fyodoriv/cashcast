@@ -41,7 +41,7 @@ a household: each person has their own private folder.
 ## The floor, always first
 
 Correct money numbers come first: a wrong sum is worse than no AI. State on
-2026-12-22 (task ids are in [TASKS.md](../TASKS.md)):
+2026-12-22 (task ids are in [GitHub Issues](https://github.com/fyodoriv/cashcast/issues)):
 
 | Kind | Must hold | Check | State |
 |---|---|---|---|

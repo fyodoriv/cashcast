@@ -15,7 +15,7 @@ partly cover. A rewrite in one go would lose some of them without notice.
 
 - The port is a strangler fig: `bin/cashcast` stays the one entry point, and
   each module group moves behind it on its own. The steps are the
-  `rust-*` tasks in `TASKS.md`, from the core (paths, users, consent) to the
+  `rust-*` tasks in the queue at the time of this decision, from the core (paths, users, consent) to the
   CLI switch, then the tests and scripts.
 - Each step is proven by `scripts/rust-parity.sh` before its Python is
   deleted. The harness runs every command in `tests/parity/commands.txt` on

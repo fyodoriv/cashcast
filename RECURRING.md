@@ -1,6 +1,6 @@
 # Recurring tasks
 
-Work that fires on a cadence instead of waiting in `TASKS.md`. When a task
+Work that fires on a cadence instead of waiting in [GitHub Issues](https://github.com/fyodoriv/cashcast/issues). When a task
 fires, do it, then bump its `**Last-fired**:` date in the same commit.
 
 ## P1

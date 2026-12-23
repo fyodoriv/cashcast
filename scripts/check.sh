@@ -12,7 +12,7 @@
 # Fast yet full: a step that passed is skipped while the repo's inputs are
 # unchanged (hash of tracked, staged, unstaged, and untracked files, like the
 # nx cache). Any change re-runs every step. NO_CACHE=1 forces a full run (do it
-# after a tool upgrade). CHECK_OFFLINE=1 skips steps that need the network.
+# after a tool upgrade).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # A push from a worktree gives its hook GIT_DIR. A test that makes its own repo would
@@ -46,10 +46,7 @@ if [ "$mode" != fast ] && [ "$mode" != changed ] && [ -z "${HEAVY_RUN_SLOT:-}" ]
   if [ "${CHECK_NO_FETCHERS:-0}" != 1 ] && heavy-run --help 2>&1 | grep -q -- '--browser'; then queue+=(--browser); fi
   exec "${queue[@]}" "$PWD/scripts/check.sh" "$@"
 fi
-# npm (the tasks linter) needs a writable cache; agent sandboxes often block it: a root-owned or read-only ~/.npm breaks npx.
-[ -w "$HOME/.npm/_cacache" ] && [ -z "$(find "$HOME/.npm/_cacache" -maxdepth 1 -user 0 2>/dev/null | head -1)" ] \
-  || export npm_config_cache="${TMPDIR:-/tmp}/npm-cache"
-# Same for corepack (pnpm): it caches under ~/.cache/node.
+# Corepack (pnpm) caches under ~/.cache/node.
 mkdir -p "${COREPACK_HOME:-$HOME/.cache/node/corepack}" 2>/dev/null && [ -w "${COREPACK_HOME:-$HOME/.cache/node/corepack}" ] \
   || export COREPACK_HOME="${TMPDIR:-/tmp}/corepack"
 mkdir -p .metrics/cache
@@ -110,13 +107,7 @@ if wanted quick; then
   if command -v gitleaks >/dev/null 2>&1 && git rev-parse -q --verify HEAD >/dev/null; then
     step secrets gitleaks git --no-banner --redact -l warn --log-opts=-20
   fi
-  if [ -f TASKS.md ] && command -v npx >/dev/null 2>&1 && [ "${CHECK_OFFLINE:-0}" != 1 ]; then
-    if [ "${CHECK_DRY:-0}" = 1 ] || npx --no-install @tasks-md/lint --help >/dev/null 2>&1 || npm view @tasks-md/lint version >/dev/null 2>&1; then
-      step tasks npx -y @tasks-md/lint --require-prereg TASKS.md
-    else
-      echo "check.sh: tasks lint skipped (offline and not cached)"
-    fi
-  fi
+  step task-backend scripts/check-task-backend.sh
 fi
 
 if wanted web && [ -f web/package.json ] && command -v pnpm >/dev/null 2>&1; then

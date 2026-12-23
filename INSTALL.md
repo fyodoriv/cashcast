@@ -98,7 +98,7 @@ scripts/check.sh fast                             # the fast gate: lint, types, 
 ```
 
 Then point the person at [AGENTS.md](AGENTS.md) (the rules every change
-follows) and `TASKS.md` (open work).
+follows) and [GitHub Issues](https://github.com/fyodoriv/cashcast/issues) (open work).
 
 ## 5. Check and fix
 

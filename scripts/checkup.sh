@@ -53,9 +53,13 @@ fi
 section "Speed"
 scripts/metrics.sh
 
-section "Open P0 tasks"
-if [ -f TASKS.md ]; then
-  awk '/^## P0/{f=1; next} /^## /{f=0} f && /^- \[ \]/' TASKS.md | sed 's/^- \[ \] /- /'
+section "Open P0 issues"
+if command -v gh >/dev/null 2>&1 && issues="$(gh issue list --repo fyodoriv/cashcast \
+    --state open --label P0 --limit 1000 --json number,title \
+    --jq '.[] | "- #\(.number) \(.title)"' 2>/dev/null)"; then
+  printf '%s\n' "${issues:-No open P0 issues.}"
+else
+  echo "P0 issues unavailable. See https://github.com/fyodoriv/cashcast/issues."
 fi
 
 section "Monthly requirements audit"

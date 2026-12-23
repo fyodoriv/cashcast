@@ -13,7 +13,7 @@ Run from the repo root.
 | A new person's Mac: README one-liner in a fresh HOME, then first use. Run it on a Mac before merging a change to the install or first use. CI runs `fresh-mac` nightly, after pushes to `main`, and on request. | `scripts/fresh-mac.sh` (`FRESH_MAC_KEEP_RUST=1` keeps your toolchain) |
 | Public readiness (leaks, private paths, workflows, licence; `--history` for every commit) | `scripts/public-readiness.sh` (gate step `readiness`; rules in `SECURITY.md`) |
 | Health check | `scripts/doctor.sh` (repo) · `bin/cashcast doctor` (app, builds the engine) |
-| Checkup (open PRs and branches, health, cached gate, stories, speed, P0s, monthly audit) | `scripts/checkup.sh` |
+| Checkup (open PRs and branches, health, cached gate, stories, speed, open P0 issues from GitHub, monthly audit) | `scripts/checkup.sh` |
 | One engine test file / one test | `cargo test --manifest-path engine/Cargo.toml --test app_users` · `... --test app_users only_canadian` |
 | Engine tests (unit, app and forecast) | `cargo test --manifest-path engine/Cargo.toml` |
 | Repo tests (scripts, docs, evals, web fixture) | `tests/repo/run.sh` · `tests/repo/run.sh evals` |
@@ -70,7 +70,7 @@ Run from the repo root.
 | Change paperwork (citizenship steps, presence count, official sources, the vault) | `engine/src/paperwork/` (`store.rs`, `facts.rs`, `vault.rs`, `presence.rs`, `cli.rs`), `engine/tests/paperwork.rs`, `engine/tests/paperwork_vault.rs`, `skills/paperwork/SKILL.md` | US-36, `docs/paperwork-threat-model.md` |
 | Change the guided citizenship application | `engine/src/paperwork/citizenship/` (`answers`, `collect`, `draft`, `evidence`, `judge`), `engine/tests/citizenship.rs`, `skills/citizenship-application/SKILL.md`, `evals/cases/paperwork.yaml` | US-36, `docs/paperwork-threat-model.md` (A7) |
 | Record a hard-to-undo decision | `docs/decisions/NNNN-*.md` | none |
-| Add or close a task | `TASKS.md` | none |
+| Add or close a task | [GitHub Issues](https://github.com/fyodoriv/cashcast/issues) | See the task rules in [AGENTS.md](../AGENTS.md) |
 
 ## Gotchas
 
