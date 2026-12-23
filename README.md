@@ -34,7 +34,9 @@ bin/cashcast web                                  # open the printed link: your 
 The setup installs what is missing (Rust, jq, yq, Node, pnpm) with Homebrew;
 if Homebrew itself is missing, it prints the one line to install it. Later
 runs of `cashcast` update a clean checkout and rebuild the engine and the
-web app when they changed. `scripts/fresh-mac.sh` proves this in a fresh HOME on a Mac.
+web app when they changed. CI runs `scripts/fresh-mac.sh` in a fresh HOME on a Mac
+nightly at 03:20 Toronto time, after pushes to `main`, and on manual dispatch.
+Pull requests run on Linux.
 For a guided first run, start your coding agent here (for
 example `claude`) and type `/cashcast-start`; it asks only what the app cannot find.
 

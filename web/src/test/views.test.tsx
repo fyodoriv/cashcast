@@ -145,12 +145,20 @@ describe("markdown strikethrough", () => {
   });
 });
 
+// These checks are about the balance forecast. The net worth section above it has its own tests.
+function withoutNetWorth(main: HTMLElement): HTMLElement {
+  const copy = main.cloneNode(true) as HTMLElement;
+  for (const node of copy.querySelectorAll(".networth")) node.remove();
+  return copy;
+}
+
 describe("design patterns (docs/design.md)", () => {
   it("promises no 80 % range when the forecast has none (judge round 1)", () => {
     render(<Shell plan={plan} users={users} user="alex" setUser={() => {}} initialView="forecast" />);
-    const main = screen.getByRole("main");
-    expect(main.textContent).not.toMatch(/80 %/);
-    expect(main.textContent).toMatch(/once there are a few months of history/);
+    // The net worth section lists the stock share (80 %) as an assumption, so look only at the balance forecast.
+    const balance = withoutNetWorth(screen.getByRole("main"));
+    expect(balance.textContent).not.toMatch(/80 %/);
+    expect(balance.textContent).toMatch(/once there are a few months of history/);
   });
 
   it("stacks every table on a phone, each cell labeled by its column (judge round 1)", () => {
@@ -177,7 +185,8 @@ describe("design patterns (docs/design.md)", () => {
     expect(screen.getByText("75%", { selector: "b" })).toBeTruthy();
     expect(screen.getAllByText(/ to /).length).toBeGreaterThan(0);
     // One row per forecast month from now on, plus the header: the same months Plan ahead counts.
-    expect(screen.getAllByRole("row").length).toBeLessThanOrEqual(plan.forecast.length + 1);
+    const rows = withoutNetWorth(screen.getByRole("main")).querySelectorAll("tr");
+    expect(rows.length).toBeLessThanOrEqual(plan.forecast.length + 1);
   });
 
   it("shows a month's numbers when a chart month gets keyboard focus", () => {

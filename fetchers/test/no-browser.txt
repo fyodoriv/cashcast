@@ -1,0 +1,8 @@
+# Test files that never start a browser, one per line. `scripts/fetchers-tests.sh plain`
+# runs them on every gate; every other test file is a browser test (`browser`).
+# no-browser-list.test.ts checks that a listed file does not import a browser.
+open-signins.test.ts
+registry.test.ts
+step-names.test.ts
+sunlife-history.test.ts
+unit.test.ts
