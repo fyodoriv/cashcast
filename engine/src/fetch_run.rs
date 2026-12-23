@@ -151,6 +151,8 @@ pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
         "waiting for sign-in"
     } else if msg.starts_with("starting open sign-in") {
         "opening window"
+    } else if msg == "the bank asked for a sign-in after all; waiting for it" {
+        "waiting for sign-in again"
     } else if msg == "signed in" {
         "signed in"
     } else if msg.starts_with("stopped at ") {

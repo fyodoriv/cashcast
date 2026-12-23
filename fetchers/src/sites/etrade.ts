@@ -42,6 +42,10 @@ function downloadExpanded(s: Session, p: Page) {
 const taxYearBox = (p: Page) =>
   p.locator("label").filter({ hasText: /^tax year$/i }).locator("xpath=following::button[@role='combobox'][1]");
 
+/** The words of a page that failed: never an empty year. */
+const FAILURE = /wrong|error|again|retry|unable|unavailable|sorry|later/i;
+const KNOWN_WORDS = ["wrong", "error", "again", "retry", "unable", "unavailable", "sorry", "later", "no", "not", "any", "find", "found", "data", "results", "gains", "losses", "sales", "sold", "year", "filter", "filters", "select", "adjust", "change", "try", "load"];
+
 export const etrade: Site = {
   id: "etrade",
   start: "https://us.etrade.com/home",
@@ -126,7 +130,7 @@ export const etrade: Site = {
         // The same shape with the words of a failure is not an empty year.
         const after = p.getByRole("button", { name: /^apply$/i }).first();
         const notice = after.locator("xpath=following::div[i and not(*[2])]/following-sibling::div[p and div]").locator("visible=true")
-          .filter({ hasNotText: /wrong|error|again|retry|unable|unavailable|sorry|later/i });
+          .filter({ hasNotText: FAILURE });
         const table = after.locator("xpath=following::*[self::table or @role='table' or @role='grid']").locator("visible=true");
         if (!shown && (await notice.count()) > 0 && (await table.count()) === 0) {
           said++;
@@ -135,6 +139,9 @@ export const etrade: Site = {
         }
         if (!shown) {
           silent++;
+          // Our own words only, so the next fix knows what kind of notice it was.
+          const text = await notice.first().or(after.locator("xpath=following::div[p and div]").first()).first().innerText({ timeout: 1000 }).catch(() => "");
+          s.notes.push(`gains and losses ${i + 1}: words of the notice we know: ${KNOWN_WORDS.filter((w) => new RegExp(`\\b${w}\\b`, "i").test(text)).join(", ") || "none"}`);
           say("etrade", `tax year ${i + 1}: no Download button and no empty message`, false);
           s.gaps.push(`gains and losses ${i + 1}`);
           await s.outline(`gains and losses ${i + 1}`).catch(() => {});

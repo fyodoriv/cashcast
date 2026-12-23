@@ -76,6 +76,7 @@ Run from the repo root.
 
 | Date | Symptom | Fix |
 |---|---|---|
+| 2026-12-23 | PayPal was signed in, yet the run waited 18 minutes and said "sign-in needed" | A step failed on the reports page, which is not under the signed-in address, so the stop was read as a sign-out. List every page a script opens on the same host in `workPaths` (`site.ts`). A lost range pick is made again after one reload |
 | 2026-12-23 | A bank run hung after PayPal, and PayPal saved nothing the second time that day | PayPal does not always make a second report on one day, and its tab never answered the close. The run now takes today's own six-month report when no newer one appears, and gives each tab 5 seconds to close (`closeSoon`) |
 | 2026-12-23 | TD stopped on an empty page right after the sign-in | The accounts page sometimes stays blank. The run opens it once more before it calls that a change |
 | 2026-12-23 | E*TRADE stopped although the year had nothing to download | The page shows a short notice with an icon and no table, or enables Download late. The run waits for the button and reads that notice as "nothing to download" |

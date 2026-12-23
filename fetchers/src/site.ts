@@ -119,6 +119,9 @@ export interface Site {
    * host, path prefix) of a signed-in page seen on a real run. Counts only while no
    * password or code field shows, and only after it holds for `ADDRESS_HOLD_MS`. */
   signedInAddress?: { host: string; path: string };
+  /** Other pages of the same host the script itself opens: a stop there is a changed
+   * page, never a sign-out (PayPal's reports page, 2026-12-23). */
+  workPaths?: string[];
   /** The bank's own "there was an error" page. It gets one reload of the start
    * page; a second one stops the run at "bank error page". */
   errorPage?: (p: Page) => Locator;
@@ -509,6 +512,8 @@ export class Session {
   async signedOutAtStart(e: unknown): Promise<boolean> {
     if (!this.site.signedInAddress || this.files.length || this.balances.length || this.gaps.length) return false;
     if (this.classify(e).reason !== "drift" || onSignedInAddress(this.page, this.site)) return false;
+    const { signedInAddress: rule, workPaths = [] } = this.site;
+    if (workPaths.some((path) => onSignedInAddress(this.page, { ...this.site, signedInAddress: { ...rule, path } }))) return false;
     return !(await this.site.signedIn(this.page).first().isVisible().catch(() => false));
   }
 
@@ -1081,7 +1086,10 @@ export async function runContext(
       if (!route.request().isNavigationRequest()) return route.fallback();
       if (session?.admit(route.request())) return route.fallback();
       say(site.id, "blocked a page that moves money", false);
-      if (session) session.moneyBlocked++;
+      if (session) {
+        session.moneyBlocked++;
+        session.notes.push(`${session.current}: a page that moves money was blocked`);
+      }
       // An empty 204 answer leaves the current page on screen.
       return route.fulfill({ status: 204 });
     };
@@ -1090,7 +1098,10 @@ export async function runContext(
       // Redirect hops never reach `route`. A tab we cannot guard is not used.
       await guardRedirects(page, money, () => {
         say(site.id, "blocked a page that moves money", false);
-        if (session) session.moneyBlocked++;
+        if (session) {
+        session.moneyBlocked++;
+        session.notes.push(`${session.current}: a page that moves money was blocked`);
+      }
       });
     }
     opts.tabs?.add(page);

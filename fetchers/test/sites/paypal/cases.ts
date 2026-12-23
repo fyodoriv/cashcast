@@ -41,3 +41,8 @@ test("paypal: today's report of an older period is never taken for the last six 
   assert.equal(r.result.reason, "drift", JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), []);
 });
+
+test("paypal: a range pick the form loses is made again after one reload", async () => {
+  const r = await run(SITES.paypal, paypal(undefined, false, undefined, true), { stepMs: 4000, waitMs: 20_000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+});

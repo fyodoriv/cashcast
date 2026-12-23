@@ -874,6 +874,11 @@ fn a_batch_passes_on_every_fixed_line_the_person_must_act_on() {
         fetch_run::relay_line("cashcast-fetch: td: signed in CANARY-PAGE", true, &ids),
         None
     );
+    let again = "cashcast-fetch: td: the bank asked for a sign-in after all; waiting for it";
+    assert_eq!(
+        fetch_run::relay_line(again, true, &ids).as_deref(),
+        Some("cashcast-fetch: td: waiting for sign-in again")
+    );
     assert_eq!(
         fetch_run::relay_line("cashcast-fetch: td: CANARY-PAGE", true, &ids),
         None

@@ -26,6 +26,7 @@ export const paypal: Site = {
   home: "https://www.paypal.com/myaccount/summary",
   // Seen 2026-12-21 on the owner's signed-in tab: www.paypal.com/myaccount/summary (no Home or Summary heading).
   signedInAddress: { host: "www.paypal.com", path: "/myaccount/" },
+  workPaths: ["/reports/"],
   signIn: {
     username: (p) => p.getByLabel(/^email or mobile number$/i),
     password: (p) => p.getByLabel(/^password$/i),
@@ -56,10 +57,22 @@ export const paypal: Site = {
     // complete. Ask for six months and read the box back (seen 2026-12-21).
     await s.step("set date range", async () => {
       const box = p.getByLabel(/^date range$/i).first();
-      await s.click(box);
-      await s.click(p.getByRole("listitem").filter({ hasText: /^\s*past 6 months\s*$/i }));
-      const chosen = await box.inputValue();
-      if (!/past 6 months/i.test(chosen) && spanDays(chosen) < 90) throw new Stop("drift", s.current);
+      const pick = async (ms: number) => {
+        await s.click(box, ms);
+        await s.click(p.getByRole("listitem").filter({ hasText: /^\s*past 6 months\s*$/i }), ms);
+        const chosen = await box.inputValue();
+        return /past 6 months/i.test(chosen) || spanDays(chosen) >= 90;
+      };
+      // The form can redraw while its reports load and lose the click: load it once more.
+      const first = await pick(Math.min(s.opts.stepMs, 10_000)).catch((e) => {
+        if (e instanceof Error && e.name === "TimeoutError") return false;
+        throw e;
+      });
+      if (first) return;
+      s.notes.push("set date range: the first pick did not hold, the page was loaded again");
+      await p.reload();
+      await s.see(p.getByRole("button", { name: /^create report$/i }));
+      if (!(await pick(s.opts.stepMs))) throw new Stop("drift", s.current);
     });
     await s.step("request report", async () => {
       // The page already offers CSV; set it in case it was changed.
