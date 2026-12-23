@@ -78,10 +78,11 @@ test("etrade: a year that shows the page's own empty message is not a gap", asyn
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
 });
 
-for (const [name, opts] of [
+const allSilent: [string, { silentYears?: string[]; missingYears?: string[] }][] = [
   ["every button is off", { silentYears: ["2026", "2025", "2024"] }],
   ["no year has a button", { missingYears: ["2026", "2025", "2024"] }],
-] as const) {
+];
+for (const [name, opts] of allSilent) {
   test(`etrade: when no year gives a file and none says it is empty (${name}), the run fails with its cause`, async () => {
     const r = await run(SITES.etrade, etrade(opts), { stepMs: 8000 });
     assert.equal(r.result.status, "stopped", JSON.stringify(r.result));
