@@ -173,6 +173,11 @@ pub struct MoneyWiz {
     /// account's own files do not cover, so overlapping downloads count once.
     #[serde(default)]
     pub export_aliases: BTreeMap<String, String>,
+    /// `[moneywiz.pass_through]`: accounts the owner holds for someone else
+    /// that no cashcast total tracks. Money from outside that goes on to one
+    /// is neither earned nor spent. Off unless set.
+    #[serde(default)]
+    pub pass_through: PassThrough,
     /// Card export accounts whose QFX download writes the owed balance as a
     /// positive `<LEDGERBAL>` (TD did, 2026-12-06); OFX and other banks write
     /// it negative. The inbox flips their file balance (rows keep their sign).
@@ -262,6 +267,16 @@ pub struct Ledger {
     /// The holding ends at this number; its cost scales with it.
     #[serde(default)]
     pub held: BTreeMap<String, f64>,
+}
+
+/// `[moneywiz.pass_through]`.
+#[derive(Deserialize, Default, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct PassThrough {
+    /// Export account names (as the bank file's transfer column names them),
+    /// such as a relative's investment account the owner holds.
+    #[serde(default)]
+    pub accounts: Vec<String>,
 }
 
 /// `[moneywiz.budgets]`.
