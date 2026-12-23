@@ -417,19 +417,19 @@ pub fn save_snapshot(
     rows: &[Row],
     made: NaiveDate,
 ) -> Result<PathBuf, Failure> {
-    save_snapshot_ext(home, inputs, rows, made, &[], &[])
+    save_snapshot_ext(home, inputs, rows, made, &[])
 }
 
-/// `save_snapshot` plus the learning loop's additive keys: `shadow` (each
-/// challenger's prediction) and, per month, `net_worth` (cents by part). Old
-/// files without them still load.
+/// `save_snapshot` plus the learning loop's additive key `shadow` (each
+/// challenger's prediction). The net worth by part is the net worth model's own
+/// top-level `net_worth` key (`net_worth_run::attach_to_snapshot`): one source.
+/// Old files without these keys still load.
 pub fn save_snapshot_ext(
     home: &Path,
     inputs: &Inputs,
     rows: &[Row],
     made: NaiveDate,
     shadow: &[Json],
-    parts: &[super::learn::PartForecast],
 ) -> Result<PathBuf, Failure> {
     let folder = snapshot_dir(home);
     std::fs::create_dir_all(&folder).map_err(|e| Failure(e.to_string()))?;
@@ -454,10 +454,6 @@ pub fn save_snapshot_ext(
             }
         }
         m.push(("spending".into(), Json::Obj(sp)));
-        let key = r.month.format("%Y-%m").to_string();
-        if let Some(p) = parts.iter().find(|p| p.month == key) {
-            m.push(("net_worth".into(), p.to_json()));
-        }
         months.push(Json::Obj(m));
     }
     let data = Json::Obj(vec![

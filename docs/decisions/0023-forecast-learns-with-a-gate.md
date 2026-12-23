@@ -16,14 +16,17 @@ better. So the switch needs a gate, an undo and an honest test.
 - `[forecast] method = "auto"` turns the loop on. A named method always wins.
   The engine never edits the TOML. Its state is `data/forecasts/model-registry.json`
   (mode 0600): `mode, champion, since, intervalScale, lastDecision, history`.
-- In auto mode every `forecast` run saves the champion's prediction and, under
-  `shadow`, every challenger's, plus a per-month `net_worth` object (cents).
-  These keys are added only in auto mode. A frozen parity golden
-  (`036---user_alex_strategy_--section_cashback.out`) captures the saved
-  snapshot, so adding them for every run would change it. Measured cost of the
-  extra keys: see "Time cost" below. A saved file is never edited after its day.
-  Old files (without the keys) load and score. Files are written to a temp file,
-  then renamed. The registry is skipped by name when snapshots are listed.
+- Every `forecast` run saves the champion's prediction and, under `shadow`,
+  every challenger's, also with a named method (decided 2026-12-23). In manual
+  mode the shadow is the evidence that says if auto is worth it: without it the
+  loop could never earn its first switch. The cost is one extra key and the
+  time under "Time cost" below. The net worth by part is not a second format:
+  the scorer reads the net worth model's own top-level `net_worth` key
+  (`net_worth_run::attach_to_snapshot`), one source. A saved file is never
+  edited after its day. Old files (without the keys) load and score. Files are
+  written to a temp file, then renamed. The registry is skipped by name when
+  snapshots are listed. The parity golden for the saved snapshot was recorded
+  again on purpose for the `shadow` key.
 - A registry that cannot be written gives a warning. The forecast and its
   snapshot still succeed. A corrupt registry falls back to the default with a
   warning that is shown in `forecast` and `backtest`.
@@ -50,8 +53,9 @@ better. So the switch needs a gate, an undo and an honest test.
   in-sample; the out-of-sample coverage is the number in the eval.
 - **Combined methods with no baseline.** With a flat baseline of 0, a combined
   method uses only the other three methods (no negative candidate).
-- **Misses table label.** It says "Cash" until net worth parts are saved, then
-  "Net worth".
+- **Misses table.** Months are scored from the saved net worth model's parts
+  (cash, investments, crypto, debts). A snapshot without that key scores no
+  month: "not scored", never a guess.
 - **Only the past decides.** A decision at a date reads only months that ended
   before that date. A property test changes the future and checks the decision.
 - **Scored by part.** A matured prediction is scored for cash, investments,
@@ -83,11 +87,11 @@ better. So the switch needs a gate, an undo and an honest test.
 
 ## Time cost of the extra snapshot keys
 
-The added work per forecast run is one pass over the shadow methods and the
-parts, measured once on the synthetic fixture (40 months of history, 6 months
-ahead) in a debug build: see the `shadow_and_parts_cost` line printed by
-`cargo test --test forecast_learn -- --nocapture`. It is small next to
-reading the history.
+The added work per forecast run is one extra run of each challenger method
+(the `shadow` key). Measured once on 2026-12-23 on the synthetic fixture (40
+months of history, 6 months ahead), debug build: 0.21 ms. It is printed as
+`shadow_cost` by `cargo test --test forecast_learn -- --nocapture`. It is small
+next to reading the history.
 
 ## Consequences
 

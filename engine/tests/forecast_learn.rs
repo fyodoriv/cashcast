@@ -177,12 +177,13 @@ fn a_saved_prediction_keeps_its_shadow_and_old_files_still_load() {
     let rows = cashcast_engine::forecast::model::run(&inp, &h).unwrap();
     let timer = std::time::Instant::now();
     let shadow = learn::shadow(&inp, &h);
-    eprintln!("shadow_and_parts_cost: {:?} (shadow methods and net worth parts, debug build)", timer.elapsed());
+    eprintln!("shadow_cost: {:?} (the challengers saved with each run, debug build)", timer.elapsed());
     assert!(shadow.len() >= 4, "every other candidate is saved");
     let made = d(2027, 2, 20);
-    let path = backtest::save_snapshot_ext(&home, &inp, &rows, made, &shadow, &learn::cash_parts(&rows)).unwrap();
+    let path = backtest::save_snapshot_ext(&home, &inp, &rows, made, &shadow).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.contains("\"shadow\"") && text.contains("\"net_worth\""));
+    assert!(text.contains("\"shadow\""), "the challengers are saved");
+    assert!(!text.contains("\"net_worth\""), "net worth by part has one source: the net worth model");
     // The old reader still scores it.
     let snap = backtest::latest_snapshot(&home, &h, d(2027, 6, 1)).unwrap();
     assert!(snap.is_some(), "the saved file is found");
@@ -199,21 +200,9 @@ fn matured_months_score_by_part_and_a_month_that_began_does_not_count() {
     inp.start = d(2027, 4, 1);
     let rows = cashcast_engine::forecast::model::run(&inp, &h).unwrap();
     // Made on 2027-04-20: April began before it (not scored); May and June are scored.
-    let parts: Vec<learn::PartForecast> = rows
-        .iter()
-        .map(|r| learn::PartForecast {
-            month: r.month.format("%Y-%m").to_string(),
-            cash: Some(100_000),
-            investments: Some(500_000),
-            crypto: Some(20_000),
-            debts: Some(30_000),
-            net_worth: Some(590_000),
-            low: Some(550_000),
-            high: Some(650_000),
-            ..Default::default()
-        })
-        .collect();
-    backtest::save_snapshot_ext(&home, &inp, &rows, d(2027, 4, 20), &[], &parts).unwrap();
+    // The parts come from the net worth model's own key (dollars), one source.
+    let path = backtest::save_snapshot_ext(&home, &inp, &rows, d(2027, 4, 20), &[]).unwrap();
+    attach_net_worth(&path, &["2027-04", "2027-05", "2027-06"], 1000.0, 5000.0, 200.0, 300.0, 5500.0, 6500.0);
     // Real points: end of April has none (not scored); May 31 and June 3 exist.
     let points = r#"[
       {"date":"2027-05-31","total":6200.0,"by_kind":{"cash":1100.0,"investment":5100.0,"crypto":250.0,"debt":-300.0,"other":50.0}},
@@ -241,6 +230,26 @@ fn matured_months_score_by_part_and_a_month_that_began_does_not_count() {
     // June: the first point from month end to 7 days after is the 30th.
     assert_eq!(misses[1].actual, 7000.0);
     let _ = std::fs::remove_dir_all(&home);
+}
+
+/// Writes the net worth model's top-level `net_worth` key into a saved snapshot, as
+/// `net_worth_run::attach_to_snapshot` does (dollars, camelCase).
+#[allow(clippy::too_many_arguments)]
+fn attach_net_worth(path: &std::path::Path, months: &[&str], cash: f64, inv: f64, crypto: f64, debts: f64, low: f64, high: f64) {
+    let rows: Vec<String> = months
+        .iter()
+        .map(|m| {
+            format!(
+                r#"{{"month":"{m}","cash":{cash},"investments":{inv},"crypto":{crypto},"debts":{debts},"netWorth":{},"low":{low},"high":{high}}}"#,
+                cash + inv + crypto - debts
+            )
+        })
+        .collect();
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut snap = cashcast_engine::core::pyjson::loads(&text).unwrap();
+    let nw = cashcast_engine::core::pyjson::loads(&format!(r#"{{"start":null,"months":[{}],"assumptions":[]}}"#, rows.join(","))).unwrap();
+    snap.set("net_worth", nw);
+    std::fs::write(path, cashcast_engine::core::pyjson::dumps(&snap, Some(1), true)).unwrap();
 }
 
 fn food_of(rows: &[cashcast_engine::forecast::model::Row], category: &str) -> Decimal {
@@ -334,9 +343,9 @@ fn matured_counts_before_the_list_is_cut() {
         inp.start = add_months(d(2022, 1, 1), k);
         inp.horizon = 1;
         let rows = cashcast_engine::forecast::model::run(&inp, &h).unwrap();
-        let parts = learn::cash_parts(&rows);
         let made = add_months(inp.start, -1);
-        backtest::save_snapshot_ext(&home, &inp, &rows, made, &[], &parts).unwrap();
+        let path = backtest::save_snapshot_ext(&home, &inp, &rows, made, &[]).unwrap();
+        attach_net_worth(&path, &[&inp.start.format("%Y-%m").to_string()], 1000.0, 0.0, 0.0, 0.0, 900.0, 1100.0);
     }
     let (misses, matured) = learn::score_matured(&home, d(2026, 12, 15));
     assert!(matured > 36, "counted {matured}");

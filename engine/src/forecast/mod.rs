@@ -539,23 +539,19 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
             hi.low_month
         );
     }
-    // The learning keys (`shadow`, `net_worth`) are written only in auto mode:
-    // the frozen parity output of a plain run must not change (decision 0023).
+    // Every run saves the challengers' predictions (`shadow`), also with a named
+    // method: in manual mode they are the evidence that says if auto is worth it
+    // (decision 0023). The net worth by part is the net worth model's own key.
     let auto = learn::configured_method(home).as_deref() == Some(model::AUTO);
     let nw = net_worth_for_cli(home, today);
     say!(o, "\n{}", nw.render());
-    let snap = if auto {
-        backtest::save_snapshot_ext(
-            home,
-            &inputs,
-            &base.rows,
-            today,
-            &learn::shadow(&inputs, &hist),
-            &learn::cash_parts(&base.rows),
-        )?
-    } else {
-        backtest::save_snapshot(home, &inputs, &base.rows, today)?
-    };
+    let snap = backtest::save_snapshot_ext(
+        home,
+        &inputs,
+        &base.rows,
+        today,
+        &learn::shadow(&inputs, &hist),
+    )?;
     if auto {
         let l = learn::refresh(home, today, model::AUTO, &inputs, &hist)?;
         say!(o, "Learning: champion {}. {}", l.champion, l.last_decision.as_ref().map_or("", |d| d.why.as_str()));

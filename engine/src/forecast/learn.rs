@@ -901,51 +901,6 @@ pub fn refresh(
 
 // ------------------------------------------------- snapshots and matured
 
-/// What one saved forecast said about net worth in a month, in cents. A part
-/// that is None was not predicted.
-#[derive(Clone, Debug, Default)]
-pub struct PartForecast {
-    pub month: String,
-    pub cash: Option<i64>,
-    pub investments: Option<i64>,
-    pub crypto: Option<i64>,
-    pub debts: Option<i64>,
-    pub net_worth: Option<i64>,
-    pub low: Option<i64>,
-    pub high: Option<i64>,
-}
-
-impl PartForecast {
-    pub fn to_json(&self) -> Json {
-        let mut f: Vec<(String, Json)> = Vec::new();
-        for (k, v) in [
-            ("cash", self.cash),
-            ("investments", self.investments),
-            ("crypto", self.crypto),
-            ("debts", self.debts),
-            ("net_worth", self.net_worth),
-            ("low", self.low),
-            ("high", self.high),
-        ] {
-            if let Some(v) = v {
-                f.push((k.into(), Json::Int(v)));
-            }
-        }
-        Json::Obj(f)
-    }
-}
-
-/// Cash is the one part the cash forecast knows by itself.
-pub fn cash_parts(rows: &[model::Row]) -> Vec<PartForecast> {
-    rows.iter()
-        .map(|r| PartForecast {
-            month: r.month.format("%Y-%m").to_string(),
-            cash: Some(backtest::cents(r.month_end)),
-            ..PartForecast::default()
-        })
-        .collect()
-}
-
 /// Each challenger's prediction from the same start, for later scoring.
 pub fn shadow(inputs: &Inputs, hist: &History) -> Vec<Json> {
     let mut out = Vec::new();
@@ -1030,7 +985,8 @@ pub fn score_matured(home: &Path, today: NaiveDate) -> (Vec<MissRow>, usize) {
         let Some(snap) = pyjson::loads(&text) else { continue };
         let Some(Json::Str(made)) = snap.get("made") else { continue };
         let Ok(made_d) = NaiveDate::parse_from_str(made, "%Y-%m-%d") else { continue };
-        let Some(Json::List(months)) = snap.get("months") else { continue };
+        // One source: the net worth model's own top-level key, in dollars.
+        let Some(Json::List(months)) = snap.get("net_worth").and_then(|n| n.get("months")) else { continue };
         for m in months {
             let Some(Json::Str(key)) = m.get("month") else { continue };
             let Ok(month) = NaiveDate::parse_from_str(&format!("{key}-01"), "%Y-%m-%d") else { continue };
@@ -1038,41 +994,21 @@ pub fn score_matured(home: &Path, today: NaiveDate) -> (Vec<MissRow>, usize) {
             if made_d >= month || month >= cut {
                 continue;
             }
-            let Some(Json::Obj(parts)) = m.get("net_worth") else { continue };
             let Some(point) = actual_point(&points, month) else { continue };
+            let num = |k: &str| match m.get(k) {
+                Some(Json::Float(v)) => Some(*v),
+                Some(Json::Int(v)) => Some(*v as f64),
+                _ => None,
+            };
+            let (Some(forecast), Some(actual)) = (num("netWorth"), part_actual(point, "net_worth")) else { continue };
             let mut by_part = BTreeMap::new();
-            let (mut fc, mut ac) = (None, None);
-            let (mut low, mut high) = (None, None);
-            for (k, v) in parts {
-                let Json::Int(c) = v else { continue };
-                let dollars = *c as f64 / 100.0;
-                match k.as_str() {
-                    "low" => low = Some(dollars),
-                    "high" => high = Some(dollars),
-                    part => {
-                        if let Some(a) = part_actual(point, part) {
-                            if part == "net_worth" {
-                                fc = Some(dollars);
-                                ac = Some(a);
-                            } else {
-                                // forecast - actual, debts too (as `backtest` does).
-                                by_part.insert(part.to_string(), dollars - a);
-                            }
-                        }
-                    }
+            for part in ["cash", "investments", "crypto", "debts"] {
+                // forecast - actual, debts too (as `backtest` does).
+                if let (Some(f), Some(a)) = (num(part), part_actual(point, part)) {
+                    by_part.insert(part.to_string(), f - a);
                 }
             }
-            let basis = if fc.is_some() { "net worth" } else { "cash" };
-            let (forecast, actual) = match (fc, ac) {
-                (Some(f), Some(a)) => (f, a),
-                _ => match by_part.get("cash") {
-                    Some(miss) => {
-                        let a = part_actual(point, "cash").unwrap_or(0.0);
-                        (a + miss, a)
-                    }
-                    None => continue,
-                },
-            };
+            let (low, high) = (num("low"), num("high"));
             out.push(MissRow {
                 made: made.clone(),
                 month: key.clone(),
@@ -1082,7 +1018,7 @@ pub fn score_matured(home: &Path, today: NaiveDate) -> (Vec<MissRow>, usize) {
                 high,
                 inside: low.zip(high).map(|(l, h)| actual >= l && actual <= h),
                 by_part,
-                basis: basis.into(),
+                basis: "net worth".into(),
             });
         }
     }
