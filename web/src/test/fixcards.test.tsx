@@ -1,16 +1,16 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { FixStageRequest, MoneyWizCategories } from "../types";
+import type { FixChoice, FixRows, FixStageRequest, MoneyWizCategories } from "../types";
 import { FixCategories, type FixCategoriesApi } from "../views/FixCategories";
 import { CANARY, cardData } from "./fixCardsFixture";
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
-function setup() {
+function setup(data: FixRows = cardData) {
   const staged: FixStageRequest[] = [];
   const api: FixCategoriesApi = {
-    load: async () => cardData,
+    load: async () => data,
     categories: async () =>
       ({
         categories: [
@@ -87,8 +87,8 @@ describe("Fix categories, one card at a time", () => {
     expect(screen.getByRole("heading", { name: "You decided every row here" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Preview the picks" }));
     await waitFor(() => expect(screen.getByLabelText("preview").textContent).toContain("preview text"));
-    // Enter took the sure category; "1" took "leave" and then the link.
-    expect(staged[0].edits.map((e) => e.category || e.other_gid).sort()).toEqual(["Food/Groceries", "o2"]);
+    // Enter took the sure category; "1" moved the wrong link and then made the new one.
+    expect(staged[0].edits.map((e) => e.category || e.other_gid).sort()).toEqual(["Food/Groceries", "o1", "o2"]);
   });
 
   it("links the other row with one tap when one click can", async () => {
@@ -131,5 +131,79 @@ describe("Fix categories, one card at a time", () => {
     expect(screen.getByRole("table", { name: "Rows to fix" }).textContent).toContain("moneymovement transfer");
     fireEvent.click(screen.getByRole("button", { name: "Decide one at a time" }));
     await ready();
+  });
+});
+
+/** The first card of the fixture, with other answers. */
+function oneCard(...choices: FixChoice[]): FixRows {
+  const base = cardData.rows[0];
+  const story = base.story as NonNullable<typeof base.story>;
+  const card = story.card as NonNullable<typeof story.card>;
+  const first = { ...card, recommendation: choices[0].label, choices };
+  return {
+    ...cardData,
+    decisions: 1,
+    groups: [{ ...cardData.groups[0], count: 1 }],
+    rows: [{ ...base, story: { ...story, card: first } }],
+  };
+}
+
+const later: FixChoice = {
+  action: "later",
+  label: "Decide later",
+  effect: "Nothing changes. It asks again next time.",
+};
+
+describe("Fix categories, a row counted wrongly", () => {
+  it("shows a second copy as a delete and stages it as a delete", async () => {
+    const staged = setup(
+      oneCard(
+        { action: "delete", label: "Delete this second copy", effect: "This row is removed from MoneyWiz." },
+        later,
+      ),
+    );
+    await ready();
+    expect(screen.queryByRole("button", { name: /Accept all/ })).toBeNull();
+    fireEvent.click(option(/Delete this second copy/));
+    expect(document.body.textContent).toContain("1 row is deleted from MoneyWiz.");
+    expect(document.body.textContent).not.toContain("changes category");
+    fireEvent.click(screen.getByRole("button", { name: "Preview and apply" }));
+    await waitFor(() => expect(staged.length).toBe(1));
+    expect(staged[0].edits[0]).toMatchObject({ gid: "g1", delete: true, category: "" });
+  });
+
+  it("moves a wrong link with all three rows named", async () => {
+    const staged = setup(
+      oneCard(
+        {
+          action: "relink",
+          label: "Move the link here",
+          effect: "The row in the other account is removed.",
+          account: `Bravo ${CANARY}`,
+          other_gid: "o1",
+          false_gid: "f1",
+        },
+        later,
+      ),
+    );
+    await ready();
+    fireEvent.click(option(/Move the link here/));
+    expect(document.body.textContent).toContain("1 wrong transfer link moves");
+    fireEvent.click(screen.getByRole("button", { name: "Preview and apply" }));
+    await waitFor(() => expect(staged.length).toBe(1));
+    expect(staged[0].edits[0]).toMatchObject({
+      gid: "g1",
+      relink_from: `Bravo ${CANARY}`,
+      other_gid: "o1",
+      false_gid: "f1",
+    });
+  });
+
+  it("decides later with no pick, and offers that once", async () => {
+    setup(oneCard(later, { action: "leave", label: "Leave as is", effect: "Nothing changes.", reason: "leave as is" }));
+    await ready();
+    expect(screen.getAllByRole("button", { name: /Decide later/ })).toHaveLength(1);
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(screen.getByRole("status", { name: "batch count" }).textContent).toBe("0 decided, 1 left");
   });
 });

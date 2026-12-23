@@ -484,13 +484,15 @@ export interface FixStory {
 
 /** One button of a card: a category, a link with another row, or "leave as is". */
 export interface FixChoice {
-  action: "category" | "link" | "leave";
+  action: "category" | "link" | "leave" | "relink" | "delete" | "later";
   label: string;
   /** What changes for the owner, in one short line. */
   effect: string;
   category?: string;
   account?: string;
   other_gid?: string;
+  /** A moved link: the row in the wrong account, which goes. */
+  false_gid?: string;
   reason?: string;
 }
 
@@ -660,8 +662,14 @@ export interface FixEdit {
   category: string;
   /** The other account: `moneywiz edit` joins the row with its equal and opposite row there. */
   transfer_with?: string;
-  /** With `transfer_with`: the exact other row; the edit uses it or is refused. */
+  /** With `transfer_with` or `relink_from`: the exact other row; the edit uses it or is refused. */
   other_gid?: string;
+  /** Remove the row (a second copy). */
+  delete?: boolean;
+  /** Move a wrong link to this row: the account the money left. */
+  relink_from?: string;
+  /** With `relink_from`: the row the link points at now, which goes. */
+  false_gid?: string;
 }
 export interface FixStageRequest {
   edits: FixEdit[];

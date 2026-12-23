@@ -108,10 +108,14 @@ export function FixCards(props: FixCardsProps) {
         label: c.label,
         effect: c.effect,
         primary: i === 0,
-        run: () => {
-          props.onChoice(current, c);
-          advance(current, c.other_gid);
-        },
+        // "Decide later" is no pick: the card only moves on.
+        run:
+          c.action === "later"
+            ? skip
+            : () => {
+                props.onChoice(current, c);
+                advance(current, c.other_gid);
+              },
       });
     }
     options.push({
@@ -120,12 +124,14 @@ export function FixCards(props: FixCardsProps) {
       effect: "Choose from all your categories.",
       run: () => setPicking(current.pk),
     });
-    options.push({
-      id: "later",
-      label: "Decide later",
-      effect: "Nothing changes. It asks again next time.",
-      run: skip,
-    });
+    if (!card.choices.some((c) => c.action === "later")) {
+      options.push({
+        id: "later",
+        label: "Decide later",
+        effect: "Nothing changes. It asks again next time.",
+        run: skip,
+      });
+    }
   }
 
   const onKey = (e: KeyboardEvent<HTMLFieldSetElement>) => {

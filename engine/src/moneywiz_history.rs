@@ -85,6 +85,9 @@ pub struct Context {
     /// Rows a bank file or a statement backs, from `coverage`. None: coverage
     /// was not computed, so no period can be called bank-backed.
     pub bank_backed: Option<HashSet<i64>>,
+    /// Rows the bank files show to be missing from their account
+    /// (`moneywiz_absence`): covered days, and no bank row left for them.
+    pub bank_absent: HashSet<i64>,
     /// What the own-move rule reads: the rows with an equal bank row, their
     /// marks and text, and the accounts the rule bars. The page uses the same
     /// value, so the two agree.
@@ -301,6 +304,15 @@ pub fn context(
         pairs,
         not_tracked,
         employer_accounts,
+        // A row the owner or a balance check settled is not called absent.
+        bank_absent: crate::moneywiz_absence::absent_rows(store, inbox, &plan)
+            .into_iter()
+            .filter(|pk| {
+                !bank_backed
+                    .as_ref()
+                    .is_some_and(|b: &HashSet<i64>| b.contains(pk))
+            })
+            .collect(),
         bank_backed,
         bank_proof,
         accepted_rows,

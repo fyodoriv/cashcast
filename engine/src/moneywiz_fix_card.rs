@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::moneywiz::{ADDED_MEMO, MwTxn, Store};
+use crate::moneywiz_edit::LINK_DAYS;
 use crate::moneywiz_history::{Context, FixMatch, FixRow, OTHER_SIDE_DAYS, payee_words};
 
 /// How the row counts today.
@@ -33,21 +34,25 @@ pub enum Confidence {
     NotSure,
 }
 
-/// One button: a category, a link with another row, or "leave as is".
+/// One button on the card.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Choice {
-    /// `category`, `link` or `leave`.
+    /// `category`, `link`, `relink`, `delete`, `leave` or `later`. `later`
+    /// saves nothing: the row comes back.
     pub action: &'static str,
     pub label: String,
     /// What changes for the owner, in one short line.
     pub effect: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
-    /// A link: the other account and the exact other row.
+    /// A link or a relink: the other account and the exact other row.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub other_gid: Option<String>,
+    /// A relink: the false row the link points at now. It goes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub false_gid: Option<String>,
     /// A leave: the reason saved with it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -227,9 +232,79 @@ impl Facts<'_> {
             .map_or(String::new(), |a| a.name.clone())
     }
 
-    /// True when a bank file holds this row. `None`: no bank files were read.
+    /// True when a bank file holds this row, false when the account's files
+    /// cover its days and do not. `None`: the files do not say.
     fn backed(&self, pk: i64) -> Option<bool> {
-        self.ctx.bank_backed.as_ref().map(|b| b.contains(&pk))
+        if self.ctx.bank_proof.proven.contains_key(&pk) {
+            Some(true)
+        } else if self.ctx.bank_absent.contains(&pk) {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    fn choice(&self, action: &'static str, label: String, effect: String) -> Choice {
+        Choice {
+            action,
+            label,
+            effect,
+            category: None,
+            account: None,
+            other_gid: None,
+            false_gid: None,
+            reason: None,
+        }
+    }
+
+    fn later(&self) -> Choice {
+        let effect = "Nothing is saved. The row comes back next time.".to_string();
+        self.choice("later", "Decide later".into(), effect)
+    }
+
+    fn delete(&self) -> Choice {
+        let (m, a) = (month(self.t.date), &self.amount);
+        let total = match self.now {
+            Now::Income => format!("Your income for {m} goes down by {a}."),
+            Now::AgainstIncome => format!("Your income for {m} goes up by {a}."),
+            Now::Spending => format!("Your spending for {m} goes down by {a}."),
+            Now::Refund => format!("Your spending for {m} goes up by {a}."),
+            Now::LeftOut => "Your totals do not change.".to_string(),
+        };
+        let effect = format!("{total} This row is removed from MoneyWiz.");
+        self.choice("delete", "Delete this second copy".into(), effect)
+    }
+
+    /// `w` left account B into account C, where `d` is its far side. The bank
+    /// shows the money here, not there: the link moves to this row and `d`
+    /// goes. `None` when the writer would refuse it.
+    fn relink(&self, w: &MwTxn, d: &MwTxn) -> Option<Choice> {
+        let t = self.t;
+        let currency = |pk: i64| self.store.account(pk).map(|a| a.currency.as_str());
+        let fits = t.entity == "DepositTransaction"
+            && t.cents > 0
+            && !t.split
+            && w.entity == "TransferWithdrawTransaction"
+            && w.cents == -t.cents
+            && d.entity == "TransferDepositTransaction"
+            && d.cents == t.cents
+            && (t.date - w.date).num_days().abs() <= LINK_DAYS
+            && currency(t.account) == currency(w.account)
+            && currency(t.account) == currency(d.account)
+            && !self.ctx.link_blocked.contains(&t.account)
+            && !self.ctx.link_blocked.contains(&w.account)
+            && ![&t.gid, &w.gid, &d.gid].iter().any(|g| g.is_empty());
+        if !fits {
+            return None;
+        }
+        let (from, false_in) = (self.account_name(w.account), self.account_name(d.account));
+        let effect = format!("{} The row in {false_in} is removed.", self.link_effect());
+        Some(Choice {
+            account: Some(from),
+            other_gid: Some(w.gid.clone()),
+            false_gid: Some(d.gid.clone()),
+            ..self.choice("relink", "Move the link here".into(), effect)
+        })
     }
 
     /// The row on the far side of the transfer that `other` belongs to.
@@ -298,26 +373,18 @@ impl Facts<'_> {
 
     fn category(&self, path: &str) -> Choice {
         Choice {
-            action: "category",
-            label: path.replace('/', " > "),
-            effect: self.set_effect(path),
             category: Some(path.to_string()),
-            account: None,
-            other_gid: None,
-            reason: None,
+            ..self.choice("category", path.replace('/', " > "), self.set_effect(path))
         }
     }
 
     fn link(&self, o: &FixMatch) -> Choice {
         let way = if self.t.cents > 0 { "from" } else { "to" };
+        let label = format!("It is a transfer {way} {}", o.account);
         Choice {
-            action: "link",
-            label: format!("It is a transfer {way} {}", o.account),
-            effect: self.link_effect(),
-            category: None,
             account: Some(o.account.clone()),
             other_gid: Some(o.gid.clone()),
-            reason: None,
+            ..self.choice("link", label, self.link_effect())
         }
     }
 
@@ -330,13 +397,8 @@ impl Facts<'_> {
             ("Leave as is", "leave as is")
         };
         Choice {
-            action: "leave",
-            label: label.to_string(),
-            effect: self.leave_effect(),
-            category: None,
-            account: None,
-            other_gid: None,
             reason: Some(reason.to_string()),
+            ..self.choice("leave", label.to_string(), self.leave_effect())
         }
     }
 }
@@ -443,52 +505,114 @@ fn judge(f: &Facts, row: &FixRow, others: &[&MwTxn]) -> Verdict {
             when(o.date, t.date)
         );
         let far_name = f.account_name(far);
+        let here = f.account_name(t.account);
         let partner = f.partner(o);
-        let leave = f.leave(group);
+        let mine = f.backed(t.pk);
+        let theirs = partner.and_then(|p| f.backed(p.pk));
+        let in_month = month(t.date);
+        // A second copy is deleted only on proof from both sides, and only a
+        // plain row: deleting a transfer would leave its other side.
+        let second_copy = mine == Some(false)
+            && theirs == Some(true)
+            && !t.split
+            && !t.entity.starts_with("Transfer");
         if far == t.account {
+            let (pick, confidence, reason) = if second_copy {
+                (
+                    f.delete(),
+                    Confidence::Likely,
+                    format!("A bank file holds the linked transfer and no second row in {here}."),
+                )
+            } else if mine == Some(true) {
+                (
+                    f.later(),
+                    Confidence::NotSure,
+                    "A bank file holds this row. Check the linked transfer of that money in MoneyWiz first."
+                        .to_string(),
+                )
+            } else {
+                (
+                    f.later(),
+                    Confidence::NotSure,
+                    format!("The bank file of {here} for {in_month} will settle it."),
+                )
+            };
             return Verdict {
                 kind: "already-linked-here",
                 sentence: format!(
                     "{first} MoneyWiz already has a transfer of that money into this account, so this row is probably a second copy."
                 ),
-                pick: leave,
-                confidence: Confidence::Likely,
-                reason: "Delete the extra row in MoneyWiz. cashcast cannot delete it.".into(),
+                pick,
+                confidence,
+                reason,
             };
         }
         let sentence = format!(
             "{first} MoneyWiz already links that money to {far_name}, so this can be the same money counted twice, or the link goes to the wrong account."
         );
-        let mine = f.backed(t.pk);
-        let theirs = partner.and_then(|p| f.backed(p.pk));
-        let (more, confidence, reason) = match (mine, theirs) {
-            (Some(true), Some(false)) => (
-                format!(" A bank file shows the money in this account, not in {far_name}."),
-                Confidence::Likely,
-                "The link probably goes to the wrong account. Change the transfer to this account in MoneyWiz.".to_string(),
-            ),
-            (Some(false), Some(true)) => (
-                format!(" A bank file shows the money in {far_name}, not in this account."),
-                Confidence::Likely,
-                "This row is probably a second copy. Delete it in MoneyWiz.".to_string(),
-            ),
+        let (more, pick, confidence, reason) = match (mine, theirs) {
+            (Some(true), Some(false)) => {
+                let more =
+                    format!(" A bank file shows the money in this account, not in {far_name}.");
+                match partner.and_then(|d| f.relink(o, d)) {
+                    Some(pick) => (
+                        more,
+                        pick,
+                        Confidence::Likely,
+                        "The link goes to the wrong account.".to_string(),
+                    ),
+                    None => (
+                        more,
+                        f.later(),
+                        Confidence::NotSure,
+                        "The link must move to this account. Change the transfer in MoneyWiz."
+                            .to_string(),
+                    ),
+                }
+            }
+            (Some(false), Some(true)) => {
+                let more =
+                    format!(" A bank file shows the money in {far_name}, not in this account.");
+                if second_copy {
+                    (
+                        more,
+                        f.delete(),
+                        Confidence::Likely,
+                        "This row is a second copy of the linked money.".to_string(),
+                    )
+                } else {
+                    (
+                        more,
+                        f.later(),
+                        Confidence::NotSure,
+                        "Check this row in MoneyWiz: cashcast cannot delete it.".to_string(),
+                    )
+                }
+            }
             (Some(true), Some(true)) => (
                 format!(" Bank files show {a} both here and in {far_name}, but it left once."),
+                f.later(),
                 Confidence::NotSure,
                 format!("The statement of {far_name} will show where its money came from."),
             ),
-            _ => (
-                String::new(),
-                Confidence::NotSure,
-                format!(
-                    "The statements of this account and {far_name} will show which one got the money."
-                ),
-            ),
+            _ => {
+                let missing = match (mine, theirs) {
+                    (None, None) => format!("statements of {here} and {far_name}"),
+                    (None, _) => format!("statement of {here}"),
+                    _ => format!("statement of {far_name}"),
+                };
+                (
+                    String::new(),
+                    f.later(),
+                    Confidence::NotSure,
+                    format!("The {missing} for {in_month} will show which one got the money."),
+                )
+            }
         };
         return Verdict {
             kind: "linked-elsewhere",
             sentence: sentence + &more,
-            pick: leave,
+            pick,
             confidence,
             reason,
         };
@@ -550,7 +674,7 @@ fn judge(f: &Facts, row: &FixRow, others: &[&MwTxn]) -> Verdict {
                 "This may be a move between your accounts. More than one row can be the other side: {}.",
                 names.join(", ")
             ),
-            pick: f.leave(group),
+            pick: f.later(),
             confidence: Confidence::NotSure,
             reason: "The bank statement will show which account it was.".into(),
         };
@@ -626,7 +750,7 @@ fn judge(f: &Facts, row: &FixRow, others: &[&MwTxn]) -> Verdict {
     Verdict {
         kind,
         sentence,
-        pick: f.leave(group),
+        pick: f.later(),
         confidence: Confidence::NotSure,
         reason,
     }
@@ -708,6 +832,7 @@ fn card(f: &Facts, row: &FixRow, by_gid: &HashMap<&str, &MwTxn>) -> FixCard {
         push(&mut choices, f.link(o));
     }
     push(&mut choices, f.leave(row.group));
+    push(&mut choices, f.later());
 
     let partners = others
         .iter()

@@ -168,6 +168,9 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
    # delete = true               # instead of set_*: remove a row no bank row backs (never a transfer)
    # transfer_with = "Savings"   # instead of set_*: join this row with its equal and opposite plain row
    # other_gid = "…"             # with transfer_with: join exactly this row (not the closest one)
+   # relink_from = "Savings"     # this row is the real other side of a transfer out of that account:
+   # gid = "…"                   # this row, other_gid = the withdrawal, false_gid = the deposit
+   # false_gid = "…"             # it is linked to now (removed). Needs bank proof; else refused.
    #                             # in that account (same currency, at most 4 days apart) into one real
    #                             # transfer. No such row: the edit is refused and nothing changes.
 

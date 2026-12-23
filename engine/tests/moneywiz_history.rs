@@ -1273,8 +1273,7 @@ fn a_same_amount_row_linked_elsewhere_is_the_clue_of_the_card() {
     );
     let mut rows = vec![mine];
     rows.extend(linked_elsewhere(2, 3, "2026-04-08", 45600));
-    let mut c = ctx();
-    c.bank_backed = Some([1].into_iter().collect());
+    let c = proof(&[1], &[3]);
     let r = check(&store(rows), &c, &recent("2026-01-01"));
     let card = card_of(&r, 1);
     assert_eq!(card.kind, "linked-elsewhere");
@@ -1288,7 +1287,16 @@ fn a_same_amount_row_linked_elsewhere_is_the_clue_of_the_card() {
         card.sentence
     );
     assert_eq!(card.confidence, Confidence::Likely);
-    assert_eq!(card.choices[0].action, "leave");
+    let pick = &card.choices[0];
+    assert_eq!(
+        (pick.action, pick.label.as_str()),
+        ("relink", "Move the link here")
+    );
+    assert_eq!(pick.account.as_deref(), Some("CANARYSAVINGS"));
+    assert_eq!(
+        (pick.other_gid.as_deref(), pick.false_gid.as_deref()),
+        (Some("g2"), Some("g3"))
+    );
     assert_eq!(card.recommendation, card.choices[0].label);
     // The trail is the row, its possible other side and what that is linked to.
     let others = &story_row(&r, 1).story.others;
@@ -1353,8 +1361,21 @@ fn every_flagged_group_gets_one_recommendation_that_its_evidence_supports() {
     );
     assert_eq!(card_of(&r, 4).kind, "unknown");
     assert_eq!(card_of(&r, 4).confidence, Confidence::NotSure);
+    assert_eq!(card_of(&r, 4).choices[0].action, "later");
+    assert!(
+        card_of(&r, 4)
+            .choices
+            .iter()
+            .any(|c| c.label == "Leave as is")
+    );
+    assert_eq!(card_of(&r, 5).choices[0].label, "Decide later");
     assert_eq!(card_of(&r, 5).kind, "refund-no-purchase");
-    assert_eq!(card_of(&r, 5).choices[0].label, "Not a refund, leave it");
+    assert!(
+        card_of(&r, 5)
+            .choices
+            .iter()
+            .any(|c| c.label == "Not a refund, leave it")
+    );
 }
 
 #[test]
@@ -1395,4 +1416,133 @@ fn a_card_text_that_repeats_is_sent_once() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), list.len(), "{rows}");
+}
+
+/// Bank files hold the rows of `here` and show the rows of `gone` missing.
+fn proof(here: &[i64], gone: &[i64]) -> Context {
+    let mut c = ctx();
+    c.bank_backed = Some(here.iter().copied().collect());
+    c.bank_proof.proven = here.iter().map(|pk| (*pk, Vec::new())).collect();
+    c.bank_absent = gone.iter().copied().collect();
+    c
+}
+
+/// Row 1 came into chequing; row 2 left savings into account 4 (row 3).
+fn elsewhere_card(c: &Context) -> FixCard {
+    let mut rows = vec![txn(1, 1, "2026-04-08", 45600, &[], 0)];
+    rows.extend(linked_elsewhere(2, 3, "2026-04-08", 45600));
+    let r = check(&store(rows), c, &recent("2026-01-01"));
+    card_of(&r, 1).clone()
+}
+
+fn offered(card: &FixCard) -> Vec<&str> {
+    card.choices.iter().map(|c| c.action).collect()
+}
+
+#[test]
+fn a_row_counted_wrongly_is_never_recommended_to_be_left() {
+    // Only the other account's file holds the money: this row is the copy.
+    let card = elsewhere_card(&proof(&[3], &[1]));
+    assert_eq!(card.choices[0].label, "Delete this second copy");
+    assert_eq!(card.confidence, Confidence::Likely);
+    assert_eq!(
+        card.choices[0].effect,
+        "Your income for April 2026 goes down by $456.00. This row is removed from MoneyWiz."
+    );
+    // Both hold it, or neither file says: wait, and name what settles it.
+    for (c, settles) in [
+        (
+            proof(&[1, 3], &[]),
+            "The statement of CANARYGIFTS will show",
+        ),
+        (
+            proof(&[], &[]),
+            "The statements of CANARYCHEQUING and CANARYGIFTS",
+        ),
+        (
+            proof(&[1], &[]),
+            "The statement of CANARYGIFTS for April 2026",
+        ),
+        (
+            proof(&[3], &[]),
+            "The statement of CANARYCHEQUING for April 2026",
+        ),
+    ] {
+        let card = elsewhere_card(&c);
+        assert_eq!(card.choices[0].action, "later", "{}", card.reason);
+        assert!(card.reason.starts_with(settles), "{}", card.reason);
+        assert!(
+            offered(&card).contains(&"leave"),
+            "still the owner's choice"
+        );
+        assert!(
+            !offered(&card).contains(&"delete"),
+            "no delete without proof"
+        );
+        assert!(!offered(&card).contains(&"relink"), "no move without proof");
+    }
+}
+
+#[test]
+fn no_bank_row_is_absence_only_where_the_files_cover_the_day() {
+    // Read files, row 3 not in them and not shown to be missing: unknown.
+    let mut c = proof(&[1], &[]);
+    c.bank_backed = Some([1].into_iter().collect());
+    let card = elsewhere_card(&c);
+    assert!(
+        !card.sentence.contains("not in CANARYGIFTS"),
+        "{}",
+        card.sentence
+    );
+    assert_eq!(card.choices[0].action, "later");
+}
+
+#[test]
+fn a_link_that_cannot_move_waits_and_says_so() {
+    // Money going out: the move is built for money coming in only.
+    let mut rows = vec![txn(1, 1, "2026-04-08", -45600, &[], 0)];
+    let mut into = txn(2, 2, "2026-04-08", 45600, &[], 0);
+    into.entity = "TransferDepositTransaction".into();
+    into.other_account = Some(4);
+    let mut from = txn(3, 4, "2026-04-08", -45600, &[], 0);
+    from.entity = "TransferWithdrawTransaction".into();
+    from.other_account = Some(2);
+    rows.extend([into, from]);
+    let r = check(&store(rows), &proof(&[1], &[3]), &recent("2026-01-01"));
+    let card = card_of(&r, 1);
+    assert_eq!(card.choices[0].action, "later");
+    assert!(
+        card.reason
+            .starts_with("The link must move to this account.")
+    );
+}
+
+#[test]
+fn a_second_copy_of_a_linked_row_is_deleted_only_with_proof() {
+    let card = |c: &Context| {
+        let mut row = txn(1, 1, "2026-04-08", 45600, &[], 0);
+        row.text = "CANARYCOPY".into();
+        let mut linked = txn(2, 1, "2026-04-08", 45600, &[], 0);
+        linked.entity = "TransferDepositTransaction".into();
+        linked.other_account = Some(2);
+        let mut sent = txn(3, 2, "2026-04-08", -45600, &[], 0);
+        sent.entity = "TransferWithdrawTransaction".into();
+        sent.other_account = Some(1);
+        let r = check(&store(vec![row, linked, sent]), c, &recent("2026-01-01"));
+        card_of(&r, 1).clone()
+    };
+    let proven = card(&proof(&[2, 3], &[1]));
+    assert_eq!(proven.kind, "already-linked-here");
+    assert_eq!(proven.choices[0].action, "delete");
+    assert_eq!(proven.confidence, Confidence::Likely);
+    let unknown = card(&proof(&[3], &[]));
+    assert_eq!(unknown.choices[0].action, "later");
+    assert!(
+        unknown
+            .reason
+            .starts_with("The bank file of CANARYCHEQUING for April 2026"),
+        "{}",
+        unknown.reason
+    );
+    assert!(!offered(&unknown).contains(&"delete"));
 }

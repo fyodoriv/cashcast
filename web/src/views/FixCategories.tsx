@@ -52,10 +52,13 @@ const realApi: FixCategoriesApi = {
 export type Decision =
   | { kind: "set"; category: string }
   | { kind: "leave"; reason: string }
+  | { kind: "delete" }
   | {
       kind: "transfer";
       account: string;
       other_gid?: string;
+      /** A moved link: the row in the wrong account. `account` then names where the money left. */
+      false_gid?: string;
       pair?: number;
       partner?: boolean;
       /** The pick this link replaced on the partner row: undo gives it back. */
@@ -866,6 +869,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     const d = decisions[key(r)];
     const base = { gid: r.gid, account: r.account, day: r.day, cents: r.cents, text: r.text };
     if (d?.kind === "set") return [{ ...base, category: d.category }];
+    if (d?.kind === "delete") return [{ ...base, category: "", delete: true }];
+    if (d?.kind === "transfer" && d.false_gid) {
+      return [{ ...base, category: "", relink_from: d.account, other_gid: d.other_gid, false_gid: d.false_gid }];
+    }
     if (d?.kind === "transfer" && !d.partner) {
       return [{ ...base, category: "", transfer_with: d.account, ...(d.other_gid ? { other_gid: d.other_gid } : {}) }];
     }
@@ -988,7 +995,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const sameRows = (r: FixRow) => inGroup.filter((x) => x.pk !== r.pk && payee(x) === payee(r) && !decisions[key(x)]);
   const sameAll = (r: FixRow) => {
     const d = decisions[key(r)];
-    if (!d || d.kind === "transfer") return;
+    // A delete is never copied either: each one needs its own bank proof.
+    if (!d || d.kind === "transfer" || d.kind === "delete") return;
     setDecisions((all) => {
       const next = { ...all };
       for (const x of sameRows(r)) if (!next[key(x)]) next[key(x)] = d;
@@ -1026,14 +1034,22 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
    * category suggestion (a link is never bulk-accepted there).
    */
   const suggestible = cards
-    ? inGroup.filter((r) => r.story?.card?.confidence === "sure" && !decisions[key(r)])
+    ? inGroup.filter((r) => {
+        const card = r.story?.card;
+        // A delete or a moved link is never accepted in bulk.
+        const first = card?.choices[0]?.action;
+        return card?.confidence === "sure" && first !== "delete" && first !== "relink" && !decisions[key(r)];
+      })
     : shown.filter((r) => r.suggested && r.suggested !== "transfer" && !decisions[key(r)]);
   const proposed = (r: FixRow) => (cards ? (r.story?.card?.recommendation as string) : (r.suggested as string));
   /** A card button becomes a pick: the same picks the table makes. */
   const choose = (r: FixRow, c: FixChoice) => {
     if (c.action === "category") decide(r, { kind: "set", category: c.category as string });
     else if (c.action === "leave") decide(r, { kind: "leave", reason: c.reason as string });
-    else {
+    else if (c.action === "delete") decide(r, { kind: "delete" });
+    else if (c.action === "relink") {
+      decide(r, { kind: "transfer", account: c.account as string, other_gid: c.other_gid, false_gid: c.false_gid });
+    } else if (c.action === "link") {
       const other = r.story?.others.find((o) => o.gid === c.other_gid);
       if (other) linkRow(r, other);
     }
@@ -1043,7 +1059,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     const d = decisions[key(r)];
     if (!d) return "";
     if (d.kind === "set") return d.category.replace(/\//g, " > ");
-    if (d.kind === "transfer") return `Transfer with ${d.account}`;
+    if (d.kind === "delete") return "Delete this second copy";
+    if (d.kind === "transfer") return d.false_gid ? `Move the link from ${d.account}` : `Transfer with ${d.account}`;
     return d.reason === "leave as is" ? "Leave as is" : d.reason;
   };
   const finish = () => {
@@ -1295,7 +1312,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const moreLeft = shown.length - drawn.length;
   const left = rows.length + offAccounts.length - done - Object.keys(accountPicks).length;
   const doneAll = done + Object.keys(accountPicks).length + Object.keys(cardLinks).length;
-  const catEdits = edits.filter((e) => !e.transfer_with).length;
+  const deleteCount = edits.filter((e) => e.delete).length;
+  const moveCount = edits.filter((e) => e.relink_from).length;
+  const otherEdits = edits.length - deleteCount - moveCount;
+  const catEdits = edits.filter((e) => !e.transfer_with && !e.delete && !e.relink_from).length;
   const cardLinkCount = Object.keys(cardLinks).length;
 
   return (
@@ -1756,12 +1776,14 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                                   ? d.category
                                   : d.kind === "leave"
                                     ? d.reason
-                                    : `link with ${d.account}`}
+                                    : d.kind === "delete"
+                                      ? "delete this row"
+                                      : `link with ${d.account}`}
                               </span>
                               <Btn onClick={() => undo(r)} label="Undo pick">
                                 Undo
                               </Btn>
-                              {d.kind !== "transfer" && sameCount(r) > 0 && (
+                              {(d.kind === "set" || d.kind === "leave") && sameCount(r) > 0 && (
                                 <Btn onClick={() => sameAll(r)}>
                                   {`Same answer for the ${sameCount(r)} other open ${sameCount(r) === 1 ? "row" : "rows"} from this payee in this list`}
                                 </Btn>
@@ -1771,7 +1793,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                                   ? "Nothing changes in MoneyWiz. The row counts as before; the check stops asking."
                                   : d.kind === "transfer"
                                     ? "MoneyWiz links the two rows when you apply. Until then the row still counts."
-                                    : "MoneyWiz changes the category when you apply."}
+                                    : d.kind === "delete"
+                                      ? "MoneyWiz removes this row when you apply."
+                                      : "MoneyWiz changes the category when you apply."}
                                 {d.kind === "transfer" &&
                                   d.pair !== undefined &&
                                   replaced(d) &&
@@ -1937,13 +1961,28 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           <p className="muted">No picks yet. Pick an answer for a row above.</p>
         ) : (
           <ul className="cat-list" aria-label="batch summary">
-            <li>
-              {cardLinkCount === 0
-                ? edits.length === 1
-                  ? "1 row changes category in MoneyWiz."
-                  : `${edits.length} rows change category in MoneyWiz.`
-                : `${catEdits} ${catEdits === 1 ? "row changes" : "rows change"} category in MoneyWiz.`}
-            </li>
+            {(cardLinkCount > 0 ? catEdits : otherEdits) > 0 && (
+              <li>
+                {cardLinkCount === 0
+                  ? otherEdits === 1
+                    ? "1 row changes category in MoneyWiz."
+                    : `${otherEdits} rows change category in MoneyWiz.`
+                  : `${catEdits} ${catEdits === 1 ? "row changes" : "rows change"} category in MoneyWiz.`}
+              </li>
+            )}
+            {deleteCount > 0 && (
+              <li>
+                <strong>
+                  {deleteCount === 1 ? "1 row is deleted" : `${deleteCount} rows are deleted`} from MoneyWiz.
+                </strong>
+              </li>
+            )}
+            {moveCount > 0 && (
+              <li>
+                {moveCount === 1 ? "1 wrong transfer link moves" : `${moveCount} wrong transfer links move`}. Each one
+                removes the false row in the other account.
+              </li>
+            )}
             {cardLinkCount > 0 && (
               <li>
                 {cardLinkCount} {cardLinkCount === 1 ? "link joins" : "links join"} two rows each into one transfer

@@ -152,6 +152,49 @@ fn stage_refuses_a_pick_with_no_category_or_an_unknown_field() {
     assert!(!u.inbox().join(moneywiz_edit::EDITS_FILE).exists());
 }
 
+/// A delete and a moved link keep their exact row ids, also after a later stage.
+#[test]
+fn stage_writes_a_delete_and_a_moved_link_with_their_exact_rows() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let mut gone = pick("g1", "");
+    gone["delete"] = json!(true);
+    let mut moved = pick("g2", "");
+    moved["text"] = json!(format!("Move {CANARY}"));
+    moved["relink_from"] = json!(format!("Savings {CANARY}"));
+    moved["other_gid"] = json!("g3");
+    moved["false_gid"] = json!("g4");
+    web_fix::stage(&u, &body(vec![gone, moved], vec![]), today()).unwrap();
+    let mut third = pick("g5", "Work");
+    third["text"] = json!(format!("Third {CANARY}"));
+    web_fix::stage(&u, &body(vec![third], vec![]), today()).unwrap();
+    let file = moneywiz_edit::load(&u.inbox().join(moneywiz_edit::EDITS_FILE)).unwrap();
+    assert_eq!(file.row.len(), 3);
+    let gone = file.row.iter().find(|r| r.delete).unwrap();
+    assert_eq!(gone.gid.as_deref(), Some("g1"));
+    assert!(gone.set_category.is_none() && gone.transfer_with.is_none());
+    let moved = file.row.iter().find(|r| r.relink_from.is_some()).unwrap();
+    assert_eq!(
+        [&moved.gid, &moved.other_gid, &moved.false_gid].map(|g| g.as_deref()),
+        [Some("g2"), Some("g3"), Some("g4")]
+    );
+}
+
+#[test]
+fn stage_refuses_a_delete_or_a_move_that_does_not_name_its_rows() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let mut gone = pick("", "");
+    gone["delete"] = json!(true);
+    let mut moved = pick("g2", "");
+    moved["relink_from"] = json!("Savings");
+    moved["other_gid"] = json!("g3");
+    for bad in [gone, moved] {
+        assert!(web_fix::stage(&u, &body(vec![bad], vec![]), today()).is_err());
+    }
+    assert!(!u.inbox().join(moneywiz_edit::EDITS_FILE).exists());
+}
+
 #[test]
 fn stage_keeps_the_existing_accepted_rows_and_comments() {
     let env = Env::new();

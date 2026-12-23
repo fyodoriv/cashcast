@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cashcast_engine::{
-    bills, cards, charges, config, inbox, inspect, invest_plan, knowledge, ledger, money, moneywiz, duplicate_balance,
-    moneywiz_categorize, moneywiz_coverage, moneywiz_diagnose, moneywiz_edit, moneywiz_ledger,
-    net_total, summarize, transfers, write_private,
+    bills, cards, charges, config, duplicate_balance, inbox, inspect, invest_plan, knowledge,
+    ledger, money, moneywiz, moneywiz_categorize, moneywiz_coverage, moneywiz_diagnose,
+    moneywiz_edit, moneywiz_ledger, net_total, summarize, transfers, write_private,
 };
 
 const USAGE: &str = "\
@@ -249,7 +249,10 @@ fn run() -> Result<(), String> {
             let typed = std::fs::read_to_string(home.join("cashcast.toml"))
                 .ok()
                 .and_then(|t| t.parse::<toml::Table>().ok())
-                .and_then(|t| t.get("balances").map(cashcast_engine::strategy::py::from_toml))
+                .and_then(|t| {
+                    t.get("balances")
+                        .map(cashcast_engine::strategy::py::from_toml)
+                })
                 .unwrap_or(cashcast_engine::core::pyjson::Json::Obj(Vec::new()));
             let summary = std::fs::read_to_string(home.join("data").join("summary.json"))
                 .ok()
@@ -853,6 +856,22 @@ fn run() -> Result<(), String> {
                             file.bank_text = moneywiz_edit::bank_text(&ex.txns, &p);
                         }
                     }
+                    // A moved link needs bank proof, read the way the page reads it.
+                    if file.row.iter().any(|r| r.relink_from.is_some()) {
+                        let ex = inbox::load_exports(&inbox_dir, &cfg)?;
+                        let p = moneywiz::plan(&store, &ex, cfg.moneywiz.as_ref())?;
+                        let proof = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(
+                            &ex.txns,
+                            &p,
+                            &store,
+                            cfg.moneywiz.as_ref(),
+                            &Default::default(),
+                        );
+                        file.relink_proof = moneywiz_edit::RelinkProof {
+                            proven: proof.proven.into_keys().collect(),
+                            absent: cashcast_engine::moneywiz_absence::absent_rows(&store, &ex, &p),
+                        };
+                    }
                     let exports;
                     let sync_plan;
                     // The evidence rule 2 read, for the reasons the preview prints.
@@ -941,7 +960,7 @@ fn run() -> Result<(), String> {
                     } else {
                         None
                     };
-let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
+                    let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                     let no_evidence = cashcast_engine::moneywiz_refund_fix::no_evidence_accounts(
                         &store,
                         cfg.moneywiz.as_ref(),
@@ -1178,8 +1197,9 @@ let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                                 &Default::default(),
                             );
                             let links = moneywiz::transfer_links(&db, &store).unwrap_or_default();
-                            let paired =
-                                cashcast_engine::moneywiz_auto_pairs::pairs(&store, &ev, &pe, &links);
+                            let paired = cashcast_engine::moneywiz_auto_pairs::pairs(
+                                &store, &ev, &pe, &links,
+                            );
                             for line in cashcast_engine::moneywiz_auto_pairs::apply(
                                 &store,
                                 &paired,
@@ -1262,9 +1282,11 @@ let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                                     fx_ev
                                         .taken
                                         .extend(resolved.plan.rows.iter().map(|r| r.gid.clone()));
-                                    fx_ev.taken.extend(resolved.plan.to_transfers.iter().flat_map(|t| {
-                                        std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
-                                    }));
+                                    fx_ev
+                                        .taken
+                                        .extend(resolved.plan.to_transfers.iter().flat_map(|t| {
+                                            std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
+                                        }));
                                     let fx = cashcast_engine::moneywiz_auto_fx_pairs::fx_pairs(
                                         &store,
                                         &fx_ev.backed,
@@ -1405,9 +1427,8 @@ let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
                     for line in &unlinked {
                         println!("{line}");
                     }
-                    let fx_bad = cashcast_engine::moneywiz_fx_verify::verify(
-                        &target, &after, &plan, &links,
-                    );
+                    let fx_bad =
+                        cashcast_engine::moneywiz_fx_verify::verify(&target, &after, &plan, &links);
                     for line in &fx_bad {
                         println!("{line}");
                     }

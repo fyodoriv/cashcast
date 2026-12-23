@@ -504,14 +504,18 @@ a preview and the following week.
 |---|---|---|---|
 | `proven-transfer` | the engine proved the pair | link | Sure |
 | `refund-match` | a refund with its purchase | the purchase's category | Sure |
-| `already-linked-here` | a same-amount row is already a transfer into this account | leave (delete the copy in MoneyWiz) | Likely |
-| `linked-elsewhere` | a same-amount row is already a transfer with a third account | leave; the reason says which reading the bank files support | Likely, or Not sure |
+| `already-linked-here` | a same-amount row is already a transfer into this account | delete this second copy when a bank file holds the linked row and not this one, else decide later | Likely, or Not sure |
+| `linked-elsewhere` | a same-amount row is already a transfer with a third account | move the link here (bank file here, none there), delete this second copy (the reverse), else decide later | Likely, or Not sure |
 | `unusually-big` | an outlier row or month | "this is real" | Likely with this payee in the category before, else Not sure |
 | `one-other-side` | one plain opposite row in another account | link | Likely |
-| `several-other-sides` | more than one | leave | Not sure |
+| `several-other-sides` | more than one | decide later | Not sure |
 | `rule` | a cashcast rule suggests a category | that category | Sure with 3 or more earlier rows, 4 of 5 alike, else Likely |
 | `usual-payee` | most earlier rows from this payee share a category | that category | as above |
-| `refund-no-purchase`, `mixed-payee`, `unknown` | nothing settles it | leave; the reason names the fact that would | Not sure |
+| `refund-no-purchase`, `mixed-payee`, `unknown` | nothing settles it | decide later; the reason names the fact that would | Not sure |
+
+  "Leave as is" stays an option, but it is never the recommendation for a row that the evidence says is counted wrongly, or for a row nothing settles: it stops the question and keeps the total. "No bank row" counts as proof of absence only when that account's files cover the day and 3 days on each side (`engine/src/moneywiz_absence.rs`).
+- **Delete this second copy** stages `delete = true` with the row's `gid`. It is offered only with that bank proof, is never Sure and is never in "Accept all". The preview and the batch line say how many rows are deleted.
+- **Move the link here** fixes a transfer linked to the wrong account. It stages `relink_from` with the three row ids. `moneywiz edit` refuses it unless: same amount with the opposite sign, same currency, within 4 days, this row is plain, all three ids match, a bank file holds this row, and the other account's files cover the day and hold no such row. The writer (Core Data) turns this row into the transfer's deposit and removes the false one. Test: `engine/tests/moneywiz_relink_writer.rs` (macOS only, so the Linux CI does not run it).
 
   `linked-elsewhere` and `already-linked-here` are skipped when a rule or a strong payee history already answers. Tests: `engine/tests/moneywiz_history.rs` (the decision card), `web/src/test/fixcards.test.tsx`.
 - Each row shows what the owner needs to decide without opening MoneyWiz: the full date with its year ("Mar 4, 2024"), account, payee (and memo), amount with currency, the category now, why it was flagged (the group's reason), the suggestion with its reason, and for a pair or a refund the matched row (its date, account, payee and amount). The group header shows the item count and the year range. A **Year** filter and a **Sort by date** menu narrow the table. The table draws 50 rows at first and "Show 50 more" draws the next 50, so a group of 2,000 rows paints at once. A loading state shows from the first moment.
@@ -532,7 +536,7 @@ a preview and the following week.
 | happy | `tests/e2e/us-41-fix-categories.sh` `us41_happy_picks_become_an_edits_file_and_a_remembered_decision` and `engine/tests/web_fix.rs` `stage_writes_the_edits_file_and_remembers_left_alone_rows` `remembered_rows_do_not_come_back_in_the_list` | none |
 | error | `tests/e2e/us-41-fix-categories.sh` `us41_error_needs_the_token_never_overwrites_and_keeps_rows_out_of_output` and `engine/tests/web_fix.rs` `the_endpoints_need_the_token_and_the_loopback_host` `stage_never_overwrites_an_edits_file_the_owner_already_has` | none |
 | transfers | `engine/tests/open_transfers.rs` `leave_saves_the_entry_the_check_reads_and_the_count_drops_by_one` `undo_takes_the_entry_back_and_the_pair_counts_again` `a_new_row_or_another_month_brings_the_card_back` `the_report_names_pair_months_rows_and_reason_and_no_single_row` `the_cli_prints_no_row_and_saves_and_undoes_the_same_entry` `dry_run_saves_nothing_and_says_what_it_would_do` `an_entry_the_owner_wrote_is_never_overwritten_and_undo_refuses_other_keys` `fast_saves_of_different_pairs_lose_no_entry` `without_the_agent_consent_the_cli_withholds_the_list` and `web/src/test/fixcategories.test.tsx` (Transfers to check) | none |
-| edge | `engine/tests/web_fix.rs` `stage_writes_an_accounts_file_and_remembers_accounts_left_out` `a_remembered_account_is_listed_back_and_hidden_from_the_account_list` `stage_replaces_its_own_earlier_file_so_a_second_preview_works` `stage_keeps_earlier_picks_that_are_not_applied_yet` `stage_keeps_the_existing_accepted_rows_and_comments` `stage_refuses_a_pick_with_no_category_or_an_unknown_field` and `web/src/test/fixcategories.test.tsx` | none |
+| edge | `engine/tests/web_fix.rs` `stage_writes_an_accounts_file_and_remembers_accounts_left_out` `a_remembered_account_is_listed_back_and_hidden_from_the_account_list` `stage_replaces_its_own_earlier_file_so_a_second_preview_works` `stage_keeps_earlier_picks_that_are_not_applied_yet` `stage_keeps_the_existing_accepted_rows_and_comments` `stage_refuses_a_pick_with_no_category_or_an_unknown_field` `stage_writes_a_delete_and_a_moved_link_with_their_exact_rows` `stage_refuses_a_delete_or_a_move_that_does_not_name_its_rows` and `web/src/test/fixcategories.test.tsx` | none |
 
 ## US-42: Read the weekly report and the strategy in the local app
 

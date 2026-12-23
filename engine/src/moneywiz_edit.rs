@@ -37,6 +37,9 @@ pub struct EditsFile {
     /// owner typed under another payee still matches by the bank's name.
     #[serde(skip)]
     pub bank_text: HashMap<i64, String>,
+    /// The bank proof a `relink_from` row needs. Empty: every relink is refused.
+    #[serde(skip)]
+    pub relink_proof: RelinkProof,
 }
 
 /// The bank's text for each MoneyWiz row the sync paired one to one.
@@ -119,6 +122,29 @@ pub struct RefundCount {
     pub targets: Vec<(String, usize)>,
 }
 
+/// Rows a bank row equals, and rows the files show to be missing.
+#[derive(Default)]
+pub struct RelinkProof {
+    pub proven: HashSet<i64>,
+    pub absent: HashSet<i64>,
+}
+
+/// One wrong link to move: all three rows by id, with what each must show.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Relink {
+    /// The plain deposit that becomes the transfer's deposit side.
+    pub gid: String,
+    pub expect_amount: f64,
+    pub expect_date: String,
+    /// The transfer withdrawal that keeps its row and changes its recipient.
+    pub sender_gid: String,
+    pub sender_expect_amount: f64,
+    pub sender_expect_date: String,
+    /// The false transfer deposit, which is removed.
+    pub false_gid: String,
+    pub false_expect_date: String,
+}
+
 /// One row to change, as the owner sees it in MoneyWiz.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -153,6 +179,14 @@ pub struct RowSpec {
     /// With `transfer_with`: the exact other row (its `GID`). The edit uses
     /// that row or is refused; it never picks another.
     pub other_gid: Option<String>,
+    /// Move a wrong transfer link to this row (a plain deposit). Names the
+    /// account the money left. Needs `gid` (this row), `other_gid` (the
+    /// withdrawal there) and `false_gid` (the deposit it is linked to now,
+    /// which goes). Refused without bank proof here and none there.
+    pub relink_from: Option<String>,
+    /// The exact row, when more than one matches.
+    pub gid: Option<String>,
+    pub false_gid: Option<String>,
 }
 
 /// The most days apart two plain rows may be and still be one move.
@@ -215,6 +249,9 @@ pub struct WriterPlan {
     /// Plain deposits to turn into transfers from another account.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub to_transfers: Vec<ToTransfer>,
+    /// Wrong transfer links to move to the row the bank proves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub relinks: Vec<Relink>,
 }
 
 /// A cash account to create, counted out of net worth. Skipped when an
@@ -627,7 +664,12 @@ const IN_TRANSFER: usize = usize::MAX;
 /// transfer there would be spending that the page calls "neither income nor spending".
 pub fn link_blocked(store: &Store, cfg: Option<&crate::config::MoneyWiz>) -> HashSet<i64> {
     let Some(c) = cfg else {
-        return store.accounts.iter().filter(|a| !a.net_worth).map(|a| a.pk).collect();
+        return store
+            .accounts
+            .iter()
+            .filter(|a| !a.net_worth)
+            .map(|a| a.pk)
+            .collect();
     };
     store
         .accounts
@@ -764,6 +806,22 @@ pub fn resolve_full(
     let mut by_gid: HashMap<String, usize> = HashMap::new();
     for (n, spec) in file.row.iter().enumerate() {
         let n = n + 1;
+        if spec.relink_from.is_some() {
+            match relink(store, spec, blocked, &file.relink_proof) {
+                Ok(None) => rows_already += 1,
+                Ok(Some(r)) => {
+                    let ids = [&r.gid, &r.sender_gid, &r.false_gid];
+                    if ids.iter().any(|g| by_gid.contains_key(*g)) {
+                        problems.push(format!("row #{n}: another edit already changes these rows"));
+                    } else {
+                        by_gid.extend(ids.map(|g| (g.clone(), IN_TRANSFER)));
+                        plan.relinks.push(r);
+                    }
+                }
+                Err(e) => problems.push(format!("row #{n}: {e}")),
+            }
+            continue;
+        }
         if spec.transfer_with.is_some() {
             match transfer_join(store, spec, blocked) {
                 Ok(to) => {
@@ -1282,6 +1340,113 @@ fn gift_edits(
     }
 }
 
+/// A `relink_from` pick. `None`: the link is already where it belongs.
+fn relink(
+    store: &Store,
+    spec: &RowSpec,
+    blocked: &HashSet<i64>,
+    proof: &RelinkProof,
+) -> Result<Option<Relink>, String> {
+    if spec.delete
+        || spec.transfer_with.is_some()
+        || spec.set_amount.is_some()
+        || spec.set_category.is_some()
+        || spec.set_category_path.is_some()
+        || spec.set_category_kind.is_some()
+        || spec.set_payee.is_some()
+        || spec.set_memo.is_some()
+        || spec.set_date.is_some()
+    {
+        return Err(
+            "relink_from goes alone: remove the set_*, delete and transfer_with lines".into(),
+        );
+    }
+    let (Some(gid), Some(sender), Some(false_gid)) = (&spec.gid, &spec.other_gid, &spec.false_gid)
+    else {
+        return Err("relink_from needs gid, other_gid and false_gid".into());
+    };
+    let account = |name: &str| {
+        let mut found = store.accounts.iter().filter(|a| a.name == name.trim());
+        match (found.next(), found.next()) {
+            (Some(a), None) => Ok(a),
+            _ => Err("relink_from and account must each name one MoneyWiz account".to_string()),
+        }
+    };
+    let here = account(&spec.account)?;
+    let from = account(spec.relink_from.as_deref().unwrap_or_default())?;
+    let date = NaiveDate::parse_from_str(spec.date.trim(), "%Y-%m-%d")
+        .map_err(|_| "date must be YYYY-MM-DD".to_string())?;
+    let amount = cents(spec.amount);
+    let row = |g: &str| {
+        let mut found = store.txns.iter().filter(|t| !g.is_empty() && t.gid == g);
+        match (found.next(), found.next()) {
+            (Some(t), None) => Some(t),
+            _ => None,
+        }
+    };
+    let Some(w) = row(sender).filter(|w| {
+        w.entity == "TransferWithdrawTransaction" && w.account == from.pk && w.cents == -amount
+    }) else {
+        return Err("other_gid names no transfer withdrawal of that amount in relink_from".into());
+    };
+    let Some(t) = row(gid) else {
+        // Done before: this row and the false one are gone, and the
+        // withdrawal points here.
+        let done = row(false_gid).is_none() && w.other_account == Some(here.pk);
+        return if done {
+            Ok(None)
+        } else {
+            Err("gid names no row".into())
+        };
+    };
+    if t.entity != "DepositTransaction"
+        || t.split
+        || t.account != here.pk
+        || t.date != date
+        || t.cents != amount
+        || amount <= 0
+    {
+        return Err("gid is not that plain deposit (account, date and amount)".into());
+    }
+    let Some(d) = row(false_gid).filter(|d| {
+        d.entity == "TransferDepositTransaction"
+            && d.cents == amount
+            && d.other_account == Some(from.pk)
+            && w.other_account == Some(d.account)
+    }) else {
+        return Err("false_gid is not the deposit that withdrawal is linked to".into());
+    };
+    if d.account == here.pk || from.pk == here.pk {
+        return Err("the link already names this account".into());
+    }
+    let currency = |pk: i64| store.account(pk).map(|a| a.currency.as_str());
+    if currency(here.pk) != currency(from.pk) || currency(here.pk) != currency(d.account) {
+        return Err("a link moves only between accounts of one currency".into());
+    }
+    if (t.date - w.date).num_days().abs() > LINK_DAYS {
+        return Err(format!("the two rows are more than {LINK_DAYS} days apart"));
+    }
+    if blocked.contains(&here.pk) || blocked.contains(&from.pk) {
+        return Err("a link must not name one of these accounts".into());
+    }
+    if !proof.proven.contains(&t.pk) || !proof.absent.contains(&d.pk) {
+        return Err(
+            "no bank proof: a bank file must hold this row, and the files of the other account must cover the day without it"
+                .into(),
+        );
+    }
+    Ok(Some(Relink {
+        gid: t.gid.clone(),
+        expect_amount: dollars(t.cents),
+        expect_date: t.date.to_string(),
+        sender_gid: w.gid.clone(),
+        sender_expect_amount: dollars(w.cents),
+        sender_expect_date: w.date.to_string(),
+        false_gid: d.gid.clone(),
+        false_expect_date: d.date.to_string(),
+    }))
+}
+
 /// `None` when MoneyWiz already shows every change the spec asks for.
 /// A transfer pick: the plain row and its equal and opposite plain row in
 /// `transfer_with` become one real transfer. The deposit side turns into a
@@ -1325,7 +1490,10 @@ fn transfer_join(
         .txns
         .iter()
         .filter(|t| t.account == mine.pk && t.date == date && t.cents == want)
-        .filter(|t| text.as_ref().is_none_or(|w| t.text.to_lowercase().contains(w.as_str())))
+        .filter(|t| {
+            text.as_ref()
+                .is_none_or(|w| t.text.to_lowercase().contains(w.as_str()))
+        })
         .collect();
     let [t] = found.as_slice() else {
         return Err(format!(
@@ -1335,8 +1503,10 @@ fn transfer_join(
         ));
     };
     let plain = |x: &MwTxn| {
-        matches!(x.entity.as_str(), "DepositTransaction" | "WithdrawTransaction")
-            && !x.split
+        matches!(
+            x.entity.as_str(),
+            "DepositTransaction" | "WithdrawTransaction"
+        ) && !x.split
             && !x.gid.is_empty()
     };
     if !plain(t) {
@@ -1351,7 +1521,11 @@ fn transfer_join(
     if blocked.contains(&mine.pk) || blocked.contains(&other.pk) {
         return Err(format!(
             "{} is not counted in your totals (untracked, a gift account, or left out of net worth), so a transfer there would be spending: the row stays open",
-            if blocked.contains(&other.pk) { &other.name } else { &mine.name }
+            if blocked.contains(&other.pk) {
+                &other.name
+            } else {
+                &mine.name
+            }
         ));
     }
     let mut closest: Vec<&MwTxn> = store
@@ -1393,10 +1567,16 @@ fn transfer_join(
     // The writer keeps a (sent) and b (received) and fills the two-currency
     // fields: the rate is b / a.
     let fx = if across {
-        let (from, to) = if t.cents > 0 { (other, mine) } else { (mine, other) };
+        let (from, to) = if t.cents > 0 {
+            (other, mine)
+        } else {
+            (mine, other)
+        };
         let (a, b) = (-dollars(wd.cents), dollars(dep.cents));
         if a <= 0.0 || b <= 0.0 {
-            return Err("a transfer between two currencies needs a withdrawal and a deposit".into());
+            return Err(
+                "a transfer between two currencies needs a withdrawal and a deposit".into(),
+            );
         }
         Some(FxLayout {
             from_currency: from.currency.trim().to_string(),
@@ -1480,6 +1660,7 @@ fn row_edit_any(
         .txns
         .iter()
         .filter(|t| t.account == account.pk && t.date == date && t.cents == want)
+        .filter(|t| spec.gid.as_ref().is_none_or(|g| t.gid == *g))
         .filter(|t| {
             text.as_ref()
                 .is_none_or(|w| t.text.to_lowercase().contains(w.as_str()))
@@ -2296,6 +2477,14 @@ pub fn render_by_account(store: &Store, plan: &WriterPlan) -> String {
             .map_or_else(unknown, |t| name_of_pk(t.account));
         seen(name, &e.expect_date, true);
     }
+    for r in &plan.relinks {
+        let name = store
+            .txns
+            .iter()
+            .find(|t| t.gid == r.false_gid)
+            .map_or_else(unknown, |t| name_of_pk(t.account));
+        seen(name, &r.false_expect_date, true);
+    }
     for t in &plan.trades {
         let name = store
             .accounts
@@ -2343,6 +2532,12 @@ pub fn render(r: &Resolved, plan_path: &str) -> String {
         out.push_str(&format!(
             "{} transfers between your accounts: their plain expense and income rows go, and the next sync adds each as one transfer (what is lost: each row's category, memo, tags and any split; a pair with a split row is left alone)\n",
             r.transfers
+        ));
+    }
+    if !p.relinks.is_empty() {
+        out.push_str(&format!(
+            "{} wrong transfer links to move: each removes the false deposit and turns the plain deposit into the transfer's other side\n",
+            p.relinks.len()
         ));
     }
     for (word, n) in &r.matched {
@@ -2471,13 +2666,17 @@ pub fn is_empty(p: &WriterPlan) -> bool {
         && p.budgets.is_empty()
         && p.new_accounts.is_empty()
         && p.to_transfers.is_empty()
+        && p.relinks.is_empty()
 }
 
 /// The transfer withdrawals that can be the withdrawal side of `e` after the
 /// save: in the sender's account, on the planned day, with the planned
 /// amount, naming the receiving account. A reused leg keeps its id; a rebuilt
 /// one has a new id, so the id is not asked for.
-pub(crate) fn sent_legs<'a>(store: &'a Store, e: &'a ToTransfer) -> impl Iterator<Item = &'a MwTxn> {
+pub(crate) fn sent_legs<'a>(
+    store: &'a Store,
+    e: &'a ToTransfer,
+) -> impl Iterator<Item = &'a MwTxn> {
     let pk_of = |name: &str| {
         let mut named = store.accounts.iter().filter(|a| a.name == name);
         match (named.next(), named.next()) {
@@ -2504,6 +2703,19 @@ pub(crate) fn sent_legs<'a>(store: &'a Store, e: &'a ToTransfer) -> impl Iterato
     })
 }
 
+/// After a moved link: the withdrawal and the new deposit that names it.
+fn moved_leg<'a>(store: &'a Store, r: &Relink) -> Option<(&'a MwTxn, &'a MwTxn)> {
+    let w = store.txns.iter().find(|t| t.gid == r.sender_gid)?;
+    let d = store.txns.iter().find(|d| {
+        d.entity == "TransferDepositTransaction"
+            && Some(d.account) == w.other_account
+            && d.other_account == Some(w.account)
+            && d.cents == cents(r.expect_amount)
+            && d.date.to_string() == r.expect_date
+    })?;
+    Some((w, d))
+}
+
 /// After the save: each planned transfer whose withdrawal side is named
 /// (`from_gid`) has that side and the deposit linked to each other, both
 /// ways. A link in one direction only is a half-made transfer. Needs the
@@ -2515,6 +2727,18 @@ pub fn verify_links(
 ) -> Vec<String> {
     use crate::moneywiz::LinkState::To;
     let mut bad = Vec::new();
+    for (n, r) in plan.relinks.iter().enumerate() {
+        let linked = moved_leg(store, r).is_some_and(|(w, d)| {
+            matches!(links.get(&w.pk), Some(To(q)) if *q == d.pk)
+                && matches!(links.get(&d.pk), Some(To(q)) if *q == w.pk)
+        });
+        if !linked {
+            bad.push(format!(
+                "moved link #{}: the two sides are not linked to each other",
+                n + 1
+            ));
+        }
+    }
     for (n, e) in plan.to_transfers.iter().enumerate() {
         if e.from_gid.is_none() {
             continue;
@@ -2668,6 +2892,15 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
                 "transfer #{}: the withdrawal side is not as planned (account, day or amount)",
                 n + 1
             ));
+        }
+    }
+    for (n, r) in plan.relinks.iter().enumerate() {
+        let gone = !store
+            .txns
+            .iter()
+            .any(|t| t.gid == r.gid || t.gid == r.false_gid);
+        if !(gone && moved_leg(store, r).is_some()) {
+            missing.push(format!("moved link #{}: not moved", n + 1));
         }
     }
     for (n, h) in plan.holdings.iter().enumerate() {

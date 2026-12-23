@@ -2006,7 +2006,7 @@ tr.fix-done {
 .fixcard-box {
   min-width: 0;
   max-width: 44rem;
-  margin: 0;
+  margin: 0 auto;
   padding: 0;
   border: 0;
 }
@@ -2134,6 +2134,7 @@ tr.fix-done {
   align-items: center;
   gap: var(--space-sm);
   max-width: 44rem;
+  margin-inline: auto;
   padding: var(--space-xs) var(--space-sm);
   background: var(--surface);
   border: 1px solid var(--line);
