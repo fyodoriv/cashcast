@@ -12,6 +12,7 @@ import type {
   FixStageResult,
   MoneyWizCategories,
   OpenTransfers,
+  TransferLine,
   TransferPair,
 } from "../types";
 
@@ -227,17 +228,83 @@ function pairWhy(reason: string): string {
 /** The rows a link may name: plain rows the writer can join, not already a transfer. */
 const linkables = (r: FixRow) => (r.story?.others ?? []).filter((o) => o.linkable && !o.linked && o.gid);
 
+/** A link staged from a pair card: the row it starts from and its pair. */
+export interface CardLink {
+  pair: string;
+  line: TransferLine;
+}
+
+/** What a pair row can do about its one possible partner: link it, take the pick back, or see why not. */
+function LinkOffer({
+  p,
+  l,
+  links,
+  refused,
+  onLink,
+  onUnlink,
+}: {
+  p: TransferPair;
+  l: TransferLine;
+  links: Record<string, CardLink>;
+  refused: Record<string, string>;
+  onLink: (p: TransferPair, l: TransferLine) => void;
+  onUnlink?: (gid: string) => void;
+}) {
+  const j = l.join;
+  if (!j) {
+    return l.candidates && l.candidates > 1 ? (
+      <div className="muted fix-detail">
+        {l.candidates} rows could join this one in {p.a === l.account ? p.b : p.a}, so no one-click link is offered.
+        Pick the right one in MoneyWiz.
+      </div>
+    ) : null;
+  }
+  const mine = links[j.gid];
+  const other = `${dateLabel(j.other_day)}, ${j.with}, ${j.other_text}, ${money(j.other_cents, l.currency)}`;
+  if (mine) {
+    return (
+      <div className="fix-detail">
+        Will link with {other}. MoneyWiz changes when you apply.
+        {j.category && ` This row's category (${j.category}) goes too.`}
+        {j.other_category && ` That row's category (${j.other_category}) goes: a transfer has none.`}{" "}
+        <Btn onClick={() => onUnlink?.(j.gid)} label={`Undo link: ${j.text}`}>
+          Undo link
+        </Btn>
+      </div>
+    );
+  }
+  return (
+    <div className="fix-detail">
+      {refused[j.gid] && <span role="alert">{refused[j.gid]} </span>}
+      The one plain row that can join it: {other}.{" "}
+      <Btn onClick={() => onLink(p, l)} label={`Link rows: ${j.text}`}>
+        Link these two rows
+      </Btn>
+    </div>
+  );
+}
+
 /** One card per open account pair: why it is open, its rows, and one action. What a card says comes from the server. */
 export function TransferCards({
   state,
   busy,
   onLeave,
   onUndo,
+  links = {},
+  linkRefused = {},
+  onLink,
+  onUnlink,
 }: {
   state: TransferState;
   busy: string;
   onLeave: (p: TransferPair) => void;
   onUndo: (p: TransferPair) => void;
+  /** Links staged from this card, by the gid of the row they start from. */
+  links?: Record<string, CardLink>;
+  /** Why the writer refused a link, by that gid. */
+  linkRefused?: Record<string, string>;
+  onLink?: (p: TransferPair, l: TransferLine) => void;
+  onUnlink?: (gid: string) => void;
 }) {
   if (state.status === "loading") {
     return (
@@ -282,6 +349,9 @@ export function TransferCards({
                     {l.linked.cents !== null && ` · ${money(l.linked.cents, l.linked.currency || l.currency)}`}
                     {l.linked.text && ` · ${l.linked.text}`}
                   </span>
+                )}
+                {p.open && onLink && (
+                  <LinkOffer p={p} l={l} links={links} refused={linkRefused} onLink={onLink} onUnlink={onUnlink} />
                 )}
               </li>
             ))}
@@ -462,6 +532,7 @@ export function Story({ r, home = "CAD" }: { r: FixRow; home?: string }) {
 export function FixCategories({ user, api = realApi }: { user: string; api?: FixCategoriesApi }) {
   const [data, setData] = useState<FixRows | null>(null);
   const [cats, setCats] = useState<string[]>([]);
+  const [catKinds, setCatKinds] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [group, setGroup] = useState("");
   const [year, setYear] = useState("");
@@ -481,6 +552,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [tBusy, setTBusy] = useState("");
   const [tError, setTError] = useState("");
   const [refused, setRefused] = useState<Record<string, string>>({});
+  const [cardLinks, setCardLinks] = useState<Record<string, CardLink>>({});
+  const [cardRefused, setCardRefused] = useState<Record<string, string>>({});
   const stagedBefore = useRef(0);
   const box = useRef<HTMLFieldSetElement>(null);
 
@@ -502,7 +575,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
     api
       .categories(user)
-      .then((c) => setCats(c.error ? [] : c.categories.map((x) => x.path)))
+      .then((c) => {
+        setCats(c.error ? [] : c.categories.map((x) => x.path));
+        setCatKinds(c.error ? {} : Object.fromEntries(c.categories.map((x) => [x.path, x.kind])));
+      })
       .catch(() => setCats([]));
   }, [user, api]);
   useEffect(() => load(), [load]);
@@ -572,6 +648,21 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     }
     return [];
   });
+  for (const [gid, c] of Object.entries(cardLinks)) {
+    const j = c.line.join;
+    if (j) {
+      edits.push({
+        gid,
+        account: j.account,
+        day: j.day,
+        cents: j.cents,
+        text: j.text,
+        category: "",
+        transfer_with: j.with,
+        other_gid: j.other_gid,
+      });
+    }
+  }
   const offAccounts = (data.off_net_worth_accounts ?? []).filter((a) => a.needs_decision);
   const countAccounts = offAccounts.filter((a) => accountPicks[a.account] === "count");
   const leaveAccounts = offAccounts.filter((a) => accountPicks[a.account] === "leave");
@@ -687,9 +778,14 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     setPicker({ pk: r.pk, query: "", at: 0, transfer });
     setActive(shown.indexOf(r));
   };
-  const matches = (query: string) => {
+  /** Categories that fit the query. With no query, the kind that fits the sign of the row comes first. */
+  const matches = (query: string, forRow?: FixRow) => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return cats.filter((c) => words.every((w) => c.toLowerCase().includes(w))).slice(0, 8);
+    const hit = cats.filter((c) => words.every((w) => c.toLowerCase().includes(w)));
+    if (words.length > 0 || !forRow) return hit.slice(0, 8);
+    const want = forRow.cents > 0 ? "income" : "expense";
+    const likely = hit.filter((c) => catKinds[c] === want);
+    return [...likely, ...hit.filter((c) => catKinds[c] !== want)].slice(0, 8);
   };
 
   const onKey = (e: KeyboardEvent<HTMLFieldSetElement>) => {
@@ -748,10 +844,19 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     const forget: NonNullable<FixStageRequest["forget"]> = [];
     const drop: string[] = [];
     const unplaced: string[] = [];
+    const cardFound: Record<string, string> = {};
+    const cardDrop: string[] = [];
     for (const m of output.matchAll(/row #(\d+): (.+)/g)) {
       const reason = m[2].trim().replace(/\.$/, "");
       const at = Number(m[1]) - 1 - stagedBefore.current;
       const pick = at >= 0 ? edits[at] : undefined;
+      const card = pick && cardLinks[pick.gid];
+      if (card && pick) {
+        cardFound[pick.gid] = `Not linked: ${reason}. The rows stay open.`;
+        cardDrop.push(pick.gid);
+        forget.push({ account: pick.account, day: pick.day, cents: pick.cents, text: pick.text });
+        continue;
+      }
       const row = pick && rows.find((x) => x.gid === pick.gid);
       if (!pick || !row) {
         // Not a pick of this page: say so, never drop it.
@@ -777,6 +882,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       return next;
     });
     setRefused((all) => ({ ...all, ...found }));
+    setCardLinks((all) => Object.fromEntries(Object.entries(all).filter(([g]) => !cardDrop.includes(g))));
+    setCardRefused((all) => ({ ...all, ...cardFound }));
     setPreview(null);
     return true;
   };
@@ -818,10 +925,13 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       if (accepted.length > 0 || leaveAccounts.length > 0) await api.stage(user, payload(true));
       setDecisions({});
       setAccountPicks({});
+      setCardLinks({});
+      setCardRefused({});
       setPreview(null);
       setConfirming(false);
       setYes(false);
       load();
+      readTransfers();
     });
 
   /** Saves or takes back "leave as it is" for one pair, through the same action an agent runs. The card then shows what the server says. */
@@ -848,6 +958,18 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     }
   };
 
+  const linkFromCard = (p: TransferPair, l: TransferLine) => {
+    const g = l.join?.gid;
+    if (!g) return;
+    touch();
+    setCardRefused(({ [g]: _gone, ...rest }) => rest);
+    setCardLinks((all) => ({ ...all, [g]: { pair: p.key, line: l } }));
+  };
+  const unlinkFromCard = (g: string) => {
+    touch();
+    setCardLinks(({ [g]: _gone, ...rest }) => rest);
+  };
+
   const shownTransfers = transfers.status === "ready" ? transfers.pairs.filter((p) => p.open || p.accepted).length : 1;
   const ranked = [
     ...easiest(
@@ -871,9 +993,16 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const spanOf = (g: { years?: Record<string, number> }, fallback: string[]) =>
     yearSpan(g.years && Object.keys(g.years).length > 0 ? Object.keys(g.years) : fallback);
   const moreLeft = shown.length - drawn.length;
-  const pickerRows = picker ? matches(picker.query) : [];
+  const pickerRows = picker
+    ? matches(
+        picker.query,
+        rows.find((x) => x.pk === picker.pk),
+      )
+    : [];
   const left = rows.length + offAccounts.length - done - Object.keys(accountPicks).length;
-  const doneAll = done + Object.keys(accountPicks).length;
+  const doneAll = done + Object.keys(accountPicks).length + Object.keys(cardLinks).length;
+  const catEdits = edits.filter((e) => !e.transfer_with).length;
+  const cardLinkCount = Object.keys(cardLinks).length;
 
   return (
     <section className="fixcats">
@@ -1037,6 +1166,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
             busy={tBusy}
             onLeave={(p) => settleTransfer(p, false)}
             onUndo={(p) => settleTransfer(p, true)}
+            links={cardLinks}
+            linkRefused={cardRefused}
+            onLink={linkFromCard}
+            onUnlink={unlinkFromCard}
           />
         </div>
       )}
@@ -1271,6 +1404,15 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                               <ul id={`fix-list-${r.pk}`} aria-label="Matching categories" className="fix-options">
                                 {pickerRows.map((c, i) => (
                                   <li key={c}>
+                                    {picker.query === "" &&
+                                      r.cents !== 0 &&
+                                      i === 0 &&
+                                      catKinds[c] === (r.cents > 0 ? "income" : "expense") && (
+                                        <div className="muted fix-detail">
+                                          Likely for {abs$(r.cents, r.currency)}{" "}
+                                          {r.cents > 0 ? "coming in" : "going out"}
+                                        </div>
+                                      )}
                                     <button
                                       type="button"
                                       className="fix-option"
@@ -1389,10 +1531,18 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         ) : (
           <ul className="cat-list" aria-label="batch summary">
             <li>
-              {edits.length === 1
-                ? "1 row changes category in MoneyWiz."
-                : `${edits.length} rows change category in MoneyWiz.`}
+              {cardLinkCount === 0
+                ? edits.length === 1
+                  ? "1 row changes category in MoneyWiz."
+                  : `${edits.length} rows change category in MoneyWiz.`
+                : `${catEdits} ${catEdits === 1 ? "row changes" : "rows change"} category in MoneyWiz.`}
             </li>
+            {cardLinkCount > 0 && (
+              <li>
+                {cardLinkCount} {cardLinkCount === 1 ? "link joins" : "links join"} two rows each into one transfer
+                (from the pair cards).
+              </li>
+            )}
             {countAccounts.length > 0 && (
               <li>
                 {countAccounts.length} {countAccounts.length === 1 ? "account is" : "accounts are"} counted in net worth

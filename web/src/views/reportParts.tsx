@@ -1,14 +1,47 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { TableWrap } from "../TableWrap";
 import { dayLabel, friendlyDates } from "../format";
 import type { ActionsBlock, CalendarStep, FiveDayRow } from "../types";
 
-/** A sticky list of in-page links, so a long report is a few taps, not a scroll. */
+/** One sticky row of in-page links. The section on screen is marked, and its link stays in view. */
 export function SectionNav({ items }: { items: { id: string; label: string }[] }) {
+  const [current, setCurrent] = useState(items[0]?.id ?? "");
+  const row = useRef<HTMLElement>(null);
+  const ids = items.map((i) => i.id).join(" ");
+
+  useEffect(() => {
+    const read = () => {
+      const top = (row.current?.getBoundingClientRect().bottom ?? 0) + 24;
+      let on = "";
+      for (const id of ids.split(" ")) {
+        const block = document.getElementById(`report-${id}`);
+        if (block && (on === "" || block.getBoundingClientRect().top <= top)) on = id;
+      }
+      if (on) setCurrent(on);
+    };
+    read();
+    // Capture: the page may scroll inside a container, and scroll events do not bubble.
+    window.addEventListener("scroll", read, { passive: true, capture: true });
+    return () => window.removeEventListener("scroll", read, { capture: true });
+  }, [ids]);
+
+  useEffect(() => {
+    const nav = row.current;
+    const link = nav?.querySelector<HTMLElement>(`a[data-id="${current}"]`);
+    // Only the row itself moves sideways, never the page.
+    if (nav && link) nav.scrollLeft = link.offsetLeft - (nav.clientWidth - link.offsetWidth) / 2;
+  }, [current]);
+
   return (
-    <nav className="report-nav" aria-label="sections of this report">
+    <nav ref={row} className="report-nav" aria-label="sections of this report">
       {items.map((i) => (
-        <a key={i.id} href={`#report-${i.id}`} onClick={(e) => jump(e, i.id)}>
+        <a
+          key={i.id}
+          data-id={i.id}
+          href={`#report-${i.id}`}
+          aria-current={i.id === current ? "location" : undefined}
+          onClick={(e) => jump(e, i.id)}
+        >
           {i.label}
         </a>
       ))}
