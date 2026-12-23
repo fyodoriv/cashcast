@@ -92,3 +92,16 @@ for (const [name, opts] of allSilent) {
     assert.deepEqual((await ls(r.inbox)).filter((f) => f.includes("gains-losses")), []);
   });
 }
+
+test("etrade: a Download button that turns on late still gives its file", async () => {
+  const r = await run(SITES.etrade, etrade({ lateYears: ["2025"] }), { stepMs: 8000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.equal((await ls(r.inbox)).filter((f) => f.includes("gains-losses")).length, 3);
+});
+
+test("etrade: a year with the page's empty notice in unknown words is not a gap; with a table on the page it is", async () => {
+  const r = await run(SITES.etrade, etrade({ noticeYears: ["2025", "2024"] }), { stepMs: 8000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  const t = await run(SITES.etrade, etrade({ noticeYears: ["2024"], noticeTable: true }), { stepMs: 8000 });
+  assert.equal(t.result.step, "gains and losses 3", JSON.stringify(t.result));
+});

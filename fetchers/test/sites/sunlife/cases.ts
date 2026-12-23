@@ -67,3 +67,28 @@ test("sunlife: the bank's own error page before sign-in: the start address is op
   const stuck = await run(SITES.sunlife, sunlife({ total: true, error: "always" }), { stepMs: 4000, waitMs: 3000 });
   assert.deepEqual([stuck.result.status, stuck.result.step], ["stopped", "bank error page"], JSON.stringify(stuck.result));
 });
+
+test("sunlife: a closed preferences panel parked outside the view does not stop the run", async () => {
+  const r = await run(SITES.sunlife, sunlife({ total: true, parked: true }));
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`sunlife-history-${D}.csv`]);
+});
+
+test("sunlife: a history table without its class name is found by its headers", async () => {
+  const r = await run(SITES.sunlife, sunlife({ total: true, plainTable: true }));
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  const csv = await readFile(join(r.inbox, `sunlife-history-${D}.csv`), "utf8");
+  assert.match(csv, /\n2026-11-02,/);
+});
+
+test("sunlife: the page for an idle session opens the start address again", async () => {
+  const r = await run(SITES.sunlife, sunlife({ total: true, error: "once", idle: true }));
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+});
+
+test("sunlife: a panel that only flashes while the page loads is not a pop-up; a Close that works late is pressed again", async () => {
+  for (const o of [{ flash: true }, { slowClose: true }]) {
+    const r = await run(SITES.sunlife, sunlife({ total: true, ...o }), { stepMs: 8000 });
+    assert.equal(r.result.status, "ok", JSON.stringify([o, r.result]));
+  }
+});

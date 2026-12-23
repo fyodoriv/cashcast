@@ -97,7 +97,14 @@ export const td: Site = {
     const p = s.page;
     await s.step("read balances", async () => {
       // The address alone can count as signed in before the rows are drawn.
-      await s.see(p.locator(`${summary} ${accountRow}`).or(p.getByRole("table", { name: /banking/i })));
+      const drawn = p.locator(`${summary} ${accountRow}`).or(p.getByRole("table", { name: /banking/i }));
+      await s.see(drawn).catch(async (e) => {
+        if (!(e instanceof Error && e.name === "TimeoutError")) throw e;
+        // TD can go empty right after the sign-in and stay so (seen 2026-12-23): load it once more.
+        // A session that ended shows its sign-in page now, and the run waits for the person.
+        await p.goto(td.home!, { timeout: s.opts.stepMs });
+        await s.see(drawn);
+      });
       if (await p.locator(`${summary} ${accountRow}`).first().isVisible()) {
         await readSummary(s, /^banking\s*$/i, "bank");
         await readSummary(s, /^credit cards\s*$/i, "card");
@@ -264,7 +271,18 @@ export const td: Site = {
         // A card goes through a hand-over to TD's older site (seen 2026-12-21):
         // nothing on the way is the card page.
         if (new URL(p.url()).pathname.startsWith("/waw/ezw/")) {
-          await p.waitForURL(/\/waw\/webui\/acct\//, { timeout: s.opts.stepMs });
+          // It can also stay on the hand-over address and show the card page in a frame
+          // (seen 2026-12-23): open that same card page as the tab's own page.
+          const end = Date.now() + s.opts.stepMs;
+          while (!CARD_PAGE.test(p.url())) {
+            const framed = p.frames().find((f) => f !== p.mainFrame() && CARD_PAGE.test(f.url()));
+            if (framed) {
+              await p.goto(framed.url(), { timeout: s.opts.stepMs });
+              break;
+            }
+            if (Date.now() > end) throw new Stop("drift", s.current);
+            await p.waitForTimeout(250);
+          }
         }
         if (CARD_PAGE.test(p.url())) {
           await cardRows(i);

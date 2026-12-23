@@ -365,6 +365,28 @@ test("td card: the gap's outline waits for the page and includes its frames", as
   assert.match(shape, /frame 1:/);
 });
 
+test("td card: a card page shown in a frame of the hand-over page is opened as the page itself", async () => {
+  const files = cardWithServlet(`<script>location.href = "/act.qfx"</script>`);
+  const home = "easyweb.td.com/index.html";
+  files[home] = String(files[home]).replace('href="/waw/webui/acct/card.html"', 'href="/waw/ezw/servlet/TransferInFromNorthStarServlet.html"');
+  files["easyweb.td.com/waw/ezw/servlet/TransferInFromNorthStarServlet.html"] =
+    `<!doctype html><html><frameset cols="*,0"><frame src="/waw/webui/acct/card.html"><frame src="about:blank"></frameset></html>`;
+  const r = await run(SITES.td, files, { stepMs: 8000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), ALL);
+});
+
+test("td: a page that goes empty right after the sign-in is loaded once more", async () => {
+  const files = td(true);
+  const home = "easyweb.td.com/index.html";
+  const full = String(files[home]);
+  files["easyweb.td.com/ui/ew/fs.html"] = full;
+  // The heading shows, then the app draws nothing.
+  files[home] = `<!doctype html><html><body><h1>Accounts overview</h1><script>setTimeout(() => (document.body.innerHTML = "<app-root></app-root>"), 300)</script></body></html>`;
+  const r = await run(SITES.td, files, { stepMs: 5000 });
+  assert.ok((await ls(r.inbox)).includes(`td-all-accounts-${D}.qfx`), JSON.stringify(r.result));
+});
+
 const HOME = "easyweb.td.com/index.html";
 const CARD_ROWS = [`td-activity-1-${D}.qfx`, `td-activity-2-${D}.qfx`, `td-all-accounts-${D}.qfx`];
 

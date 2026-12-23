@@ -17,7 +17,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
-import { type Options, type Result, runContext, say, type Site } from "./site.ts";
+import { closeSoon, type Options, type Result, runContext, say, type Site } from "./site.ts";
 
 type OwnerOptions = Pick<Options, "inbox" | "balances" | "today" | "monthly" | "fixtures" |
   "shapeDir" | "stageDir" | "waitMs" | "stepMs"> & { attachWaitMs?: number };
@@ -89,7 +89,7 @@ export function ownTabs(newPage: () => Promise<Page>, hangMs = 3000) {
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([Promise.all(opening), new Promise((r) => { timer = setTimeout(r, hangMs); })]);
       clearTimeout(timer);
-      await Promise.all([...all].map((page) => page.close().catch(() => {})));
+      await Promise.all([...all].map((page) => closeSoon(page, hangMs)));
     },
   };
 }
@@ -160,6 +160,6 @@ export async function runOwnerBatch(sites: Site[], opts: OwnerOptions, emit: (re
     }));
   } finally {
     // For an attached browser, close() only drops the connection.
-    await browser.close().catch(() => {});
+    await closeSoon(browser);
   }
 }

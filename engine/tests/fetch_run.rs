@@ -865,6 +865,15 @@ fn a_batch_passes_on_every_fixed_line_the_person_must_act_on() {
             Some(line)
         );
     }
+    let signed = "cashcast-fetch: td: signed in";
+    assert_eq!(
+        fetch_run::relay_line(signed, true, &ids).as_deref(),
+        Some(signed)
+    );
+    assert_eq!(
+        fetch_run::relay_line("cashcast-fetch: td: signed in CANARY-PAGE", true, &ids),
+        None
+    );
     assert_eq!(
         fetch_run::relay_line("cashcast-fetch: td: CANARY-PAGE", true, &ids),
         None

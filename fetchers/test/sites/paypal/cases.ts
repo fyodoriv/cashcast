@@ -29,3 +29,9 @@ test("paypal: a signed-in address waits for the page before the first step", asy
   const r = await run(SITES.paypal, files, { stepMs: 6000, waitMs: 20_000 });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
 });
+
+test("paypal: with no second report for the same day, today's own six-month report is used", async () => {
+  const r = await run(SITES.paypal, paypal(undefined, true), { stepMs: 4000, waitMs: 20_000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`paypal-activity-${D}.csv`]);
+});

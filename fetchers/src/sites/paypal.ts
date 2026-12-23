@@ -71,15 +71,19 @@ export const paypal: Site = {
       // Building can take minutes: wait as for the person. The new report is
       // ready when a row was added or the first row changed. "Refresh" stays on
       // the page either way (seen 2026-12-21), so it never means "not yet".
-      const end = Date.now() + s.opts.waitMs;
+      // The engine leaves 15 minutes after the longest sign-in wait: stay under it.
+      const end = Date.now() + Math.min(s.opts.waitMs, 600_000);
       const poll = Math.min(10_000, s.opts.stepMs);
+      // PayPal can give no second report for the same day and range (seen 2026-12-23):
+      // after a minute, today's finished six-month report is the answer.
+      const patient = Date.now() + Math.min(60_000, s.opts.waitMs / 4);
       for (;;) {
         await p.waitForTimeout(Math.min(2000, poll));
         const now = (await top().isVisible()) ? await top().innerText() : "";
         // Ours only: a row added or changed, asked for today, covering 90 days or more.
         const [asked, from, to] = dates(now);
         const fresh = now !== before.top || (await download.count()) > before.count;
-        if (fresh && asked === s.opts.today && from && to && days(from, to) >= 90) break;
+        if ((fresh || Date.now() >= patient) && asked === s.opts.today && from && to && days(from, to) >= 90) break;
         if (Date.now() >= end) throw new Stop("drift", "download report");
         if (await refresh().isVisible()) {
           await s.click(refresh());

@@ -4,7 +4,7 @@ import { CSV, html, type Files } from "../../helpers.ts";
  * download") with preset list items, a format select behind a custom button,
  * "Create Report", and a table of finished reports. "Refresh" stays on the page
  * after the new report is built. Tests run with today = 2026-12-06. */
-export function paypal(presets = ["Since last download", "Past month", "Past 6 months"]): Files {
+export function paypal(presets = ["Since last download", "Past month", "Past 6 months"], same = false): Files {
   const h = "www.paypal.com";
   const row = (file: string, date: string, range: string) =>
     `<tr><td>Balance affecting</td><td>${date}</td><td>${range}</td><td>CSV</td><td><button type="button" onclick="location.href='/${file}'">Download</button></td></tr>`;
@@ -19,14 +19,14 @@ export function paypal(presets = ["Since last download", "Past month", "Past 6 m
       <button type="button" id="mk">Create Report</button>
       <button type="button" id="again" hidden>Refresh</button>
       <table><thead><tr><th>Report type</th><th>Request date</th><th>Date range</th><th>Format</th><th>Action</th></tr></thead>
-      <tbody id="rows">${row("old.csv", "Nov 1, 2026", short)}</tbody></table>`,
+      <tbody id="rows">${same ? row("report.csv", "Dec 6, 2026", six) : row("old.csv", "Nov 1, 2026", short)}</tbody></table>`,
       `const box = document.getElementById("range"), list = document.getElementById("presets");
       box.onclick = () => { list.hidden = false; };
       list.onclick = (e) => { box.value = e.target.textContent; list.hidden = true; };
       document.getElementById("mk").onclick = () => { document.getElementById("again").hidden = false; };
       let made = false;
       document.getElementById("again").onclick = () => {
-        if (made) return; made = true;
+        if (made || ${same}) return; made = true;
         const long = box.value === "Past 6 months";
         document.getElementById("rows").insertAdjacentHTML("afterbegin", long
           ? ${JSON.stringify(row("report.csv", "Dec 6, 2026", six))}

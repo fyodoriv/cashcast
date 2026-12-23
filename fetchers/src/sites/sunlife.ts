@@ -34,9 +34,10 @@ export const sunlife: Site = {
     password: (p) => p.getByLabel(/^password$/i),
     submit: (p) => p.getByRole("button", { name: /^sign in$/i }),
   },
-  // The preferences centre closes by its own Close button only.
   // Plain bold text, not a heading (seen live 2026-12-23). The page shows both languages.
-  errorPage: (p) => p.getByText(/sorry, we cannot process your request/i),
+  // The second text is its "Session inactivity" page, after 18 idle minutes (seen the same day).
+  errorPage: (p) => p.getByText(/sorry, we cannot process your request|signed out of your session due to/i),
+  // The preferences centre closes by its own Close button only.
   popups: [promo(/survey|feedback|new/i), promo(/^manage /i)],
   async run(s) {
     const p = s.page;
@@ -89,7 +90,12 @@ export const sunlife: Site = {
       if (await named.first().isVisible().catch(() => false)) await s.click(named.first());
       else if ((await shown.count()) === 2) await s.click(shown.nth(1));
       else throw new Stop("drift", "open transaction history");
-      await s.see(p.locator("table.transHistActivityDetail"));
+    });
+    await s.step("read transaction table", async () => {
+      // The title shows before the rows do (live 2026-12-23): allow longer than a step.
+      // By class, else by its headers: the same rule as in sunlife-history.js.
+      const byHeaders = p.locator("table").filter({ has: p.locator("th", { hasText: /^\s*date\s*$/i }) }).filter({ has: p.locator("th", { hasText: /^\s*plan\s*$/i }) });
+      await s.see(p.locator("table.transHistActivityDetail").or(byHeaders), Math.max(s.opts.stepMs, Math.min(60_000, s.opts.stepMs * 4)));
     });
     await s.step("build history", async () => {
       const script = await readFile(HISTORY, "utf8");
