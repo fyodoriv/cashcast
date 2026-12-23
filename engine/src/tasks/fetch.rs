@@ -20,12 +20,24 @@ pub struct Need {
     /// The day the newest file was saved into the inbox, when after `newest`.
     pub downloaded: Option<String>,
     pub stale: bool,
-    /// The days this service's export may age (`fetch.stale_days`, or
-    /// `fetch.crypto_stale_days` for a crypto-only service).
+    /// The days this service's export may age (`fetch.stale_days`,
+    /// `fetch.crypto_stale_days` for a crypto-only service, or 35 for a
+    /// `fetch.monthly` one).
     pub limit: i64,
+    /// Set for a `fetch.monthly` service.
+    pub monthly: Option<Due>,
     pub route: &'static str,
     pub login_url: String,
     pub action: String,
+}
+
+/// When a monthly service is downloaded next.
+pub struct Due {
+    /// The newest row or saved file, whichever is later.
+    pub last_good: Option<NaiveDate>,
+    pub next: NaiveDate,
+    /// `next` is today or past.
+    pub due: bool,
 }
 
 /// A service that holds only crypto (kinds `crypto` or `fx`: Kraken, Casa).
@@ -41,13 +53,18 @@ pub fn crypto_only(spec: &Json) -> bool {
 /// Export formats that only crypto-only services read: `moneywiz sync`
 /// gives their accounts the crypto age limit.
 pub fn crypto_formats(specs: &[(String, Json)]) -> Vec<String> {
+    formats_only(specs, |_, s| crypto_only(s))
+}
+
+/// Export formats that only the services `pick` chooses read.
+pub fn formats_only(specs: &[(String, Json)], pick: impl Fn(&str, &Json) -> bool) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut other: Vec<String> = Vec::new();
-    for (_, s) in specs {
-        let crypto = crypto_only(s);
+    for (id, s) in specs {
+        let picked = pick(id, s);
         for f in py::list(py::obj(s, "import"), "formats") {
             let f = f.py_str();
-            let list = if crypto { &mut out } else { &mut other };
+            let list = if picked { &mut out } else { &mut other };
             if !list.contains(&f) {
                 list.push(f);
             }
@@ -167,6 +184,7 @@ pub fn plan(
     everything: bool,
     limit: i64,
     crypto_limit: i64,
+    monthly: &[String],
 ) -> Result<Vec<Need>, Unported> {
     let own = owners(specs);
     let mut newest: Vec<(String, String)> = Vec::new();
@@ -201,6 +219,20 @@ pub fn plan(
             }
         }
     }
+    // A monthly download counts before it is imported, so a second run does
+    // not ask for the same sign-in: its file name says the service.
+    if !monthly.is_empty() {
+        for (name, day) in inbox_saved(&home.join("inbox"), today) {
+            let f = Json::Obj(vec![("name".into(), Json::Str(name))]);
+            let Some(sid) = by_institution(&f, specs).filter(|s| monthly.contains(s)) else {
+                continue;
+            };
+            match saved.iter_mut().find(|(s, _)| *s == sid) {
+                Some(slot) => slot.1 = slot.1.max(day),
+                None => saved.push((sid, day)),
+            }
+        }
+    }
     let mut out = Vec::new();
     for (sid, spec) in specs {
         let last = newest
@@ -221,18 +253,30 @@ pub fn plan(
             ),
             None => None,
         };
-        let limit = if crypto_only(spec) {
+        let is_monthly = monthly.contains(sid);
+        let limit = if is_monthly {
+            super::monthly::STALE_DAYS
+        } else if crypto_only(spec) {
             crypto_limit
         } else {
             limit
         };
         // A file downloaded lately counts as fresh even when its newest row
         // is old: the account had no activity since.
-        let downloaded = saved
-            .iter()
-            .find(|(s, _)| s == sid)
-            .map(|(_, d)| *d)
-            .filter(|d| last.as_ref().is_some_and(|l| d.to_string() > *l));
+        let saved_day = saved.iter().find(|(s, _)| s == sid).map(|(_, d)| *d);
+        let due = is_monthly.then(|| {
+            let row = last.as_ref().and_then(|d| d.parse::<NaiveDate>().ok());
+            let last_good = row.max(saved_day);
+            let next = last_good.map_or(today, |d| {
+                d + chrono::Duration::days(super::monthly::DUE_DAYS)
+            });
+            Due {
+                last_good,
+                next,
+                due: next <= today,
+            }
+        });
+        let downloaded = saved_day.filter(|d| last.as_ref().is_some_and(|l| d.to_string() > *l));
         let fresh_download = downloaded.is_some_and(|d| (today - d).num_days() <= limit);
         out.push(Need {
             service: sid.clone(),
@@ -242,6 +286,7 @@ pub fn plan(
             downloaded: downloaded.map(|d| d.to_string()),
             stale: age.is_none_or(|a| a > limit) && !fresh_download,
             limit,
+            monthly: due,
             route: route(sid, spec),
             login_url: py::obj(spec, "browser")
                 .get("login_url")
@@ -251,6 +296,41 @@ pub fn plan(
     }
     out.sort_by(|a, b| (!a.stale, &a.service).cmp(&(!b.stale, &b.service)));
     Ok(out)
+}
+
+/// The inbox's export files with the day each was saved. Never their content.
+fn inbox_saved(inbox: &Path, today: NaiveDate) -> Vec<(String, NaiveDate)> {
+    let Ok(entries) = std::fs::read_dir(inbox) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let lower = name.to_lowercase();
+            if !EXTENSIONS.iter().any(|x| lower.ends_with(x)) {
+                return None;
+            }
+            Some((name, crate::inbox::saved_day(&e.path(), today)?))
+        })
+        .collect()
+}
+
+/// The monthly services a run with no names leaves for later, with their next day.
+pub fn not_due(
+    home: &Path,
+    specs: &[(String, Json)],
+    today: NaiveDate,
+    monthly: &[String],
+) -> Result<Vec<(String, NaiveDate)>, Unported> {
+    if monthly.is_empty() {
+        return Ok(Vec::new());
+    }
+    let limit = super::monthly::STALE_DAYS;
+    Ok(plan(home, specs, today, true, limit, limit, monthly)?
+        .into_iter()
+        .filter_map(|n| Some((n.service, n.monthly.filter(|m| !m.due)?.next)))
+        .collect())
 }
 
 pub fn render_plan(needs: &[Need], limit: i64, shared: usize) -> String {
@@ -283,12 +363,18 @@ pub fn render_plan(needs: &[Need], limit: i64, shared: usize) -> String {
             None => when,
         };
         let state = if n.stale { "stale" } else { "fresh" };
-        let state = if n.limit == limit {
-            state.to_string()
-        } else {
-            format!("{state} (crypto: stale after {} days)", n.limit)
+        let state = match &n.monthly {
+            Some(m) => {
+                let now = if m.due { ", due now" } else { "" };
+                format!("{state} (monthly: next due {}{now})", m.next)
+            }
+            None if n.limit == limit => state.to_string(),
+            None => format!("{state} (crypto: stale after {} days)", n.limit),
         };
         let how = match n.route {
+            _ if n.monthly.as_ref().is_some_and(|m| !m.due) => {
+                "nothing to download until then".to_string()
+            }
             "api" => format!("API: bin/cashcast api download {}", n.service),
             "browser" => format!("browser: {}, playbook action {}", n.login_url, n.action),
             _ => format!(

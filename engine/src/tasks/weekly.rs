@@ -338,7 +338,8 @@ pub fn not_current(
         let Some(state) = state.strip_prefix("stale") else {
             continue;
         };
-        let state = match state.trim_start().strip_prefix("(crypto:") {
+        // A note such as "(crypto: …)" or "(monthly: …)" can follow the state.
+        let state = match state.trim_start().strip_prefix('(') {
             Some(note) => note.split_once(')').map_or("", |(_, r)| r),
             None => state,
         };
@@ -698,6 +699,13 @@ Export accounts with no MoneyWiz account: canary-x, canary-y. Link one in cashca
             [
                 "MoneyWiz history gaps since 2026-08-01: Bank A (download 2026-08-01 to 2026-08-31), Bank B (2 bank rows to add: `moneywiz sync`)"
             ]
+        );
+        // A monthly note is no part of the date: only a stale one is named.
+        let monthly = "- paypal (PayPal): fresh (monthly: next due 2026-11-30), newest 2026-11-02 (15 days old). nothing to download until then\n\
+- sunlife (Sun Life): stale (monthly: next due 2026-10-29, due now), newest 2026-10-01 (47 days old). browser: z\n";
+        assert_eq!(
+            not_current(monthly, "", None, None, d("2026-11-17")),
+            vec!["Export stale: sunlife (Sun Life), newest 2026-10-01 (47 days old)".to_string()]
         );
         // A crypto service under its own 31-day limit: fresh is not stale.
         let crypto = "- casa (Casa): fresh (crypto: stale after 31 days), newest 2026-11-01 (16 days old). browser: z\n\

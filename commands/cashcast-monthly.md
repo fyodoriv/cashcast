@@ -21,7 +21,10 @@ and every money move (cashcast never moves money).
    `bin/cashcast fetch run --monthly` first: a script saves each covered account's newest
    statement, with no AI on the page (decision 0018). For a service it does not cover, download
    the statement (bank PDFs, card statements, E*TRADE, Sun Life, Wealthsimple monthly) with its
-   playbook `download-statements` action in `connectors/playbooks/`. Run `bin/cashcast moneywiz diagnose`
+   playbook `download-statements` action in `connectors/playbooks/`. Leave out a service in `fetch.monthly` unless
+   `fetch plan` says it is due (`fetch run --monthly` with no service names skips it too; name the service to run it).
+   Never repeat a live test run on a service that needs a text code when the test does not need it.
+   Run `bin/cashcast moneywiz diagnose`
    and read "Statement chain": every closing must lead from the rows, with no breaks.
 4. **Investments to the unit.** `bin/cashcast holdings` and `moneywiz diagnose` "Statements
    against MoneyWiz units": every fund and share count agrees. Read each investment account's

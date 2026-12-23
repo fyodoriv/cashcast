@@ -213,7 +213,7 @@ pub fn account_rows(view: &Value) -> Vec<Value> {
                 (Some(m), Some(b)) => Some(m - b),
                 _ => None,
             };
-            json!({
+            let mut out = json!({
                 "account": a["moneywiz"],
                 "moneywiz": mw,
                 "bank": bank,
@@ -221,7 +221,11 @@ pub fn account_rows(view: &Value) -> Vec<Value> {
                 "off": diff.map(|d| d != 0),
                 "lastDay": a["to"],
                 "note": note,
-            })
+            });
+            if a["monthly"] == true {
+                out["monthly"] = json!(true);
+            }
+            out
         })
         .collect()
 }
@@ -327,9 +331,10 @@ fn five_day(user: &UserHome, policy: &Value, today: NaiveDate) -> Value {
     let listed = status::evidence_accounts(user, policy);
     let mut joined = policy.clone();
     crate::kraken_orders::join(user, &mut joined);
-    let rows = status::five_day_rows_for(&joined, today, listed.as_deref().ok());
+    let monthly = status::monthly_accounts(user, listed.as_deref().unwrap_or_default());
+    let rows = status::five_day_rows_for(&joined, today, listed.as_deref().ok(), &monthly);
     // A list that was not read never reads as verified.
-    let all = listed.is_ok() && !rows.is_empty() && rows.iter().all(|r| r.4 == "Verified");
+    let all = listed.is_ok() && !rows.is_empty() && rows.iter().all(|r| status::five_day_ok(&r.4));
     json!({
         "allVerified": all,
         "unread": listed.as_ref().err(),

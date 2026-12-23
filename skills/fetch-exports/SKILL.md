@@ -59,6 +59,9 @@ service: done, waiting or stopped, with a count of files and balances.
   `bin/cashcast consent grant actions:site-fetch` for their Terminal.
 
 Ask step 2 only for the stale services `fetch run` does not cover.
+Leave out a service in `fetch.monthly` unless `fetch plan` says it is due.
+Never repeat a live test run on a service that needs a text code when the test
+does not need it.
 
 ## 2. Ask once: export yourself, or let the agent fetch
 

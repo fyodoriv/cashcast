@@ -244,7 +244,7 @@ story and its tests in the same commit.
 
 | Case | Test | Log event |
 |---|---|---|
-| happy | `tests/e2e/us-22-fetch.sh` (a download reaches the inbox unopened, no file name printed, and imports) and `engine/tests/app_tasks.rs` (stale services first, with their route and login URL) | `fetch_collect`, `fetch_plan` |
+| happy | `tests/e2e/us-22-fetch.sh` (a download reaches the inbox unopened, no file name printed, and imports) and `engine/tests/app_tasks.rs` (stale services first, with their route and login URL); monthly services: `engine/tests/fetch_monthly.rs` (due at 28 days, stale after 35, a run with no names skips one that is not due, a named run runs it) | `fetch_collect`, `fetch_plan` |
 | error | `tests/e2e/us-22-fetch.sh` (nothing to collect; `--all` lists every service) and `engine/tests/app_tasks.rs` (partial, old and .zip files stay in Downloads; a shared format names no service) | `fetch_collect` |
 | agent | `evals/cases/fetch-exports.yaml` (asks once, both ways, before any sign-in; never types codes or reads the files) | none |
 
@@ -464,6 +464,7 @@ The download tests cover grouped account selection and the two-step CSV dialog. 
 - With `fetch.browser = owner` (off by default), the same scripts run in one new tab per bank of the owner's own Chrome, where the banks trust the device. The owner switches remote debugging on at `chrome://inspect/#remote-debugging`. No other tab is read, listed or navigated, and no URL or endpoint is printed. Your own downloads are not touched, and a run that saved no file never says `ok`. The run notices a finished sign-in in its own tab and goes on; you never confirm it in chat. Tests: `fetchers/test/owner-chrome.test.ts` (a stand-in Chrome with two foreign tabs that hold canary strings) and `engine/tests/fetch_run.rs` `owner_browser_runs_one_bank_as_a_batch_in_the_owners_chrome`. Live proof: banks downloaded out of 4 (decision 0022).
 - A run stages bank files in `downloads/` in your private data folder. `bin/cashcast fetch downloads` lists, per bank, what was saved to the inbox, left over, or saved by Chrome itself (counts, sizes and times only). Tests: `engine/tests/fetch_run.rs` `a_run_stages_in_the_users_downloads_folder_and_the_command_reports_it` and `fetchers/test/shutdown.test.ts`.
 - The TD card page's own Download opens a guarded address once. Only a file or the known dialog is used; anything else gets no click and a named gap. The live page behind it is not proven yet. Tests: `fetchers/test/sites/td/cases.ts` and `fetchers/test/money-guard.test.ts`.
+- A service in `fetch.monthly` is downloaded once a month. The weekly asks for no sign-in until it is due and shows its last value with that date. Tests: `engine/tests/fetch_monthly.rs`.
 - Sun Life opens its member sign-in page directly. The public host root can return an error before sign-in.
 - **Metric**: canary strings from the synthetic bank pages that reach any output, log or shape the agent can see (`fetchers/test/cli.test.ts` leak test, US-40 e2e), and page balances kept that disagree with their download (`engine/tests/fetch_run.rs`). **Target**: 0 and 0. In use: `fetch_run` events (`result`, `reason`, `verified`, `refused`) and the count of agent Chrome calls on finance sites in the weekly.
 - Wealthsimple can export from the grouped dashboard without assuming which balance belongs to a profile.

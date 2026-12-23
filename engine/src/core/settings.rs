@@ -54,7 +54,7 @@ pub struct Setting {
     pub help: &'static str,
 }
 
-pub const SETTINGS: [Setting; 14] = [
+pub const SETTINGS: [Setting; 15] = [
     Setting {
         key: "web.autostart",
         kind: Kind::Bool,
@@ -96,6 +96,12 @@ pub const SETTINGS: [Setting; 14] = [
         kind: Kind::Int,
         default: || Value::Int(31),
         help: "the same for a crypto-only service (Kraken, Casa): checked once a month",
+    },
+    Setting {
+        key: "fetch.monthly",
+        kind: Kind::Str,
+        default: || Value::Str(String::new()),
+        help: "services downloaded once a month, such as paypal,sunlife: due after 28 days, stale after 35",
     },
     Setting {
         key: "fetch.downloads",
@@ -221,6 +227,9 @@ pub fn parse(key: &str, raw: &str) -> Result<Value, AppError> {
                 && crate::tasks::weekly::weekday(raw).is_none()
             {
                 return Err(err("reminders.weekly is a weekday (sunday) or off"));
+            }
+            if key == "fetch.monthly" {
+                crate::tasks::monthly::parse(raw)?;
             }
             Ok(Value::Str(raw.to_string()))
         }

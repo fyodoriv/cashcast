@@ -110,6 +110,7 @@ pub(super) fn items_and_cash(
     let empty = Json::Obj(Vec::new());
     let summary = sit.summary.as_ref().unwrap_or(&empty);
     let rows = sit.source_balances()?;
+    let monthly = crate::tasks::monthly::Monthly::load();
     for a in list(summary, "accounts") {
         let cls = a.get("class").map(Json::py_str).unwrap_or_default();
         let name = a.get("name").map_or(String::new(), Json::py_str);
@@ -190,7 +191,7 @@ pub(super) fn items_and_cash(
             "other" => ("Wallets and other accounts", "cash"),
             _ => ("Cards", "debt"),
         };
-        out.push(Json::Obj(vec![
+        let mut item = vec![
             ("label".into(), s(label)),
             ("kind".into(), s(kind)),
             ("cad".into(), Json::Float(py::round(cad, 2))),
@@ -206,7 +207,11 @@ pub(super) fn items_and_cash(
                         .unwrap_or(s("summary")),
                 },
             ),
-        ]));
+        ];
+        if monthly.named(&name) {
+            item.push(("monthly".into(), Json::Bool(true)));
+        }
+        out.push(Json::Obj(item));
     }
     for (_, r) in &recorded {
         out.push(Json::Obj(vec![
@@ -253,6 +258,9 @@ pub(super) fn items_and_cash(
         ];
         if let Some(quote) = &r.quote {
             item.push(("basis".into(), Json::Str(format!("priced in {quote}"))));
+        }
+        if monthly.has(&r.service) {
+            item.push(("monthly".into(), Json::Bool(true)));
         }
         out.push(Json::Obj(item));
     }

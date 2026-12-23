@@ -7,6 +7,7 @@ pub mod changes;
 pub mod connectors;
 pub mod fetch;
 pub mod moneywiz_app;
+pub mod monthly;
 pub mod notion;
 pub mod start;
 pub mod sync;

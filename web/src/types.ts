@@ -260,6 +260,8 @@ export interface SyncAccount {
   from: string | null;
   to: string | null;
   daysOld: number | null;
+  /** Downloaded once a month: old only after 35 days. */
+  monthly?: boolean;
   bankRows: number;
   matched: number;
   add: SyncRow[];
@@ -806,6 +808,8 @@ export interface AccountRow {
   difference: string | null;
   off: boolean | null;
   lastDay: string | null;
+  /** Downloaded once a month: old only after 35 days. */
+  monthly?: boolean;
   note: string;
 }
 

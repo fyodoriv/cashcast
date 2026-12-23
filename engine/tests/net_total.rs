@@ -10,6 +10,7 @@ fn item(label: &str, kind: &str, cad: f64) -> Item {
         as_of: Some("2026-10-30".into()),
         source: "summary".into(),
         basis: None,
+        monthly: false,
     }
 }
 
@@ -437,4 +438,23 @@ fn a_crypto_change_on_the_same_basis_stays_plain() {
     let lines = crypto_moved("priced in CAD", &old_coin(r#", "basis": "priced in CAD""#));
     assert!(lines.contains("Crypto -$4,000"), "{lines}");
     assert!(!lines.contains("may not be"), "{lines}");
+}
+
+#[test]
+fn a_monthly_value_is_old_only_after_35_days() {
+    let mut i = input();
+    let ages = [
+        ("CANARY-KEPT", 35, true),
+        ("CANARY-OLD", 36, true),
+        ("CANARY-WEEKLY", 35, false),
+    ];
+    let today: chrono::NaiveDate = i.today.parse().unwrap();
+    for (label, age, monthly) in ages {
+        let mut it = item(label, "investment", 10.0);
+        it.as_of = Some((today - chrono::Duration::days(age)).to_string());
+        it.monthly = monthly;
+        i.items.push(it);
+    }
+    let r = net_total::compute(&i, "", Vec::new()).unwrap();
+    assert_eq!(r.stale, vec!["CANARY-OLD", "CANARY-WEEKLY"]);
 }

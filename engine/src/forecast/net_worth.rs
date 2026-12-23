@@ -68,6 +68,9 @@ pub struct ItemView {
     pub as_of: Option<NaiveDate>,
     /// Valued at what was paid, not at market.
     pub at_cost: bool,
+    /// From a `fetch.monthly` service: old only after 35 days.
+    pub monthly: bool,
+    pub label: String,
 }
 
 /// What the net total says besides its numbers.
@@ -106,6 +109,8 @@ impl NetTotalView {
                         as_of: NaiveDate::parse_from_str(when.get(..10).unwrap_or(&when), "%Y-%m-%d")
                             .ok(),
                         at_cost: text("source") == "cost" || text("basis") == "cost",
+                        monthly: i.get("monthly").is_some_and(Json::truthy),
+                        label: text("label"),
                     }
                 })
                 .collect(),
@@ -793,10 +798,31 @@ pub fn report(
         warnings.push("Some investments are valued at what you paid, not at market value.".into());
     }
     let counted = ["cash", "investment", "crypto", "debt"];
+    // A monthly value stands until it is stale; its date is still shown.
+    let kept = |i: &ItemView| {
+        i.monthly
+            && i.as_of
+                .is_some_and(|d| (as_of - d).num_days() <= crate::tasks::monthly::STALE_DAYS)
+    };
+    let monthly: Vec<String> = ctx
+        .items
+        .iter()
+        .filter(|i| counted.contains(&i.kind.as_str()) && kept(i))
+        .filter_map(|i| {
+            let day = i.as_of?;
+            ((as_of - day).num_days() > STALE_DAYS).then(|| format!("{} ({day})", i.label))
+        })
+        .collect();
+    if !monthly.is_empty() {
+        warnings.push(format!(
+            "Downloaded monthly, not read this week: {}.",
+            monthly.join(", ")
+        ));
+    }
     if let Some(oldest) = ctx
         .items
         .iter()
-        .filter(|i| counted.contains(&i.kind.as_str()))
+        .filter(|i| counted.contains(&i.kind.as_str()) && !kept(i))
         .filter_map(|i| i.as_of)
         .min()
         && (as_of - oldest).num_days() > STALE_DAYS
@@ -1241,8 +1267,8 @@ mod tests {
         let ctx = Context {
             missing: vec!["Wealthsimple".into()],
             items: vec![
-                ItemView { kind: "cash".into(), as_of: Some(old), at_cost: false },
-                ItemView { kind: "investment".into(), as_of: Some(day()), at_cost: true },
+                ItemView { kind: "cash".into(), as_of: Some(old), ..ItemView::default() },
+                ItemView { kind: "investment".into(), as_of: Some(day()), at_cost: true, ..ItemView::default() },
             ],
             blocked: vec![],
         };
@@ -1466,5 +1492,36 @@ mod tests {
         let r = rep(Some(start()), &months(2), &assume(None), &Context::default());
         let text = r.render() + &crate::core::pyjson::dumps(&r.to_json(), Some(1), false);
         assert!(!text.contains("CANARY"));
+    }
+
+    #[test]
+    fn a_monthly_value_warns_only_after_35_days_and_shows_its_date() {
+        let start = Some(Start::from_kinds(&BTreeMap::from([(
+            "investment".to_string(),
+            10.0,
+        )])));
+        let warnings = |age: i64| {
+            let ctx = Context {
+                items: vec![ItemView {
+                    kind: "investment".into(),
+                    label: "CANARY Plan".into(),
+                    as_of: Some(day() - chrono::Duration::days(age)),
+                    monthly: true,
+                    ..ItemView::default()
+                }],
+                ..Context::default()
+            };
+            let none = assume(None);
+            report(day(), start.clone(), None, &[], &none, None, &[], 1.0, &ctx)
+                .warnings
+                .join(" ")
+        };
+        let kept = warnings(35);
+        assert!(!kept.contains("Record fresh balances"), "{kept}");
+        assert!(
+            kept.contains("Downloaded monthly, not read this week: CANARY Plan ("),
+            "{kept}"
+        );
+        assert!(warnings(36).contains("36 days old"));
     }
 }

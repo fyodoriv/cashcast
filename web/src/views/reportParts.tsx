@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { TableWrap } from "../TableWrap";
-import { dayLabel, friendlyDates } from "../format";
+import { dayLabel, fiveDayOk, friendlyDates } from "../format";
 import type { ActionsBlock, CalendarStep, FiveDayRow } from "../types";
 
 /** One sticky row of in-page links. The section on screen is marked, and its link stays in view. */
@@ -141,7 +141,7 @@ export function FiveDayTable({ rows }: { rows: FiveDayRow[] }) {
               <td>{friendlyDates(r.holdings)}</td>
               <td>{friendlyDates(r.balance)}</td>
               <td>{friendlyDates(r.orders)}</td>
-              <td className={r.status === "Verified" ? "ok" : "low"}>
+              <td className={fiveDayOk(r.status) ? "ok" : "low"}>
                 <b>{r.status}</b>
                 {r.cause && <span className="muted"> · {friendlyDates(r.cause)}</span>}
               </td>

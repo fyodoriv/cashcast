@@ -300,10 +300,10 @@ fn days_text(n: i64) -> String {
     }
 }
 
-/// The five calendar days rule of `investment_review/age.rs`, for one date.
-fn recent(raw: &str, today: NaiveDate) -> bool {
+/// The calendar days rule of `investment_review/age.rs`, for one date.
+fn within(raw: &str, today: NaiveDate, days: i64) -> bool {
     raw.parse::<NaiveDate>()
-        .is_ok_and(|d| (0..=5).contains(&(today - d).num_days()))
+        .is_ok_and(|d| (0..=days).contains(&(today - d).num_days()))
 }
 
 /// One row of the five-day check:
@@ -312,7 +312,24 @@ pub type FiveDayRow = (String, String, String, String, String, String);
 
 /// Rows of the five-day check from the profile's `account_checks` alone.
 pub fn five_day_rows(policy: &Value, today: NaiveDate) -> Vec<FiveDayRow> {
-    five_day_rows_for(policy, today, None)
+    five_day_rows_for(policy, today, None, &Default::default())
+}
+
+/// A row that passes: verified, or a monthly account's last value.
+pub fn five_day_ok(status: &str) -> bool {
+    status == "Verified" || status.starts_with("Monthly, from ")
+}
+
+/// The investment accounts downloaded once a month (`fetch.monthly`).
+pub fn monthly_accounts(
+    user: &UserHome,
+    accounts: &[String],
+) -> std::collections::BTreeSet<String> {
+    let cfg = load_cfg(user)
+        .ok()
+        .and_then(|c| c.moneywiz)
+        .unwrap_or_default();
+    crate::tasks::monthly::Monthly::load().accounts(accounts, &cfg)
 }
 
 /// Rows of the five-day check. With `accounts` (the list the investment plan's
@@ -322,6 +339,7 @@ pub fn five_day_rows_for(
     policy: &Value,
     today: NaiveDate,
     accounts: Option<&[String]>,
+    monthly: &std::collections::BTreeSet<String>,
 ) -> Vec<FiveDayRow> {
     let text = |c: &Value, k: &str| c[k].as_str().unwrap_or("").to_string();
     let list: Vec<Value> = policy["account_checks"]
@@ -354,33 +372,45 @@ pub fn five_day_rows_for(
             } else {
                 text(c, "orders_as_of")
             };
+            // A monthly account keeps its last value until it is stale.
+            let days = if monthly.contains(&account) {
+                crate::tasks::monthly::STALE_DAYS
+            } else {
+                5
+            };
+            let recent = |raw: &str| within(raw, today, days);
             let mut causes = Vec::new();
             if found.len() > 1 {
                 causes.push("listed more than once in account_checks".to_string());
             }
-            if !recent(&holdings, today) {
+            if !recent(&holdings) {
                 causes.push(format!(
-                    "holdings date {} is not in the last 5 days",
+                    "holdings date {} is not in the last {days} days",
                     or_dash(&holdings)
                 ));
             }
-            if !recent(&balance, today) {
+            if !recent(&balance) {
                 causes.push(format!(
-                    "balance date {} is not in the last 5 days",
+                    "balance date {} is not in the last {days} days",
                     or_dash(&balance)
                 ));
             }
-            if !na && !recent(&orders, today) {
+            if !na && !recent(&orders) {
                 causes.push(format!(
-                    "pending orders date {} is not in the last 5 days",
+                    "pending orders date {} is not in the last {days} days",
                     or_dash(&orders)
                 ));
                 causes.extend(crate::kraken_orders::hint(c));
             }
-            let status = if causes.is_empty() {
-                "Verified"
-            } else {
-                "Refresh account"
+            let mut dates = vec![holdings.as_str(), balance.as_str()];
+            if !na {
+                dates.push(orders.as_str());
+            }
+            let oldest = dates.iter().filter(|d| !within(d, today, 5)).min();
+            let status = match oldest {
+                _ if !causes.is_empty() => "Refresh account".to_string(),
+                Some(d) => format!("Monthly, from {d}"),
+                None => "Verified".to_string(),
             };
             let mut orders = or_dash(&orders);
             if let Some(words) = c["open_orders"].as_u64().and_then(crate::kraken_orders::said) {
@@ -391,7 +421,7 @@ pub fn five_day_rows_for(
                 or_dash(&holdings),
                 or_dash(&balance),
                 orders,
-                status.into(),
+                status,
                 causes.join("; "),
             )
         })
@@ -435,7 +465,8 @@ fn five_day_check(user: &UserHome, policy: &Value, today: NaiveDate) -> Check {
     };
     let mut joined = policy.clone();
     crate::kraken_orders::join(user, &mut joined);
-    let rows = five_day_rows_for(&joined, today, Some(&accounts));
+    let monthly = monthly_accounts(user, &accounts);
+    let rows = five_day_rows_for(&joined, today, Some(&accounts), &monthly);
     if rows.is_empty() {
         return Check::unknown(
             id,
@@ -445,8 +476,12 @@ fn five_day_check(user: &UserHome, policy: &Value, today: NaiveDate) -> Check {
             "no investment account and no account_checks in the private investment strategy",
         );
     }
-    let bad: Vec<_> = rows.iter().filter(|r| r.4 != "Verified").collect();
+    let bad: Vec<_> = rows.iter().filter(|r| !five_day_ok(&r.4)).collect();
     let mut value = format!("{} of {} verified", rows.len() - bad.len(), rows.len());
+    // A monthly value names its date: it was not checked this week.
+    for r in rows.iter().filter(|r| r.4.starts_with("Monthly, from ")) {
+        value += &format!("; {}: {}", r.0, r.4.replacen('M', "m", 1));
+    }
     // An open order is shown even on a verified account.
     for r in rows.iter().filter(|r| r.3.contains(" open order")) {
         value += &format!("; {}: orders {}", r.0, r.3);
@@ -1424,8 +1459,9 @@ fn moneywiz_checks(
 /// the limit, so the value names both days and a Pass never shows a value
 /// outside its target.
 pub fn download_text(n: &crate::tasks::fetch::Need, today: NaiveDate) -> (String, String, String) {
+    let cadence = if n.monthly.is_some() { "monthly, " } else { "" };
     let label = format!(
-        "{}: newest row or saved file within {} days",
+        "{}: {cadence}newest row or saved file within {} days",
         n.name, n.limit
     );
     let target = format!("newest row or saved file within {} days", n.limit);
@@ -1439,6 +1475,9 @@ pub fn download_text(n: &crate::tasks::fetch::Need, today: NaiveDate) -> (String
         .and_then(|d| d.parse::<NaiveDate>().ok())
     {
         value += &format!(", file saved {}", days_text((today - saved).num_days()));
+    }
+    if let Some(last) = n.monthly.as_ref().and_then(|m| m.last_good) {
+        value += &format!(", last download {last}");
     }
     (label, value, target)
 }
@@ -1455,8 +1494,9 @@ fn service_checks(user: &UserHome, today: NaiveDate) -> Vec<Check> {
         setting("fetch.crypto_stale_days", 31),
     );
     let all_label = format!("A download for each service: newest row within {limit} days");
+    let monthly = crate::tasks::monthly::Monthly::load();
     let needs = connectors::load_all().map_err(|e| e.0).and_then(|specs| {
-        fetch::plan(&user.home, &specs, today, true, limit, crypto).map_err(|e| e.0)
+        fetch::plan(&user.home, &specs, today, true, limit, crypto, &monthly.ids).map_err(|e| e.0)
     });
     let needs = match needs {
         Ok(n) => n,
@@ -1553,7 +1593,20 @@ fn service_checks(user: &UserHome, today: NaiveDate) -> Vec<Check> {
             (None, Some(a)) => (Some(a), true),
             (s, _) => (s, false),
         };
-        let ok = read.is_some_and(|d| d >= start);
+        // A monthly balance is read with its download: the last one stands
+        // until it is stale.
+        let days = crate::tasks::monthly::STALE_DAYS;
+        let (ok, target) = if monthly.has(&n.service) {
+            (
+                read.is_some_and(|d| (today - d).num_days() <= days),
+                format!("read within {days} days (monthly)"),
+            )
+        } else {
+            (
+                read.is_some_and(|d| d >= start),
+                "read this week".to_string(),
+            )
+        };
         let c = Check::new(
             &format!("balance-{}", n.service),
             group,
@@ -1564,12 +1617,15 @@ fn service_checks(user: &UserHome, today: NaiveDate) -> Vec<Check> {
             read.map_or("not read".to_string(), |d| {
                 format!("{} {d}", if via_api { "API read" } else { "read" })
             }),
-            "read this week",
+            &target,
         );
         out.push(if ok {
             c.on(read.map(|d| d.to_string()).unwrap_or_default())
         } else {
             c.why(match read {
+                Some(d) if monthly.has(&n.service) => {
+                    format!("the balance was last read {d}, more than {days} days ago")
+                }
                 Some(d) => format!("the balance was last read {d}, before this week"),
                 None => "no live balance has been recorded".to_string(),
             })

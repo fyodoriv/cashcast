@@ -962,7 +962,7 @@ fn fetch_home(env: &Env, files: Option<serde_json::Value>) -> std::path::PathBuf
 }
 
 fn needs(home: &std::path::Path, everything: bool) -> Vec<fetch::Need> {
-    fetch::plan(home, &specs(), d(FETCH_DAY), everything, 35, 35)
+    fetch::plan(home, &specs(), d(FETCH_DAY), everything, 35, 35, &[])
         .map_err(|e| e.0)
         .unwrap()
 }
@@ -979,7 +979,7 @@ fn a_crypto_only_service_waits_longer() {
             {"format": "wealthsimple-activities-csv", "date_max": "2026-10-05"},
             {"format": "kraken-ledger-csv", "date_max": "2026-10-05"}])),
     );
-    let n = fetch::plan(&home, &specs(), d(FETCH_DAY), false, 6, 31)
+    let n = fetch::plan(&home, &specs(), d(FETCH_DAY), false, 6, 31, &[])
         .map_err(|e| e.0)
         .unwrap();
     let got: Vec<(&str, bool, i64)> = n
