@@ -23,7 +23,7 @@ use chrono::NaiveDate;
 
 use crate::core::paths::{self, AppError, UserHome};
 use crate::core::pyjson::{self, Json};
-use crate::core::{events, settings};
+use crate::core::{events, procgroup, settings};
 
 /// Every service with a script, in the order a run visits them.
 pub const SERVICES: [&str; 8] = [
@@ -894,21 +894,14 @@ fn launch(
             // child left alive would hold the pipes open. TERM first, so the
             // script can close the tabs it opened, then KILL. The reader threads
             // are not joined, so a stray holder cannot hang this run.
-            let group = format!("-{}", child.id());
-            let signal = |name: &str| {
-                let _ = Command::new("kill")
-                    // `--`: without it Linux's kill does not take a negative
-                    // group id.
-                    .args(["-s", name, "--", group.as_str()])
-                    .stderr(Stdio::null())
-                    .status();
-            };
-            signal("TERM");
+            // The `kill` program must not take the group: see `procgroup`.
+            let group = i64::from(child.id());
+            let _ = procgroup::stop_group(group, procgroup::Signal::Term);
             let asked = Instant::now();
             while asked.elapsed() < Duration::from_secs(5) && matches!(child.try_wait(), Ok(None)) {
                 std::thread::sleep(Duration::from_millis(100));
             }
-            signal("KILL");
+            let _ = procgroup::stop_group(group, procgroup::Signal::Kill);
             let _ = child.kill();
             let _ = child.wait();
             timeout = true;
