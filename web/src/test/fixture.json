@@ -163,7 +163,17 @@
   },
   {
    "agent_note": null,
-   "args": [],
+   "args": [
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--learn",
+     "help": "also print how the forecast learns: the method in use, the past forecasts scored, the last decision",
+     "kind": "flag",
+     "name": "learn",
+     "required": false
+    }
+   ],
    "command": "bin/cashcast backtest",
    "confirm": null,
    "confirm_choices": {},
