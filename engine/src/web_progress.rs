@@ -88,23 +88,27 @@ pub fn payload(route: &str) -> Json {
 mod tests {
     use super::*;
 
+    fn text(v: &Json) -> String {
+        crate::core::pyjson::dumps(v, None, false)
+    }
+
     #[test]
     fn untracked_and_idle_routes_say_so() {
-        assert!(payload("/api/plan").to_string().contains("false"));
-        assert!(!payload("/api/weekly").to_string().contains("step"));
+        assert!(text(&payload("/api/plan")).contains("false"));
+        assert!(!text(&payload("/api/moneywiz-categories")).contains("step"));
     }
 
     #[test]
     fn a_running_read_shows_its_step_only() {
         let run = begin("/api/open-transfers");
         run.step(2, 3, "Matching the other sides");
-        let text = payload("/api/open-transfers").to_string();
-        assert!(text.contains("Matching the other sides"));
-        assert!(text.contains("step"));
+        let shown = text(&payload("/api/open-transfers"));
+        assert!(shown.contains("Matching the other sides"));
+        assert!(shown.contains("step"));
         // A canary in the query can never reach the reply: the route is a whitelist.
-        let probe = payload("/api/open-transfers?user=CANARY-4417").to_string();
+        let probe = text(&payload("/api/open-transfers?user=CANARY-4417"));
         assert!(!probe.contains("CANARY") && !probe.contains("Matching"));
         drop(run);
-        assert!(!payload("/api/open-transfers").to_string().contains("step"));
+        assert!(!text(&payload("/api/open-transfers")).contains("step"));
     }
 }
