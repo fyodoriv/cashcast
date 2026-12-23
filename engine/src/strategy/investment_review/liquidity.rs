@@ -226,6 +226,7 @@ mod tests {
             learning: None,
             opening_cash: Decimal::ZERO,
             part_month: None,
+            spending: None,
         }
     }
 

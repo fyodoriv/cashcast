@@ -94,6 +94,21 @@ pub fn apply_opening(
             )
         })
         .collect();
+    // The cash holds nothing after the day of its balances: count the first month from the
+    // day that covers most of the cash (a small old balance does not set it).
+    let balances: Vec<(Decimal, Option<chrono::NaiveDate>)> = position
+        .lines
+        .iter()
+        .map(|l| {
+            let day = l
+                .as_of
+                .as_deref()
+                .and_then(|d| d.get(..10))
+                .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
+            (Decimal::from_f64(l.cad).unwrap_or_default(), day)
+        })
+        .collect();
+    inputs.count_from_balances(&balances);
     // The same number as the investing gate: `savings::investable_cash`.
     match super::savings::investable_cash(sit)? {
         Some(v) => {

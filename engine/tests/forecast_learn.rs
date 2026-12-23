@@ -40,6 +40,7 @@ fn inputs() -> Inputs {
         invest_margin: n(0),
         invest_unknown: None,
         as_of: None,
+        balance_day: None,
         rent_day: None,
     }
 }

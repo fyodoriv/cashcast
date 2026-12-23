@@ -58,8 +58,37 @@ test("etrade: the year picked first still gets its file when its option shows a 
   ]);
 });
 
-test("etrade: a listed year whose Download button is off has no file and no gap; the other years are saved", async () => {
+test("etrade: a year whose Download button is shown but off has nothing: no gap; the other years are saved", async () => {
   const r = await run(SITES.etrade, etrade({ silentYears: ["2025", "2024"] }), { stepMs: 8000 });
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.deepEqual((await ls(r.inbox)).filter((f) => f.includes("gains-losses")), [`etrade-gains-losses-2026-${D}.xlsx`]);
 });
+
+test("etrade: a year with no Download button at all is a named gap; the other years are saved", async () => {
+  const r = await run(SITES.etrade, etrade({ missingYears: ["2025", "2024"] }), { stepMs: 8000 });
+  assert.equal(r.result.status, "stopped", JSON.stringify(r.result));
+  assert.equal(r.result.complete, true, JSON.stringify(r.result));
+  assert.equal(r.result.step, "gains and losses 2", JSON.stringify(r.result));
+  assert.deepEqual(r.result.gaps, ["gains and losses 3"], JSON.stringify(r.result));
+  assert.deepEqual((await ls(r.inbox)).filter((f) => f.includes("gains-losses")), [`etrade-gains-losses-2026-${D}.xlsx`]);
+});
+
+test("etrade: a year that shows the page's own empty message is not a gap", async () => {
+  const r = await run(SITES.etrade, etrade({ emptyYears: ["2025", "2024"] }), { stepMs: 8000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+});
+
+const allSilent: [string, { silentYears?: string[]; missingYears?: string[] }][] = [
+  ["every button is off", { silentYears: ["2026", "2025", "2024"] }],
+  ["no year has a button", { missingYears: ["2026", "2025", "2024"] }],
+];
+for (const [name, opts] of allSilent) {
+  test(`etrade: when no year gives a file and none says it is empty (${name}), the run fails with its cause`, async () => {
+    const r = await run(SITES.etrade, etrade(opts), { stepMs: 8000 });
+    assert.equal(r.result.status, "stopped", JSON.stringify(r.result));
+    assert.equal(r.result.reason, "drift", JSON.stringify(r.result));
+    assert.equal(r.result.step, "gains and losses", JSON.stringify(r.result));
+    assert.notEqual(r.result.complete, true, JSON.stringify(r.result));
+    assert.deepEqual((await ls(r.inbox)).filter((f) => f.includes("gains-losses")), []);
+  });
+}

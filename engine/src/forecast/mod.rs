@@ -20,6 +20,7 @@ pub mod learn;
 pub mod model;
 pub mod net_worth;
 pub mod net_worth_run;
+pub mod spending_check;
 pub mod verify;
 
 use crate::core::pyjson::{self, Json};
@@ -365,6 +366,20 @@ fn run_summary(inputs: &Inputs, hist: &History) -> Result<Summary, Failure> {
     })
 }
 
+/// The inputs and history with spending (without rent) scaled by `f`. The baseline part
+/// above rent scales too: when the baseline fills a month up, history alone changes nothing.
+pub fn spending_scaled(inputs: &Inputs, hist: &History, f: Decimal) -> (Inputs, History) {
+    let (mut i, mut h) = (inputs.clone(), hist.clone());
+    for (c, v) in h.spending.iter_mut() {
+        if Some(&*c) != inputs.rent_category.as_ref() {
+            v.iter_mut().for_each(|x| *x *= f);
+        }
+    }
+    let rest = (i.baseline - i.rent()).max(ZERO);
+    i.baseline = i.baseline - rest + rest * f;
+    (i, h)
+}
+
 fn sensitivities(
     inputs: &Inputs,
     hist: &History,
@@ -390,13 +405,7 @@ fn sensitivities(
         let make = |f: Decimal| {
             let (mut i, mut h) = (inputs.clone(), hist.clone());
             match name {
-                "Spending (excl. rent)" => {
-                    for (c, v) in h.spending.iter_mut() {
-                        if Some(&*c) != inputs.rent_category.as_ref() {
-                            v.iter_mut().for_each(|x| *x *= f);
-                        }
-                    }
-                }
+                "Spending (excl. rent)" => (i, h) = spending_scaled(inputs, hist, f),
                 "Net pay per cheque" => {
                     i.net_h1 *= f;
                     i.net_h2 *= f;

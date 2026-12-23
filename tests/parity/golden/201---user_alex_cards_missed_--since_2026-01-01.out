@@ -436,261 +436,345 @@ exit 0
     "source": "",
     "unit": "per_month",
     "value": 0.0
+   },
+   {
+    "asOf": "2026-10-18",
+    "changeWhere": "Your cashcast.toml, forecast section: the spending method",
+    "confidence": "estimate",
+    "high": 2450.0,
+    "id": "spending-month",
+    "label": "Spending a month in the forecast (the range runs to your 12-month average)",
+    "low": 2450.0,
+    "source": "trailing-12 average",
+    "unit": "per_month",
+    "value": 2450.0
+   },
+   {
+    "asOf": "2026-10-18",
+    "changeWhere": "Your imported exports: run `bin/cashcast import`",
+    "confidence": "estimate",
+    "high": 2450.0,
+    "id": "spending-last-12",
+    "label": "Your spending a month, the average of the last 12 months",
+    "low": 2450.0,
+    "source": "your imported spending",
+    "unit": "per_month",
+    "value": 2450.0
+   },
+   {
+    "asOf": "2026-10-18",
+    "changeWhere": "Your imported exports: run `bin/cashcast import`",
+    "confidence": "estimate",
+    "high": 2450.0,
+    "id": "spending-typical",
+    "label": "Your usual month, without unusual costs (not a plan: unusual costs come back)",
+    "low": 2450.0,
+    "source": "your imported spending, without months far above a category's usual month",
+    "unit": "per_month",
+    "value": 2450.0
+   },
+   {
+    "asOf": "2026-10-18",
+    "changeWhere": "Your imported exports: run `bin/cashcast import`",
+    "confidence": "estimate",
+    "high": 0.0,
+    "id": "spending-unusual",
+    "label": "Unusual costs a month (they came up in 0 of 12 months)",
+    "low": 0.0,
+    "source": "your imported spending, the months left out of the usual month",
+    "unit": "per_month",
+    "value": 0.0
+   },
+   {
+    "asOf": "2026-10-18",
+    "changeWhere": "Your cashcast.toml, pay section: net pay per cheque",
+    "confidence": "estimate",
+    "high": 3000.0,
+    "id": "pay-per-cheque",
+    "label": "Pay per cheque, after tax",
+    "low": 3000.0,
+    "source": "your pay setting",
+    "unit": "per_cheque",
+    "value": 3000.0
+   },
+   {
+    "asOf": "2026-10-18",
+    "changeWhere": "Your cashcast.toml, pay section: the schedule and the first payday",
+    "confidence": "estimate",
+    "high": 26.0,
+    "id": "cheques-year",
+    "label": "Cheques a year",
+    "low": 26.0,
+    "source": "your pay schedule",
+    "unit": "count",
+    "value": 26.0
+   },
+   {
+    "asOf": "2026-10-18",
+    "changeWhere": "Your cashcast.toml, extra income section",
+    "confidence": "estimate",
+    "high": 0.0,
+    "id": "extra-income-year",
+    "label": "Extra income a year (bonuses, refunds and the like)",
+    "low": 0.0,
+    "source": "your extra income lines",
+    "unit": "per_year_dollars",
+    "value": 0.0
    }
   ],
   "months": [
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 79529.72,
+    "doNothing": 81265.2,
     "growth": 4.85,
-    "high": 79529.72,
+    "high": 81265.2,
     "investments": 65688.89,
-    "low": 73125.96,
+    "low": 74861.44,
     "month": "2026-10",
-    "netWorth": 79529.72,
+    "netWorth": 81265.2,
     "payroll": 0.0,
-    "realNetWorth": 79471.98,
+    "realNetWorth": 81206.2,
     "toInvest": 63157.28,
     "toInvestNote": "Capped at what you can invest today, so a later dip stays covered."
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 83091.33,
+    "doNothing": 84826.81,
     "growth": 301.16,
-    "high": 83380.88,
+    "high": 85116.36,
     "investments": 69540.05,
-    "low": 68099.06,
+    "low": 69834.54,
     "month": "2026-11",
-    "netWorth": 83380.88,
+    "netWorth": 85116.36,
     "payroll": 0.0,
-    "realNetWorth": 83176.17,
+    "realNetWorth": 84907.39,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 86652.99,
+    "doNothing": 88388.47,
     "growth": 318.81,
-    "high": 87249.69,
+    "high": 88985.17,
     "investments": 73408.86,
-    "low": 65041.46,
+    "low": 66776.94,
     "month": "2026-12",
-    "netWorth": 87249.69,
+    "netWorth": 88985.17,
     "payroll": 0.0,
-    "realNetWorth": 86884.88,
+    "realNetWorth": 88613.1,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 90214.7,
+    "doNothing": 91950.18,
     "growth": 336.55,
-    "high": 91136.24,
+    "high": 92871.72,
     "investments": 77295.41,
-    "low": 62243.06,
+    "low": 63978.54,
     "month": "2027-01",
-    "netWorth": 91136.24,
+    "netWorth": 92871.72,
     "payroll": 0.0,
-    "realNetWorth": 90598.13,
+    "realNetWorth": 92323.37,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 93776.47,
+    "doNothing": 95511.95,
     "growth": 354.37,
-    "high": 95040.61,
+    "high": 96776.09,
     "investments": 81199.78,
-    "low": 59452.32,
+    "low": 61187.8,
     "month": "2027-02",
-    "netWorth": 95040.61,
+    "netWorth": 96776.09,
     "payroll": 0.0,
-    "realNetWorth": 94315.97,
+    "realNetWorth": 96038.21,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 97338.29,
+    "doNothing": 99073.77,
     "growth": 372.27,
-    "high": 98962.88,
+    "high": 100698.36,
     "investments": 85122.05,
-    "low": 57074.26,
+    "low": 58809.74,
     "month": "2027-03",
-    "netWorth": 98962.88,
+    "netWorth": 100698.36,
     "payroll": 0.0,
-    "realNetWorth": 98038.39,
+    "realNetWorth": 99757.66,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 103900.16,
+    "doNothing": 105635.64,
     "growth": 390.25,
-    "high": 105903.13,
+    "high": 107638.61,
     "investments": 92062.3,
-    "low": 60512.77,
+    "low": 62248.25,
     "month": "2027-04",
-    "netWorth": 105903.13,
+    "netWorth": 107638.61,
     "payroll": 0.0,
-    "realNetWorth": 104732.27,
+    "realNetWorth": 106448.56,
     "toInvest": 6550.0,
     "toInvestNote": null
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 107462.09,
+    "doNothing": 109197.57,
     "growth": 422.07,
-    "high": 109875.2,
+    "high": 111610.68,
     "investments": 96034.37,
-    "low": 61194.07,
+    "low": 62929.55,
     "month": "2027-05",
-    "netWorth": 109875.2,
+    "netWorth": 111610.68,
     "payroll": 0.0,
-    "realNetWorth": 108472.4,
+    "realNetWorth": 110185.72,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 111024.07,
+    "doNothing": 112759.55,
     "growth": 440.28,
-    "high": 113865.48,
+    "high": 115600.96,
     "investments": 100024.65,
-    "low": 61994.02,
+    "low": 63729.5,
     "month": "2027-06",
-    "netWorth": 113865.48,
+    "netWorth": 115600.96,
     "payroll": 0.0,
-    "realNetWorth": 112217.22,
+    "realNetWorth": 113927.58,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 114586.11,
+    "doNothing": 116321.59,
     "growth": 458.57,
-    "high": 117874.05,
+    "high": 119609.53,
     "investments": 104033.22,
-    "low": 63013.09,
+    "low": 64748.57,
     "month": "2027-07",
-    "netWorth": 117874.05,
+    "netWorth": 119609.53,
     "payroll": 0.0,
-    "realNetWorth": 115966.75,
+    "realNetWorth": 117674.15,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 118148.2,
+    "doNothing": 119883.68,
     "growth": 476.95,
-    "high": 121901.0,
+    "high": 123636.48,
     "investments": 108060.17,
-    "low": 63911.53,
+    "low": 65647.01,
     "month": "2027-08",
-    "netWorth": 121901.0,
+    "netWorth": 123636.48,
     "payroll": 0.0,
-    "realNetWorth": 119721.02,
+    "realNetWorth": 121425.46,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 121710.35,
+    "doNothing": 123445.83,
     "growth": 495.41,
-    "high": 125946.41,
+    "high": 127681.89,
     "investments": 112105.58,
-    "low": 65186.49,
+    "low": 66921.97,
     "month": "2027-09",
-    "netWorth": 125946.41,
+    "netWorth": 127681.89,
     "payroll": 0.0,
-    "realNetWorth": 123480.05,
+    "realNetWorth": 125181.54,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 128272.56,
+    "doNothing": 130008.04,
     "growth": 513.96,
-    "high": 133010.37,
+    "high": 134745.85,
     "investments": 119169.54,
-    "low": 69609.74,
+    "low": 71345.22,
     "month": "2027-10",
-    "netWorth": 133010.37,
+    "netWorth": 134745.85,
     "payroll": 0.0,
-    "realNetWorth": 130180.02,
+    "realNetWorth": 131878.57,
     "toInvest": 6550.0,
     "toInvestNote": null
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 131834.82,
+    "doNothing": 133570.3,
     "growth": 546.34,
-    "high": 137106.71,
+    "high": 138842.19,
     "investments": 123265.88,
-    "low": 71202.51,
+    "low": 72937.99,
     "month": "2027-11",
-    "netWorth": 137106.71,
+    "netWorth": 138842.19,
     "payroll": 0.0,
-    "realNetWorth": 133957.0,
+    "realNetWorth": 135652.61,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 12262.58,
+    "cash": 13998.06,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 135397.14,
+    "doNothing": 137132.62,
     "growth": 565.12,
-    "high": 141221.83,
+    "high": 142957.31,
     "investments": 127381.0,
-    "low": 72490.65,
+    "low": 74226.13,
     "month": "2027-12",
-    "netWorth": 141221.83,
+    "netWorth": 142957.31,
     "payroll": 0.0,
-    "realNetWorth": 137738.83,
+    "realNetWorth": 139431.51,
     "toInvest": 3550.0,
     "toInvestNote": null
    }
@@ -2626,7 +2710,7 @@ Inputs!C19 "Untracked spending tops categories up to this. 'flat baseline' scale
 Inputs!A20 "Category scale (helper)"
 Inputs!B20 =IF(Inputs!$B$18="flat baseline",(Inputs!$B$19-Inputs!$B$15)/(SUMIFS(History!$K$2:$K$37,History!$C$2:$C$37,1)/12),1)
 Inputs!A21 "As-of day (the opening cash is as of this day)"
-Inputs!B21 date 46313
+Inputs!B21 date 46297
 Inputs!C21 "The first month counts only the days and paydays after it."
 Inputs!A22 "Days in the first month (helper)"
 Inputs!B22 =DAY(EDATE(Inputs!$B$2,1)-1)
@@ -2700,7 +2784,8 @@ Inputs!A56 "Forecast starts this month (Oct 2026)."
 Inputs!A57 "Opening balance of bank comes from the export (running balance)."
 Inputs!A58 "Net pay per cheque: 3,000.00 (Jan-Jun) and 3,000.00 (Jul-Dec), the latest medians found."
 Inputs!A59 "Cash floor defaults to 3 months of spending: 7,400."
-Inputs!A60 "This month counts only what is still ahead: 1 cheques, 13 days of spending."
+Inputs!A60 "Your cash balances are from Oct 2, so this month counts from that day, not from today."
+Inputs!A61 "This month counts only what is still ahead: 2 cheques, 29 days of spending."
 History!A1 "Month"
 History!B1 "Month of year"
 History!C1 "In last 12 months"
@@ -4080,10 +4165,11 @@ Forecast!P17 =SUM(P2:P16)
 - Opening balance of bank comes from the export (running balance).
 - Net pay per cheque: 3,000.00 (Jan-Jun) and 3,000.00 (Jul-Dec), the latest medians found.
 - Cash floor defaults to 3 months of spending: 7,400.
-- This month counts only what is still ahead: 1 cheques, 13 days of spending.
+- Your cash balances are from Oct 2, so this month counts from that day, not from today.
+- This month counts only what is still ahead: 2 cheques, 29 days of spending.
 
 Month     Cheques       Income     Expenses         Net        Start   To invest          End
-Oct 2026       1     3,000.00     1,027.42    1,972.58    73,447.28   65,129.86    10,290.00
+Oct 2026       2     6,000.00     2,291.94    3,708.06    73,447.28   66,865.34    10,290.00
 Nov 2026       2     6,000.00     2,450.00    3,550.00    10,290.00    3,550.00    10,290.00
 Dec 2026       2     6,000.00     2,450.00    3,550.00    10,290.00    3,550.00    10,290.00
 Jan 2027       2     6,000.00     2,450.00    3,550.00    10,290.00    3,550.00    10,290.00
@@ -4099,37 +4185,37 @@ Oct 2027       3     9,000.00     2,450.00    6,550.00    10,290.00    6,550.00 
 Nov 2027       2     6,000.00     2,450.00    3,550.00    10,290.00    3,550.00    10,290.00
 Dec 2027       2     6,000.00     2,450.00    3,550.00    10,290.00    3,550.00    10,290.00
 
-Totals: income 93,000.00; expenses 35,327.42; taxes 0.00; forecast to invest by Dec 2027 120,829.86.
+Totals: income 96,000.00; expenses 36,591.94; taxes 0.00; forecast to invest by Dec 2027 122,565.34.
 Lowest month-end cash: 10,290.00 in Oct 2026. Cash floor: 7,400.00.
 Spending, last 12 months: 2,450.00 per month on average. Baseline set: 0.00.
 
 ## Sensitivity (-10% | +10%): change in total to invest; lowest month-end cash
 
-- Spending (excl. rent): +3,533 | -3,533; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
-- Net pay per cheque: -9,300 | +9,300; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
+- Spending (excl. rent): +3,659 | -3,659; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
+- Net pay per cheque: -9,600 | +9,600; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
 - Extra income: +0 | +0; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
 - Opening cash: -7,345 | +7,345; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
 
 ## Net worth by month
 
 Month             Cash  To invest    Payroll     Growth   Investments     Crypto      Debts     Net worth                80 % range
-Oct 2026    12,262.58  63,157.28       0.00       4.85     65,688.89   1,578.25       0.00     79,529.72    73,125.96 to 79,529.72
-Nov 2026    12,262.58   3,550.00       0.00     301.16     69,540.05   1,578.25       0.00     83,380.88    68,099.06 to 83,380.88
-Dec 2026    12,262.58   3,550.00       0.00     318.81     73,408.86   1,578.25       0.00     87,249.69    65,041.46 to 87,249.69
-Jan 2027    12,262.58   3,550.00       0.00     336.55     77,295.41   1,578.25       0.00     91,136.24    62,243.06 to 91,136.24
-Feb 2027    12,262.58   3,550.00       0.00     354.37     81,199.78   1,578.25       0.00     95,040.61    59,452.32 to 95,040.61
-Mar 2027    12,262.58   3,550.00       0.00     372.27     85,122.05   1,578.25       0.00     98,962.88    57,074.26 to 98,962.88
-Apr 2027    12,262.58   6,550.00       0.00     390.25     92,062.30   1,578.25       0.00    105,903.13   60,512.77 to 105,903.13
-May 2027    12,262.58   3,550.00       0.00     422.07     96,034.37   1,578.25       0.00    109,875.20   61,194.07 to 109,875.20
-Jun 2027    12,262.58   3,550.00       0.00     440.28    100,024.65   1,578.25       0.00    113,865.48   61,994.02 to 113,865.48
-Jul 2027    12,262.58   3,550.00       0.00     458.57    104,033.22   1,578.25       0.00    117,874.05   63,013.09 to 117,874.05
-Aug 2027    12,262.58   3,550.00       0.00     476.95    108,060.17   1,578.25       0.00    121,901.00   63,911.53 to 121,901.00
-Sep 2027    12,262.58   3,550.00       0.00     495.41    112,105.58   1,578.25       0.00    125,946.41   65,186.49 to 125,946.41
-Oct 2027    12,262.58   6,550.00       0.00     513.96    119,169.54   1,578.25       0.00    133,010.37   69,609.74 to 133,010.37
-Nov 2027    12,262.58   3,550.00       0.00     546.34    123,265.88   1,578.25       0.00    137,106.71   71,202.51 to 137,106.71
-Dec 2027    12,262.58   3,550.00       0.00     565.12    127,381.00   1,578.25       0.00    141,221.83   72,490.65 to 141,221.83
+Oct 2026    13,998.06  63,157.28       0.00       4.85     65,688.89   1,578.25       0.00     81,265.20    74,861.44 to 81,265.20
+Nov 2026    13,998.06   3,550.00       0.00     301.16     69,540.05   1,578.25       0.00     85,116.36    69,834.54 to 85,116.36
+Dec 2026    13,998.06   3,550.00       0.00     318.81     73,408.86   1,578.25       0.00     88,985.17    66,776.94 to 88,985.17
+Jan 2027    13,998.06   3,550.00       0.00     336.55     77,295.41   1,578.25       0.00     92,871.72    63,978.54 to 92,871.72
+Feb 2027    13,998.06   3,550.00       0.00     354.37     81,199.78   1,578.25       0.00     96,776.09    61,187.80 to 96,776.09
+Mar 2027    13,998.06   3,550.00       0.00     372.27     85,122.05   1,578.25       0.00    100,698.36   58,809.74 to 100,698.36
+Apr 2027    13,998.06   6,550.00       0.00     390.25     92,062.30   1,578.25       0.00    107,638.61   62,248.25 to 107,638.61
+May 2027    13,998.06   3,550.00       0.00     422.07     96,034.37   1,578.25       0.00    111,610.68   62,929.55 to 111,610.68
+Jun 2027    13,998.06   3,550.00       0.00     440.28    100,024.65   1,578.25       0.00    115,600.96   63,729.50 to 115,600.96
+Jul 2027    13,998.06   3,550.00       0.00     458.57    104,033.22   1,578.25       0.00    119,609.53   64,748.57 to 119,609.53
+Aug 2027    13,998.06   3,550.00       0.00     476.95    108,060.17   1,578.25       0.00    123,636.48   65,647.01 to 123,636.48
+Sep 2027    13,998.06   3,550.00       0.00     495.41    112,105.58   1,578.25       0.00    127,681.89   66,921.97 to 127,681.89
+Oct 2027    13,998.06   6,550.00       0.00     513.96    119,169.54   1,578.25       0.00    134,745.85   71,345.22 to 134,745.85
+Nov 2027    13,998.06   3,550.00       0.00     546.34    123,265.88   1,578.25       0.00    138,842.19   72,937.99 to 138,842.19
+Dec 2027    13,998.06   3,550.00       0.00     565.12    127,381.00   1,578.25       0.00    142,957.31   74,226.13 to 142,957.31
 
-Start: 77,552.29. In Dec 2027: 141,221.83, or 137,738.83 in today's dollars. New money kept as cash, before cash interest gives 135,397.14.
+Start: 77,552.29. In Dec 2027: 142,957.31, or 139,431.51 in today's dollars. New money kept as cash, before cash interest gives 137,132.62.
 Investing moves money from cash to investments; it adds nothing to net worth by itself. This is a projection, not a promise. The range comes from past forecast misses and market swings. It is not a guarantee.
 - Note: Not counted in your net total yet: Kraken ZZCANARY: no CAD price.
 - Note: Your oldest balance is 16 days old (2026-10-02). Record fresh balances.
@@ -4149,6 +4235,13 @@ Investing moves money from cash to investments; it adds nothing to net worth by 
 - Prices rise a year (for today's dollars): 2.10 % (range 0.1 % to 4.1 %); verified; https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners, 2026-04-16. Change it in: Your own facts file (knowledge/invest_evidence.toml), entry "Prices rise".
 - The US dollar rate is held flat (no currency change is projected): 0.00 %; heuristic; no source. Change it in: Not changeable yet.
 - Payroll contributions a month (not counted, so the forecast may be low): $0; heuristic; no source. Change it in: Your cashcast.toml, forecast section: monthly payroll contributions.
+- Spending a month in the forecast (the range runs to your 12-month average): $2450; estimate; trailing-12 average, 2026-10-18. Change it in: Your cashcast.toml, forecast section: the spending method.
+- Your spending a month, the average of the last 12 months: $2450; estimate; your imported spending, 2026-10-18. Change it in: Your imported exports: run `bin/cashcast import`.
+- Your usual month, without unusual costs (not a plan: unusual costs come back): $2450; estimate; your imported spending, without months far above a category's usual month, 2026-10-18. Change it in: Your imported exports: run `bin/cashcast import`.
+- Unusual costs a month (they came up in 0 of 12 months): $0; estimate; your imported spending, the months left out of the usual month, 2026-10-18. Change it in: Your imported exports: run `bin/cashcast import`.
+- Pay per cheque, after tax: $3000; estimate; your pay setting, 2026-10-18. Change it in: Your cashcast.toml, pay section: net pay per cheque.
+- Cheques a year: 26.0; estimate; your pay schedule, 2026-10-18. Change it in: Your cashcast.toml, pay section: the schedule and the first payday.
+- Extra income a year (bonuses, refunds and the like): $0; estimate; your extra income lines, 2026-10-18. Change it in: Your cashcast.toml, extra income section.
 
 
 Workbook: out/Cashcast.xlsx. Formula check: formulas match the Python model to the cent (15 months x 8 columns).
