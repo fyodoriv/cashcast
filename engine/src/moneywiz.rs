@@ -33,6 +33,20 @@ use crate::text;
 const CORE_DATA_EPOCH: i64 = 978_307_200;
 /// The memo every transaction added by cashcast carries.
 pub const ADDED_MEMO: &str = "Added by cashcast";
+/// Two category paths are the same, ignoring case.
+pub fn same_category(a: &[String], b: &[String]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.eq_ignore_ascii_case(y))
+}
+
+/// The one test for "this category came only from the import": cashcast added
+/// the row and its category still equals what the bank file gave it. `bank` is
+/// the bank file's category for the row's one bank pair, None when there is no
+/// pair (the file is gone): then nothing is known, so the answer is false and
+/// the category is treated as the owner's.
+pub fn category_from_import(t: &MwTxn, bank: Option<&[String]>) -> bool {
+    t.memo.starts_with(ADDED_MEMO) && bank.is_some_and(|b| same_category(b, &t.category))
+}
+
 /// Memo prefix of a correction; the MoneyWiz key of the fixed row follows.
 pub const FIX_MEMO: &str = "cashcast fix #";
 /// Memo of a correction that makes the balance match the bank.
@@ -3363,6 +3377,35 @@ pub struct RowTrace {
     /// The bucket in plain words.
     pub plain: &'static str,
     pub linked: Option<LinkedRow>,
+    /// The one link `moneywiz edit` can make for this row: it and the only
+    /// equal and opposite plain row in the pair's other account. None when
+    /// the row is not plain or there is no candidate or more than one.
+    pub join: Option<JoinOffer>,
+    /// How many equal and opposite plain rows the other account holds within
+    /// the link window (0, 1, or more).
+    pub candidates: usize,
+}
+
+/// A link the owner's page may offer for a left-over row. Row text and
+/// amounts: for the owner's web page only.
+#[derive(Clone, Debug)]
+pub struct JoinOffer {
+    /// This row's exact id and its category (a transfer has none, so the link drops it).
+    pub gid: String,
+    pub category: String,
+    /// This row's MoneyWiz account, day, amount and text: how `[[row]]` names it.
+    pub account: String,
+    pub day: String,
+    pub cents: i64,
+    pub text: String,
+    /// The other account and its row, named by its exact id.
+    pub with: String,
+    pub other_gid: String,
+    pub other_day: String,
+    pub other_cents: i64,
+    pub other_text: String,
+    /// The category the other row holds; a transfer has none, so the link drops it.
+    pub other_category: String,
 }
 
 /// The trace of each left-over row (`left`, as for `leftover_report`), by its
@@ -3381,8 +3424,11 @@ pub fn trace_left_rows(
     let cx = GateCx::new(store, exports, full, held, excluded);
     let map = RowMap::new(store, dir, exports, full);
     let mut out = HashMap::new();
-    for &i in left.iter().flat_map(|(_, rows)| rows) {
-        let (mw, bucket, _) = map.row(&cx, dir, links, i);
+    for ((x, y), rows) in left {
+        for &i in rows {
+            let (mw, bucket, _) = map.row(&cx, dir, links, i);
+            let other_name = if low(&dir[i].account) == low(x) { y } else { x };
+            let (candidates, join) = join_offer(store, full, mw, other_name);
         let linked = mw.and_then(|m| {
             let name = |pk: i64| store.account(pk).map(|a| a.name.clone());
             match links.get(&m.pk) {
@@ -3411,10 +3457,70 @@ pub fn trace_left_rows(
                 bucket: BUCKETS[bucket],
                 plain: PLAIN[bucket],
                 linked,
+                join,
+                candidates,
             },
         );
+        }
     }
     out
+}
+
+/// The equal and opposite plain rows of the pair's other account within the
+/// link window, and the offer when there is exactly one.
+fn join_offer(
+    store: &Store,
+    full: &Plan,
+    mw: Option<&MwTxn>,
+    other_name: &str,
+) -> (usize, Option<JoinOffer>) {
+    let plain = |t: &MwTxn| {
+        matches!(t.entity.as_str(), "DepositTransaction" | "WithdrawTransaction")
+            && !t.split
+            && !t.gid.is_empty()
+    };
+    let other_pk = full
+        .accounts
+        .iter()
+        .find(|ap| low(&ap.export_account) == low(other_name))
+        .map(|ap| ap.mw);
+    let (Some(m), Some(other)) = (mw, other_pk) else {
+        return (0, None);
+    };
+    let same_currency =
+        store.account(m.account).map(|a| &a.currency) == store.account(other).map(|a| &a.currency);
+    if !plain(m) || !same_currency {
+        return (0, None);
+    }
+    let found: Vec<&MwTxn> = store
+        .txns
+        .iter()
+        .filter(|o| {
+            o.account == other
+                && plain(o)
+                && o.cents == -m.cents
+                && (o.date - m.date).num_days().abs() <= crate::moneywiz_edit::LINK_DAYS
+        })
+        .collect();
+    let name = |pk: i64| store.account(pk).map(|a| a.name.clone()).unwrap_or_default();
+    let offer = match found.as_slice() {
+        [o] => Some(JoinOffer {
+            gid: m.gid.clone(),
+            category: m.category.join("/"),
+            account: name(m.account),
+            day: m.date.to_string(),
+            cents: m.cents,
+            text: m.text.clone(),
+            with: name(other),
+            other_gid: o.gid.clone(),
+            other_day: o.date.to_string(),
+            other_cents: o.cents,
+            other_text: o.text.clone(),
+            other_category: o.category.join("/"),
+        }),
+        _ => None,
+    };
+    (found.len(), offer)
 }
 
 impl GateCx<'_> {
