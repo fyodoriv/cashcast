@@ -334,6 +334,22 @@ licensed financial advice.
   baseline changes nothing.
 - **Start month:** the forecast starts this month, unless `[forecast]
   start_month` pins another month. Remove `start_month` to follow the calendar.
+- **A month already under way:** your opening cash is as of today, so on the
+  23rd it already holds most of the month's pay and spending. The first month
+  then counts only what is still ahead of today: the paydays after today
+  (every schedule; semimonthly pays on the 15th and the last day, monthly on
+  the `[pay] anchor` day), rent only if its day is still ahead (`[rent] day`;
+  with no day, rent counts unless the history shows it paid this month), and
+  the other spending and untracked spending times days left over days in the
+  month. Extra income and taxes count only when their `day` is still ahead; with
+  no day set they count as already received (extra income takes `day = N`,
+  taxes have no day). "Defaults used" says what the first month counts. On the
+  1st the whole month counts, and a backtest always starts on the 1st, so its
+  numbers do not change. A saved forecast still keeps the whole first month, so
+  it scores against the whole imported month. "First month, mid-month" at the
+  end of `bin/cashcast backtest` pretends today is the 8th, 15th and 23rd of
+  each past month and prints how far month-end cash was off, counting the whole
+  month and counting only what is ahead, as counts and percentages only.
 - **To invest:** each month, cash above the floor that no later month needs.
   The forecast first runs with no investing. A month then invests only up to
   the lowest later month-end above the floor, so "to invest" never pushes a

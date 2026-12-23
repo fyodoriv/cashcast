@@ -33,6 +33,9 @@ pub struct ForecastData {
     pub origin_misses: Vec<Vec<f64>>,
     /// The forecast's opening cash, to compare with the net total's cash.
     pub opening_cash: Decimal,
+    /// Set when the first month counts only what is still ahead: the as-of day, the days of
+    /// spending left and the days in the month.
+    pub part_month: Option<(NaiveDate, i64, i64)>,
 }
 
 pub fn f(d: Decimal) -> f64 {
@@ -68,6 +71,14 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     };
     let hist = model::load_history(summary).map_err(fail)?;
     let rows = model::run(&inputs, &hist).map_err(fail)?;
+    // The journal scores this against a whole month, so it uses the whole first month.
+    let whole_first = match inputs.part_month() {
+        Some(_) => model::run(&inputs.whole_month(), &hist)
+            .map_err(fail)?
+            .into_iter()
+            .next(),
+        None => rows.first().cloned(),
+    };
     let Some(low) = rows.iter().fold(None, |m: Option<&model::Row>, r| match m {
         Some(b) if b.month_end <= r.month_end => Some(b),
         _ => Some(r),
@@ -152,16 +163,10 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     let optional_inflows = rows
         .iter()
         .map(|row| {
-            use chrono::Datelike;
             let mut positive = Decimal::ZERO;
             let mut selected = Decimal::ZERO;
             for item in &inputs.extra_income {
-                if item.amount <= Decimal::ZERO
-                    || !item.months.contains(&i64::from(row.month.month()))
-                    || item.from.is_some_and(|d| row.month < d)
-                    || item.until.is_some_and(|d| row.month > d)
-                    || item.known.is_some_and(|d| inputs.start < d)
-                {
+                if item.amount <= Decimal::ZERO || !model::extra_counts(&inputs, item, row.month) {
                     continue;
                 }
                 positive += item.amount;
@@ -180,12 +185,16 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         keep: f(inputs.floor() + inputs.invest_margin),
         today,
         invest_unknown: inputs.invest_unknown.clone(),
-        next_month_spending: rows.first().map_or(0.0, |r| f(r.expenses)),
+        next_month_spending: whole_first.map_or(0.0, |r| f(r.expenses)),
         rows: rows.clone(),
         ranges,
         accuracy,
         origin_misses: crate::forecast::net_worth::miss_matrix(&misses),
         opening_cash: inputs.opening_cash(),
+        part_month: inputs.part_month().map(|d| {
+            let (left, dim) = inputs.days_left();
+            (d, left, dim)
+        }),
     });
     Ok(sec)
 }
@@ -244,8 +253,14 @@ fn cap_reserve_sweep(ctx: &mut Ctx, safe_now: f64) {
         }
     }
     // The invest plan runs before the cap is known: its "keep safe" step must name only the kept part too.
-    let whole = format!("Keep the {} above your reserve safe", crate::invest_plan::dollars(asked));
-    let part = format!("Keep the {} set aside for later months in a safe place", money(kept));
+    let whole = format!(
+        "Keep the {} above your reserve safe",
+        crate::invest_plan::dollars(asked)
+    );
+    let part = format!(
+        "Keep the {} set aside for later months in a safe place",
+        money(kept)
+    );
     for s in ctx.results.iter_mut() {
         for l in s.lines.iter_mut() {
             if l.contains(&whole) {

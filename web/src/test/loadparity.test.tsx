@@ -9,12 +9,6 @@ const sources = import.meta.glob(["../App.tsx", "../views/*.tsx"], {
 }) as Record<string, string>;
 const src = (name: string) => sources[`../views/${name}.tsx`] ?? sources[`../${name}.tsx`] ?? "";
 
-/**
- * Views that wait for their own PR: Weekly after lane H (weekly-speed) and Fix categories after
- * lane D. Remove a name here when its view moves to the shared status; the test then holds it.
- */
-const LATER = ["Weekly", "FixCategories"];
-
 /** The view file for each view id in the app's menu. */
 const FILE: Record<string, string> = {
   actions: "Actions",
@@ -68,7 +62,6 @@ describe("every view handles every loading state through the shared status", () 
   });
 
   for (const [id, file] of Object.entries(FILE)) {
-    if (LATER.includes(file)) continue;
     const text = src(file);
     if (LOCAL.includes(id)) {
       it(`${file} makes no engine call`, () => expect(calls(text)).toBe(false));
@@ -85,11 +78,6 @@ describe("every view handles every loading state through the shared status", () 
       }
     });
   }
-
-  it("holds back only the two views that wait for another lane", () => {
-    for (const file of LATER) expect(src(file)).not.toBe("");
-    expect(LATER).toEqual(["Weekly", "FixCategories"]);
-  });
 
   it("makes no view a private copy of the shared part", () => {
     for (const [path, text] of Object.entries(sources)) {
