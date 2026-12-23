@@ -303,25 +303,34 @@ test("td card: a load the card page starts by itself is blocked, not passed", as
   assert.match(r.said, /blocked a page that moves money/);
 });
 
-test("td card: the pass is dropped once the known dialog shows", async (t) => {
-  const asked: string[] = [];
-  const site = { ...SITES.td, async run(s: import("../../../src/site.ts").Session) {
-    s.page.on("request", (r) => asked.push(new URL(r.url()).pathname));
-    await SITES.td.run(s);
-  } };
-  const said: string[] = [];
-  const write = process.stderr.write.bind(process.stderr);
-  t.mock.method(process.stderr, "write", (m: string) => (said.push(String(m)), write(m)));
-  const files = cardWithServlet(`<script>fetch("/servlet-loaded")</script>`);
+/** The card page whose Download opens the period and format dialog, as on the live site. */
+function cardWithDialog(extra: string, servlet: string | Buffer, onPeriod = "") {
+  const files = cardWithServlet("");
+  files[SERVLET] = servlet;
   files["easyweb.td.com/waw/webui/acct/card.html"] = `<!doctype html><html><body><a href="/index.html">My Accounts</a>
     <ezw-cc-print-download><button type="button" aria-label="Download" onclick="document.getElementById('d').hidden=false">v</button></ezw-cc-print-download>
-    <div role="dialog" id="d" hidden>${PERIOD_DIALOG}
+    <div role="dialog" id="d" hidden>${PERIOD_DIALOG.replace("window.p=1;", `window.p=1;${onPeriod}`)}${extra}
     <button type="button" onclick="fetch('/clicked'); location.href='${SERVLET_PATH}'">Download</button><button type="button">Close</button></div></body></html>`;
-  await run(site, files, { stepMs: 8000 });
-  assert.ok(asked.includes("/clicked"), "the dialog's Download was clicked");
-  assert.ok(!asked.includes("/servlet-loaded"), "the servlet must not load after the dialog");
-  assert.match(said.join(""), /blocked a page that moves money/);
-});
+  return files;
+}
+
+for (const [name, extra, onPeriod, loads] of [
+  ["the dialog's own Download loads the servlet once and gives the file", "", "", 1],
+  ["a payment field that shows in the dialog stops before its Download", `<label id="am" hidden>Amount<input></label>`, "document.getElementById('am').hidden=false;", 0],
+  ["a servlet load before the dialog's Download is blocked", "", `location.href='${SERVLET_PATH}';`, 1],
+] as const) {
+  test(`td card: ${name}`, async () => {
+    const asked: string[] = [];
+    const site = { ...SITES.td, async run(s: import("../../../src/site.ts").Session) {
+      s.page.on("request", (r) => asked.push(new URL(r.url()).pathname));
+      await SITES.td.run(s);
+    } };
+    const r = await run(site, cardWithDialog(extra, `<!doctype html><html><body><script>fetch("/servlet-loaded"); location.href = "/act.qfx"</script></body></html>`, onPeriod), { stepMs: 8000 });
+    assert.equal(asked.filter((a) => a === "/servlet-loaded").length, loads, "servlet pages loaded");
+    assert.equal(asked.includes("/clicked"), loads === 1, "the dialog's Download");
+    assert.deepEqual(await ls(r.inbox), loads ? ALL : ALL.filter((f) => !f.includes("activity-2")));
+  });
+}
 
 test("td card: the one servlet pass of a run is not armed again for a second card", async (t) => {
   const files = cardWithServlet(`<a href="/act.qfx" download>file</a><script>location.href = "/act.qfx"</script>`);

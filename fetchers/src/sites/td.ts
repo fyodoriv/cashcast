@@ -17,8 +17,8 @@ const accountRow = 'tduf-balance-summary-account-row-content [role="row"]';
 const offer = /offer|special|pre-approved|did you know|limited time/i;
 const radar = 'ezw-radar-container [role="dialog"]';
 
-// The card page's only Download loads this address in the same tab. The owner
-// said yes to opening it from that button; what TD shows there is not known.
+// The card page's Download, and the Download inside the dialog it opens, load this
+// address in the same tab. The owner said yes to both, once per run.
 const CARD_PAGE = /^https:\/\/easyweb\.td\.com\/waw\/webui\/acct\//;
 const CARD_DOWNLOAD = /^https:\/\/easyweb\.td\.com\/waw\/ezw\/servlet\/(?:ca\.td\.)?OCATransferInServlet(?:\?[^#]*)?$/;
 const AMOUNT = /amount/i;
@@ -173,7 +173,7 @@ export const td: Site = {
       await s.see(rows);
     };
     /** Picks the period and Quicken in TD's download dialog, saves, closes it. */
-    const fromDialog = async (i: number, dialog: Locator, asked: () => void, saved: () => void) => {
+    const fromDialog = async (i: number, dialog: Locator, asked: () => void, saved: () => void, card?: () => Promise<void>) => {
       // A card downloads one statement period at a time: the rows since the last statement.
       const period = dialog.getByRole("combobox", { name: /select period/i });
       if (await period.count()) {
@@ -187,9 +187,21 @@ export const td: Site = {
         await s.click(p.getByRole("option", { name: /\bquicken$/i }));
       }
       asked();
-      await s.download(`activity-${i + 1}`, "qfx", () => s.click(dialog.getByRole("button", { name: /^download$/i })));
+      const press = () => s.click(dialog.getByRole("button", { name: /^download$/i }));
+      // The card page's dialog starts its file from the transfer form's address too (live run
+      // 2026-12-23; the owner said yes to this button that day). Same single pass per run.
+      await s.download(`activity-${i + 1}`, "qfx", !card || s.passSpent || !CARD_PAGE.test(p.url()) ? press : async () => {
+        if ((await movesMoney(p)) !== false) throw new Stop("drift", s.current);
+        await s.onePass(CARD_PAGE, CARD_DOWNLOAD, async () => {
+          await press();
+          const end = Date.now() + Math.min(s.opts.stepMs, 10_000);
+          while (!s.passSpent && Date.now() < end) await p.waitForTimeout(100);
+        });
+      });
       // The panel stays open after a download and covers My Accounts.
       saved();
+      // A card goes back by address: nothing more is clicked where a pass was used.
+      if (card) return card();
       await s.click(dialog.getByRole("button", { name: /^close$/i }));
       await overview();
     };
@@ -224,7 +236,7 @@ export const td: Site = {
       }, () => {}));
       try {
         // Armed only now, for the click: a load the card page starts by itself
-        // stays blocked. Dropped before anything in a dialog is clicked.
+        // stays blocked. Dropped before a choice in a dialog is clicked.
         await s.onePass(CARD_PAGE, CARD_DOWNLOAD, async () => {
           await s.click(button);
           const end = Date.now() + s.opts.stepMs;
@@ -249,7 +261,7 @@ export const td: Site = {
         return leave();
       }
       if (!known) return gap("TD's Download led to a page the script does not know");
-      await fromDialog(i, choice(), () => {}, () => {});
+      await fromDialog(i, choice(), () => {}, () => {}, leave);
     };
     for (let i = 0; i < accountCount; i++) {
       // A page that stalls (the card's legacy page, seen 2026-12-21) skips that account only:
