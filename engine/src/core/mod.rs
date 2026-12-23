@@ -10,6 +10,7 @@ pub mod gate;
 pub mod health;
 pub mod http;
 pub mod paths;
+pub mod procgroup;
 pub mod pyjson;
 pub mod settings;
 pub mod telemetry;
