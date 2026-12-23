@@ -955,35 +955,9 @@ describe("weekly report view", () => {
     const data = weeklyData([
       check("a", "open", {
         items: [
-          {
-            id: "CANARY first item",
-            kind: "check",
-            title: "CANARY first item",
-            name: "CANARY first item",
-            count: 6000,
-            rows: 6000,
-            months: [],
-            gap: null,
-            reasons: [],
-            ask: "Decide it.",
-            link: null,
-            next: { text: "Decide CANARY first item.", who: "agent" },
-          },
-          {
-            id: "CANARY second item",
-            kind: "check",
-            title: "CANARY second item",
-            name: "CANARY second item",
-            count: 3,
-            rows: 3,
-            months: [],
-            gap: null,
-            reasons: [],
-            ask: "Decide it.",
-            link: null,
-            next: { text: "Decide CANARY second item.", who: "you" },
-          },
-        ],
+          { name: "CANARY first item", count: 6000, next: { text: "Decide CANARY first item.", who: "agent" } },
+          { name: "CANARY second item", count: 3, next: { text: "Decide CANARY second item.", who: "you" } },
+        ] as never,
       }),
     ]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
