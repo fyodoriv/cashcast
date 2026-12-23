@@ -3,6 +3,8 @@
 # to origin/main, and leaves alone a checkout with local changes or commits,
 # CI, and CASHCAST_AUTO_UPDATE=0. `bin/cashcast update` always checks.
 set -euo pipefail
+# A git hook leaves GIT_DIR set; here it would make `git init` rewrite the real repo (core.bare).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
 cd "$(dirname "$0")/../.."
 src="$PWD"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/auto-update.XXXXXX")"
