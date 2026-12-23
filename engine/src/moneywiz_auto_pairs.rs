@@ -135,11 +135,11 @@ pub struct Paired<'a> {
     pub suggestions: Vec<Suggestion>,
 }
 
-const R_HAND: &str = "a category you chose by hand";
-const R_FEE: &str = "transfer with a fee";
-const R_INCOME: &str = "a deposit that reads like income";
-const R_REFUND: &str = "a deposit in Return or Refund";
-const R_NO_TEXT: &str = "no text of a transfer, or a shop or person named";
+pub(crate) const R_HAND: &str = "a category you chose by hand";
+pub(crate) const R_FEE: &str = "transfer with a fee";
+pub(crate) const R_INCOME: &str = "a deposit that reads like income";
+pub(crate) const R_REFUND: &str = "a deposit in Return or Refund";
+pub(crate) const R_NO_TEXT: &str = "no text of a transfer, or a shop or person named";
 
 fn same_category(a: &[String], b: &[String]) -> bool {
     !a.is_empty()
@@ -149,7 +149,7 @@ fn same_category(a: &[String], b: &[String]) -> bool {
 
 /// The row's category is the bank file's, cashcast's guess at the time it
 /// added the row, a top-level Return or Refund, or none.
-fn not_by_hand(t: &MwTxn, bank_category: &[String]) -> bool {
+pub(crate) fn not_by_hand(t: &MwTxn, bank_category: &[String]) -> bool {
     if t.category.is_empty() || same_category(&t.category, bank_category) {
         return true;
     }
@@ -166,7 +166,7 @@ fn not_by_hand(t: &MwTxn, bank_category: &[String]) -> bool {
         })
 }
 
-fn eligible(store: &Store, ev: &Evidence, t: &MwTxn) -> bool {
+pub(crate) fn eligible(store: &Store, ev: &Evidence, t: &MwTxn) -> bool {
     crate::moneywiz::plain_mw_row(t)
         && !t.pending
         && ev.backed.contains_key(&t.pk)
@@ -180,7 +180,7 @@ fn eligible(store: &Store, ev: &Evidence, t: &MwTxn) -> bool {
 /// Whether a row can still be the other half of a move. Not a transfer leg
 /// that already has its partner (linked to a live leg that links back), not
 /// a row of a gift or untracked account.
-fn live(store: &Store, barred: &HashSet<i64>, links: &HashMap<i64, LinkState>, r: &MwTxn) -> bool {
+pub(crate) fn live(store: &Store, barred: &HashSet<i64>, links: &HashMap<i64, LinkState>, r: &MwTxn) -> bool {
     if barred.contains(&r.account) || store.account(r.account).is_none() {
         return false;
     }
@@ -196,7 +196,7 @@ fn live(store: &Store, barred: &HashSet<i64>, links: &HashMap<i64, LinkState>, r
 
 /// The row's text, or its bank row's text, names a move between the owner's
 /// own accounts. "WITHDRAWAL" or "TFR" alone is not enough.
-fn own_text(pe: &PairEvidence, t: &MwTxn) -> bool {
+pub(crate) fn own_text(pe: &PairEvidence, t: &MwTxn) -> bool {
     crate::text::own_transfer_like(&t.text)
         || pe.text.get(&t.pk).is_some_and(|b| crate::text::own_transfer_like(b))
 }
@@ -216,7 +216,7 @@ fn proves_move(pe: &PairEvidence, o: &MwTxn, n: &MwTxn) -> bool {
 
 /// The row names a shop or a person, in MoneyWiz or in the bank's text: a
 /// spending category fits the text, or it reads like an e-transfer.
-fn names_other(pe: &PairEvidence, t: &MwTxn) -> bool {
+pub(crate) fn names_other(pe: &PairEvidence, t: &MwTxn) -> bool {
     guessed_category(t).is_some()
         || crate::moneywiz::reads_like_person_transfer(t)
         || pe.text.get(&t.pk).is_some_and(|b| {
@@ -226,7 +226,7 @@ fn names_other(pe: &PairEvidence, t: &MwTxn) -> bool {
 
 /// The deposit is income: an Employer, Income or Salary category, or text of
 /// payroll, a tax refund or cashback.
-fn income_like(t: &MwTxn) -> bool {
+pub(crate) fn income_like(t: &MwTxn) -> bool {
     t.category.first().is_some_and(|c| {
         let c = c.to_lowercase();
         ["employer", "income", "salary", "payroll", "wage"]
@@ -236,14 +236,14 @@ fn income_like(t: &MwTxn) -> bool {
 }
 
 /// The deposit sits in a top-level Return or Refund category.
-fn refund_like(t: &MwTxn) -> bool {
+pub(crate) fn refund_like(t: &MwTxn) -> bool {
     matches!(t.category.as_slice(), [c] if ["return", "refund"].contains(&c.to_lowercase().as_str()))
 }
 
 /// Why a proven pair is not written, or None to join it. One judgement for
 /// the rule and the page, so they cannot disagree. `hand`: a category the
 /// owner chose.
-fn verdict(
+pub(crate) fn verdict(
     pe: &PairEvidence,
     o: &MwTxn,
     n: &MwTxn,
@@ -549,6 +549,7 @@ pub fn apply(store: &Store, paired: &Paired, plan: &mut WriterPlan) -> Vec<Strin
             from_gid: Some(j.out.gid.clone()),
             from_expect_amount: Some(dollars(j.out.cents)),
             from_expect_date: Some(j.out.date.to_string()),
+            fx: None,
         });
     }
     report(paired)

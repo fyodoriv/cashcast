@@ -65,6 +65,18 @@ struct ToTransfer: Decodable {
     let from_gid: String?
     let from_expect_amount: Double?
     let from_expect_date: String?
+    /// Two currencies: the accounts' currencies and both amounts (a sent,
+    /// b received). Needs `from_gid`; the legs keep a and b.
+    let fx: FxLayout?
+}
+
+/// The two-currency transfer layout the owner's own transfers use.
+struct FxLayout: Decodable {
+    let from_currency: String
+    let to_currency: String
+    let from_amount: Double
+    let to_amount: Double
+    let rate: Double
 }
 
 /// A budget changed by name: tick more categories, or delete the budget.
@@ -732,8 +744,23 @@ func plainToTransfer(_ e: ToTransfer, _ ctx: NSManagedObjectContext) throws {
         throw Fail("expected one account to send from, found \(senders.count)")
     }
     guard !same(from, to) else { throw Fail("a transfer cannot come from its own account") }
-    guard (from.value(forKey: "currencyName") as? String) == (to.value(forKey: "currencyName") as? String) else {
-        throw Fail("a transfer is made only between accounts of one currency")
+    if let fx = e.fx {
+        guard e.from_gid != nil else { throw Fail("a two-currency transfer needs the row to send from") }
+        guard fx.from_currency != fx.to_currency, fx.from_amount > 0, fx.to_amount > 0, fx.rate > 0,
+              (from.value(forKey: "currencyName") as? String) == fx.from_currency,
+              (to.value(forKey: "currencyName") as? String) == fx.to_currency,
+              abs(fx.to_amount - abs(old ?? 0)) < 0.005,
+              abs(fx.to_amount / fx.from_amount - fx.rate) < 0.0001 * fx.rate else {
+            throw Fail("the two currencies or amounts do not fit the accounts")
+        }
+        for (entity, keys) in [("TransferWithdrawTransaction", ["originalAmount", "originalRecipientAmount", "currencyExchangeRate", "originalExchangeRate", "originalCurrency", "originalRecipientCurrency"]),
+                               ("TransferDepositTransaction", ["originalAmount", "originalSenderAmount", "currencyExchangeRate", "originalExchangeRate", "originalCurrency", "originalSenderCurrency"])] {
+            try requireKeys(entity, keys, ctx)
+        }
+    } else {
+        guard (from.value(forKey: "currencyName") as? String) == (to.value(forKey: "currencyName") as? String) else {
+            throw Fail("a transfer is made only between accounts of one currency")
+        }
     }
     let amount = abs(old ?? 0)
     // The withdrawal's sign follows an existing transfer withdrawal (a
@@ -761,7 +788,7 @@ func plainToTransfer(_ e: ToTransfer, _ ctx: NSManagedObjectContext) throws {
         guard (double(try get(src, "amount")) ?? 0) < 0 else {
             throw Fail("the row to send from is not a withdrawal (its amount is not negative)")
         }
-        guard abs(abs(double(try get(src, "amount")) ?? 0) - amount) < 0.005 else {
+        guard abs(abs(double(try get(src, "amount")) ?? 0) - (e.fx?.from_amount ?? amount)) < 0.005 else {
             throw Fail("the row to send from has another amount than the deposit")
         }
         if let leg = wds.first {
@@ -785,8 +812,25 @@ func plainToTransfer(_ e: ToTransfer, _ ctx: NSManagedObjectContext) throws {
         if has(side, "objectCreationDate") { side.setValue(Date(), forKey: "objectCreationDate") }
     }
     try set(dep, "amount", amount)
-    if !reuse { try set(wd, "amount", negative ? -amount : amount) }
-    for (side, value) in [(dep, amount), (wd, negative ? -amount : amount)] where !(reuse && side === wd) {
+    let sent = e.fx?.from_amount ?? amount
+    if !reuse { try set(wd, "amount", negative ? -sent : sent) }
+    if let fx = e.fx {
+        let sign = negative ? -1.0 : 1.0
+        try set(wd, "amount", sign * fx.from_amount)
+        try set(wd, "originalAmount", sign * fx.from_amount)
+        try set(wd, "originalRecipientAmount", fx.to_amount)
+        try set(dep, "originalAmount", fx.to_amount)
+        try set(dep, "originalSenderAmount", sign * fx.from_amount)
+        for side in [wd, dep] {
+            try set(side, "currencyExchangeRate", fx.rate)
+            try set(side, "originalExchangeRate", fx.rate)
+        }
+        try set(wd, "originalCurrency", fx.from_currency)
+        try set(wd, "originalRecipientCurrency", fx.to_currency)
+        try set(dep, "originalCurrency", fx.to_currency)
+        try set(dep, "originalSenderCurrency", fx.from_currency)
+    }
+    for (side, value) in [(dep, amount), (wd, negative ? -sent : sent)] where !(reuse && side === wd) && e.fx == nil {
         if has(side, "originalAmount"), double(side.value(forKey: "originalAmount")) != nil { side.setValue(value, forKey: "originalAmount") }
     }
     try set(dep, "account", to)

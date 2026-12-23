@@ -1,10 +1,11 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { LoadLine, useRead } from "../LoadStatus";
 import { fetchDoc, fetchDocFile, fetchDocs } from "../api";
 import { type DocLinks, Markdown } from "../markdown";
 import type { Doc, DocEntry } from "../types";
 
 export interface DocsApi {
-  list: (user: string, q?: string) => Promise<DocEntry[]>;
+  list: (user: string, q?: string, signal?: AbortSignal) => Promise<DocEntry[]>;
   read: (user: string, path: string) => Promise<Doc>;
   file: (user: string, path: string) => Promise<string>;
 }
@@ -34,42 +35,47 @@ function DocImage({ user, path, alt, api }: { user: string; path: string; alt: s
 
 /** Your notes and records, moved out of Notion: a searchable list and a reader. Read-only, this computer only. */
 export function Documents({ user, api = realApi }: { user: string; api?: DocsApi }) {
-  const [list, setList] = useState<DocEntry[] | null>(null);
+  const read = useRead(`docs|${user}`, (signal) => api.list(user, undefined, signal));
+  const list = read.data ?? null;
+  const [searching, setSearching] = useState(false);
+  const [opening, setOpening] = useState("");
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<DocEntry[] | null>(null);
   const [doc, setDoc] = useState<Doc | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api
-      .list(user)
-      .then(setList)
-      .catch(() => setList([]));
-  }, [user, api]);
-
-  useEffect(() => {
     if (!query.trim()) {
       setHits(null);
       return;
     }
+    let live = true;
     const t = setTimeout(() => {
+      setSearching(true);
       api
         .list(user, query)
-        .then(setHits)
-        .catch(() => setHits([]));
+        .then((h) => live && setHits(h))
+        .catch(() => live && setHits([]))
+        .finally(() => live && setSearching(false));
     }, 200);
-    return () => clearTimeout(t);
+    return () => {
+      live = false;
+      clearTimeout(t);
+      setSearching(false);
+    };
   }, [user, query, api]);
 
   const open = (path: string) => {
     setError("");
+    setOpening(path);
     api
       .read(user, path)
       .then((d) => {
         setDoc(d);
         document.querySelector(".doc-reader")?.scrollIntoView?.({ block: "start" });
       })
-      .catch(() => setError("That document is not in your documents folder."));
+      .catch(() => setError("That document is not in your documents folder."))
+      .finally(() => setOpening((p) => (p === path ? "" : p)));
   };
 
   const links: DocLinks = {
@@ -93,6 +99,7 @@ export function Documents({ user, api = realApi }: { user: string; api?: DocsApi
           from the internet.
         </p>
       </div>
+      <LoadLine read={read} what="Reading your documents" failed="Could not read your documents." minHeight="10rem" />
       {list !== null && list.length === 0 ? (
         <div className="panel">
           <h3>No documents yet</h3>
@@ -118,7 +125,7 @@ export function Documents({ user, api = realApi }: { user: string; api?: DocsApi
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            {list === null && <p className="muted">Loading…</p>}
+            <output className="load-words">{searching ? "Searching your documents…" : ""}</output>
             {hits !== null && hits.length === 0 && <p className="muted">No match.</p>}
             {[...groups.entries()].map(([folder, docs]) => (
               <div key={folder || "/"} className="doc-group">
@@ -148,7 +155,8 @@ export function Documents({ user, api = realApi }: { user: string; api?: DocsApi
               </div>
             ))}
           </div>
-          <article className="panel doc-reader">
+          <article className="panel doc-reader" aria-busy={opening !== ""}>
+            <output className="load-words">{opening ? "Opening that document…" : ""}</output>
             {error && <p className="banner">{error}</p>}
             {doc ? (
               <>

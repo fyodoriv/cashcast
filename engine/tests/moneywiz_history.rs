@@ -641,6 +641,60 @@ fn check_lists_own_move_candidates_and_explains_the_by_hand_pairs() {
 }
 
 #[test]
+fn check_hands_the_own_move_candidates_and_the_move_like_outliers_to_the_preview() {
+    // The same world as the candidate list: one pair of rows, two accounts.
+    let rows = vec![
+        txn(1, 1, "2026-04-01", -30_000, &["Fun"], 1),
+        txn(2, 2, "2026-04-02", 30_000, &["Misc"], 2),
+    ];
+    let r = check(&store(rows), &ctx(), &opts("2026-01-01", By::Year));
+    assert_eq!(r.pair_candidates, [(1, 2, false)]);
+    assert!(r.move_outliers.is_empty());
+}
+
+#[test]
+fn a_pair_in_two_currencies_with_one_bank_row_is_a_one_click_suggestion_on_the_page() {
+    // 1,350.00 CAD out, 1,000.00 USD in two days later (rate 1.35): one move.
+    let rows = || {
+        vec![
+            txn(1, 1, "2026-05-03", -135_000, &["Fun"], 1),
+            txn(2, 3, "2026-05-05", 100_000, &["Misc"], 2),
+        ]
+    };
+    let suggested = |c: &Context| -> Vec<(i64, Option<String>, Option<String>)> {
+        check(&store(rows()), c, &opts("2026-05-01", By::Year))
+            .rows
+            .iter()
+            .filter(|x| x.group == "own-move-candidate")
+            .map(|x| (x.pk, x.suggested.clone(), x.why.clone()))
+            .collect()
+    };
+    // No bank row: listed, but no click.
+    let none = suggested(&ctx());
+    assert_eq!(none.len(), 2);
+    assert!(none.iter().all(|(_, s, _)| s.is_none()), "{none:?}");
+    // The deposit has an equal bank row: both rows carry the click, and its
+    // text says which side the bank file does not show.
+    let mut one = ctx();
+    one.bank_proof.proven.insert(2, Vec::new());
+    let got = suggested(&one);
+    assert_eq!(got.len(), 2);
+    for (_, s, why) in &got {
+        assert_eq!(s.as_deref(), Some("transfer"), "{got:?}");
+        let why = why.as_deref().unwrap_or("");
+        assert!(why.contains("but no bank file shows that side"), "{why}");
+        assert!(why.contains("1350.00 CAD") || why.contains("1,350.00 CAD"), "{why}");
+    }
+    // The same pair with sizes 20 % apart is not listed as one move at all.
+    let far = vec![
+        txn(1, 1, "2026-05-03", -135_000, &["Fun"], 1),
+        txn(2, 3, "2026-05-05", 80_000, &["Misc"], 2),
+    ];
+    let r = check(&store(far), &one, &opts("2026-05-01", By::Year));
+    assert!(r.rows.iter().all(|x| x.group != "own-move-candidate"));
+}
+
+#[test]
 fn check_lists_counted_rows_in_an_account_left_out_of_net_worth() {
     let mut s = store(vec![
         txn(1, 4, "2026-04-01", -3_000, &["Fun"], 1),

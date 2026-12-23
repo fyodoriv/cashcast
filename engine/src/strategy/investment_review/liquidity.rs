@@ -190,6 +190,7 @@ mod tests {
             .map(|(m, net, extra, invested)| Row {
                 month: date(m),
                 paycheques: 2,
+                cheques_whole: 2,
                 net_salary: Decimal::from(600),
                 extra_income: Decimal::from(extra),
                 income: Decimal::from(600 + extra),
@@ -223,6 +224,7 @@ mod tests {
             accuracy: Some((0.7, 0.6, 0.3)),
             origin_misses: vec![],
             opening_cash: Decimal::ZERO,
+            part_month: None,
         }
     }
 
