@@ -10,7 +10,7 @@ Run from the repo root.
 |---|---|
 | Start the app (auto-updates a clean checkout; `tests/repo/auto-update.sh`) | `bin/cashcast` · then `config`, `actions` · `bin/cashcast update` |
 | One-line setup (idempotent; installs missing tools via `scripts/install-tools.sh`) | `scripts/setup.sh` |
-| A new person's Mac: README one-liner in a fresh HOME, then first use. Run it on a Mac before merging a change to the install or first use (the CI job `fresh-mac` runs only by hand) | `scripts/fresh-mac.sh` (`FRESH_MAC_KEEP_RUST=1` keeps your toolchain) |
+| A new person's Mac: README one-liner in a fresh HOME, then first use. Run it on a Mac before merging a change to the install or first use. CI runs `fresh-mac` nightly, after pushes to `main`, and on request. | `scripts/fresh-mac.sh` (`FRESH_MAC_KEEP_RUST=1` keeps your toolchain) |
 | Public readiness (leaks, private paths, workflows, licence; `--history` for every commit) | `scripts/public-readiness.sh` (gate step `readiness`; rules in `SECURITY.md`) |
 | Health check | `scripts/doctor.sh` (repo) · `bin/cashcast doctor` (app, builds the engine) |
 | Checkup (open PRs and branches, health, cached gate, stories, speed, P0s, monthly audit) | `scripts/checkup.sh` |
@@ -105,7 +105,7 @@ Run from the repo root.
 | 2026-12-13 | MoneyWiz Quit failed with -128 after saving the final transfer | Check for the completed ledger transfer alert in the MoneyWiz playbook. Acknowledge only that alert, quit via the menu and verify with a fresh dry run. |
 | 2026-12-13 | A fallback tab showed a login form but the owner had no window | Check for a headed browser process before handing over sign-in. The shared browser can be headless. |
 | 2026-12-13 | Weekly retries reopened completed sites and hid failures until the end | Open pending attended sign-ins together per weekly step 0b. Check ready tabs independently. Inspect the masked shape, repair and retry that service. Use `weekly --after-fetch` to watch subsequent commands without restarting the sites. |
-| 2026-12-22 | A green PR could not merge: `fresh-mac` waited hours for a hosted Mac | The job runs only by hand now (`workflow_dispatch`) and the ruleset requires only `gate`. Run `scripts/fresh-mac.sh` on a Mac when the install or first use changes. |
+| 2026-12-22 | A green PR could not merge: `fresh-mac` waited hours for a hosted Mac | The job runs nightly at 03:20 Toronto time, after pushes to `main`, and by hand (`workflow_dispatch`). Pull requests use Linux runners only. The ruleset requires only `gate`. Run `scripts/fresh-mac.sh` on a Mac when the install or first use changes. |
 | 2026-10-18 | `git switch -c X origin/main` half-fails ("could not lock config file") | the sandbox blocks the upstream-tracking write to `.git/config`; run `git switch --no-track -c X origin/main`, or switch outside it. Never `git symbolic-ref HEAD refs/heads/X` alone: on a missing branch it makes an unborn branch, and it leaves the index at the old commit |
 | 2026-10-18 | `numbers` / `reminders sync` / `calendar sync` fail (-600, -10822); judge evals see no Ollama | the sandbox blocks `osascript` and local ports; run them in Terminal |
 | 2026-10-18 | `consent grant` says it needs a real terminal | by design: agents cannot grant; the owner runs it in Terminal |

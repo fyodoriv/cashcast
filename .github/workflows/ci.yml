@@ -16,13 +16,16 @@ on:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    - cron: '20 3 * * *'
+      timezone: America/Toronto
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}
+  group: ci-${{ github.event_name == 'schedule' && 'nightly-' || '' }}${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -33,6 +36,7 @@ env:
 
 jobs:
   gate:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -100,6 +104,7 @@ jobs:
   # The bank download scripts on synthetic pages, with the runner's Google
   # Chrome. Their own runner: see CHECK_NO_FETCHERS above.
   fetchers:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -124,10 +129,10 @@ jobs:
 
   # Someone else's Mac: a clean macOS runner, a fresh HOME and a missing tool,
   # then the README one-line install and a first use (scripts/fresh-mac.sh).
-  # Only by hand (Actions > ci > Run workflow): hosted Macs were often not
-  # available, so a merge does not wait for one. Run the script on a Mac instead.
+  # Runs nightly at 03:20 Toronto time, on pushes to main, and on manual
+  # dispatch. Pull requests use Linux runners only.
   fresh-mac:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
