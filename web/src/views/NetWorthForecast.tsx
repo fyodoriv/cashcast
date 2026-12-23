@@ -43,7 +43,12 @@ export function assumptionValue(a: NetWorthAssumption): string {
 export function assumptionRange(a: NetWorthAssumption): string {
   if (a.low == null || a.high == null) return "—";
   if (a.low === a.high) return "One value";
-  return `${inUnit(a.low, a.unit)} to ${inUnit(a.high, a.unit)}`;
+  const short = (x: number) =>
+    inUnit(x, a.unit)
+      .replace(/ a (year|month)$/, "")
+      .replace(/ %$/, "");
+  const end = a.unit === "per_month" ? "" : a.unit === "ratio" ? " %" : " % a year";
+  return `${short(a.low)} to ${short(a.high)}${end}`;
 }
 
 /** Where to change it, in plain words: no assumption ids and no bare config keys. */

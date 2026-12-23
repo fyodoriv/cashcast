@@ -183,11 +183,11 @@ describe("net worth by month", () => {
   it("formats each assumption by its unit", () => {
     const a = synthetic().assumptions;
     expect(assumptionValue(a[0])).toBe("6.5 % a year");
-    expect(assumptionRange(a[0])).toBe("4.5 % a year to 8.5 % a year");
+    expect(assumptionRange(a[0])).toBe("4.5 to 8.5 % a year");
     expect(assumptionValue(a[1])).toBe("80 %");
     expect(assumptionRange(a[1])).toBe("One value");
     expect(assumptionValue(a[2])).toBe("$250 a month");
-    expect(assumptionRange(a[2])).toBe("$0 a month to $400 a month");
+    expect(assumptionRange(a[2])).toBe("$0 to $400");
   });
 
   it("shows no assumption id and no bare config key", () => {
