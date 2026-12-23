@@ -31,8 +31,8 @@ person() {
 us24_happy_plans_quick_amounts_under_the_daily_limit() {
   person agent:strategy
   ok transfers --balance hub-chequing=40000 --balance alpha-chequing=1000 --balance alpha-visa=1530.25
-  has 'Each account sends at most $3,000 a day' 'hub-chequing → alpha-chequing: **$3,000**'
-  has 'Pay the full current balance of alpha-visa from alpha-chequing: $1,530.25' "## Day 2" "| alpha-chequing |"
+  has 'Each account sends at most $3,000 a day' 'Hub chequing → Alpha chequing: **$3,000**'
+  has 'Pay the full current balance of Alpha visa from Alpha chequing: $1,530.25' "## Day 2" "| Alpha chequing |"
 }
 
 us24_error_unknown_account_and_withheld_without_consent() {
@@ -40,7 +40,7 @@ us24_error_unknown_account_and_withheld_without_consent() {
   try transfers --balance nope=1; has "nope is not an account"
   grant alex
   ok transfers --balance alpha-chequing=1000
-  has "Report saved for the owner only"; lacks alpha-chequing
+  has "Report saved for the owner only"; lacks 'Alpha chequing'
 }
 
 us24_savings_fund_a_short_bank_and_take_idle_cash() {
@@ -55,10 +55,10 @@ transfer_days = 0
 use = "sweep"
 ' >> "$(home alex)/profile.toml"
   ok transfers --balance hub-chequing=15000 --balance alpha-chequing=3000 --balance alpha-savings=9000
-  has 'alpha-savings → alpha-chequing' 'from its own savings: same bank, instant, free'
-  lacks 'hub-chequing → alpha-chequing'
+  has 'Alpha savings → Alpha chequing' 'from its own savings: same bank, instant, free'
+  lacks 'Hub chequing → Alpha chequing'
   ok transfers --balance hub-chequing=15000 --balance alpha-chequing=16500 --balance alpha-savings=100
-  has 'alpha-chequing → alpha-savings' 'a year' '## Interest gained'
+  has 'Alpha chequing → Alpha savings' 'a year' '## Interest gained'
 }
 
 run_test us24_happy_plans_quick_amounts_under_the_daily_limit

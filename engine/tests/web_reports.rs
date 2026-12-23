@@ -428,8 +428,8 @@ fn the_transfer_plan_becomes_rows_with_from_to_amount_day_and_reason() {
     let rows = cashcast_engine::web_reports::transfer_rows(&transfer_text(), today());
     assert!(!rows.is_empty(), "no rows");
     let mv = rows.iter().find(|r| r["kind"] == "move").expect("a move");
-    assert_eq!(mv["from"], "hub-acct");
-    assert_eq!(mv["to"], "side-acct");
+    assert_eq!(mv["from"], "Hub acct");
+    assert_eq!(mv["to"], "Side acct");
     assert!(mv["amount"].as_str().unwrap().starts_with('$'));
     assert_eq!(mv["by"], "2026-10-18", "day 1 is today");
     assert!(!mv["why"].as_str().unwrap().is_empty());
@@ -437,8 +437,8 @@ fn the_transfer_plan_becomes_rows_with_from_to_amount_day_and_reason() {
         .iter()
         .find(|r| r["kind"] == "payment")
         .expect("a payment");
-    assert_eq!(pay["to"], "side-card");
-    assert_eq!(pay["from"], "side-acct");
+    assert_eq!(pay["to"], "Side card");
+    assert_eq!(pay["from"], "Side acct");
 }
 
 #[test]
@@ -1234,9 +1234,9 @@ fn a_savings_sweep_is_a_transfer_row_with_its_yearly_gain_in_the_reason() {
         cashcast_engine::web_reports::transfer_rows(&transfers::render(&p, &b, &plan), today());
     let mv = rows
         .iter()
-        .find(|r| r["to"] == "hub-savings")
+        .find(|r| r["to"] == "Hub savings")
         .expect("a sweep row");
-    assert_eq!(mv["from"], "hub-acct");
+    assert_eq!(mv["from"], "Hub acct");
     assert!(mv["why"].as_str().unwrap().contains("a year"), "{mv}");
 }
 

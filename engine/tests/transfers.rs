@@ -163,7 +163,7 @@ fn warns_when_the_hub_would_fall_below_its_keep() {
     let out = transfers::plan(&p, &b).unwrap();
     let text = transfers::render(&p, &b, &out);
     assert!(text.contains("below its keep"), "{text}");
-    assert!(text.contains("beta-chequing: no balance given"), "{text}");
+    assert!(text.contains("Beta chequing: no balance given"), "{text}");
 }
 
 #[test]
@@ -179,9 +179,9 @@ fn a_card_paid_from_the_hub_needs_no_transfer() {
     assert!(out.moves.is_empty(), "{:?}", out.moves);
     assert_eq!(out.payments[0].card, "hub-visa");
     let text = transfers::render(&p, &b, &out);
-    assert!(text.contains("full current balance of hub-visa"), "{text}");
+    assert!(text.contains("full current balance of Hub visa"), "{text}");
     assert!(
-        text.contains("| hub-chequing | 40,000.00 | 35,000.00 |"),
+        text.contains("| Hub chequing | 40,000.00 | 35,000.00 |"),
         "{text}"
     );
 }
@@ -200,7 +200,7 @@ fn a_bank_above_keep_gets_no_top_up_and_a_card_in_credit_is_left() {
     assert!(out.payments.is_empty());
     let text = transfers::render(&p, &b, &out);
     assert!(
-        text.contains("alpha-visa has a credit of $165.00"),
+        text.contains("Alpha visa has a credit of $165.00"),
         "{text}"
     );
 }
@@ -1148,12 +1148,13 @@ fn no_move_out_of_an_account_with_no_balance() {
     assert_eq!(plan.not_planned.len(), 1, "{plan:?}");
     let text = transfers::render(&p, &b, &plan);
     assert!(text.contains("## Not planned"), "{text}");
-    assert!(text.contains("no balance for hub-chequing read within 5 days"), "{text}");
+    assert!(text.contains("no balance for Hub chequing read within 5 days"), "{text}");
 }
 
 #[test]
 fn recorded_balances_fill_the_gaps_and_print_their_day() {
     let today = day("2026-12-22");
+    let p0 = transfers::parse(PROFILE).unwrap();
     let mut b = balances(&[("alpha-chequing", 1000)]);
     let rec = |id: &str, cents: i64, date: Option<&str>| transfers::Record {
         id: id.into(),
@@ -1161,6 +1162,7 @@ fn recorded_balances_fill_the_gaps_and_print_their_day() {
         date: date.map(day),
     };
     let (used, notes) = transfers::fill_from_records(
+        &p0.labels,
         &mut b,
         &[
             rec("hub-chequing", 2_000_000, Some("2026-12-18")),
@@ -1179,14 +1181,14 @@ fn recorded_balances_fill_the_gaps_and_print_their_day() {
     // No day at all is no proof either.
     let mut c = balances(&[]);
     let (used, notes) =
-        transfers::fill_from_records(&mut c, &[rec("hub-chequing", 5, None)], today);
+        transfers::fill_from_records(&p0.labels, &mut c, &[rec("hub-chequing", 5, None)], today);
     assert!(used.is_empty() && c.is_empty() && notes[0].contains("no usable day"));
     // A plan from the filled balances names the day.
     let p = transfers::parse(PROFILE).unwrap();
     let mut plan = transfers::plan(&p, &b).unwrap();
     plan.dated = vec![("hub-chequing".into(), day("2026-12-18"))];
     let text = transfers::render(&p, &b, &plan);
-    assert!(text.contains("hub-chequing: recorded 2026-12-18, not read today"), "{text}");
+    assert!(text.contains("Hub chequing: recorded 2026-12-18, not read today"), "{text}");
 }
 
 #[test]
@@ -1240,7 +1242,7 @@ fn a_move_out_of_a_short_account_waits_for_pay() {
     assert!(text.contains("## Wait for pay"), "{text}");
     assert!(!text.contains("## Day 1"), "{text}");
     // The table after today's moves leaves the hub where it is.
-    assert!(text.contains("| hub-chequing | 15,500.00 | 15,500.00 |"), "{text}");
+    assert!(text.contains("| Hub chequing | 15,500.00 | 15,500.00 |"), "{text}");
 }
 
 #[test]
@@ -1295,13 +1297,13 @@ fn a_card_payment_that_needs_a_waiting_move_waits_too() {
     let text = transfers::render(&p, &b, &plan);
     let wait = text.split("## Wait for pay").nth(1).expect("a wait section");
     assert!(
-        wait.contains("Pay the full current balance of alpha-visa"),
+        wait.contains("Pay the full current balance of Alpha visa"),
         "{text}"
     );
     assert!(!text.contains("## Card payments"), "{text}");
     // The end balances leave out the waiting move and the payment that depends on it.
     assert!(
-        text.contains("| alpha-chequing | 600.00 | 600.00 |"),
+        text.contains("| Alpha chequing | 600.00 | 600.00 |"),
         "{text}"
     );
 }

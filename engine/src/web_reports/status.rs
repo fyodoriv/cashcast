@@ -627,6 +627,9 @@ fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
     let data: Value = std::fs::read_to_string(user.data().join("site-balances.json"))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())?;
+    let labels = crate::labels::Labels::load(
+        &std::fs::read_to_string(user.profile()).unwrap_or_default(),
+    );
     let mut bad: Vec<String> = Vec::new();
     let mut seen = false;
     for (_, entry) in data.as_object()? {
@@ -637,7 +640,7 @@ fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
         for c in list {
             bad.push(format!(
                 "{}: {}",
-                c["id"].as_str().unwrap_or("a card"),
+                c["id"].as_str().map_or("a card".to_string(), |i| labels.label(i)),
                 c["why"].as_str().unwrap_or("not verified")
             ));
         }

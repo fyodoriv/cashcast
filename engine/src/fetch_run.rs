@@ -507,8 +507,8 @@ pub struct Outcome {
     pub unmapped: usize,
     /// Balances kept because the site gave them and no file could be compared.
     pub site_only: usize,
-    /// The profile id of each refused balance (None when not linked);
-    /// never its account digits, which stay off agent output.
+    /// The label of each refused balance's profile account (None when not
+    /// linked); never its id or its account digits, which stay off agent output.
     pub refused: Vec<(Option<String>, Refusal)>,
     /// The profile id of each card whose balance was not used ("a card" when
     /// not linked): its sign is not verified, so the plan cannot rest on it.
@@ -985,6 +985,9 @@ fn settle(
         }
     };
     let ledger = ledger_balances(&user.inbox(), &line.files);
+    let labels = crate::labels::Labels::load(
+        &std::fs::read_to_string(user.profile()).unwrap_or_default(),
+    );
     let mut keep = Vec::new();
     let mut money = Vec::new();
     let mut crypto = Vec::new();
@@ -1024,7 +1027,8 @@ fn settle(
                             why(&r),
                         ));
                     }
-                    out.refused.push((profile, r));
+                    out.refused
+                        .push((profile.as_deref().map(|id| labels.label(id)), r));
                 }
             },
             "crypto" => crypto.push(format!(
@@ -1133,7 +1137,7 @@ fn push_balance_notes(s: &mut String, o: &Outcome) {
     for (profile, r) in &o.refused {
         let why = why(r);
         let name = match profile {
-            Some(id) => format!("account {id}"),
+            Some(label) => format!("account {label}"),
             None => "an account not linked to a profile".to_string(),
         };
         s.push_str(&format!(

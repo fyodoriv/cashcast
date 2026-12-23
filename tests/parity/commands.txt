@@ -212,3 +212,4 @@ nosuch
 --user alex fetch downloads
 --user alex jobs compare --pay 250000 --city san-francisco --rent 3000 --spending 9000 --fx 1.4394
 --user alex jobs compare --pay 250000 --city paris --rent 3000 --spending 9000
+--user alex transfers --balance test-package=1000
