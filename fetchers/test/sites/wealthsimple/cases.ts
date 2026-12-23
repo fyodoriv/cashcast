@@ -10,7 +10,7 @@ test("wealthsimple: balances, investment totals and every account's CSV", async 
   assert.deepEqual(await ls(r.inbox), [`wealthsimple-activity-1-${D}.csv`, `wealthsimple-activity-2-${D}.csv`]);
   assert.deepEqual(await balances(r.balances), [
     { key: "5678", kind: "bank", amount: 30000 },
-    { key: "9012", kind: "card", amount: 4000 },
+    { key: "9012", kind: "card", amount: 4000, signed: false },
     { key: "TFSA", kind: "investment", amount: 100100 },
     { key: "Crypto", kind: "investment", amount: 200 },
     { key: "Personal", kind: "investment", amount: 500 },

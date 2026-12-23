@@ -241,10 +241,25 @@ fn run() -> Result<(), String> {
                     .ok_or_else(|| format!("--balance {id}: not an amount"))?;
                 balances.insert(id.to_string(), cents);
             }
+            // Accounts with no balance today: the recorded, dated balance the
+            // forecast uses (one cash definition), if it is at most 5 days old.
+            let typed = std::fs::read_to_string(home.join("cashcast.toml"))
+                .ok()
+                .and_then(|t| t.parse::<toml::Table>().ok())
+                .and_then(|t| t.get("balances").map(cashcast_engine::strategy::py::from_toml))
+                .unwrap_or(cashcast_engine::core::pyjson::Json::Obj(Vec::new()));
+            let summary = std::fs::read_to_string(home.join("data").join("summary.json"))
+                .ok()
+                .and_then(|t| cashcast_engine::core::pyjson::loads(&t));
+            let records = transfers::records_from(&profile, &typed, summary.as_ref(), today);
+            let (dated, record_notes) =
+                transfers::fill_from_records(&mut balances, &records, today);
             if balances.is_empty() {
                 return Err("give each balance you read: --balance ID=AMOUNT (ids: your profile's [[banking.accounts]] and [[wallet.cards]])".into());
             }
-            let plan = transfers::plan(&profile, &balances)?;
+            let mut plan = transfers::plan(&profile, &balances)?;
+            plan.dated = dated;
+            plan.record_notes = record_notes;
             print!("{}", transfers::render(&profile, &balances, &plan));
         }
         "net-total" => {

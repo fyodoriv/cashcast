@@ -58,7 +58,7 @@ export const wealthsimple: Site = {
           } catch {
             throw new Stop("drift", "read balances");
           }
-          s.balance(key, kind, cents);
+          s.balance(key, kind, cents, kind !== "card");
         } else {
           const b = bucket(name);
           investments.set(b, (investments.get(b) ?? 0) + cents);

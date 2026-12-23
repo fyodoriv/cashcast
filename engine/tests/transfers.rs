@@ -1128,3 +1128,137 @@ fn min_sweep_gain_is_read_the_same_way_in_the_plan_and_the_report() {
     let out = transfers::plan(&p, &b).unwrap();
     assert!(into(&out, "alpha-chequing", "alpha-savings") > 0, "{:?}", out.moves);
 }
+
+fn day(s: &str) -> chrono::NaiveDate {
+    chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+}
+
+fn with(extra: &str) -> transfers::Profile {
+    transfers::parse(&format!("{PROFILE}{extra}")).unwrap()
+}
+
+#[test]
+fn no_move_out_of_an_account_with_no_balance() {
+    // Only alpha is read. The hub's balance is not given, so the hub cannot
+    // be named as the source of alpha's top-up.
+    let p = transfers::parse(PROFILE).unwrap();
+    let b = balances(&[("alpha-chequing", 1000)]);
+    let plan = transfers::plan(&p, &b).unwrap();
+    assert!(plan.moves.iter().all(|m| m.from != "hub-chequing"), "{plan:?}");
+    assert_eq!(plan.not_planned.len(), 1, "{plan:?}");
+    let text = transfers::render(&p, &b, &plan);
+    assert!(text.contains("## Not planned"), "{text}");
+    assert!(text.contains("no balance for hub-chequing read within 5 days"), "{text}");
+}
+
+#[test]
+fn recorded_balances_fill_the_gaps_and_print_their_day() {
+    let today = day("2026-12-22");
+    let mut b = balances(&[("alpha-chequing", 1000)]);
+    let rec = |id: &str, cents: i64, date: Option<&str>| transfers::Record {
+        id: id.into(),
+        cents,
+        date: date.map(day),
+    };
+    let (used, notes) = transfers::fill_from_records(
+        &mut b,
+        &[
+            rec("hub-chequing", 2_000_000, Some("2026-12-18")),
+            rec("beta-chequing", 500_000, Some("2026-12-16")),
+            rec("alpha-chequing", 1, Some("2026-12-22")),
+        ],
+        today,
+    );
+    // 4 days old: used. 6 days old: not used, with its cause. A balance given today is kept.
+    assert_eq!(used, vec![("hub-chequing".to_string(), day("2026-12-18"))]);
+    assert_eq!(b["hub-chequing"], 2_000_000);
+    assert_eq!(b["alpha-chequing"], 100_000);
+    assert!(!b.contains_key("beta-chequing"));
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("more than 5 days old"), "{notes:?}");
+    // No day at all is no proof either.
+    let mut c = balances(&[]);
+    let (used, notes) =
+        transfers::fill_from_records(&mut c, &[rec("hub-chequing", 5, None)], today);
+    assert!(used.is_empty() && c.is_empty() && notes[0].contains("no usable day"));
+    // A plan from the filled balances names the day.
+    let p = transfers::parse(PROFILE).unwrap();
+    let mut plan = transfers::plan(&p, &b).unwrap();
+    plan.dated = vec![("hub-chequing".into(), day("2026-12-18"))];
+    let text = transfers::render(&p, &b, &plan);
+    assert!(text.contains("hub-chequing: recorded 2026-12-18, not read today"), "{text}");
+}
+
+#[test]
+fn records_come_from_the_dated_balance_the_forecast_uses() {
+    use cashcast_engine::core::pyjson::loads;
+    let p = with("\n");
+    // PROFILE has no moneywiz names: add them to a fresh profile.
+    let p2 = transfers::parse(
+        &PROFILE.replace(
+            "id = \"hub-chequing\"",
+            "id = \"hub-chequing\"\nmoneywiz = \"Hub\"",
+        ),
+    )
+    .unwrap();
+    assert!(transfers::records_from(&p, &loads("{}").unwrap(), None, day("2026-12-22")).is_empty());
+    let typed = loads(r#"{"Hub": "1234.56@2026-12-20"}"#).unwrap();
+    let r = transfers::records_from(&p2, &typed, None, day("2026-12-22"));
+    assert_eq!(
+        r,
+        vec![transfers::Record {
+            id: "hub-chequing".into(),
+            cents: 123_456,
+            date: Some(day("2026-12-20")),
+        }]
+    );
+    // A newer bank file beats the typed value (decision 0020).
+    let summary = loads(
+        r#"{"accounts":[{"name":"Hub","currency":"CAD","balance_cents":99900,"balance_as_of":"2026-12-21"}]}"#,
+    )
+    .unwrap();
+    let r = transfers::records_from(&p2, &typed, Some(&summary), day("2026-12-22"));
+    assert_eq!((r[0].cents, r[0].date), (99_900, Some(day("2026-12-21"))));
+    // A foreign-currency account is not CAD cash for this plan.
+    let usd = loads(
+        r#"{"accounts":[{"name":"Hub","currency":"USD","balance_cents":99900,"balance_as_of":"2026-12-21"}]}"#,
+    )
+    .unwrap();
+    assert!(transfers::records_from(&p2, &loads("{}").unwrap(), Some(&usd), day("2026-12-22")).is_empty());
+}
+
+#[test]
+fn a_move_out_of_a_short_account_waits_for_pay() {
+    // The hub holds 155 above nothing: keep is 150, alpha is 55 short of 65.
+    // Sending 55 would leave the hub under its keep: wait for pay.
+    let p = transfers::parse(PROFILE).unwrap();
+    let b = balances(&[("hub-chequing", 15_500), ("alpha-chequing", 1_000)]);
+    let plan = transfers::plan(&p, &b).unwrap();
+    let m = plan.moves.iter().find(|m| m.from == "hub-chequing").expect("a hub move");
+    assert!(m.wait, "{plan:?}");
+    let text = transfers::render(&p, &b, &plan);
+    assert!(text.contains("## Wait for pay"), "{text}");
+    assert!(!text.contains("## Day 1"), "{text}");
+    // The table after today's moves leaves the hub where it is.
+    assert!(!text.contains("ends $"), "{text}");
+}
+
+#[test]
+fn a_hard_fee_line_keeps_the_move_in_todays_steps() {
+    // beta would fall under the line its bank charges a fee below: not a wait.
+    let p = with("\n").clone();
+    let _ = p;
+    let fee = PROFILE.replace(
+        "id = \"beta-chequing\"\nkeep = 4500",
+        "id = \"beta-chequing\"\nkeep = 4500\nmonthly_fee = 10\nwaive_min_balance = 3000",
+    );
+    let p = transfers::parse(&fee).unwrap();
+    let b = balances(&[("hub-chequing", 15_500), ("beta-chequing", 1_000)]);
+    let plan = transfers::plan(&p, &b).unwrap();
+    let m = plan.moves.iter().find(|m| m.to == "beta-chequing").expect("a move to beta");
+    assert!(!m.wait, "{plan:?}");
+    // Without the fee line the same move waits.
+    let p = transfers::parse(PROFILE).unwrap();
+    let plan = transfers::plan(&p, &b).unwrap();
+    assert!(plan.moves.iter().find(|m| m.to == "beta-chequing").unwrap().wait);
+}
