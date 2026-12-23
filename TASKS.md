@@ -15,6 +15,10 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     the whole MoneyWiz database and the export ledger again. Plan: one MoneyWiz snapshot and one parsed
     ledger per request; the last good weekly report kept on disk per user and week (mode 0600, written
     atomically) and shown at once, labelled with its time, while a fresh read replaces it.
+  - **Synthetic result (2026-12-22)**: 25,000 rows, 20 files, busy Mac: full report cold 24.2 s to 10.4 s,
+    status table 23.4 s to 11.7 s, kept report from a new process 0.24 s, same bytes. A shared MoneyWiz
+    read alone saved about 1.5 s (under 25 %), so the pivot applied: the top function was `moneywiz::plan`
+    (built about six times). The lead's real-data run closes this task.
   - **Files**: `engine/src/web_reports/cache.rs`, `engine/src/web_reports/status.rs`,
     `engine/src/web_reports.rs`, `engine/src/shared_reads.rs`, `web/src/views/Weekly.tsx`,
     `scripts/weekly-speed.sh`
