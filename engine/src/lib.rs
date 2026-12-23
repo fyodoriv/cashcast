@@ -69,6 +69,7 @@ pub mod text;
 pub mod transfers;
 pub mod web;
 pub mod web_fix;
+pub mod web_progress;
 pub mod web_reports;
 
 /// Writes a file readable only by its owner. The file is created with mode

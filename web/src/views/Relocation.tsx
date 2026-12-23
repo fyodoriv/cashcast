@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
+import { LoadLine, useRead } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchRelocation, runRelocation } from "../api";
 import { friendlyDates, money, sign } from "../format";
 import type { RelocationAction, RelocationData, RelocationEstimate, RelocationScenario } from "../types";
 
 export interface RelocationApi {
-  load: (user: string) => Promise<RelocationData>;
+  load: (user: string, signal?: AbortSignal) => Promise<RelocationData>;
   run: (user: string, action: RelocationAction, scenario: RelocationScenario) => Promise<RelocationData>;
 }
 
@@ -248,31 +249,24 @@ function sameEstimates(left: RelocationScenario["estimates"] = {}, right: Reloca
 }
 
 export function Relocation({ user, api = realApi }: { user: string; api?: RelocationApi }) {
-  const [data, setData] = useState<RelocationData | null>(null);
+  const read = useRead(`relocation|${user}`, (signal) => api.load(user, signal));
+  const [posted, setData] = useState<RelocationData | null>(null);
+  const data = posted ?? read.data ?? null;
   const [draft, setDraft] = useState<RelocationScenario | null>(null);
   const [busy, setBusy] = useState<RelocationAction | null>(null);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const [reload, setReload] = useState(0);
 
+  // A fresh read replaces what a save or compare returned, and resets the scenario form.
   useEffect(() => {
-    if (reload > 0) setError("");
-    let current = true;
-    api
-      .load(user)
-      .then((next) => {
-        if (current) {
-          setData(next);
-          setDraft(next.scenario);
-        }
-      })
-      .catch((error: Error) => {
-        if (current) setError(error.message);
-      });
-    return () => {
-      current = false;
-    };
-  }, [user, api, reload]);
+    if (!read.data) {
+      setData(null);
+      setDraft(null);
+      return;
+    }
+    setData(null);
+    setDraft(read.data.scenario);
+  }, [read.data]);
 
   const submit = async (action: RelocationAction, scenario: RelocationScenario) => {
     setBusy(action);
@@ -303,6 +297,12 @@ export function Relocation({ user, api = realApi }: { user: string; api?: Reloca
         <h2>Relocation</h2>
         <p className="lead">Compare what you could save after a move on the same salary.</p>
       </header>
+      <LoadLine
+        read={read}
+        what="Reading your relocation scenarios"
+        failed="Could not read your relocation scenarios."
+        minHeight="14rem"
+      />
       {error && (
         <p className="banner" role="alert">
           {error}
@@ -495,19 +495,7 @@ export function Relocation({ user, api = realApi }: { user: string; api?: Reloca
             }
           />
         </>
-      ) : error ? (
-        <button
-          className="cat-btn"
-          type="button"
-          onClick={() => {
-            setReload((attempt) => attempt + 1);
-          }}
-        >
-          Retry loading relocation
-        </button>
-      ) : (
-        <output className="muted">Loading relocation…</output>
-      )}
+      ) : null}
     </>
   );
 }

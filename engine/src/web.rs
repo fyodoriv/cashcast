@@ -307,12 +307,19 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
         ("forecastAccuracy", accuracy),
         ("tasks", Json::List(tasks)),
         ("netTotal", net_total.unwrap_or(Json::Null)),
+        ("netWorthForecast", net_worth_forecast(user, &ctx)),
         ("cashback", cashback.unwrap_or(Json::Null)),
         ("holdings", sit.holdings.clone().unwrap_or(Json::Null)),
         ("connectors", connectors_json()?),
         ("knowledge", knowledge_json(sit.today)?),
         ("consent", consent_json(user, sit.today)?),
     ]))
+}
+
+/// `plan.netWorthForecast`: the same object as `forecast --json-net-worth`
+/// (the learning fields are added by the learning lane).
+fn net_worth_forecast(user: &UserHome, ctx: &strategy::Ctx) -> Json {
+    crate::forecast::net_worth_run::from_ctx(&user.home, ctx).to_json()
 }
 
 fn net_total_json(nd: &Json) -> Json {
@@ -756,7 +763,11 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
     let who =
         || paths::resolve(query(q, "user").as_deref()).map_err(|e| error_json(400, &e.message));
     let unported = |e: Unported| error_json(500, &format!("not ported yet: {}", e.0));
+    let run = crate::web_progress::begin(path);
     match path {
+        "/api/progress" => Ok(crate::web_progress::payload(
+            &query(q, "route").unwrap_or_default(),
+        )),
         "/api/relocation" => {
             crate::relocation::handle(&who()?, today, None).map_err(|e| error_json(400, &e))
         }
@@ -769,6 +780,15 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
         "/api/actions" => actions_catalog().map_err(unported),
         "/api/weekly" | "/api/strategy" => {
             let u = who()?;
+            run.step(
+                1,
+                0,
+                if path == "/api/weekly" {
+                    "Building the weekly report"
+                } else {
+                    "Building the strategy report"
+                },
+            );
             let sent = if path == "/api/weekly" {
                 crate::web_reports::weekly(
                     &u,
@@ -832,6 +852,7 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
         }
         "/api/moneywiz-categories" => {
             let u = who()?;
+            run.step(1, 1, "Reading the MoneyWiz categories");
             Ok(engine_json(&u, &["moneywiz", "categories", "json"], None))
         }
         "/api/fix-categories" => {
@@ -840,11 +861,13 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
             // and the config stay as they were. An error is shown, never kept.
             // It runs in this process, so the PDF text kept by `pdf::text_of`
             // serves the next read after a change (the CLI starts cold).
+            run.step(1, 2, "Reading your MoneyWiz rows and bank files");
             let read = crate::web_fix::cached_read(&u, today, || {
                 crate::moneywiz_history::rows_json(&u.home, today)
                     .map_err(|e| serde_json::json!({ "error": e }).to_string())
             });
             let raw = read.unwrap_or_else(|text| text);
+            run.step(2, 2, "Preparing the rows for the page");
             Ok(crate::web_fix::rows_payload(&u, &raw)
                 .and_then(|v| pyjson::loads(&v.to_string()))
                 .unwrap_or_else(|| obj(vec![("error", s("bad JSON from the engine"))])))
@@ -853,7 +876,8 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
             let u = who()?;
             // Rows and bank text: only here, behind the token. Kept like the
             // Fix categories read, under a key of its own.
-            let run = || {
+            run.step(1, 1, "Matching open transfers with bank rows");
+            let read_it = || {
                 crate::open_transfers::web_payload(&u.home, today)
                     .map(|v| v.to_string())
                     .map_err(|e| serde_json::json!({ "error": e }).to_string())
@@ -862,9 +886,9 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
                 Some(k) => crate::web_reports::cache::get_or_run(
                     &format!("open-transfers|{k}"),
                     crate::web_fix::KEPT_SECS,
-                    run,
+                    read_it,
                 ),
-                None => run(),
+                None => read_it(),
             };
             let raw = read.unwrap_or_else(|text| text);
             Ok(pyjson::loads(&raw)
@@ -872,6 +896,7 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
         }
         "/api/moneywiz-sync" => {
             let u = who()?;
+            run.step(1, 1, "Comparing MoneyWiz with the bank exports");
             let day = today.to_string();
             Ok(engine_json(
                 &u,
@@ -1523,6 +1548,32 @@ mod tests {
             .0,
             401
         );
+    }
+
+    #[test]
+    fn progress_needs_the_token_and_names_steps_only() {
+        let day = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
+        let h = |tok: &str| {
+            vec![
+                ("Host".to_string(), "127.0.0.1:9".to_string()),
+                ("X-Cashcast-Token".to_string(), tok.to_string()),
+            ]
+        };
+        let get = |tok: &str| {
+            handle(
+                "GET",
+                "/api/progress?route=/api/weekly&user=CANARY-9",
+                &h(tok),
+                "t",
+                9,
+                day,
+                b"",
+            )
+        };
+        assert_eq!(get("x").0, 401);
+        let (code, _, body) = get("t");
+        assert_eq!(code, 200);
+        assert!(!String::from_utf8_lossy(&body).contains("CANARY"));
     }
 
     #[test]

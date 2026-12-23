@@ -1,11 +1,12 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useState } from "react";
+import { LoadLine, useRead } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchGroceries } from "../api";
 import { monthLabel, weekdayLabel } from "../format";
 import type { Groceries as GroceriesData, GroceryBasket, GroceryPrice } from "../types";
 
 export interface GroceriesApi {
-  load: (user: string, items: string[]) => Promise<GroceriesData>;
+  load: (user: string, items: string[], signal?: AbortSignal) => Promise<GroceriesData>;
 }
 
 const realApi: GroceriesApi = { load: fetchGroceries };
@@ -70,46 +71,36 @@ function Basket({ b, below }: { b: GroceryBasket; below: number | undefined }) {
 
 /** Groceries: compare store baskets from saved prices, see fee rules and spend per month. */
 export function Groceries({ user, api = realApi }: { user: string; api?: GroceriesApi }) {
-  const [data, setData] = useState<GroceriesData | null>(null);
-  const [error, setError] = useState("");
   const [text, setText] = useState("");
   const [asked, setAsked] = useState<string[]>([]);
   const [allOrders, setAllOrders] = useState(false);
 
-  const load = useCallback(
-    (items: string[]) => {
-      setError("");
-      api
-        .load(user, items)
-        .then(setData)
-        .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-    },
-    [user, api],
-  );
-  useEffect(() => load(asked), [load, asked]);
+  const read = useRead(`groceries|${user}`, (signal) => api.load(user, asked, signal));
+  const data = read.data;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setAsked(parseItems(text));
+    read.reload();
   };
   const addItem = (item: string) => {
     const now = parseItems(text);
     if (!now.includes(item)) setText([...now, item].join(", "));
   };
 
-  if (error && !data) {
-    return (
-      <section>
-        <h2>Groceries</h2>
-        <p role="alert">{error}</p>
-      </section>
-    );
-  }
+  const line = (
+    <LoadLine
+      read={read}
+      what="Reading the grocery prices"
+      failed="Could not read the grocery prices."
+      minHeight="12rem"
+    />
+  );
   if (!data) {
     return (
       <section>
         <h2>Groceries</h2>
-        <p className="muted">Loading…</p>
+        {line}
       </section>
     );
   }
@@ -129,6 +120,7 @@ export function Groceries({ user, api = realApi }: { user: string; api?: Groceri
   return (
     <section className="groceries">
       <h2>Groceries</h2>
+      {line}
       <p className="muted">
         Ask Claude “order groceries”. It reads 5 or more stores in your Chrome, saves the prices here, and fills the
         cheapest carts. You pick the store and check out.
