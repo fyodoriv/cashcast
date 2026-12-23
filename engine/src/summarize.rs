@@ -1770,12 +1770,20 @@ fn mark_held_pass_through(
             _ => asked[o] = true,
         }
     }
-    // 2. Two deposits make one move: exactly one such pair.
+    // Steps 2 to 4 guess how a sum was split, so they act only on gifts: a
+    // sale or a refund that happens to fit would be hidden as passed through.
+    let gift = |d: usize, kinds: &[Kind]| matches!(&kinds[d], Kind::Income { kind, .. } if kind == "gift");
+    // 2. Two gifts make one move: exactly one such pair, and no other move
+    //    fits either of them. Two possible answers decide nothing, for both.
+    let mut found: Vec<(usize, Vec<(usize, usize)>)> = Vec::new();
     for &o in &outs {
         if used[o] || asked[o] {
             continue;
         }
-        let near = near_ins(o, &used);
+        let near: Vec<usize> = near_ins(o, &used)
+            .into_iter()
+            .filter(|&d| gift(d, kinds))
+            .collect();
         let mut pairs = Vec::new();
         for (a, &x) in near.iter().enumerate() {
             for &y in &near[a + 1..] {
@@ -1784,15 +1792,27 @@ fn mark_held_pass_through(
                 }
             }
         }
-        match pairs.as_slice() {
-            [] => {}
-            [(x, y)] => pass(&[*x, *y, o], &mut used, kinds, &mut done),
-            _ => asked[o] = true,
+        if !pairs.is_empty() {
+            found.push((o, pairs));
         }
     }
-    // 3. One deposit makes two moves: exactly one such pair.
+    for (o, pairs) in &found {
+        let rivals = found.iter().any(|(p, ps)| {
+            p != o
+                && ps
+                    .iter()
+                    .any(|(a, b)| pairs.iter().any(|(x, y)| [a, b].contains(&x) || [a, b].contains(&y)))
+        });
+        match pairs.as_slice() {
+            [(x, y)] if !rivals => pass(&[*x, *y, *o], &mut used, kinds, &mut done),
+            _ => asked[*o] = true,
+        }
+    }
+    // 3. One gift makes two moves: exactly one such pair, and no other gift
+    //    fits either of them.
+    let mut found: Vec<(usize, Vec<(usize, usize)>)> = Vec::new();
     for &d in &ins {
-        if used[d] {
+        if used[d] || !gift(d, kinds) {
             continue;
         }
         let near: Vec<usize> = near_outs(d, &used)
@@ -1807,11 +1827,28 @@ fn mark_held_pass_through(
                 }
             }
         }
-        if let [(x, y)] = pairs.as_slice() {
-            pass(&[d, *x, *y], &mut used, kinds, &mut done);
+        if !pairs.is_empty() {
+            found.push((d, pairs));
         }
     }
-    // 4. A larger deposit than the move: the move passes, the rest is a gift
+    for (d, pairs) in &found {
+        let rivals = found.iter().any(|(e, es)| {
+            e != d
+                && es
+                    .iter()
+                    .any(|(a, b)| pairs.iter().any(|(x, y)| [a, b].contains(&x) || [a, b].contains(&y)))
+        });
+        match pairs.as_slice() {
+            [(x, y)] if !rivals => pass(&[*d, *x, *y], &mut used, kinds, &mut done),
+            _ => {
+                for &(x, y) in pairs {
+                    asked[x] = true;
+                    asked[y] = true;
+                }
+            }
+        }
+    }
+    // 4. A larger gift than the move: the move passes, the rest stays a gift
     //    received. Only when this is the only deposit and the only move.
     for &o in &outs {
         if used[o] || asked[o] {
@@ -1822,6 +1859,7 @@ fn mark_held_pass_through(
             .filter(|&d| txns[d].cents > -txns[o].cents)
             .collect();
         if let [d] = bigger.as_slice()
+            && gift(*d, kinds)
             && near_outs(*d, &used).len() == 1
             && near_ins(o, &used).len() == 1
         {

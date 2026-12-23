@@ -13,14 +13,24 @@ const WINDOW: &str = "[window]\nfirst_month = \"2026-01\"\nlast_month = \"2026-0
 const OFF: &str = "\n[moneywiz]\nimport = false\n";
 const ON: &str = "\n[moneywiz]\nimport = false\n\n[moneywiz.pass_through]\naccounts = [\"Fund X\"]\n";
 
-type Row = (&'static str, &'static str, &'static str, &'static str);
+type Row = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
 
-/// (account, date, amount, transfer partner)
+/// A deposit that is a gift by its category: the only deposits a split or a
+/// kept part may net.
+const GIFT: &str = "Income > Gifts";
+
+/// (account, date, amount, transfer partner, category)
 fn csv(rows: &[Row]) -> String {
     let mut out = vec!["Account,Date,Description,Amount,Transfer,Currency,Category".to_string()];
-    for (account, date, amount, other) in rows {
+    for (account, date, amount, other, category) in rows {
         out.push(format!(
-            "{account},{date},MOVE CANARY88,{amount},{other},CAD,"
+            "{account},{date},MOVE CANARY88,{amount},{other},CAD,{category}"
         ));
     }
     out.join("\n")
@@ -68,8 +78,8 @@ fn count(s: &summarize::Summary, name: &str) -> usize {
 
 fn exact() -> Vec<Row> {
     vec![
-        ("Bank A", "2026-03-01", "500.00", ""),
-        ("Bank A", "2026-03-05", "-500.00", "Fund X"),
+        ("Bank A", "2026-03-01", "500.00", "", ""),
+        ("Bank A", "2026-03-05", "-500.00", "Fund X", ""),
     ]
 }
 
@@ -101,9 +111,9 @@ fn a_deposit_and_an_equal_move_out_to_the_held_account_are_neither_earned_nor_sp
 #[test]
 fn two_deposits_that_go_out_as_one_move_pass_through() {
     let rows = [
-        ("Bank A", "2026-03-01", "200.00", ""),
-        ("Bank A", "2026-03-02", "300.00", ""),
-        ("Bank A", "2026-03-06", "-500.00", "Fund X"),
+        ("Bank A", "2026-03-01", "200.00", "", GIFT),
+        ("Bank A", "2026-03-02", "300.00", "", GIFT),
+        ("Bank A", "2026-03-06", "-500.00", "Fund X", ""),
     ];
     let (s, _) = run("split-in", &rows, ON);
     assert_eq!((earned(&s), spent(&s)), (0, 0));
@@ -113,9 +123,9 @@ fn two_deposits_that_go_out_as_one_move_pass_through() {
 #[test]
 fn one_deposit_that_goes_out_in_two_moves_passes_through() {
     let rows = [
-        ("Bank A", "2026-03-01", "500.00", ""),
-        ("Bank A", "2026-03-04", "-200.00", "Fund X"),
-        ("Bank A", "2026-03-06", "-300.00", "Fund X"),
+        ("Bank A", "2026-03-01", "500.00", "", GIFT),
+        ("Bank A", "2026-03-04", "-200.00", "Fund X", ""),
+        ("Bank A", "2026-03-06", "-300.00", "Fund X", ""),
     ];
     let (s, _) = run("split-out", &rows, ON);
     assert_eq!((earned(&s), spent(&s)), (0, 0));
@@ -125,8 +135,8 @@ fn one_deposit_that_goes_out_in_two_moves_passes_through() {
 #[test]
 fn the_part_that_stays_counts_as_a_gift_received() {
     let rows = [
-        ("Bank A", "2026-03-01", "500.00", ""),
-        ("Bank A", "2026-03-05", "-300.00", "Fund X"),
+        ("Bank A", "2026-03-01", "500.00", "", GIFT),
+        ("Bank A", "2026-03-05", "-300.00", "Fund X", ""),
     ];
     let (s, _) = run("kept", &rows, ON);
     assert_eq!(spent(&s), 0, "the part that went on is not spent");
@@ -142,8 +152,8 @@ fn the_part_that_stays_counts_as_a_gift_received() {
 #[test]
 fn an_extra_part_is_a_question_and_is_never_netted() {
     let rows = [
-        ("Bank A", "2026-03-01", "300.00", ""),
-        ("Bank A", "2026-03-05", "-500.00", "Fund X"),
+        ("Bank A", "2026-03-01", "300.00", "", ""),
+        ("Bank A", "2026-03-05", "-500.00", "Fund X", ""),
     ];
     let (s, _) = run("extra", &rows, ON);
     assert_eq!((earned(&s), spent(&s)), (30000, 50000));
@@ -154,9 +164,9 @@ fn an_extra_part_is_a_question_and_is_never_netted() {
 #[test]
 fn two_possible_deposits_mean_no_decision() {
     let rows = [
-        ("Bank A", "2026-03-01", "500.00", ""),
-        ("Bank A", "2026-03-02", "500.00", ""),
-        ("Bank A", "2026-03-05", "-500.00", "Fund X"),
+        ("Bank A", "2026-03-01", "500.00", "", ""),
+        ("Bank A", "2026-03-02", "500.00", "", ""),
+        ("Bank A", "2026-03-05", "-500.00", "Fund X", ""),
     ];
     let (s, _) = run("two", &rows, ON);
     assert_eq!((earned(&s), spent(&s)), (100000, 50000));
@@ -167,16 +177,16 @@ fn two_possible_deposits_mean_no_decision() {
 #[test]
 fn a_move_out_after_the_window_is_not_matched() {
     let rows = [
-        ("Bank A", "2026-03-01", "500.00", ""),
-        ("Bank A", "2026-03-16", "-500.00", "Fund X"),
+        ("Bank A", "2026-03-01", "500.00", "", ""),
+        ("Bank A", "2026-03-16", "-500.00", "Fund X", ""),
     ];
     let (s, _) = run("late", &rows, ON);
     assert_eq!((earned(&s), spent(&s)), (50000, 50000));
     assert_eq!(count(&s, summarize::HELD_ASK_CHECK), 1);
     // 14 days is still inside.
     let rows = [
-        ("Bank A", "2026-03-01", "500.00", ""),
-        ("Bank A", "2026-03-15", "-500.00", "Fund X"),
+        ("Bank A", "2026-03-01", "500.00", "", ""),
+        ("Bank A", "2026-03-15", "-500.00", "Fund X", ""),
     ];
     let (s, _) = run("edge", &rows, ON);
     assert_eq!((earned(&s), spent(&s)), (0, 0));
@@ -184,7 +194,7 @@ fn a_move_out_after_the_window_is_not_matched() {
 
 #[test]
 fn a_move_out_alone_stays_as_it_is_and_asks_once() {
-    let rows = [("Bank A", "2026-03-05", "-500.00", "Fund X")];
+    let rows = [("Bank A", "2026-03-05", "-500.00", "Fund X", "")];
     let (s, _) = run("alone", &rows, ON);
     assert_eq!(spent(&s), 50000);
     assert_eq!(count(&s, summarize::HELD_ASK_CHECK), 1);
@@ -193,10 +203,10 @@ fn a_move_out_alone_stays_as_it_is_and_asks_once() {
 #[test]
 fn money_moved_through_an_own_account_first_still_passes_through() {
     let rows = [
-        ("Bank A", "2026-03-01", "500.00", ""),
-        ("Bank A", "2026-03-02", "-500.00", "Bank B"),
-        ("Bank B", "2026-03-02", "500.00", "Bank A"),
-        ("Bank B", "2026-03-04", "-500.00", "Fund X"),
+        ("Bank A", "2026-03-01", "500.00", "", ""),
+        ("Bank A", "2026-03-02", "-500.00", "Bank B", ""),
+        ("Bank B", "2026-03-02", "500.00", "Bank A", ""),
+        ("Bank B", "2026-03-04", "-500.00", "Fund X", ""),
     ];
     let (s, _) = run("own", &rows, ON);
     assert_eq!((earned(&s), spent(&s)), (0, 0));
@@ -208,10 +218,73 @@ fn money_moved_through_an_own_account_first_still_passes_through() {
 #[test]
 fn an_account_that_is_not_listed_is_never_matched() {
     let rows = [
-        ("Bank A", "2026-03-01", "500.00", ""),
-        ("Bank A", "2026-03-05", "-500.00", "Fund Y"),
+        ("Bank A", "2026-03-01", "500.00", "", ""),
+        ("Bank A", "2026-03-05", "-500.00", "Fund Y", ""),
     ];
     let (s, _) = run("other", &rows, ON);
     assert_eq!((earned(&s), spent(&s)), (50000, 50000));
     assert_eq!(count(&s, summarize::HELD_ASK_CHECK), 0);
+}
+
+#[test]
+fn a_sale_is_never_turned_into_a_gift_by_a_smaller_move_out() {
+    // A sale of 1,000 comes in; 500 of the owner's own money goes to the held
+    // account. The deposit is not a gift: nothing is decided, one question.
+    let rows = [
+        ("Bank A", "2026-03-01", "1000.00", "", ""),
+        ("Bank A", "2026-03-05", "-500.00", "Fund X", ""),
+    ];
+    let (s, _) = run("sale", &rows, ON);
+    assert_eq!((earned(&s), spent(&s)), (100000, 50000));
+    assert_eq!(total(&s.income_cents, Some(&["gift"])), 0);
+    assert_eq!(count(&s, summarize::HELD_PASS_CHECK), 0);
+    assert_eq!(count(&s, summarize::HELD_ASK_CHECK), 1);
+}
+
+#[test]
+fn deposits_that_are_not_gifts_are_not_netted_in_a_split() {
+    let two_in = [
+        ("Bank A", "2026-03-01", "200.00", "", ""),
+        ("Bank A", "2026-03-02", "300.00", "", ""),
+        ("Bank A", "2026-03-06", "-500.00", "Fund X", ""),
+    ];
+    let (s, _) = run("sale-two-in", &two_in, ON);
+    assert_eq!((earned(&s), spent(&s)), (50000, 50000));
+    assert_eq!(count(&s, summarize::HELD_ASK_CHECK), 1);
+    let two_out = [
+        ("Bank A", "2026-03-01", "500.00", "", ""),
+        ("Bank A", "2026-03-04", "-200.00", "Fund X", ""),
+        ("Bank A", "2026-03-06", "-300.00", "Fund X", ""),
+    ];
+    let (s, _) = run("sale-two-out", &two_out, ON);
+    assert_eq!((earned(&s), spent(&s)), (50000, 50000));
+    assert_eq!(count(&s, summarize::HELD_ASK_CHECK), 2);
+}
+
+#[test]
+fn two_moves_that_fit_the_same_two_deposits_decide_nothing() {
+    let rows = [
+        ("Bank A", "2026-03-01", "200.00", "", GIFT),
+        ("Bank A", "2026-03-02", "300.00", "", GIFT),
+        ("Bank A", "2026-03-05", "-500.00", "Fund X", ""),
+        ("Bank A", "2026-03-06", "-500.00", "Fund X", ""),
+    ];
+    let (s, _) = run("rival-moves", &rows, ON);
+    assert_eq!((earned(&s), spent(&s)), (50000, 100000));
+    assert_eq!(count(&s, summarize::HELD_PASS_CHECK), 0);
+    assert_eq!(count(&s, summarize::HELD_ASK_CHECK), 2);
+}
+
+#[test]
+fn two_deposits_that_fit_the_same_two_moves_decide_nothing() {
+    let rows = [
+        ("Bank A", "2026-03-01", "500.00", "", GIFT),
+        ("Bank A", "2026-03-02", "500.00", "", GIFT),
+        ("Bank A", "2026-03-05", "-200.00", "Fund X", ""),
+        ("Bank A", "2026-03-06", "-300.00", "Fund X", ""),
+    ];
+    let (s, _) = run("rival-deposits", &rows, ON);
+    assert_eq!((earned(&s), spent(&s)), (100000, 50000));
+    assert_eq!(count(&s, summarize::HELD_PASS_CHECK), 0);
+    assert_eq!(count(&s, summarize::HELD_ASK_CHECK), 2);
 }
