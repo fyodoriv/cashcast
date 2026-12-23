@@ -96,6 +96,40 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if the height falls under 25 %, change the order of sections, not the spacing
   - **Anchor**: Nielsen Norman Group, progressive disclosure
 
+- [ ] A scored set of made-up rows measures how often the categorizer is right
+  - **ID**: categorize-scored-test-set
+  - **Tags**: evals, moneywiz, categories
+  - **Details**: `evals/categorize/rows.csv` holds made-up rows in three parts: history (teaches),
+    dev (may guide changes) and heldout (score printed, never tuned on). An agent wrote the rows and
+    no person has checked them yet. `engine/tests/categorize_eval.rs` scores `picks_with` on them.
+  - **Blocked**: owner step, after the set is merged. 1. Check or rewrite the hard rows and decide
+    what counts as wrong. 2. Run `bin/cashcast moneywiz categorize --check` and note only the two
+    percentages.
+  - **Hypothesis**: a scored set shows where the rules fail. Prediction, written before the first
+    run: the rules alone give the right answer on 55 % to 75 % of the heldout rows.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test categorize_eval -- --nocapture`
+  - **Success**: every scored row reaches the categorizer, and the run prints right, wrong and no
+    answer for dev and for heldout.
+  - **Pivot**: if the rules score 85 % or more on heldout, the set is too easy: add harder rows
+    before any model work.
+  - **Anchor**: Kapoor and Narayanan 2023, leakage in machine-learning evaluation (keep a held-out part).
+  - **Observed**: 2026-12-22, first run: heldout 28 of 44 right (63 %), dev 42 of 64 (65 %).
+
+- [ ] Judge evals grade the skill's real output, not a hand-written answer
+  - **ID**: evals-live-skill-output
+  - **Tags**: evals, judge, purchase
+  - **Details**: Found 2026-11-29 by the llm-evaluation judge on the purchase cases (4/10).
+    `evals/run.sh` sends each case's hand-written `response` to the judge, so a broken
+    `SKILL.md` still passes. Add a `--live` mode that runs the skill on each `input`, saves the
+    output, and judges that file; keep `bad_response` as the control. Also add purchase cases
+    for "ask once whether they ordered" and "no Gore-Tex" held on a second search.
+  - **Hypothesis**: a deliberate break in `skills/purchase/SKILL.md` (rule 1 deleted) turns at
+    least 1 of 3 purchase cases red in live mode, against 0 of 3 today.
+  - **Measurement**: delete rule 1 in a scratch copy, then `evals/run.sh purchase --live`.
+  - **Success**: 1 or more of 3 cases FAIL with the break and 3 of 3 PASS without it.
+  - **Pivot**: if live runs cost over 5 minutes per case, run live mode weekly only.
+  - **Anchor**: Zheng et al. 2023, Judging LLM-as-a-Judge (MT-Bench).
+
 - [ ] `moneywiz edit --fixes` settles the card payments the bank proves
   - **ID**: auto-settle-card-payments
   - **Tags**: moneywiz, engine, tests, auto-settle
@@ -140,7 +174,7 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     accounts). They stay unsettled: the writer refuses a transfer between accounts of two currencies
     (`plainToTransfer`) and `to_transfers` carries one amount for both sides. Left out on purpose until
     the writer is proven, because the Core Data layout of a cross-currency transfer is not in the repo
-    and the writer cannot run here. Steps on the Mac: (1) `moneywiz-writer schema` and read one existing
+    and the writer cannot run here. Steps on the Mac: (1) run `bin/cashcast moneywiz probe --transfers` (counts and column patterns, no private value) to see how MoneyWiz stores one existing
     cross-currency transfer in a COPY of the database (which of `originalSenderAmount`,
     `originalRecipientAmount`, `originalAmount`, `originalExchangeRate`, `originalCurrency`
     each leg sets, their signs and the rate direction); (2) add `from_currency`, `to_currency` and the
@@ -521,39 +555,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if over half of the 92 are not refunds, make a new income category for them
     and retire the Return one
   - **Anchor**: owner rule 2026-12-20 (a refund lowers the spending it undoes)
-
-- [ ] Raise the sanitized investment proposal from 6/6/6 to 8 each with the open reviewer notes
-  - **ID**: invest-proposal-judge-notes
-  - **Tags**: invest, strategy, review
-  - **Details**: Found 2026-12-20. Three judge rounds scored the sanitized proposal 5/6/5,
-    6/6/6 and 6/6/6 of 10: a plateau, so there is no fourth round yet. The quick text fixes
-    are in the proposal. These notes are open:
-    L1 show that the bank-to-bank move cuts net cost, with the fee facts per bank;
-    L3 check pending debits and autopays at both banks before the move date;
-    L5 name the move date and its settlement before the card payment;
-    L8 settle whether TFSA assets count toward layer 3 and also in the investments total;
-    A1 write what happens if the owner says no to the crypto interim risk;
-    A2 show how layer 1 reaches 100% (pay is the only source) and by when, as a range;
-    A3 add the crypto share of total investments next to the share of priced holdings;
-    A4 say what happens if the unclassified share stays above half after the market-data run;
-    A5 add a full-portfolio downside, not only priced holdings;
-    T2 name the source and read date of the RRSP room (latest notice of assessment plus
-    this year's earned income);
-    T3 name the bracket threshold behind the 43/57 split and its knowledge fact id.
-  - **Files**: `~/.local/state/cashcast/reports/invest-proposal-1220-sanitized.md` (private
-    report folder), `private/profile.toml` (`[investment_strategy]`),
-    `skills/money-strategy/references/investment-plan.md`
-  - **Acceptance**: three independent reviewers each score the sanitized proposal 8 or more
-    of 10, with no amounts or names in it
-  - **Hypothesis**: closing the eleven open notes lifts each reviewer's score by 2 points
-    because each note names a gap a reader could not rebuild from the text alone
-  - **Measurement**: three reviewer scores of 10 on the sanitized proposal (the judge
-    prompt in `/tmp/claude/workers/judge-round3.md`); 6/6/6 on 2026-12-20
-  - **Success**: every score at 8 or more, or three scores averaging 8
-  - **Pivot**: if two rounds in a row stay under 7 each, stop adding text and cut the
-    proposal to the decision, the ladder and the dated calendar only
-  - **Anchor**: three judge rounds on 2026-12-20 (5/6/5, 6/6/6, 6/6/6); owner rule that each
-    dated decision carries an action, a reason and a Plan B (AGENTS.md "Investment review")
 
 - [ ] Download scripts read only the bank logins from 1Password
   - **ID**: fetch-scoped-1password
@@ -1245,9 +1246,9 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Tags**: evals, owner
   - **Details**: The judge cases run on the local Ollama model (`qwen3:14b`) since 2026-10-21: 7 of 7 judge cases
     passed in the first real run. Agreement with the owner is still unmeasured: every entry in `evals/labels.yaml`
-    says "owner: fill in". Since 2026-10-25 each case also has a deliberately bad answer (`<id>-bad`, 14 labels in
-    all), and the eval run fails a judge that passes one.
-  - **Blocked**: checked 2026-11-01: 17 entries still say "owner: fill in". Owner step first. Fill `pass` or
+    says "owner: fill in". Since 2026-10-25 each case also has a deliberately bad answer (`<id>-bad`, 70 labels in
+    all on 2026-12-22), and the eval run fails a judge that passes one.
+  - **Blocked**: checked 2026-12-22: all 70 entries still say "owner: fill in". Owner step first. Fill `pass` or
     `fail` per case in `evals/labels.yaml`, then run
     `evals/run.sh --agreement` in Terminal (the agent sandbox blocks local ports).
   - **Files**: `evals/labels.yaml`, `evals/cases/`, `evals/run.sh`
@@ -1366,6 +1367,37 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Anchor**: ISA 500 (2009), audit evidence: completeness of the population read
 
 ## P2
+
+- [ ] A local model answers the rows the category rules skip or only guess
+  - **ID**: categorize-local-model-fallback
+  - **Tags**: evals, moneywiz, categories
+  - **Details**: Use the local route in `config/models.yaml`; pick the model by measurement. Rows
+    never leave the computer. Score it on the same made-up set, one more column.
+  - **Blocked**: after `categorize-scored-test-set` (a person checks the rows, and the owner's private
+    check says whether the rules already score 85 % or better with few rows unanswered).
+  - **Hypothesis**: rules plus a local model beat rules alone by 15 points or more on heldout rows.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test categorize_eval -- --nocapture`
+  - **Success**: at least +15 points right on heldout, with wrong rows up by at most 10 points.
+  - **Pivot**: stop if the gain is under 5 points, the model's picks are right under 60 % of the time,
+    or one row takes over 5 seconds.
+  - **Anchor**: Kapoor and Narayanan 2023, leakage in machine-learning evaluation (keep a held-out part).
+
+- [ ] The category score covers the paths it skips, and a row change runs it
+  - **ID**: categorize-eval-coverage
+  - **Tags**: evals, moneywiz, categories, tests
+  - **Details**: Found in review of the first scored set. The made-up rows never reach three paths:
+    a new pick for a row cashcast categorized before, the category column of a bank file, and the
+    account fallback with more than one account. `scripts/changed-tests.sh` does not map
+    `evals/categorize/rows.csv` to its test.
+  - **Files**: `evals/categorize/rows.csv`, `engine/tests/categorize_eval.rs`, `scripts/changed-tests.sh`
+  - **Hypothesis**: covering the three paths and mapping the rows catches a break that passes today.
+  - **Measurement**: `scripts/changed-tests.sh` for a change to the rows, and a deliberate break in
+    each of the three paths, then the `categorize_eval` test.
+  - **Success**: the rows map to `engine:categorize_eval`, and each of the three breaks changes the
+    printed score or fails the test.
+  - **Pivot**: if a path cannot be reached from a MoneyWiz database and a bank file, cover it with a
+    unit test instead.
+  - **Anchor**: Kapoor and Narayanan 2023, leakage in machine-learning evaluation (keep a held-out part).
 
 - [ ] The forecast's spending test moves when spending is a fixed plan
   - **ID**: forecast-spending-sensitivity-zero
@@ -1639,21 +1671,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     `[moneywiz.prices]` for those holdings instead.
   - **Anchor**: Kleppmann 2017, *Designing Data-Intensive Applications*, ch. 7 (detect lost
     updates).
-
-- [ ] Judge evals grade the skill's real output, not a hand-written answer
-  - **ID**: evals-live-skill-output
-  - **Tags**: evals, judge, purchase
-  - **Details**: Found 2026-11-29 by the llm-evaluation judge on the purchase cases (4/10).
-    `evals/run.sh` sends each case's hand-written `response` to the judge, so a broken
-    `SKILL.md` still passes. Add a `--live` mode that runs the skill on each `input`, saves the
-    output, and judges that file; keep `bad_response` as the control. Also add purchase cases
-    for "ask once whether they ordered" and "no Gore-Tex" held on a second search.
-  - **Hypothesis**: a deliberate break in `skills/purchase/SKILL.md` (rule 1 deleted) turns at
-    least 1 of 3 purchase cases red in live mode, against 0 of 3 today.
-  - **Measurement**: delete rule 1 in a scratch copy, then `evals/run.sh purchase --live`.
-  - **Success**: 1 or more of 3 cases FAIL with the break and 3 of 3 PASS without it.
-  - **Pivot**: if live runs cost over 5 minutes per case, run live mode weekly only.
-  - **Anchor**: Zheng et al. 2023, Judging LLM-as-a-Judge (MT-Bench).
 
 - [ ] `sync status` clears a failed Reminders run once `reminders sync` succeeds
   - **ID**: sync-status-after-reminders-sync
@@ -1985,6 +2002,39 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Anchor**: Nielsen 1994, heuristic 9 (help users recognize, diagnose and recover from errors)
 
 ## P3
+
+- [ ] Raise the sanitized investment proposal from 6/6/6 to 8 each with the open reviewer notes
+  - **ID**: invest-proposal-judge-notes
+  - **Tags**: invest, strategy, review
+  - **Details**: Found 2026-12-20. Three judge rounds scored the sanitized proposal 5/6/5,
+    6/6/6 and 6/6/6 of 10: a plateau, so there is no fourth round yet. The quick text fixes
+    are in the proposal. These notes are open:
+    L1 show that the bank-to-bank move cuts net cost, with the fee facts per bank;
+    L3 check pending debits and autopays at both banks before the move date;
+    L5 name the move date and its settlement before the card payment;
+    L8 settle whether TFSA assets count toward layer 3 and also in the investments total;
+    A1 write what happens if the owner says no to the crypto interim risk;
+    A2 show how layer 1 reaches 100% (pay is the only source) and by when, as a range;
+    A3 add the crypto share of total investments next to the share of priced holdings;
+    A4 say what happens if the unclassified share stays above half after the market-data run;
+    A5 add a full-portfolio downside, not only priced holdings;
+    T2 name the source and read date of the RRSP room (latest notice of assessment plus
+    this year's earned income);
+    T3 name the bracket threshold behind the 43/57 split and its knowledge fact id.
+  - **Files**: `~/.local/state/cashcast/reports/invest-proposal-1220-sanitized.md` (private
+    report folder), `private/profile.toml` (`[investment_strategy]`),
+    `skills/money-strategy/references/investment-plan.md`
+  - **Acceptance**: three independent reviewers each score the sanitized proposal 8 or more
+    of 10, with no amounts or names in it
+  - **Hypothesis**: closing the eleven open notes lifts each reviewer's score by 2 points
+    because each note names a gap a reader could not rebuild from the text alone
+  - **Measurement**: three reviewer scores of 10 on the sanitized proposal (the judge
+    prompt in `/tmp/claude/workers/judge-round3.md`); 6/6/6 on 2026-12-20
+  - **Success**: every score at 8 or more, or three scores averaging 8
+  - **Pivot**: if two rounds in a row stay under 7 each, stop adding text and cut the
+    proposal to the decision, the ladder and the dated calendar only
+  - **Anchor**: three judge rounds on 2026-12-20 (5/6/5, 6/6/6, 6/6/6); owner rule that each
+    dated decision carries an action, a reason and a Plan B (AGENTS.md "Investment review")
 
 - [ ] Let the action catalog hold web-only actions, and retire 3 CLI verbs that only mirror web views
   - **ID**: cli-web-first-catalog

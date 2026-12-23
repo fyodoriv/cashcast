@@ -60,6 +60,8 @@ async function readSummary(s: Session, title: RegExp, kind: "bank" | "card") {
     const cells = await row.getByRole("cell").allInnerTexts();
     try {
       const cents = parseCents(cells[1]);
+      // My Accounts prints debt as a negative (user-stories.md); the engine's card value is what it owes.
+      // The engine compares this sign with the download's, so a wrong guess is refused, not planned.
       s.balance(lastFour(cells[0]), kind, kind === "card" ? -cents : cents);
     } catch {
       throw new Stop("drift", "read balances");

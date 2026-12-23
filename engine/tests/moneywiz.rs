@@ -723,7 +723,9 @@ fn the_sent_list_is_durable_keyed_and_private() {
     sent.mark_saved(&[]);
     sent.write(&data).unwrap();
     // The web view counts them the way the sync does: gone, not to send.
-    let v = cashcast_engine::moneywiz_view::view(&db, &exports, &cfg, &home, &[], day(3)).unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let v =
+        cashcast_engine::moneywiz_view::view(&store, &exports, &cfg, &home, &[], day(3)).unwrap();
     assert_eq!(
         (v["links"]["toSend"].as_u64(), v["links"]["gone"].as_u64()),
         (Some(0), Some(5))
@@ -7158,5 +7160,70 @@ fn no_link_is_offered_for_none_or_for_several_candidates() {
     let _ = std::fs::remove_dir_all(home);
     let (far, nf, home) = join_trace("left-join-far", &[(710, 2, 310.0, "2026-11-20")]);
     assert!(far.is_none() && nf == 0, "more than 4 days apart");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// A synthetic store with MoneyWiz's own cross-currency transfer layout
+/// guessed by the test (the probe must report it, whatever it is), plus a
+/// one-currency pair. Canary strings sit in every private field.
+fn fx_probe_world(name: &str) -> (PathBuf, PathBuf) {
+    let (home, db, _) = setup(name);
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch(
+        "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZRECIPIENTTRANSACTION INTEGER;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZSENDERTRANSACTION INTEGER;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZORIGINALAMOUNT1 FLOAT;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZORIGINALEXCHANGERATE FLOAT;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZORIGINALCURRENCY VARCHAR;
+         UPDATE ZSYNCOBJECT SET ZCURRENCYNAME='USD', ZNAME='Visa CANARYACCT' WHERE Z_PK=2;
+         UPDATE ZSYNCOBJECT SET ZNAME='Chequing CANARYACCT' WHERE Z_PK=1;",
+    )
+    .unwrap();
+    // 100.00 CAD out, 72.50 USD in: the deposit holds the CAD amount and the rate.
+    let leg = |pk: i64, ent: i64, account: i64, amount: f64, orig: Option<f64>, rate: Option<f64>, cur: Option<&str>, link: i64, col: &str| {
+        c.execute(
+            &format!("INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2,ZORIGINALAMOUNT1,ZORIGINALEXCHANGERATE,ZORIGINALCURRENCY,{col}) VALUES (?1,?2,?3,?4,?5,?6,'PAYEE CANARYFX',?7,?8,?9,?10)"),
+            rusqlite::params![pk, ent, format!("g{pk}"), account, amount, ts("2026-09-04"), orig, rate, cur, link],
+        )
+        .unwrap();
+    };
+    leg(300, 46, 1, -100.0, None, None, None, 301, "ZRECIPIENTTRANSACTION");
+    leg(301, 45, 2, 72.5, Some(100.0), Some(0.725), Some("CAD"), 300, "ZSENDERTRANSACTION");
+    // A second pair in one currency (Chequing to Cash, both CAD).
+    leg(310, 46, 1, -20.0, None, None, None, 311, "ZRECIPIENTTRANSACTION");
+    leg(311, 45, 3, 20.0, None, None, None, 310, "ZSENDERTRANSACTION");
+    (home, db)
+}
+
+#[test]
+fn the_fx_probe_reports_the_layout_of_two_currency_transfers_and_no_private_value() {
+    let (home, db) = fx_probe_world("fx-probe");
+    let store = moneywiz::open(&db).unwrap();
+    let links = moneywiz::transfer_links(&db, &store).unwrap();
+    let out = cashcast_engine::moneywiz_fx_probe::report(&db, &store, &links).unwrap();
+    // The layout, as patterns and counts.
+    assert!(out.contains("linked both ways: 2; in two currencies: 1; in one currency: 1"), "{out}");
+    assert!(out.contains("CAD->USD"), "{out}");
+    assert!(out.contains("ZORIGINALAMOUNT1 present + =other"), "{out}");
+    assert!(out.contains("ZORIGINALEXCHANGERATE present + =this/other"), "{out}");
+    assert!(out.contains("ZORIGINALCURRENCY present =other currency"), "{out}");
+    assert!(out.contains("ZAMOUNT1 present - =this"), "{out}");
+    assert!(out.contains("ZORIGINALAMOUNT1 empty"), "{out}");
+    // The one-currency pair is the comparison.
+    assert!(out.contains("One currency, for comparison: 1 pairs"), "{out}");
+    // No amount, date, payee or account name.
+    for private in ["CANARY", "100", "72", "0.725", "2026", "-20", "Visa", "Chequing"] {
+        assert!(!out.contains(private), "the report holds {private:?}:\n{out}");
+    }
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn the_fx_probe_says_so_when_there_is_no_two_currency_transfer() {
+    let (home, db, _) = setup("fx-probe-none");
+    let store = moneywiz::open(&db).unwrap();
+    let out = cashcast_engine::moneywiz_fx_probe::report(&db, &store, &Default::default()).unwrap();
+    assert!(out.contains("in two currencies: 0"), "{out}");
+    assert!(!out.contains("CANARY"));
     let _ = std::fs::remove_dir_all(home);
 }

@@ -18,7 +18,7 @@ test("wealthsimple: signs in by address, reads each investment link, exports eve
     { key: "FHSA", kind: "investment", amount: 200 },
     { key: "Personal", kind: "investment", amount: 500 },
     { key: "5678", kind: "bank", amount: 30000 },
-    { key: "9012", kind: "card", amount: 4000 },
+    { key: "9012", kind: "card", amount: 4000, signed: false },
   ]);
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
 });
@@ -26,7 +26,7 @@ test("wealthsimple: signs in by address, reads each investment link, exports eve
 test("wealthsimple: chequing and card balances come from each account's own page, never the savings group", async () => {
   const r = await run(site, wealthsimple({ digits: ["1111", "2222"] }), OK);
   const all = await balances(r.balances);
-  assert.deepEqual(all.filter((b) => b.kind !== "investment"), [{ key: "1111", kind: "bank", amount: 30000 }, { key: "2222", kind: "card", amount: 4000 }]);
+  assert.deepEqual(all.filter((b) => b.kind !== "investment"), [{ key: "1111", kind: "bank", amount: 30000 }, { key: "2222", kind: "card", amount: 4000, signed: false }]);
   assert.equal(all.length, 5, "the savings account is not read");
 });
 
@@ -63,7 +63,7 @@ test("wealthsimple: fewer files than account boxes keeps the files and names the
 test("wealthsimple: a nicknamed non-registered account is never counted as Personal", async () => {
   const groups = [{ label: "TFSA", accounts: [["TFSA", "$3.00"]] as [string, string][] }, { label: "Non-registered", accounts: [["Non-registered", "$4.00"], ["Non-registered kid", "$5.00"]] as [string, string][] }];
   const r = await run(site, wealthsimple({ groups }), OK);
-  assert.deepEqual(await balances(r.balances), [{ key: "TFSA", kind: "investment", amount: 300 }, { key: "Personal", kind: "investment", amount: 400 }, { key: "5678", kind: "bank", amount: 30000 }, { key: "9012", kind: "card", amount: 4000 }]);
+  assert.deepEqual(await balances(r.balances), [{ key: "TFSA", kind: "investment", amount: 300 }, { key: "Personal", kind: "investment", amount: 400 }, { key: "5678", kind: "bank", amount: 30000 }, { key: "9012", kind: "card", amount: 4000, signed: false }]);
   assert.equal((await ls(r.inbox)).length, 2, "files are kept");
   // Leaving it out is expected every week, so the bank is done.
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));

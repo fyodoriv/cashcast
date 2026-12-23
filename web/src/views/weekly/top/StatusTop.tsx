@@ -52,7 +52,7 @@ function jumpTo(e: MouseEvent, id: string) {
 }
 
 /** The glance header: finished or not, N of M, who must act, when it was read. */
-function Glance({ status, readOn }: { status: SyncStatus; readOn?: string }) {
+function Glance({ status, readOn, keptNote }: { status: SyncStatus; readOn?: string; keptNote?: string }) {
   const { overall } = status;
   const left = status.checks.filter((c) => c.state !== "pass");
   const who = whoCounts(left);
@@ -68,7 +68,11 @@ function Glance({ status, readOn }: { status: SyncStatus; readOn?: string }) {
         ) : (
           <li>Nothing needs you or the agent</li>
         )}
-        {readOn && <li>Read {dayLabel(readOn)}</li>}
+        {keptNote ? (
+          <li>These checks were measured at {keptNote}, not now.</li>
+        ) : (
+          readOn && <li>Read {dayLabel(readOn)}</li>
+        )}
         {status.baselineOn && <li>Week start read {dayLabel(status.baselineOn)}</li>}
       </ul>
     </div>
@@ -211,11 +215,16 @@ function Groups({ checks, today }: { checks: SyncCheck[]; today?: string }) {
 }
 
 /** The first block: the glance header, the open checks as cards, then the passed checks by group. */
-export function StatusTop({ status, readOn, today }: { status: SyncStatus; readOn?: string; today?: string }) {
+export function StatusTop({
+  status,
+  readOn,
+  today,
+  keptNote,
+}: { status: SyncStatus; readOn?: string; today?: string; keptNote?: string }) {
   const left = status.checks.filter((c) => c.state !== "pass");
   return (
     <Block id="status" title="Weekly sync status">
-      <Glance status={status} readOn={readOn} />
+      <Glance status={status} readOn={readOn} keptNote={keptNote} />
       {left.length > 0 && <OpenCards checks={left} />}
       {status.checks.length > 0 && <Groups checks={status.checks} today={today} />}
     </Block>

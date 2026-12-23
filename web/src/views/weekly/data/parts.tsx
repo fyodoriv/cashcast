@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, createContext, useContext, useEffect, useRef } from "react";
 import { TableWrap } from "../../../TableWrap";
 import { dayLabel } from "../../../format";
 
@@ -70,6 +70,9 @@ export function firstSentence(text: string): [string, string] {
   return [m[1], (m[2] ?? "").trim()];
 }
 
+/** When the report on screen is a kept one: the time it was read ("14:02"). Null for a fresh read. */
+export const KeptAt = createContext<string | null>(null);
+
 /** The line that answers the section, with its mark. `asOf` keeps the date of the numbers. */
 export function Answer({
   mark,
@@ -82,14 +85,20 @@ export function Answer({
   today?: string;
   children: ReactNode;
 }) {
+  const keptAt = useContext(KeptAt);
   return (
     <p className="wd-answer">
       <Mark kind={mark} /> <span className="wd-answer-text">{children}</span>
-      {asOf && today && (
-        <span className="wd-asof">
-          {" "}
-          · read <Dated iso={asOf} today={today} />
-        </span>
+      {keptAt ? (
+        <span className="wd-asof"> · measured at {keptAt}, not now</span>
+      ) : (
+        asOf &&
+        today && (
+          <span className="wd-asof">
+            {" "}
+            · read <Dated iso={asOf} today={today} />
+          </span>
+        )
       )}
     </p>
   );
