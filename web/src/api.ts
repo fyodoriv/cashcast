@@ -19,6 +19,8 @@ import type {
   SyncStatus,
   UserSummary,
   Weekly,
+  WeeklyKept,
+  WeeklyText,
 } from "./types";
 
 // The token comes in the URL fragment (#t=...) that `bin/cashcast web` prints.
@@ -144,5 +146,12 @@ export const fetchWeekly = (user: string, week?: string, refresh?: boolean) =>
 /** The status table alone: it paints first while the rest of the report loads. */
 export const fetchWeeklyStatus = (user: string) =>
   get<{ status: SyncStatus }>(`/api/weekly-status?${q(user)}`).then((r) => r.status);
+const weekQuery = (week?: string) => (week ? `&week=${encodeURIComponent(week)}` : "");
+/** The last good report, or null when none is kept (a 404 is not an error here). */
+export const fetchWeeklyKept = (user: string, week?: string) =>
+  get<WeeklyKept>(`/api/weekly-kept?${q(user)}${weekQuery(week)}`).catch(() => null);
+/** The profile's text parts alone: they need no slow read. */
+export const fetchWeeklyText = (user: string, week?: string) =>
+  get<WeeklyText>(`/api/weekly-text?${q(user)}${weekQuery(week)}`);
 export const fetchStrategy = (user: string, signal?: AbortSignal) =>
   get<StrategyReport>(`/api/strategy?${q(user)}`, signal);

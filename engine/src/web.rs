@@ -798,6 +798,22 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
                     pyjson::loads(&v.to_string()).ok_or_else(|| error_json(500, "bad report JSON"))
                 })
         }
+        "/api/weekly-kept" => {
+            let u = who()?;
+            crate::web_reports::weekly_kept(&u, today, query(q, "week").as_deref())
+                .map_err(|(code, msg)| error_json(code, &msg))
+                .and_then(|v| {
+                    pyjson::loads(&v.to_string()).ok_or_else(|| error_json(500, "bad report JSON"))
+                })
+        }
+        "/api/weekly-text" => {
+            let u = who()?;
+            crate::web_reports::weekly_text(&u, today, query(q, "week").as_deref())
+                .map_err(|(code, msg)| error_json(code, &msg))
+                .and_then(|v| {
+                    pyjson::loads(&v.to_string()).ok_or_else(|| error_json(500, "bad report JSON"))
+                })
+        }
         "/api/weekly-status" => {
             // The status table alone (the same call `/api/weekly` makes for its
             // `status`), so the page can paint it before the rest arrives.

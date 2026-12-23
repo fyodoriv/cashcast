@@ -494,8 +494,38 @@ export interface FixRow {
   story?: FixStory;
 }
 
+/** A row the owner already decided: what the page lists back under "Your decisions". No story, no ids to show. */
+export interface FixSettled {
+  gid: string;
+  day: string;
+  account: string;
+  text: string;
+  cents: number;
+  currency: string;
+  group: string;
+  /** The day the owner decided. */
+  decided: string;
+  /** The reason in plain words ("this is real", "leave as is"). */
+  reason: string;
+}
+
+/** An account the owner decided: left out of the questions, or removed from the totals. */
+export interface FixDecidedAccount {
+  account: string;
+  /** Plain words: "stop asking" or "removed from totals". */
+  how: string;
+  decided: string;
+  reason: string;
+}
+
 export interface FixRows {
   error?: string;
+  /** Rows the owner decided earlier; they no longer ask. */
+  settled?: FixSettled[];
+  /** Accounts the owner decided earlier. */
+  decided_accounts?: FixDecidedAccount[];
+  /** Decisions for rows that are no longer in MoneyWiz. */
+  decided_missing?: number;
   /** The currency the totals are in. */
   home?: string;
   decisions: number;
@@ -593,12 +623,19 @@ export interface FixStageRequest {
   accounts?: { name: string; net_worth: boolean }[];
   /** Accounts the owner chose to leave out: remembered only. */
   accepted_accounts?: { account: string; reason: string }[];
+  /** Accounts the owner removes from earned, spent and net worth. */
+  not_tracked?: { account: string; reason: string }[];
+  /** Saved decisions to take back: the rows ask again. */
+  reopen?: string[];
+  /** Accounts whose saved decision (stop asking, or removed from totals) is taken back. */
+  reopen_accounts?: string[];
 }
 export interface FixStageResult {
   edits: number;
   remembered: number;
   accounts?: number;
   accounts_file?: string;
+  reopened?: number;
 }
 
 // GET /api/weekly and GET /api/strategy (engine/src/web_reports.rs): this week's report, from the engine.
@@ -738,6 +775,25 @@ export interface Weekly {
   transfers: { rows: TransferRow[]; text?: string; error?: string; notRead?: string };
   budgets: BudgetsBlock;
   fiveDay: { allVerified: boolean; rows: FiveDayRow[] };
+}
+
+/** `GET /api/weekly-kept`: the last good report of a week, with when it was read. Never counted as read now. */
+export interface WeeklyKept {
+  /** `readAt` is an ISO time with its zone offset; `older` is true when an input changed since. */
+  kept: { readAt: string; older: boolean };
+  report: Weekly;
+}
+
+/** `GET /api/weekly-text`: the parts that come from the profile alone, with no slow read. */
+export interface WeeklyText {
+  today: string;
+  week: string;
+  weeks: string[];
+  live: boolean;
+  notes: Weekly["notes"];
+  actions: Weekly["actions"];
+  holds: Weekly["holds"];
+  calendar: Weekly["calendar"];
 }
 
 export interface StrategyReport {
