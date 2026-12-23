@@ -30,8 +30,14 @@
       if (!desc || !amount) continue;
       if (d.innerText.trim()) {
         date = iso(d.innerText);
-        plan = p.innerText.trim();
-        type = (desc.querySelector("strong, b")?.innerText || "").trim();
+        plan = "";
+        type = "";
+      }
+      if (p.innerText.trim()) plan = p.innerText.trim();
+      // A second activity can share the previous date and plan.
+      const activity = desc.querySelector("strong, b")?.innerText.trim();
+      if (activity) {
+        type = activity;
         types[type] = (types[type] || 0) + 1;
       }
       // Divs: [the type], fund name, "N units at $P". The first line of an
