@@ -119,45 +119,6 @@ pub struct RefundCount {
     pub targets: Vec<(String, usize)>,
 }
 
-/// Words too common in a bank's text to name a payee.
-const REFUND_STOP_WORDS: [&str; 19] = [
-    "refund",
-    "return",
-    "credit",
-    "debit",
-    "payment",
-    "purchase",
-    "transfer",
-    "deposit",
-    "etransfer",
-    "visa",
-    "card",
-    "interac",
-    "canada",
-    "online",
-    "point",
-    "sale",
-    "reversal",
-    "adjustment",
-    "from",
-];
-
-/// A payee word that this many purchases share is too common to match a refund.
-const COMMON_WORD_PURCHASES: usize = 4;
-
-/// The payee-like words of a row's text: 4+ characters, with a letter.
-fn payee_words(text: &str) -> BTreeSet<String> {
-    text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| {
-            w.chars().count() >= 4
-                && w.chars().any(char::is_alphabetic)
-                && !REFUND_STOP_WORDS.contains(w)
-        })
-        .map(str::to_string)
-        .collect()
-}
-
 /// One row to change, as the owner sees it in MoneyWiz.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -675,6 +636,18 @@ pub fn resolve_with(
     fixes: Option<(&[Txn], &Plan)>,
     blocked: &HashSet<i64>,
 ) -> Resolved {
+    resolve_full(store, file, fixes, blocked, &HashSet::new())
+}
+
+/// `resolve_with`, and the accounts whose rows are no evidence for a refund
+/// match (untracked and gift accounts, `moneywiz_refund_fix::no_evidence_accounts`).
+pub fn resolve_full(
+    store: &Store,
+    file: &EditsFile,
+    fixes: Option<(&[Txn], &Plan)>,
+    blocked: &HashSet<i64>,
+    no_evidence: &HashSet<i64>,
+) -> Resolved {
     let mut problems = Vec::new();
     let mut plan = WriterPlan {
         contract: CONTRACT,
@@ -1015,31 +988,15 @@ pub fn resolve_with(
             let bank = file.bank_text.get(&t.pk).map_or("", String::as_str);
             format!("{} {} {bank}", t.text, t.memo)
         };
-        // Purchases: plain outflows in an expense category, with their words.
-        let purchases: Vec<(&MwTxn, BTreeSet<String>)> = store
-            .txns
-            .iter()
-            .filter(|t| {
-                is_plain(&t.entity)
-                    && t.cents < 0
-                    && !t.category.is_empty()
-                    && t.category != from_path
-            })
-            .map(|t| (t, payee_words(&text_of(t))))
-            .collect();
-        // A word that many purchases share (a city, a chain) says nothing
-        // about one refund: it is no evidence.
-        let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
-        for (_, w) in &purchases {
-            for word in w {
-                *seen.entry(word.as_str()).or_default() += 1;
-            }
-        }
-        let common: BTreeSet<String> = seen
-            .into_iter()
-            .filter(|(_, n)| *n >= COMMON_WORD_PURCHASES)
-            .map(|(w, _)| w.to_string())
-            .collect();
+        // The one matcher the check and the automatic fixes use.
+        let ev = crate::moneywiz_refund_fix::Evidence::with(
+            store,
+            None,
+            spec.window_days,
+            Box::new(text_of),
+            no_evidence,
+            &Default::default(),
+        );
         let mut rec = RefundCount {
             rule: n,
             from: from.to_string(),
@@ -1065,37 +1022,20 @@ pub fn resolve_with(
                 rec.several += 1;
                 continue;
             }
-            let mut words = payee_words(&text_of(t));
-            words.retain(|w| !common.contains(w));
-            let fits: Vec<&(&MwTxn, BTreeSet<String>)> = purchases
-                .iter()
-                .filter(|(p, _)| {
-                    let age = (t.date - p.date).num_days();
-                    (0..=spec.window_days).contains(&age) && -p.cents >= t.cents
-                })
-                .collect();
-            let by_words: Vec<_> = fits
-                .iter()
-                .filter(|(_, w)| !w.is_disjoint(&words))
-                .collect();
-            let cats: BTreeSet<&Vec<String>> = if by_words.is_empty() {
-                fits.iter()
-                    .filter(|(p, _)| p.account == t.account && -p.cents == t.cents)
-                    .map(|(p, _)| &p.category)
-                    .collect()
-            } else {
-                by_words.iter().map(|(p, _)| &p.category).collect()
-            };
-            let cats_len = cats.len();
-            let mut it = cats.into_iter();
-            let (Some(path), None) = (it.next(), it.next()) else {
-                if cats_len == 0 {
-                    rec.none += 1;
-                } else {
+            let (path, kind) = match ev.refund(t) {
+                crate::moneywiz_refund_fix::Decision::Set { path, kind, .. } => (path, kind),
+                crate::moneywiz_refund_fix::Decision::Hold(r)
+                    if r == crate::moneywiz_refund_fix::SEVERAL =>
+                {
                     rec.several += 1;
+                    continue;
                 }
-                continue;
+                _ => {
+                    rec.none += 1;
+                    continue;
+                }
             };
+            let path = &path;
             rec.clear += 1;
             *targets.entry(path.join("/")).or_default() += 1;
             if by_gid.contains_key(&t.gid) {
@@ -1109,11 +1049,7 @@ pub fn resolve_with(
                 expect_date: t.date.to_string(),
                 amount: None,
                 category: Some(path.clone()),
-                category_kind: store
-                    .path_kinds
-                    .get(path)
-                    .is_some_and(|k| k.len() > 1)
-                    .then_some(1),
+                category_kind: kind,
                 payee: None,
                 memo: None,
                 date: None,

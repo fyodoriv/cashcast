@@ -1622,7 +1622,7 @@ fn refund_store(name: &str) -> moneywiz::Store {
         (301, 48, 2, -80.0, "2026-02-05", "COFFEEHOUSE CANARYR2", 5),
         (302, 48, 1, -80.0, "2026-02-06", "PIZZERIA CANARYR3", 5),
         (303, 48, 1, -30.0, "2026-01-01", "BOOKSHOP CANARYR4", 6),
-        (304, 48, 1, -30.0, "2026-01-02", "BOOKSHOP CANARYR5", 7),
+        (304, 48, 1, -30.0, "2026-01-02", "BOOKSHOP CANARYR4", 7),
         (305, 48, 2, -10.0, "2025-01-01", "OLDPLACE CANARYR6", 6),
         (
             400,
@@ -1630,7 +1630,7 @@ fn refund_store(name: &str) -> moneywiz::Store {
             2,
             50.0,
             "2026-02-10",
-            "REFUND GADGETCO CANARYR7",
+            "REFUND GADGETCO CANARYR1",
             4,
         ),
         (
@@ -1639,7 +1639,7 @@ fn refund_store(name: &str) -> moneywiz::Store {
             1,
             30.0,
             "2026-01-20",
-            "BOOKSHOP REFUND CANARYR8",
+            "BOOKSHOP REFUND CANARYR4",
             4,
         ),
         (
@@ -1648,7 +1648,7 @@ fn refund_store(name: &str) -> moneywiz::Store {
             2,
             10.0,
             "2026-03-01",
-            "REFUND OLDPLACE CANARYR9",
+            "REFUND OLDPLACE CANARYR6",
             4,
         ),
         (
@@ -1686,7 +1686,8 @@ fn refund_match_proposes_the_purchase_category_only_when_one_fits() {
         None,
     );
     assert!(r.problems.is_empty(), "{:?}", r.problems);
-    // 400 by payee words (Shop), 404 by an equal amount on the same card (Food).
+    // 400 by payee words, in the same account (Shop). 404 has no payee words
+    // (an equal amount alone is no evidence), so it waits for the owner.
     let moves: Vec<(String, String)> = {
         let mut m: Vec<_> = r
             .plan
@@ -1697,20 +1698,14 @@ fn refund_match_proposes_the_purchase_category_only_when_one_fits() {
         m.sort();
         m
     };
-    assert_eq!(
-        moves,
-        [
-            ("r400".to_string(), "Shop".to_string()),
-            ("r404".to_string(), "Food".to_string())
-        ]
-    );
+    assert_eq!(moves, [("r400".to_string(), "Shop".to_string())]);
     let out = moneywiz_edit::render(&r, "plan.json");
     assert!(
-        out.contains("refund match #1: 5 rows in Return: 2 clear, 1 needs a choice (several categories), 2 need a choice (no purchase)"),
+        out.contains("refund match #1: 5 rows in Return: 1 clear, 1 needs a choice (several categories), 3 need a choice (no purchase)"),
         "{out}"
     );
     assert!(out.contains("  refund match #1 -> Shop: 1 rows"), "{out}");
-    assert!(out.contains("  refund match #1 -> Food: 1 rows"), "{out}");
+    assert!(!out.contains("-> Food"), "{out}");
     assert!(!out.contains("CANARY"), "counts only");
 }
 
@@ -1745,7 +1740,7 @@ fn refund_match_skips_a_split_refund_and_counts_it_as_a_choice() {
     );
     let out = moneywiz_edit::render(&r, "plan.json");
     assert!(
-        out.contains("6 rows in Return: 2 clear, 2 needs a choice (several categories)"),
+        out.contains("6 rows in Return: 1 clear, 2 needs a choice (several categories)"),
         "{out}"
     );
 }
@@ -1793,17 +1788,31 @@ fn refund_match_ignores_a_word_many_purchases_share() {
     );
 }
 
+/// A purchase in a gift or untracked account is no evidence for a refund.
+#[test]
+fn refund_match_ignores_purchases_of_gift_and_untracked_accounts() {
+    let s = refund_store("noevidence");
+    let toml = "[[refund_match]]\nfrom_category = \"Return\"\nwindow_days = 120\n";
+    let with = moneywiz_edit::resolve(&s, &file(toml), None);
+    assert!(with.plan.rows.iter().any(|e| e.gid == "r400"));
+    // Account 2 holds the one purchase r400 follows.
+    let barred: std::collections::HashSet<i64> = [2].into();
+    let without = moneywiz_edit::resolve_full(&s, &file(toml), None, &Default::default(), &barred);
+    assert!(without.plan.rows.iter().all(|e| e.gid != "r400"));
+}
+
 #[test]
 fn refund_match_window_and_unknown_category_are_checked() {
     let s = refund_store("window");
-    // A 5-day window keeps only the equal-amount pair 3 days apart.
+    // The refund is 9 days after its purchase: a 5-day window finds none.
     let narrow = moneywiz_edit::resolve(&s, &file("[[refund_match]]\nwindow_days = 5\n"), None);
     assert!(narrow.problems.is_empty(), "{:?}", narrow.problems);
-    assert_eq!(
-        narrow.plan.rows.len(),
-        1,
-        "only the pair 3 days apart stays clear"
+    assert!(
+        narrow.plan.rows.is_empty(),
+        "a refund outside the window waits"
     );
+    let wide = moneywiz_edit::resolve(&s, &file("[[refund_match]]\nwindow_days = 10\n"), None);
+    assert_eq!(wide.plan.rows.len(), 1, "9 days is inside a 10-day window");
     let bad = moneywiz_edit::resolve(
         &s,
         &file("[[refund_match]]\nfrom_category = \"Nope\"\n"),

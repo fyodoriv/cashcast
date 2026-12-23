@@ -883,14 +883,14 @@ function weeklyData(checks: SyncCheck[], over: Partial<WeeklyData> = {}): Weekly
 }
 
 describe("weekly report view", () => {
-  it("shows what is not finished first and folds the passed checks away", async () => {
+  it("shows what is not finished as a card and folds the passed checks into group lines", async () => {
     const data = weeklyData([check("a", "pass"), check("b", "open")]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    const left = await screen.findByRole("table", { name: "Checks not finished" });
-    expect(within(left).getAllByRole("row")).toHaveLength(2); // the header and the open check
-    const fold = screen.getByText("1 check passes: show them").closest("details");
+    const left = await screen.findByRole("list", { name: "Checks not finished" });
+    expect(within(left).getAllByRole("listitem")).toHaveLength(1); // the open check only
+    const fold = screen.getByText("1 of 2 pass, 1 open").closest("details");
     expect(fold?.open).toBe(false);
-    expect(within(fold as HTMLElement).getByRole("table", { name: "Checks that pass", hidden: true })).toBeTruthy();
+    expect(within(fold as HTMLElement).getByText(/Check a/, { selector: "li" })).toBeTruthy();
   });
 
   it("marks the current section in the section menu", async () => {
@@ -946,9 +946,9 @@ describe("weekly report view", () => {
     const data = weeklyData([check("a", "unknown")]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
     await screen.findByRole("status");
-    const row = screen.getByText("Check a").closest("tr") as HTMLElement;
-    expect(within(row).getByText(/Unknown/)).toBeTruthy();
-    expect(within(row).queryByText(/^\W*Pass$/)).toBeNull();
+    const card = screen.getByText("Check a").closest("li") as HTMLElement;
+    expect(within(card).getByText(/Unknown/)).toBeTruthy();
+    expect(within(card).queryByText(/^\W*Pass$/)).toBeNull();
   });
 
   it("names each item of a check with its count and its next step", async () => {
@@ -962,20 +962,19 @@ describe("weekly report view", () => {
     ]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
     await screen.findByRole("status");
-    const row = screen.getByText("Check a").closest("tr") as HTMLElement;
-    const items = within(row).getAllByRole("listitem");
+    const card = screen.getByText("Check a").closest("li") as HTMLElement;
+    const items = within(card).getAllByRole("listitem");
     expect(items).toHaveLength(2);
     expect(items[0].textContent).toContain("CANARY first item");
     expect(items[0].textContent).toContain("6000");
     expect(items[1].textContent).toContain("(you)");
   });
 
-  it("shows the week start column only when a baseline exists", async () => {
+  it("shows the week start value only when a baseline exists", async () => {
     const data = weeklyData([check("a", "open", { baseline: "7" })]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
     await screen.findByRole("status");
-    expect(screen.getByText("At week start")).toBeTruthy();
-    expect(screen.getByText("7")).toBeTruthy();
+    expect(screen.getByText(/at week start 7/)).toBeTruthy();
   });
 
   it("shows the week picker only with more than one week", async () => {
@@ -1025,7 +1024,7 @@ describe("weekly report view", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /^Refresh$/ })).toBeTruthy());
   });
 
-  it("shows the transfer plan as a table with its own header in Today", async () => {
+  it("shows the transfer plan once, as a table in its own section", async () => {
     const data = weeklyData([check("a", "pass")], {
       transfers: {
         rows: [
@@ -1036,9 +1035,10 @@ describe("weekly report view", () => {
     } as unknown as Partial<WeeklyData>);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
     await screen.findByRole("status");
-    const today = document.getElementById("report-today") as HTMLElement;
-    expect(within(today).getByRole("heading", { name: "Transfer plan" })).toBeTruthy();
-    const table = within(today).getByRole("table", { name: /Transfer plan/ });
+    const block = document.getElementById("report-transfers") as HTMLElement;
+    expect(within(block).getByRole("heading", { name: "Transfer plan" })).toBeTruthy();
+    expect(document.querySelectorAll('[aria-label="Transfer plan"]').length).toBe(1);
+    const table = within(block).getByRole("table", { name: /Transfer plan/ });
     for (const h of ["From", "To", "Amount", "By", "Why"]) {
       expect(within(table).getByRole("columnheader", { name: h })).toBeTruthy();
     }
@@ -1052,8 +1052,8 @@ describe("weekly report view", () => {
     } as unknown as Partial<WeeklyData>);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
     await screen.findByRole("status");
-    const today = document.getElementById("report-today") as HTMLElement;
-    expect(within(today).getByText(/needs live balances/)).toBeTruthy();
+    const block = document.getElementById("report-transfers") as HTMLElement;
+    expect(within(block).getByText(/needs live balances/)).toBeTruthy();
     expect(screen.queryByText(/Could not read/)).toBeNull();
     expect(screen.queryByText(/--balance/)).toBeNull();
   });
@@ -1108,7 +1108,7 @@ describe("weekly report view", () => {
     } as unknown as Partial<WeeklyData>);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
     await screen.findByRole("status");
-    const table = within(document.getElementById("report-today") as HTMLElement).getByRole("table", {
+    const table = within(document.getElementById("report-transfers") as HTMLElement).getByRole("table", {
       name: /Transfer plan/,
     });
     expect(within(table).getByText("hub-savings")).toBeTruthy();
@@ -1141,18 +1141,18 @@ describe("weekly report view", () => {
     await screen.findByRole("status");
     const block = document.getElementById("report-moneywiz") as HTMLElement;
     const table = within(block).getByRole("table", { name: /MoneyWiz accounts/ });
-    for (const h of ["Account", "MoneyWiz", "Bank", "Difference", "Last export day"]) {
+    for (const h of ["Account", "MoneyWiz", "Bank", "Difference", "Last export"]) {
       expect(within(table).getByRole("columnheader", { name: h })).toBeTruthy();
     }
     expect(within(table).getByText("200.50")).toBeTruthy();
-    const link = within(block).getByRole("link", { name: /12 items need a decision/ });
+    const link = within(block).getByRole("link", { name: /12 items need a category decision/ });
     expect(link.getAttribute("href")).toBe("/#/fixcategories");
   });
 
   it("says one item needs a decision, and says so when the count is unknown", async () => {
     const one = weeklyData([check("category-decisions", "open", { value: "1", link: "/#/fixcategories" })]);
     const { unmount } = render(<Weekly user="alex" api={{ load: async () => one }} />);
-    expect(await screen.findByRole("link", { name: /1 item needs a decision/ })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: /1 item needs a category decision/ })).toBeTruthy();
     unmount();
     const none = weeklyData([check("category-decisions", "unknown", { value: "not read" })]);
     render(<Weekly user="alex" api={{ load: async () => none }} />);
