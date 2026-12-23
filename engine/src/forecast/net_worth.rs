@@ -132,6 +132,9 @@ pub struct CashMonth {
     pub month: NaiveDate,
     pub cash_end: Decimal,
     pub to_invest: Decimal,
+    /// Share of the month's payroll contributions still ahead: the cheques left over the
+    /// cheques in the month (1 for a whole month).
+    pub pay_share: Decimal,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -447,9 +450,11 @@ pub fn project(
         let cash = m.cash_end + held;
         cum_invest += to_invest;
         let growth = (inv * rate).round_dp(2);
-        inv = inv + to_invest + a.payroll + growth;
+        // Contributions come out of each cheque: a part month has only the ones still ahead.
+        let payroll = (a.payroll * m.pay_share).round_dp(2);
+        inv = inv + to_invest + payroll + growth;
         let growth_dn = (inv_dn * rate).round_dp(2);
-        inv_dn = inv_dn + a.payroll + growth_dn;
+        inv_dn = inv_dn + payroll + growth_dn;
         let cr = 1.0 + monthly_part(a.crypto, part);
         crypto = (crypto * Decimal::from_f64(cr).unwrap_or(Decimal::ONE)).round_dp(2);
         let net_worth = cash + inv + crypto - start.debts;
@@ -461,7 +466,7 @@ pub fn project(
             cash,
             to_invest,
             to_invest_note: note,
-            payroll: a.payroll,
+            payroll,
             growth,
             investments: inv,
             crypto,
@@ -897,6 +902,7 @@ mod tests {
                 month: NaiveDate::from_ymd_opt(2030, 1 + i, 1).unwrap(),
                 cash_end: d(10_000 + 500 * i as i64),
                 to_invest: d(400),
+                pay_share: Decimal::ONE,
             })
             .collect()
     }
@@ -936,6 +942,23 @@ mod tests {
         assert_eq!(with[0].net_worth, without[0].net_worth);
         assert_eq!(with[0].investments - without[0].investments, d(400));
         assert_eq!(without[0].cash - with[0].cash, d(400));
+    }
+
+    /// A part month has only the payroll contributions still ahead (the cheques left over
+    /// the cheques in the month), and every later month is whole.
+    #[test]
+    fn first_month_payroll_counts_only_the_cheques_still_ahead() {
+        let a = assume(Some(d(600)));
+        let whole = project(&start(), &months(3), &a, None);
+        let mut part_months = months(3);
+        part_months[0].pay_share = Decimal::ONE / Decimal::from(3); // 1 cheque of 3 is ahead
+        let part = project(&start(), &part_months, &a, None);
+        assert_eq!((whole[0].payroll, part[0].payroll), (d(600), d(200)));
+        assert_eq!((part[1].payroll, part[2].payroll), (d(600), d(600)));
+        assert!(part[0].investments < whole[0].investments);
+        for m in &part {
+            assert_eq!(m.net_worth, m.cash + m.investments + m.crypto - m.debts);
+        }
     }
 
     #[test]
