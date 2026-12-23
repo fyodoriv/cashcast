@@ -19,8 +19,6 @@ const realApi: BankSyncApi = { load: fetchBankSync, run: runAction };
 /** An export older than this many days asks for a fresh download. */
 export const STALE_DAYS = 7;
 const SHOW = 5;
-/** What each running step says when it is done. */
-const DONE: Record<string, string> = { collect: "Collecting the exports", send: "Sending to MoneyWiz" };
 // "-12.34" from the engine reads as "-$12.34".
 const cash = (s: string) => {
   if (s.includes("$")) return s;
@@ -140,16 +138,19 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
   const [yes, setYes] = useState(false);
   const [busy, setBusy] = useState("");
 
-  const act = async (label: string, name: string, values: Record<string, string | boolean>, confirm = false) => {
+  const act = async (
+    label: string,
+    done: string,
+    name: string,
+    values: Record<string, string | boolean>,
+    confirm = false,
+  ) => {
     setBusy(label);
     setResult(null);
-    await task.run(
-      async () => {
-        setResult(await api.run(user, name, values, confirm));
-        read.reload();
-      },
-      `${DONE[label] ?? "That step"} is done.`,
-    );
+    await task.run(async () => {
+      setResult(await api.run(user, name, values, confirm));
+      read.reload();
+    }, `${done} is done.`);
     setBusy("");
     setConfirming(false);
     setYes(false);
@@ -234,7 +235,7 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
             type="button"
             className="cat-btn primary"
             disabled={busy !== ""}
-            onClick={() => act("collect", "fetch", { action: "collect" })}
+            onClick={() => act("collect", "Collecting the exports", "fetch", { action: "collect" })}
           >
             {busy === "collect" ? "Collecting…" : "Collect exports from Downloads"}
           </button>
@@ -286,7 +287,12 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
                   type="button"
                   className="cat-btn"
                   disabled={busy !== ""}
-                  onClick={() => act(`resync-${a.moneywiz}`, "moneywiz", { action: "resync", account: a.moneywiz })}
+                  onClick={() =>
+                    act(`resync-${a.moneywiz}`, `Checking ${a.moneywiz} again`, "moneywiz", {
+                      action: "resync",
+                      account: a.moneywiz,
+                    })
+                  }
                 >
                   {busy === `resync-${a.moneywiz}` ? "Asking…" : "Check this account again"}
                 </button>
@@ -337,7 +343,7 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
                 type="button"
                 className="cat-btn primary"
                 disabled={!yes || busy !== ""}
-                onClick={() => act("send", "moneywiz", { action: "sync" }, true)}
+                onClick={() => act("send", "Sending to MoneyWiz", "moneywiz", { action: "sync" }, true)}
               >
                 {busy === "send" ? "Sending…" : "Send now"}
               </button>
