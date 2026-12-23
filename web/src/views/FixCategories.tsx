@@ -1064,9 +1064,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         <strong>{left} left</strong> · {doneAll} done
       </output>
       {keptNote && (
-        <p className="muted" role="status" aria-label="kept picks">
+        <output className="muted fix-detail" aria-label="kept picks">
           {keptNote}
-        </p>
+        </output>
       )}
       {data.decisions > rows.length + offAccounts.length && (
         <details className="muted fix-details">
