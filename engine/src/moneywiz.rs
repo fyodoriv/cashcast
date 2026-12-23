@@ -353,6 +353,19 @@ fn open_inner(db: &Path) -> Result<Store, String> {
     Ok(store)
 }
 
+/// Runs `f` on a read-only copy of the database (never the live file).
+pub(crate) fn with_snapshot<T>(
+    db: &Path,
+    f: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let (dir, copy) = snapshot(db)?;
+    let result = Connection::open_with_flags(&copy, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| format!("cannot open the MoneyWiz database: {e}"))
+        .and_then(|conn| f(&conn));
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
 fn sql_err(e: rusqlite::Error) -> String {
     format!(
         "the MoneyWiz database has an unexpected layout ({e}); this MoneyWiz version is not supported yet"

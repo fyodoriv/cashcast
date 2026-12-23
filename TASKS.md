@@ -140,7 +140,7 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     accounts). They stay unsettled: the writer refuses a transfer between accounts of two currencies
     (`plainToTransfer`) and `to_transfers` carries one amount for both sides. Left out on purpose until
     the writer is proven, because the Core Data layout of a cross-currency transfer is not in the repo
-    and the writer cannot run here. Steps on the Mac: (1) `moneywiz-writer schema` and read one existing
+    and the writer cannot run here. Steps on the Mac: (1) run `bin/cashcast moneywiz probe --transfers` (counts and column patterns, no private value) to see how MoneyWiz stores one existing
     cross-currency transfer in a COPY of the database (which of `originalSenderAmount`,
     `originalRecipientAmount`, `originalAmount`, `originalExchangeRate`, `originalCurrency`
     each leg sets, their signs and the rate direction); (2) add `from_currency`, `to_currency` and the
