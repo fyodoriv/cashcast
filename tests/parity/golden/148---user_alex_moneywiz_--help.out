@@ -3,9 +3,9 @@ usage: bin/cashcast moneywiz [-h] [--dry-run] [--name NAME] [--ops OPS]
                              [--account ACCOUNT] [--archived {yes,no}]
                              [--net-worth {yes,no}]
                              [--accounts-file ACCOUNTS_FILE] [--from FROM]
-                             [--to TO] [--check] [--payroll] [--fix] [--list]
-                             [--resend] [--pair PAIR] [--undo]
-                             [--record-since RECORD_SINCE]
+                             [--to TO] [--check] [--payroll] [--copy-only]
+                             [--fix] [--list] [--resend] [--pair PAIR]
+                             [--undo] [--record-since RECORD_SINCE]
                              [--category CATEGORY] [--cut CUT] [--since SINCE]
                              [--by {year,month}] [--large LARGE]
                              {status,coverage,diagnose,categorize,sync,weekly,resync,edit,probe,categories,income,budgets,history,transfers,leave-transfer}
@@ -46,6 +46,10 @@ options:
                         in [moneywiz.payroll_clearing] into transfers from
                         their clearing account (--fixes does this too; --dry-
                         run previews)
+  --copy-only           edit: write the plan and test it on a copy of the
+                        database, then stop: the live database, its backup and
+                        the checksum gate are never reached (the proof before
+                        a live save)
   --fix                 budgets: tick the parent and subcategories a budget
                         misses and delete the budgets named in
                         [moneywiz.budgets] delete (a backup first; --dry-run

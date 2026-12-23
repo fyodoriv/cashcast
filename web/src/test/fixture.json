@@ -1653,6 +1653,15 @@
     {
      "choices": null,
      "default": null,
+     "flag": "--copy-only",
+     "help": "edit: write the plan and test it on a copy of the database, then stop: the live database, its backup and the checksum gate are never reached (the proof before a live save)",
+     "kind": "flag",
+     "name": "copy_only",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
      "flag": "--fix",
      "help": "budgets: tick the parent and subcategories a budget misses and delete the budgets named in [moneywiz.budgets] delete (a backup first; --dry-run previews)",
      "kind": "flag",
