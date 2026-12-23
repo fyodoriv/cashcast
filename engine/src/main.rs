@@ -753,8 +753,9 @@ fn run() -> Result<(), String> {
                         PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../connectors"))
                     });
                     let connectors = moneywiz_coverage::load_connectors(&dir);
+                    let store = moneywiz::open(&db)?;
                     let v = cashcast_engine::moneywiz_view::view(
-                        &db,
+                        &store,
                         &exports,
                         &cfg,
                         &home,
@@ -1263,5 +1264,6 @@ fn web_get(args: &[String]) -> i32 {
         cashcast_engine::web::handle("GET", path, &headers, &token, 1, today, b"");
     println!("{status} {ctype}");
     println!("{}", String::from_utf8_lossy(&body));
+    eprint!("{}", cashcast_engine::profile::table());
     0
 }

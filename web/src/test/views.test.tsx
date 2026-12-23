@@ -1241,3 +1241,123 @@ describe("investing labels", () => {
     expect(document.body.textContent).toMatch(/floor plus margin \$8,07/);
   });
 });
+
+describe("weekly report opens fast", () => {
+  const readAt = "2026-01-04T09:41:00-05:00";
+  const textParts = (data: WeeklyData) => ({
+    today: data.today,
+    week: data.week,
+    weeks: data.weeks,
+    live: true,
+    notes: { ...data.notes, today: ["Text from the profile"] },
+    actions: data.actions,
+    holds: [],
+    calendar: [],
+  });
+
+  it("shows the kept report at once, labelled with its time, then swaps in the fresh one in place", async () => {
+    const old = weeklyData([check("a", "open")], {
+      notes: { today: ["Old note"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
+    });
+    const fresh = weeklyData([check("a", "pass")], {
+      notes: { today: ["New note"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
+    });
+    let release: (d: WeeklyData) => void = () => {};
+    const slow = new Promise<WeeklyData>((r) => {
+      release = r;
+    });
+    render(
+      <Weekly
+        user="alex"
+        api={{ load: () => slow, kept: async () => ({ kept: { readAt, older: false }, report: old }) }}
+      />,
+    );
+    await screen.findByText("Old note");
+    expect(document.body.textContent).toMatch(/Read at \d{1,2}:\d{2}.*, refreshing…/);
+    expect(document.body.textContent).toMatch(/measured at \d{1,2}:\d{2}.*, not now/);
+    const block = document.getElementById("report-today");
+    release(fresh);
+    await screen.findByText("New note");
+    // The page was updated in place: the same block, so the scroll position holds.
+    expect(document.getElementById("report-today")).toBe(block);
+    expect(document.body.textContent).not.toMatch(/refreshing…/);
+    expect(document.body.textContent).not.toMatch(/not now/);
+    expect(document.body.textContent).toMatch(/Read at \d{1,2}:\d{2}/);
+  });
+
+  it("labels a kept report older data when an input changed since", async () => {
+    const old = weeklyData([check("a", "pass")]);
+    render(
+      <Weekly
+        user="alex"
+        api={{ load: () => new Promise(() => {}), kept: async () => ({ kept: { readAt, older: true }, report: old }) }}
+      />,
+    );
+    await screen.findByText(/Older data, read at \d{1,2}:\d{2}/);
+    expect(document.body.textContent).toMatch(/your files changed since/);
+  });
+
+  it("says the refresh did not finish when it fails, and keeps the last good report", async () => {
+    const old = weeklyData([check("a", "pass")], {
+      notes: { today: ["Old note"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
+    });
+    render(
+      <Weekly
+        user="alex"
+        api={{
+          load: async () => {
+            throw new Error("MoneyWiz is locked");
+          },
+          kept: async () => ({ kept: { readAt, older: false }, report: old }),
+        }}
+      />,
+    );
+    await screen.findByText(/The refresh did not finish/);
+    expect(screen.getByText("Old note")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("MoneyWiz is locked");
+  });
+
+  it("shows the profile's text parts first when nothing is kept", async () => {
+    const data = weeklyData([check("a", "pass")]);
+    let release: (d: WeeklyData) => void = () => {};
+    const slow = new Promise<WeeklyData>((r) => {
+      release = r;
+    });
+    render(
+      <Weekly user="alex" api={{ load: () => slow, kept: async () => null, text: async () => textParts(data) }} />,
+    );
+    await screen.findByText("Text from the profile");
+    for (const h of ["Today", "Rest of this week", "What changed since last week", "Improvements made this week"]) {
+      expect(screen.getByRole("heading", { name: h })).toBeTruthy();
+    }
+    expect(screen.queryByRole("status")).toBeNull();
+    release(data);
+    await screen.findByRole("status");
+    expect(screen.queryByText("Text from the profile")).toBeNull();
+  });
+
+  it("a fresh read never shows the kept report again after Refresh", async () => {
+    const old = weeklyData([check("a", "open")], {
+      notes: { today: ["Old note"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
+    });
+    const fresh = weeklyData([check("a", "pass")]);
+    let keptCalls = 0;
+    render(
+      <Weekly
+        user="alex"
+        api={{
+          load: async () => fresh,
+          kept: async () => {
+            keptCalls++;
+            return { kept: { readAt, older: false }, report: old };
+          },
+        }}
+      />,
+    );
+    await waitFor(() => expect(screen.getAllByRole("status")).toHaveLength(1));
+    fireEvent.click(await screen.findByRole("button", { name: /^Refresh$/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Refresh$/ })).toBeTruthy());
+    expect(keptCalls).toBe(1);
+    expect(screen.queryByText("Old note")).toBeNull();
+  });
+});

@@ -2092,6 +2092,14 @@ tr.fix-done {
   font-size: var(--text-sm);
 }
 /* The status line is a warning until every check passes; only a finished sync looks calm. */
+/* The line that says where the report came from: it keeps its height, so a swap never moves the page. */
+.read-line {
+  min-height: 1.5em;
+  margin: 0 0 0.5rem;
+}
+.read-line.read-older {
+  font-weight: 600;
+}
 .sync-line {
   display: block;
   font-size: var(--text-lead);

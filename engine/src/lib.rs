@@ -42,6 +42,7 @@ pub mod moneywiz_coverage;
 pub mod moneywiz_diagnose;
 pub mod moneywiz_edit;
 pub mod moneywiz_history;
+pub mod profile;
 pub mod shared_reads;
 pub mod moneywiz_income;
 pub mod moneywiz_invest;
