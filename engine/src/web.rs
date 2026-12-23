@@ -95,7 +95,7 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
                 let end = f(r.month_end);
                 let at = |d: f64| ((end + d) * 100.0).round() / 100.0;
                 let range = fc.ranges.get(i).copied();
-                obj(vec![
+                let mut row = vec![
                     ("low", num(range.map(|(below, _)| at(below)))),
                     ("high", num(range.map(|(_, above)| at(above)))),
                     ("month", s(r.month.format("%Y-%m").to_string())),
@@ -109,7 +109,19 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
                         num(fc.invest_unknown.is_none().then(|| f(r.to_invest))),
                     ),
                     ("end", num(Some(f(r.month_end)))),
-                ])
+                ];
+                // The first month counts only what is still ahead of the as-of day.
+                if let Some((day, left, dim)) = fc.part_month.filter(|_| i == 0) {
+                    row.push((
+                        "partMonth",
+                        obj(vec![
+                            ("asOf", s(day.to_string())),
+                            ("daysLeft", Json::Int(left)),
+                            ("daysInMonth", Json::Int(dim)),
+                        ]),
+                    ));
+                }
+                obj(row)
             })
             .collect(),
         _ => Vec::new(),

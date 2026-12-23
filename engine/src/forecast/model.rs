@@ -11,9 +11,9 @@
 //! Numbers are decimals, as in the Python model (decision 0010 parity).
 
 use crate::accounts::Balance;
-use rust_decimal::prelude::FromPrimitive;
 use crate::core::pyjson::{Json, float_repr};
 use chrono::{Datelike, Duration, NaiveDate};
+use rust_decimal::prelude::FromPrimitive;
 use rust_decimal::{Decimal, RoundingStrategy};
 use std::str::FromStr;
 
@@ -104,6 +104,8 @@ pub struct ExtraItem {
     pub from: Option<NaiveDate>,
     pub until: Option<NaiveDate>,
     pub known: Option<NaiveDate>,
+    /// Day of the month it arrives. With none, a part month treats it as already received.
+    pub day: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -178,6 +180,11 @@ pub struct Inputs {
     pub invest_margin: Decimal,
     /// Why nothing can be said about investing. Every `to_invest` is then 0.
     pub invest_unknown: Option<String>,
+    /// The day the opening cash is as of. When it falls in the first month (after the
+    /// 1st), the first month counts only what is still ahead of it.
+    pub as_of: Option<NaiveDate>,
+    /// Day of the month the rent is charged (`[rent] day`).
+    pub rent_day: Option<u32>,
 }
 
 impl Inputs {
@@ -193,6 +200,54 @@ impl Inputs {
     pub fn rent(&self) -> Decimal {
         self.rent_charged.unwrap_or(ZERO)
     }
+    /// The as-of day when the first month is already part gone: the as-of day is in the
+    /// first month and is not its 1st. None means the first month counts in full.
+    pub fn part_month(&self) -> Option<NaiveDate> {
+        self.as_of.filter(|d| {
+            d.day() > 1 && d.year() == self.start.year() && d.month() == self.start.month()
+        })
+    }
+
+    /// Days after the as-of day, and days in the month (both 0 when not a part month).
+    pub fn days_left(&self) -> (i64, i64) {
+        self.part_month().map_or((0, 0), |d| {
+            let dim = days_in_month(self.start);
+            (dim - d.day() as i64, dim)
+        })
+    }
+
+    /// The same inputs with the whole first month counted (for scoring against a full month).
+    pub fn whole_month(&self) -> Inputs {
+        let mut whole = self.clone();
+        whole.as_of = None;
+        whole.note_part_month();
+        whole
+    }
+
+    /// Adds the one-line "Defaults used" note for a part month (and drops an old one).
+    pub fn note_part_month(&mut self) {
+        self.assumptions.retain(|n| !n.starts_with(PART_MONTH));
+        let Some(day) = self.part_month() else {
+            return;
+        };
+        let pays = paydays(self, 80);
+        let (left, _) = self.days_left();
+        self.assumptions.push(format!(
+            "{PART_MONTH}: {} cheques, {left} days of spending.",
+            cheques_after(self, self.start, &pays, day)
+        ));
+        let loose = self
+            .extra_income
+            .iter()
+            .any(|x| x.day.is_none() && extra_in_month(self, x, self.start))
+            || !self.tax(&self.start.format("%Y-%m").to_string()).is_zero();
+        if loose {
+            self.assumptions.push(
+                "Extra income and taxes with no day set count as already received this month (set `day` on an extra income line to count it).".into(),
+            );
+        }
+    }
+
     pub fn tax(&self, key: &str) -> Decimal {
         self.taxes
             .iter()
@@ -254,6 +309,16 @@ fn str_of(v: Option<&Json>) -> Option<String> {
     match v? {
         Json::Str(s) => Some(s.clone()),
         _ => None,
+    }
+}
+
+/// An optional day of the month (1 to 28), as written in `cashcast.toml`.
+fn day_of(v: Option<&toml::Value>, what: &str) -> Result<Option<u32>, Failure> {
+    let bad = || Failure(format!("cashcast.toml: {what} must be a day from 1 to 28"));
+    match v {
+        None => Ok(None),
+        Some(toml::Value::Integer(i)) if (1..=28).contains(i) => Ok(Some(*i as u32)),
+        Some(_) => Err(bad()),
     }
 }
 
@@ -402,8 +467,8 @@ pub fn inputs_from(
             continue;
         }
         let name = str_of(a.get("name")).unwrap_or_default();
-        let chosen = crate::accounts::balance(&typed, &name, Some(a), today)
-            .map_err(|_| bad("balances"))?;
+        let chosen =
+            crate::accounts::balance(&typed, &name, Some(a), today).map_err(|_| bad("balances"))?;
         if let Some(Balance::Typed(v)) = chosen {
             let v = amount(v.value).ok_or_else(|| bad("balances"))?;
             put(&mut opening, &name, v);
@@ -538,6 +603,7 @@ pub fn inputs_from(
         Some(v) => Some(dec(v).ok_or_else(|| bad("rent.charged"))?),
         None => None,
     };
+    let rent_day = day_of(rent_cfg.get("day"), "rent.day")?;
     let rent_category = if rent_charged.is_some() {
         rent_cfg
             .get("category")
@@ -611,6 +677,7 @@ pub fn inputs_from(
                 from: ym("from")?,
                 until: ym("until")?,
                 known: ym("known")?,
+                day: day_of(item.get("day"), "extra_income day")?,
             });
         }
     }
@@ -672,7 +739,7 @@ pub fn inputs_from(
         Some(v) => dec(v).ok_or_else(|| bad("forecast.baseline"))?,
         None => ZERO,
     };
-    Ok(Ok(Inputs {
+    let mut inputs = Inputs {
         start,
         horizon,
         opening_accounts: opening,
@@ -695,7 +762,11 @@ pub fn inputs_from(
         kept_apart: ZERO,
         invest_margin: ZERO,
         invest_unknown: None,
-    }))
+        as_of: Some(today),
+        rent_day,
+    };
+    inputs.note_part_month();
+    Ok(Ok(inputs))
 }
 
 /// Rent first (when set), then categories with spending in the last 12 months.
@@ -743,6 +814,74 @@ pub fn paydays(inputs: &Inputs, count: i64) -> Vec<NaiveDate> {
         .collect()
 }
 
+/// Days in the month of `month`.
+pub fn days_in_month(month: NaiveDate) -> i64 {
+    (add_months(first_of_month(month.year(), month.month()), 1)
+        - first_of_month(month.year(), month.month()))
+    .num_days()
+}
+
+/// Cheques paid in `month` on a day after `day`: the same schedules as `cheques_in`.
+/// Weekly and biweekly use the payday list; semimonthly pays on the 15th and the last
+/// day; monthly pays on the anchor's day of the month (no anchor: no day is known, so
+/// the cheque counts as already received).
+pub fn cheques_after(inputs: &Inputs, month: NaiveDate, pays: &[NaiveDate], day: NaiveDate) -> i64 {
+    let dim = days_in_month(month);
+    let later = |d: i64| i64::from(d > day.day() as i64);
+    match inputs.schedule.as_str() {
+        "monthly" => inputs
+            .anchor
+            .map_or(0, |a| later((a.day() as i64).min(dim))),
+        "semimonthly" => later(15) + later(dim),
+        "none" => 0,
+        _ => pays
+            .iter()
+            .filter(|p| p.year() == month.year() && p.month() == month.month() && **p > day)
+            .count() as i64,
+    }
+}
+
+/// Whether the first month's rent is still to come. Always true for a whole month. In a
+/// part month: ahead when the rent day is after the as-of day; with no day known, ahead
+/// unless the history shows it paid this month.
+pub fn rent_ahead(inputs: &Inputs, hist: &History) -> bool {
+    inputs.part_month().is_none_or(|day| match inputs.rent_day {
+        Some(d) => d > day.day(),
+        None => !rent_seen_paid(inputs, hist),
+    })
+}
+
+/// The history already shows the rent paid in the first month.
+fn rent_seen_paid(inputs: &Inputs, hist: &History) -> bool {
+    let Some(cat) = inputs.rent_category.as_deref() else {
+        return false;
+    };
+    let Some(i) = hist.months.iter().position(|m| *m == inputs.start) else {
+        return false;
+    };
+    hist.spend(cat).is_some_and(|s| !s[i].is_zero())
+}
+
+pub const PART_MONTH: &str = "This month counts only what is still ahead";
+
+/// The month rules of an extra-income line: its months, `from`, `until` and `known`.
+pub fn extra_in_month(inputs: &Inputs, x: &ExtraItem, month: NaiveDate) -> bool {
+    x.months.contains(&(month.month() as i64))
+        && x.from.is_none_or(|f| month >= f)
+        && x.until.is_none_or(|u| month <= u)
+        && x.known.is_none_or(|k| inputs.start >= k)
+}
+
+/// Whether the line pays in forecast month `month`. In a part month, the first month
+/// counts only a line whose day is still ahead; with no day it counts as received.
+pub fn extra_counts(inputs: &Inputs, x: &ExtraItem, month: NaiveDate) -> bool {
+    extra_in_month(inputs, x, month)
+        && match inputs.part_month() {
+            Some(d) if month == inputs.start => x.day.is_some_and(|day| day > d.day()),
+            _ => true,
+        }
+}
+
 pub fn cheques_in(inputs: &Inputs, month: NaiveDate, pays: &[NaiveDate]) -> i64 {
     match inputs.schedule.as_str() {
         "monthly" => 1,
@@ -788,6 +927,8 @@ pub fn median12(s: &[Decimal], idx: &[usize]) -> Decimal {
 pub struct Row {
     pub month: NaiveDate,
     pub paycheques: i64,
+    /// Cheques in the whole month. Differs from `paycheques` in a part month.
+    pub cheques_whole: i64,
     pub net_salary: Decimal,
     pub extra_income: Decimal,
     pub income: Decimal,
@@ -888,7 +1029,12 @@ pub fn run(inputs: &Inputs, hist: &History) -> Result<Vec<Row>, Failure> {
     let mut cash = inputs.opening_cash();
     for n in 0..inputs.horizon {
         let month = add_months(inputs.start, n as i32);
-        let cheques = cheques_in(inputs, month, &pays);
+        let part = (n == 0).then(|| inputs.part_month()).flatten();
+        let (left, dim) = inputs.days_left();
+        let cheques = match part {
+            Some(day) => cheques_after(inputs, month, &pays, day),
+            None => cheques_in(inputs, month, &pays),
+        };
         let net_salary = Decimal::from(cheques)
             * if month.month() <= 6 {
                 inputs.net_h1
@@ -898,28 +1044,45 @@ pub fn run(inputs: &Inputs, hist: &History) -> Result<Vec<Row>, Failure> {
         let extra: Decimal = inputs
             .extra_income
             .iter()
-            .filter(|x| {
-                x.months.contains(&(month.month() as i64))
-                    && x.from.is_none_or(|f| month >= f)
-                    && x.until.is_none_or(|u| month <= u)
-                    && x.known.is_none_or(|k| inputs.start >= k)
-            })
+            .filter(|x| extra_counts(inputs, x, month))
             .map(|x| x.amount)
             .sum();
+        let rent_ahead = n > 0 || rent_ahead(inputs, hist);
         let mut spend: Vec<(String, Decimal)> = Vec::new();
+        let mut full_total = ZERO; // what the whole month would spend
         for c in &cats {
             if Some(c) == inputs.rent_category.as_ref() {
-                spend.push((c.clone(), inputs.rent()));
+                full_total += inputs.rent();
+                spend.push((c.clone(), if rent_ahead { inputs.rent() } else { ZERO }));
                 continue;
             }
             let s = hist.spend(c).expect("category from history");
             let base = category_base(inputs, s, &idx, month, flat_scale, hist);
-            spend.push((c.clone(), round2(base * scale)));
+            let whole = round2(base * scale);
+            full_total += whole;
+            spend.push((
+                c.clone(),
+                if part.is_some() {
+                    round2(base * scale * Decimal::from(left) / Decimal::from(dim))
+                } else {
+                    whole
+                },
+            ));
         }
         let categories_total: Decimal = spend.iter().map(|(_, v)| *v).sum();
-        let untracked = (inputs.baseline - categories_total).max(ZERO);
+        let untracked_full = (inputs.baseline - full_total).max(ZERO);
+        let untracked = if part.is_some() {
+            round2(untracked_full * Decimal::from(left) / Decimal::from(dim))
+        } else {
+            untracked_full
+        };
         let expenses = categories_total + untracked;
-        let taxes = inputs.tax(&month.format("%Y-%m").to_string());
+        // A tax line has no day: in a part month it counts as already received.
+        let taxes = if part.is_some() {
+            ZERO
+        } else {
+            inputs.tax(&month.format("%Y-%m").to_string())
+        };
         let income = net_salary + extra;
         let net = income - expenses + taxes;
         // Pass 1: the path with no investing; pass 2 below sets to_invest.
@@ -929,6 +1092,7 @@ pub fn run(inputs: &Inputs, hist: &History) -> Result<Vec<Row>, Failure> {
         rows.push(Row {
             month,
             paycheques: cheques,
+            cheques_whole: cheques_in(inputs, month, &pays),
             net_salary,
             extra_income: extra,
             income,

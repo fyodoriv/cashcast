@@ -38,6 +38,8 @@ fn inputs() -> Inputs {
         kept_apart: n(0),
         invest_margin: n(0),
         invest_unknown: None,
+        as_of: None,
+        rent_day: None,
     }
 }
 

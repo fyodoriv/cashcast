@@ -45,10 +45,12 @@
 # [rent]                           # optional: a fixed rent that replaces the history
 # category = "Housing"
 # charged = 2000.00
+# day = 1                          # day of the month it is charged (1 to 28); mid-month, rent counts only while it is ahead
 
 # [extra_income."Annual bonus"]    # recurring income besides pay
 # months = [3]
 # amount = 5000.00
+# day = 15                         # optional: day it arrives. Mid-month, a line with no day counts as already received
 
 # [taxes]                          # "YYYY-MM" = refund (+) or balance owing (-)
 # "2027-04" = 0

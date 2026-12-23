@@ -499,7 +499,9 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
         money(base.income),
         money(base.expenses),
         money(base.taxes),
-        base.rows.last().map_or_else(String::new, |r| model::month_label(r.month)),
+        base.rows
+            .last()
+            .map_or_else(String::new, |r| model::month_label(r.month)),
         if inputs.invest_unknown.is_some() {
             "unknown".to_string()
         } else {
@@ -545,12 +547,17 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
     let auto = learn::configured_method(home).as_deref() == Some(model::AUTO);
     let nw = net_worth_for_cli(home, today);
     say!(o, "\n{}", nw.render());
+    // A saved forecast is scored against whole months, so its first month counts in full.
+    let whole = match inputs.part_month() {
+        Some(_) => model::run(&inputs.whole_month(), &hist)?,
+        None => base.rows.clone(),
+    };
     let snap = backtest::save_snapshot_ext(
         home,
         &inputs,
-        &base.rows,
+        &whole,
         today,
-        &learn::shadow(&inputs, &hist),
+        &learn::shadow(&inputs.whole_month(), &hist),
     )?;
     if auto {
         let l = learn::refresh(home, today, model::AUTO, &inputs, &hist)?;
@@ -762,7 +769,10 @@ fn cmd_backtest(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
     // "(untracked)" is only the baseline padding (forecast side only), not a line to fix.
     exact.retain(|(k, w)| w.is_some() && k != "cat:(untracked)");
     exact.sort_by(|a, b| a.1.cmp(&b.1));
-    say!(o, "\nNet cash flow WAPE if one line were exact (lowest = where accuracy is lost):");
+    say!(
+        o,
+        "\nNet cash flow WAPE if one line were exact (lowest = where accuracy is lost):"
+    );
     for (k, wape) in exact.iter().take(6) {
         let name = k
             .strip_prefix("cat:")
@@ -873,11 +883,44 @@ fn cmd_backtest(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
         "- invested (out, not in net cash flow): {}",
         fmt(mean(&hist.invested), 0, false)
     );
+    mid_month_section(&inputs, &hist, o)?;
     let _ = LABELS;
     let configured = learn::configured_method(home).unwrap_or_else(|| inputs.method.clone());
     if o.learn || configured == model::AUTO {
         let l = learn::refresh(home, today, &configured, &inputs, &hist)?;
         o.text.push_str(&learn::render(&l));
+    }
+    Ok(())
+}
+
+/// Counts and percentages only: how well the first month ends when today is mid-month.
+fn mid_month_section(inputs: &Inputs, hist: &History, o: &mut Out) -> Result<(), Failure> {
+    say!(o, "\n## First month, mid-month (as of day 8, 15 and 23)\n");
+    say!(
+        o,
+        "Pretend today is that day of each backtest month and forecast to its end. Miss = month-end cash off by this share of the month's spending. \"Whole month\" counts the full first month on top of today's cash (the old way); \"only what is ahead\" counts the pay, rent and spending still to come. History is monthly, so spending is spread evenly over the days."
+    );
+    for day in backtest::MID_DAYS {
+        let misses = backtest::mid_month(inputs, hist, day)?;
+        let old: Vec<Decimal> = misses.iter().map(|m| m.old).collect();
+        let new: Vec<Decimal> = misses.iter().map(|m| m.new).collect();
+        let (Some(old), Some(new)) = (backtest::median(&old), backtest::median(&new)) else {
+            say!(o, "- Day {day}: no origins.");
+            continue;
+        };
+        let share = |v: Decimal| format!("{:.0} %", v * Decimal::from(100));
+        let lower = if old.is_zero() {
+            "n/a".to_string()
+        } else {
+            format!("{:.0} %", (Decimal::ONE - new / old) * Decimal::from(100))
+        };
+        say!(
+            o,
+            "- Day {day}: {} origins; median miss: whole month {}, only what is ahead {}; {lower} lower.",
+            misses.len(),
+            share(old),
+            share(new)
+        );
     }
     Ok(())
 }

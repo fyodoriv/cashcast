@@ -6,7 +6,9 @@
 //!   history before it, then compare with what happened (Hyndman and
 //!   Athanasopoulos, FPP3 5.10).
 
-use super::model::{Failure, History, Inputs, Row, ZERO, run};
+use super::model::{
+    Failure, History, Inputs, Row, ZERO, cheques_after, cheques_in, days_in_month, paydays, run,
+};
 use crate::core::pyjson::{self, Json};
 use chrono::NaiveDate;
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -171,6 +173,8 @@ fn forecast_from(inputs: &Inputs, hist: &History, origin: NaiveDate) -> Result<V
     let after = hist.months.iter().filter(|m| **m >= origin).count() as i64;
     let mut inp = inputs.clone();
     inp.start = origin;
+    // A backtest origin is the 1st of a month: the whole first month counts.
+    inp.as_of = None;
     inp.horizon = HORIZON.min(after);
     run(&inp, &truncate(hist, origin))
 }
@@ -228,6 +232,83 @@ pub fn backtest(inputs: &Inputs, hist: &History) -> Result<Vec<Miss>, Failure> {
         }
     }
     Ok(out)
+}
+
+/// The days of the month a mid-month check pretends it is.
+pub const MID_DAYS: [u32; 3] = [8, 15, 23];
+
+/// How far off the first month's month-end cash was at one origin, as a share of that
+/// month's actual spending: counting the whole month (the old way) and only what is
+/// still ahead of the as-of day.
+pub struct MidMiss {
+    pub old: Decimal,
+    pub new: Decimal,
+}
+
+/// Pretends it is `day` of each backtest month. The cash is what it was on that day, so
+/// everything up to it is already in it. The history is monthly, so the check spreads
+/// the actual spending evenly over the days, pays the actual salary on the paydays, and
+/// pays rent on the rent day (the 1st when none is set). Extra income and taxes have no
+/// day, so they count as received. Then it forecasts to the end of the month both ways.
+pub fn mid_month(inputs: &Inputs, hist: &History, day: u32) -> Result<Vec<MidMiss>, Failure> {
+    let rent = inputs.rent_category.as_deref();
+    let mut out = Vec::new();
+    for origin in origins(hist) {
+        let Some(i) = hist.months.iter().position(|x| *x == origin) else {
+            continue;
+        };
+        let mut inp = inputs.clone();
+        inp.start = origin;
+        inp.horizon = 1;
+        inp.rent_day = inputs.rent_day.or(Some(1));
+        inp.as_of = None;
+        let past = truncate(hist, origin);
+        let whole = run(&inp, &past)?;
+        let as_of = origin + chrono::Duration::days(i64::from(day) - 1);
+        inp.as_of = Some(as_of);
+        let part = run(&inp, &past)?;
+        let a = without_skipped(actual_lines(hist, i, rent), &inputs.skip_categories);
+        let spent = a.get("rent") + a.get("spending_excl_rent");
+        if spent.is_zero() {
+            continue;
+        }
+        let pays = paydays(&inp, 80);
+        let (total, ahead) = (
+            cheques_in(&inp, origin, &pays),
+            cheques_after(&inp, origin, &pays, as_of),
+        );
+        let paid_share = if total > 0 {
+            Decimal::from(total - ahead) / Decimal::from(total)
+        } else {
+            ZERO
+        };
+        let rent_paid = if inp.rent_day.is_some_and(|d| d <= day) {
+            a.get("rent")
+        } else {
+            ZERO
+        };
+        let so_far = a.get("net_salary") * paid_share + a.get("extra_income") + a.get("taxes")
+            - rent_paid
+            - a.get("spending_excl_rent") * Decimal::from(day)
+                / Decimal::from(days_in_month(origin));
+        let miss = |row: &Row| (so_far + row.net_cash_flow - a.get("net_cash_flow")).abs() / spent;
+        out.push(MidMiss {
+            old: miss(&whole[0]),
+            new: miss(&part[0]),
+        });
+    }
+    Ok(out)
+}
+
+/// The middle value (the mean of the two middle ones for an even count).
+pub fn median(values: &[Decimal]) -> Option<Decimal> {
+    let mut v = values.to_vec();
+    v.sort();
+    match v.len() {
+        0 => None,
+        n if n % 2 == 1 => Some(v[n / 2]),
+        n => Some((v[n / 2 - 1] + v[n / 2]) / Decimal::from(2)),
+    }
 }
 
 /// Sums each origin's months 1-3 and 4-6 ahead into 3-month totals (full
@@ -351,7 +432,10 @@ pub fn if_exact(misses: &[Miss]) -> Vec<(String, Option<Decimal>)> {
         "net_salary" | "extra_income" | "taxes" => Decimal::ONE,
         _ => -Decimal::ONE,
     };
-    let net: Vec<&Miss> = misses.iter().filter(|m| m.line == "net_cash_flow").collect();
+    let net: Vec<&Miss> = misses
+        .iter()
+        .filter(|m| m.line == "net_cash_flow")
+        .collect();
     let mut keys: Vec<&str> = Vec::new();
     for m in misses {
         let k = m.line.as_str();

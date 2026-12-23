@@ -459,257 +459,257 @@ exit 0
   ],
   "months": [
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 103187.22,
+    "doNothing": 98609.8,
     "growth": 41.41,
-    "high": 103187.22,
+    "high": 98609.8,
     "investments": 84768.97,
-    "low": 96163.07,
+    "low": 91585.65,
     "month": "2026-10",
-    "netWorth": 103187.22,
+    "netWorth": 98609.8,
     "payroll": 0.0,
-    "realNetWorth": 103112.31,
+    "realNetWorth": 98538.21,
     "toInvest": 63157.28,
     "toInvestNote": "Capped at what you can invest today, so a later dip stays covered."
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 106836.3,
+    "doNothing": 102258.88,
     "growth": 388.63,
-    "high": 107125.85,
+    "high": 102548.43,
     "investments": 88707.6,
-    "low": 91375.01,
+    "low": 86797.59,
     "month": "2026-11",
-    "netWorth": 107125.85,
+    "netWorth": 102548.43,
     "payroll": 0.0,
-    "realNetWorth": 106862.84,
+    "realNetWorth": 102296.66,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 110485.83,
+    "doNothing": 105908.41,
     "growth": 406.69,
-    "high": 111082.54,
+    "high": 106505.12,
     "investments": 92664.29,
-    "low": 88151.22,
+    "low": 83573.8,
     "month": "2026-12",
-    "netWorth": 111082.54,
+    "netWorth": 106505.12,
     "payroll": 0.0,
-    "realNetWorth": 110618.07,
+    "realNetWorth": 106059.79,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 114135.82,
+    "doNothing": 109558.4,
     "growth": 424.83,
-    "high": 115057.37,
+    "high": 110479.95,
     "investments": 96639.12,
-    "low": 85423.54,
+    "low": 80846.12,
     "month": "2027-01",
-    "netWorth": 115057.37,
+    "netWorth": 110479.95,
     "payroll": 0.0,
-    "realNetWorth": 114378.02,
+    "realNetWorth": 109827.63,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 117786.27,
+    "doNothing": 113208.85,
     "growth": 443.05,
-    "high": 119050.42,
+    "high": 114473.0,
     "investments": 100632.17,
-    "low": 82669.5,
+    "low": 78092.08,
     "month": "2027-02",
-    "netWorth": 119050.42,
+    "netWorth": 114473.0,
     "payroll": 0.0,
-    "realNetWorth": 118142.71,
+    "realNetWorth": 113600.19,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 121437.18,
+    "doNothing": 116859.76,
     "growth": 461.36,
-    "high": 123061.78,
+    "high": 118484.36,
     "investments": 104643.53,
-    "low": 80311.22,
+    "low": 75733.8,
     "month": "2027-03",
-    "netWorth": 123061.78,
+    "netWorth": 118484.36,
     "payroll": 0.0,
-    "realNetWorth": 121912.17,
+    "realNetWorth": 117377.51,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 128088.55,
+    "doNothing": 123511.13,
     "growth": 479.75,
-    "high": 130091.53,
+    "high": 125514.11,
     "investments": 111673.28,
-    "low": 83699.35,
+    "low": 79121.93,
     "month": "2027-04",
-    "netWorth": 130091.53,
+    "netWorth": 125514.11,
     "payroll": 0.0,
-    "realNetWorth": 128653.24,
+    "realNetWorth": 124126.43,
     "toInvest": 6550.0,
     "toInvestNote": null
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 131740.39,
+    "doNothing": 127162.97,
     "growth": 511.97,
-    "high": 134153.5,
+    "high": 129576.08,
     "investments": 115735.25,
-    "low": 84361.44,
+    "low": 79784.02,
     "month": "2027-05",
-    "netWorth": 134153.5,
+    "netWorth": 129576.08,
     "payroll": 0.0,
-    "realNetWorth": 132440.73,
+    "realNetWorth": 127921.75,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 135392.69,
+    "doNothing": 130815.27,
     "growth": 530.6,
-    "high": 138234.1,
+    "high": 133656.68,
     "investments": 119815.85,
-    "low": 85246.79,
+    "low": 80669.37,
     "month": "2027-06",
-    "netWorth": 138234.1,
+    "netWorth": 133656.68,
     "payroll": 0.0,
-    "realNetWorth": 136233.09,
+    "realNetWorth": 131721.93,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 139045.46,
+    "doNothing": 134468.04,
     "growth": 549.3,
-    "high": 142536.25,
+    "high": 137958.83,
     "investments": 123915.15,
-    "low": 86139.33,
+    "low": 81561.91,
     "month": "2027-07",
-    "netWorth": 142333.4,
+    "netWorth": 137755.98,
     "payroll": 0.0,
-    "realNetWorth": 140030.33,
+    "realNetWorth": 135526.97,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 142698.7,
+    "doNothing": 138121.28,
     "growth": 568.1,
-    "high": 146737.54,
+    "high": 142160.12,
     "investments": 128033.25,
-    "low": 87229.68,
+    "low": 82652.26,
     "month": "2027-08",
-    "netWorth": 146451.5,
+    "netWorth": 141874.08,
     "payroll": 0.0,
-    "realNetWorth": 143832.48,
+    "realNetWorth": 139336.92,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 146352.42,
+    "doNothing": 141775.0,
     "growth": 586.98,
-    "high": 151472.55,
+    "high": 146895.13,
     "investments": 132170.23,
-    "low": 88347.77,
+    "low": 83770.35,
     "month": "2027-09",
-    "netWorth": 150588.48,
+    "netWorth": 146011.06,
     "payroll": 0.0,
-    "realNetWorth": 147639.56,
+    "realNetWorth": 143151.78,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 153006.61,
+    "doNothing": 148429.19,
     "growth": 605.94,
-    "high": 159274.02,
+    "high": 154696.6,
     "investments": 139326.17,
-    "low": 92709.32,
+    "low": 88131.9,
     "month": "2027-10",
-    "netWorth": 157744.42,
+    "netWorth": 153167.0,
     "payroll": 0.0,
-    "realNetWorth": 154387.75,
+    "realNetWorth": 149907.74,
     "toInvest": 6550.0,
     "toInvestNote": null
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 156661.28,
+    "doNothing": 152083.86,
     "growth": 638.75,
-    "high": 163645.91,
+    "high": 159068.49,
     "investments": 143514.92,
-    "low": 94564.79,
+    "low": 89987.37,
     "month": "2027-11",
-    "netWorth": 161933.17,
+    "netWorth": 157355.75,
     "payroll": 0.0,
-    "realNetWorth": 158213.13,
+    "realNetWorth": 153740.86,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
-    "cash": 16840.0,
+    "cash": 12262.58,
     "crypto": 1578.25,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 160316.43,
+    "doNothing": 155739.01,
     "growth": 657.95,
-    "high": 168109.86,
+    "high": 163532.44,
     "investments": 147722.87,
-    "low": 95716.5,
+    "low": 91139.08,
     "month": "2027-12",
-    "netWorth": 166141.12,
+    "netWorth": 161563.7,
     "payroll": 0.0,
-    "realNetWorth": 162043.53,
+    "realNetWorth": 157579.0,
     "toInvest": 3550.0,
     "toInvestNote": null
    }
@@ -2605,72 +2605,82 @@ Inputs!B19 0
 Inputs!C19 "Untracked spending tops categories up to this. 'flat baseline' scales them to it."
 Inputs!A20 "Category scale (helper)"
 Inputs!B20 =IF(Inputs!$B$18="flat baseline",(Inputs!$B$19-Inputs!$B$15)/(SUMIFS(History!$K$2:$K$37,History!$C$2:$C$37,1)/12),1)
-Inputs!A22 "Extra income by forecast month"
-Inputs!A23 "Month (YYYYMM)"
-Inputs!B23 "Total"
-Inputs!A24 202610
-Inputs!B24 0
-Inputs!A25 202611
-Inputs!B25 0
-Inputs!A26 202612
-Inputs!B26 0
-Inputs!A27 202701
-Inputs!B27 0
-Inputs!A28 202702
+Inputs!A21 "As-of day (the opening cash is as of this day)"
+Inputs!B21 date 46313
+Inputs!C21 "The first month counts only the days and paydays after it."
+Inputs!A22 "Days in the first month (helper)"
+Inputs!B22 =DAY(EDATE(Inputs!$B$2,1)-1)
+Inputs!A23 "Days of spending still ahead in the first month (helper)"
+Inputs!B23 =Inputs!$B$22-DAY(Inputs!$B$21)
+Inputs!A24 "Untracked spending in a whole first month (helper)"
+Inputs!B24 =MAX(0,Inputs!$B$19-SUM(ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH(Inputs!$B$2)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2),ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH(Inputs!$B$2)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2),ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$I$2:$I$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH(Inputs!$B$2)),IF(Inputs!$B$18="trailing-12 median",80,SUMIFS(History!$I$2:$I$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)))
+Inputs!A26 "Extra income by forecast month"
+Inputs!A27 "Month (YYYYMM)"
+Inputs!B27 "Total"
+Inputs!A28 202610
 Inputs!B28 0
-Inputs!A29 202703
+Inputs!A29 202611
 Inputs!B29 0
-Inputs!A30 202704
+Inputs!A30 202612
 Inputs!B30 0
-Inputs!A31 202705
+Inputs!A31 202701
 Inputs!B31 0
-Inputs!A32 202706
+Inputs!A32 202702
 Inputs!B32 0
-Inputs!A33 202707
+Inputs!A33 202703
 Inputs!B33 0
-Inputs!A34 202708
+Inputs!A34 202704
 Inputs!B34 0
-Inputs!A35 202709
+Inputs!A35 202705
 Inputs!B35 0
-Inputs!A36 202710
+Inputs!A36 202706
 Inputs!B36 0
-Inputs!A37 202711
+Inputs!A37 202707
 Inputs!B37 0
-Inputs!A38 202712
+Inputs!A38 202708
 Inputs!B38 0
-Inputs!A40 "Holidays (a weekly or biweekly payday on one moves to the day before)"
-Inputs!A41 "Holiday"
-Inputs!B41 "Date"
-Inputs!C41 "Flag"
-Inputs!A42 "New Year 2026"
-Inputs!B42 date 46023
-Inputs!C42 1
-Inputs!A43 "New Year 2027"
-Inputs!B43 date 46388
-Inputs!C43 1
-Inputs!A44 "New Year 2028"
-Inputs!B44 date 46753
-Inputs!C44 1
-Inputs!A45 "New Year 2029"
-Inputs!B45 date 47119
-Inputs!C45 1
-Inputs!A46 "Christmas 2026"
-Inputs!B46 date 46381
+Inputs!A39 202709
+Inputs!B39 0
+Inputs!A40 202710
+Inputs!B40 0
+Inputs!A41 202711
+Inputs!B41 0
+Inputs!A42 202712
+Inputs!B42 0
+Inputs!A44 "Holidays (a weekly or biweekly payday on one moves to the day before)"
+Inputs!A45 "Holiday"
+Inputs!B45 "Date"
+Inputs!C45 "Flag"
+Inputs!A46 "New Year 2026"
+Inputs!B46 date 46023
 Inputs!C46 1
-Inputs!A47 "Christmas 2027"
-Inputs!B47 date 46746
+Inputs!A47 "New Year 2027"
+Inputs!B47 date 46388
 Inputs!C47 1
-Inputs!A48 "Christmas 2028"
-Inputs!B48 date 47112
+Inputs!A48 "New Year 2028"
+Inputs!B48 date 46753
 Inputs!C48 1
-Inputs!A49 "Christmas 2029"
-Inputs!B49 date 47477
+Inputs!A49 "New Year 2029"
+Inputs!B49 date 47119
 Inputs!C49 1
-Inputs!A51 "Defaults used (edit cashcast.toml to change)"
-Inputs!A52 "Forecast starts this month (Oct 2026)."
-Inputs!A53 "Opening balance of bank comes from the export (running balance)."
-Inputs!A54 "Net pay per cheque: 3,000.00 (Jan-Jun) and 3,000.00 (Jul-Dec), the latest medians found."
-Inputs!A55 "Cash floor defaults to 3 months of spending: 7,400."
+Inputs!A50 "Christmas 2026"
+Inputs!B50 date 46381
+Inputs!C50 1
+Inputs!A51 "Christmas 2027"
+Inputs!B51 date 46746
+Inputs!C51 1
+Inputs!A52 "Christmas 2028"
+Inputs!B52 date 47112
+Inputs!C52 1
+Inputs!A53 "Christmas 2029"
+Inputs!B53 date 47477
+Inputs!C53 1
+Inputs!A55 "Defaults used (edit cashcast.toml to change)"
+Inputs!A56 "Forecast starts this month (Oct 2026)."
+Inputs!A57 "Opening balance of bank comes from the export (running balance)."
+Inputs!A58 "Net pay per cheque: 3,000.00 (Jan-Jun) and 3,000.00 (Jul-Dec), the latest medians found."
+Inputs!A59 "Cash floor defaults to 3 months of spending: 7,400."
+Inputs!A60 "This month counts only what is still ahead: 1 cheques, 13 days of spending."
 History!A1 "Month"
 History!B1 "Month of year"
 History!C1 "In last 12 months"
@@ -3195,486 +3205,567 @@ Paydays!C1 "Holiday?"
 Paydays!D1 "Payday"
 Paydays!E1 "Month key"
 Paydays!F1 "Count"
+Paydays!G1 "Still ahead"
 Paydays!A2 1
 Paydays!B2 =Inputs!$B$13+Inputs!$B$14*ROUNDUP((Inputs!$B$2-Inputs!$B$13)/Inputs!$B$14,0)
-Paydays!C2 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B2)>0,1,0)
+Paydays!C2 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B2)>0,1,0)
 Paydays!D2 =B2-C2
 Paydays!E2 =YEAR(D2)*100+MONTH(D2)
 Paydays!F2 1
+Paydays!G2 =IF(D2>Inputs!$B$21,1,0)
 Paydays!A3 2
 Paydays!B3 =B2+Inputs!$B$14
-Paydays!C3 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B3)>0,1,0)
+Paydays!C3 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B3)>0,1,0)
 Paydays!D3 =B3-C3
 Paydays!E3 =YEAR(D3)*100+MONTH(D3)
 Paydays!F3 1
+Paydays!G3 =IF(D3>Inputs!$B$21,1,0)
 Paydays!A4 3
 Paydays!B4 =B3+Inputs!$B$14
-Paydays!C4 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B4)>0,1,0)
+Paydays!C4 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B4)>0,1,0)
 Paydays!D4 =B4-C4
 Paydays!E4 =YEAR(D4)*100+MONTH(D4)
 Paydays!F4 1
+Paydays!G4 =IF(D4>Inputs!$B$21,1,0)
 Paydays!A5 4
 Paydays!B5 =B4+Inputs!$B$14
-Paydays!C5 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B5)>0,1,0)
+Paydays!C5 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B5)>0,1,0)
 Paydays!D5 =B5-C5
 Paydays!E5 =YEAR(D5)*100+MONTH(D5)
 Paydays!F5 1
+Paydays!G5 =IF(D5>Inputs!$B$21,1,0)
 Paydays!A6 5
 Paydays!B6 =B5+Inputs!$B$14
-Paydays!C6 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B6)>0,1,0)
+Paydays!C6 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B6)>0,1,0)
 Paydays!D6 =B6-C6
 Paydays!E6 =YEAR(D6)*100+MONTH(D6)
 Paydays!F6 1
+Paydays!G6 =IF(D6>Inputs!$B$21,1,0)
 Paydays!A7 6
 Paydays!B7 =B6+Inputs!$B$14
-Paydays!C7 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B7)>0,1,0)
+Paydays!C7 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B7)>0,1,0)
 Paydays!D7 =B7-C7
 Paydays!E7 =YEAR(D7)*100+MONTH(D7)
 Paydays!F7 1
+Paydays!G7 =IF(D7>Inputs!$B$21,1,0)
 Paydays!A8 7
 Paydays!B8 =B7+Inputs!$B$14
-Paydays!C8 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B8)>0,1,0)
+Paydays!C8 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B8)>0,1,0)
 Paydays!D8 =B8-C8
 Paydays!E8 =YEAR(D8)*100+MONTH(D8)
 Paydays!F8 1
+Paydays!G8 =IF(D8>Inputs!$B$21,1,0)
 Paydays!A9 8
 Paydays!B9 =B8+Inputs!$B$14
-Paydays!C9 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B9)>0,1,0)
+Paydays!C9 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B9)>0,1,0)
 Paydays!D9 =B9-C9
 Paydays!E9 =YEAR(D9)*100+MONTH(D9)
 Paydays!F9 1
+Paydays!G9 =IF(D9>Inputs!$B$21,1,0)
 Paydays!A10 9
 Paydays!B10 =B9+Inputs!$B$14
-Paydays!C10 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B10)>0,1,0)
+Paydays!C10 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B10)>0,1,0)
 Paydays!D10 =B10-C10
 Paydays!E10 =YEAR(D10)*100+MONTH(D10)
 Paydays!F10 1
+Paydays!G10 =IF(D10>Inputs!$B$21,1,0)
 Paydays!A11 10
 Paydays!B11 =B10+Inputs!$B$14
-Paydays!C11 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B11)>0,1,0)
+Paydays!C11 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B11)>0,1,0)
 Paydays!D11 =B11-C11
 Paydays!E11 =YEAR(D11)*100+MONTH(D11)
 Paydays!F11 1
+Paydays!G11 =IF(D11>Inputs!$B$21,1,0)
 Paydays!A12 11
 Paydays!B12 =B11+Inputs!$B$14
-Paydays!C12 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B12)>0,1,0)
+Paydays!C12 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B12)>0,1,0)
 Paydays!D12 =B12-C12
 Paydays!E12 =YEAR(D12)*100+MONTH(D12)
 Paydays!F12 1
+Paydays!G12 =IF(D12>Inputs!$B$21,1,0)
 Paydays!A13 12
 Paydays!B13 =B12+Inputs!$B$14
-Paydays!C13 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B13)>0,1,0)
+Paydays!C13 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B13)>0,1,0)
 Paydays!D13 =B13-C13
 Paydays!E13 =YEAR(D13)*100+MONTH(D13)
 Paydays!F13 1
+Paydays!G13 =IF(D13>Inputs!$B$21,1,0)
 Paydays!A14 13
 Paydays!B14 =B13+Inputs!$B$14
-Paydays!C14 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B14)>0,1,0)
+Paydays!C14 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B14)>0,1,0)
 Paydays!D14 =B14-C14
 Paydays!E14 =YEAR(D14)*100+MONTH(D14)
 Paydays!F14 1
+Paydays!G14 =IF(D14>Inputs!$B$21,1,0)
 Paydays!A15 14
 Paydays!B15 =B14+Inputs!$B$14
-Paydays!C15 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B15)>0,1,0)
+Paydays!C15 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B15)>0,1,0)
 Paydays!D15 =B15-C15
 Paydays!E15 =YEAR(D15)*100+MONTH(D15)
 Paydays!F15 1
+Paydays!G15 =IF(D15>Inputs!$B$21,1,0)
 Paydays!A16 15
 Paydays!B16 =B15+Inputs!$B$14
-Paydays!C16 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B16)>0,1,0)
+Paydays!C16 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B16)>0,1,0)
 Paydays!D16 =B16-C16
 Paydays!E16 =YEAR(D16)*100+MONTH(D16)
 Paydays!F16 1
+Paydays!G16 =IF(D16>Inputs!$B$21,1,0)
 Paydays!A17 16
 Paydays!B17 =B16+Inputs!$B$14
-Paydays!C17 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B17)>0,1,0)
+Paydays!C17 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B17)>0,1,0)
 Paydays!D17 =B17-C17
 Paydays!E17 =YEAR(D17)*100+MONTH(D17)
 Paydays!F17 1
+Paydays!G17 =IF(D17>Inputs!$B$21,1,0)
 Paydays!A18 17
 Paydays!B18 =B17+Inputs!$B$14
-Paydays!C18 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B18)>0,1,0)
+Paydays!C18 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B18)>0,1,0)
 Paydays!D18 =B18-C18
 Paydays!E18 =YEAR(D18)*100+MONTH(D18)
 Paydays!F18 1
+Paydays!G18 =IF(D18>Inputs!$B$21,1,0)
 Paydays!A19 18
 Paydays!B19 =B18+Inputs!$B$14
-Paydays!C19 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B19)>0,1,0)
+Paydays!C19 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B19)>0,1,0)
 Paydays!D19 =B19-C19
 Paydays!E19 =YEAR(D19)*100+MONTH(D19)
 Paydays!F19 1
+Paydays!G19 =IF(D19>Inputs!$B$21,1,0)
 Paydays!A20 19
 Paydays!B20 =B19+Inputs!$B$14
-Paydays!C20 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B20)>0,1,0)
+Paydays!C20 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B20)>0,1,0)
 Paydays!D20 =B20-C20
 Paydays!E20 =YEAR(D20)*100+MONTH(D20)
 Paydays!F20 1
+Paydays!G20 =IF(D20>Inputs!$B$21,1,0)
 Paydays!A21 20
 Paydays!B21 =B20+Inputs!$B$14
-Paydays!C21 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B21)>0,1,0)
+Paydays!C21 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B21)>0,1,0)
 Paydays!D21 =B21-C21
 Paydays!E21 =YEAR(D21)*100+MONTH(D21)
 Paydays!F21 1
+Paydays!G21 =IF(D21>Inputs!$B$21,1,0)
 Paydays!A22 21
 Paydays!B22 =B21+Inputs!$B$14
-Paydays!C22 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B22)>0,1,0)
+Paydays!C22 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B22)>0,1,0)
 Paydays!D22 =B22-C22
 Paydays!E22 =YEAR(D22)*100+MONTH(D22)
 Paydays!F22 1
+Paydays!G22 =IF(D22>Inputs!$B$21,1,0)
 Paydays!A23 22
 Paydays!B23 =B22+Inputs!$B$14
-Paydays!C23 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B23)>0,1,0)
+Paydays!C23 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B23)>0,1,0)
 Paydays!D23 =B23-C23
 Paydays!E23 =YEAR(D23)*100+MONTH(D23)
 Paydays!F23 1
+Paydays!G23 =IF(D23>Inputs!$B$21,1,0)
 Paydays!A24 23
 Paydays!B24 =B23+Inputs!$B$14
-Paydays!C24 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B24)>0,1,0)
+Paydays!C24 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B24)>0,1,0)
 Paydays!D24 =B24-C24
 Paydays!E24 =YEAR(D24)*100+MONTH(D24)
 Paydays!F24 1
+Paydays!G24 =IF(D24>Inputs!$B$21,1,0)
 Paydays!A25 24
 Paydays!B25 =B24+Inputs!$B$14
-Paydays!C25 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B25)>0,1,0)
+Paydays!C25 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B25)>0,1,0)
 Paydays!D25 =B25-C25
 Paydays!E25 =YEAR(D25)*100+MONTH(D25)
 Paydays!F25 1
+Paydays!G25 =IF(D25>Inputs!$B$21,1,0)
 Paydays!A26 25
 Paydays!B26 =B25+Inputs!$B$14
-Paydays!C26 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B26)>0,1,0)
+Paydays!C26 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B26)>0,1,0)
 Paydays!D26 =B26-C26
 Paydays!E26 =YEAR(D26)*100+MONTH(D26)
 Paydays!F26 1
+Paydays!G26 =IF(D26>Inputs!$B$21,1,0)
 Paydays!A27 26
 Paydays!B27 =B26+Inputs!$B$14
-Paydays!C27 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B27)>0,1,0)
+Paydays!C27 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B27)>0,1,0)
 Paydays!D27 =B27-C27
 Paydays!E27 =YEAR(D27)*100+MONTH(D27)
 Paydays!F27 1
+Paydays!G27 =IF(D27>Inputs!$B$21,1,0)
 Paydays!A28 27
 Paydays!B28 =B27+Inputs!$B$14
-Paydays!C28 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B28)>0,1,0)
+Paydays!C28 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B28)>0,1,0)
 Paydays!D28 =B28-C28
 Paydays!E28 =YEAR(D28)*100+MONTH(D28)
 Paydays!F28 1
+Paydays!G28 =IF(D28>Inputs!$B$21,1,0)
 Paydays!A29 28
 Paydays!B29 =B28+Inputs!$B$14
-Paydays!C29 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B29)>0,1,0)
+Paydays!C29 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B29)>0,1,0)
 Paydays!D29 =B29-C29
 Paydays!E29 =YEAR(D29)*100+MONTH(D29)
 Paydays!F29 1
+Paydays!G29 =IF(D29>Inputs!$B$21,1,0)
 Paydays!A30 29
 Paydays!B30 =B29+Inputs!$B$14
-Paydays!C30 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B30)>0,1,0)
+Paydays!C30 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B30)>0,1,0)
 Paydays!D30 =B30-C30
 Paydays!E30 =YEAR(D30)*100+MONTH(D30)
 Paydays!F30 1
+Paydays!G30 =IF(D30>Inputs!$B$21,1,0)
 Paydays!A31 30
 Paydays!B31 =B30+Inputs!$B$14
-Paydays!C31 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B31)>0,1,0)
+Paydays!C31 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B31)>0,1,0)
 Paydays!D31 =B31-C31
 Paydays!E31 =YEAR(D31)*100+MONTH(D31)
 Paydays!F31 1
+Paydays!G31 =IF(D31>Inputs!$B$21,1,0)
 Paydays!A32 31
 Paydays!B32 =B31+Inputs!$B$14
-Paydays!C32 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B32)>0,1,0)
+Paydays!C32 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B32)>0,1,0)
 Paydays!D32 =B32-C32
 Paydays!E32 =YEAR(D32)*100+MONTH(D32)
 Paydays!F32 1
+Paydays!G32 =IF(D32>Inputs!$B$21,1,0)
 Paydays!A33 32
 Paydays!B33 =B32+Inputs!$B$14
-Paydays!C33 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B33)>0,1,0)
+Paydays!C33 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B33)>0,1,0)
 Paydays!D33 =B33-C33
 Paydays!E33 =YEAR(D33)*100+MONTH(D33)
 Paydays!F33 1
+Paydays!G33 =IF(D33>Inputs!$B$21,1,0)
 Paydays!A34 33
 Paydays!B34 =B33+Inputs!$B$14
-Paydays!C34 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B34)>0,1,0)
+Paydays!C34 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B34)>0,1,0)
 Paydays!D34 =B34-C34
 Paydays!E34 =YEAR(D34)*100+MONTH(D34)
 Paydays!F34 1
+Paydays!G34 =IF(D34>Inputs!$B$21,1,0)
 Paydays!A35 34
 Paydays!B35 =B34+Inputs!$B$14
-Paydays!C35 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B35)>0,1,0)
+Paydays!C35 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B35)>0,1,0)
 Paydays!D35 =B35-C35
 Paydays!E35 =YEAR(D35)*100+MONTH(D35)
 Paydays!F35 1
+Paydays!G35 =IF(D35>Inputs!$B$21,1,0)
 Paydays!A36 35
 Paydays!B36 =B35+Inputs!$B$14
-Paydays!C36 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B36)>0,1,0)
+Paydays!C36 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B36)>0,1,0)
 Paydays!D36 =B36-C36
 Paydays!E36 =YEAR(D36)*100+MONTH(D36)
 Paydays!F36 1
+Paydays!G36 =IF(D36>Inputs!$B$21,1,0)
 Paydays!A37 36
 Paydays!B37 =B36+Inputs!$B$14
-Paydays!C37 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B37)>0,1,0)
+Paydays!C37 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B37)>0,1,0)
 Paydays!D37 =B37-C37
 Paydays!E37 =YEAR(D37)*100+MONTH(D37)
 Paydays!F37 1
+Paydays!G37 =IF(D37>Inputs!$B$21,1,0)
 Paydays!A38 37
 Paydays!B38 =B37+Inputs!$B$14
-Paydays!C38 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B38)>0,1,0)
+Paydays!C38 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B38)>0,1,0)
 Paydays!D38 =B38-C38
 Paydays!E38 =YEAR(D38)*100+MONTH(D38)
 Paydays!F38 1
+Paydays!G38 =IF(D38>Inputs!$B$21,1,0)
 Paydays!A39 38
 Paydays!B39 =B38+Inputs!$B$14
-Paydays!C39 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B39)>0,1,0)
+Paydays!C39 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B39)>0,1,0)
 Paydays!D39 =B39-C39
 Paydays!E39 =YEAR(D39)*100+MONTH(D39)
 Paydays!F39 1
+Paydays!G39 =IF(D39>Inputs!$B$21,1,0)
 Paydays!A40 39
 Paydays!B40 =B39+Inputs!$B$14
-Paydays!C40 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B40)>0,1,0)
+Paydays!C40 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B40)>0,1,0)
 Paydays!D40 =B40-C40
 Paydays!E40 =YEAR(D40)*100+MONTH(D40)
 Paydays!F40 1
+Paydays!G40 =IF(D40>Inputs!$B$21,1,0)
 Paydays!A41 40
 Paydays!B41 =B40+Inputs!$B$14
-Paydays!C41 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B41)>0,1,0)
+Paydays!C41 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B41)>0,1,0)
 Paydays!D41 =B41-C41
 Paydays!E41 =YEAR(D41)*100+MONTH(D41)
 Paydays!F41 1
+Paydays!G41 =IF(D41>Inputs!$B$21,1,0)
 Paydays!A42 41
 Paydays!B42 =B41+Inputs!$B$14
-Paydays!C42 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B42)>0,1,0)
+Paydays!C42 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B42)>0,1,0)
 Paydays!D42 =B42-C42
 Paydays!E42 =YEAR(D42)*100+MONTH(D42)
 Paydays!F42 1
+Paydays!G42 =IF(D42>Inputs!$B$21,1,0)
 Paydays!A43 42
 Paydays!B43 =B42+Inputs!$B$14
-Paydays!C43 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B43)>0,1,0)
+Paydays!C43 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B43)>0,1,0)
 Paydays!D43 =B43-C43
 Paydays!E43 =YEAR(D43)*100+MONTH(D43)
 Paydays!F43 1
+Paydays!G43 =IF(D43>Inputs!$B$21,1,0)
 Paydays!A44 43
 Paydays!B44 =B43+Inputs!$B$14
-Paydays!C44 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B44)>0,1,0)
+Paydays!C44 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B44)>0,1,0)
 Paydays!D44 =B44-C44
 Paydays!E44 =YEAR(D44)*100+MONTH(D44)
 Paydays!F44 1
+Paydays!G44 =IF(D44>Inputs!$B$21,1,0)
 Paydays!A45 44
 Paydays!B45 =B44+Inputs!$B$14
-Paydays!C45 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B45)>0,1,0)
+Paydays!C45 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B45)>0,1,0)
 Paydays!D45 =B45-C45
 Paydays!E45 =YEAR(D45)*100+MONTH(D45)
 Paydays!F45 1
+Paydays!G45 =IF(D45>Inputs!$B$21,1,0)
 Paydays!A46 45
 Paydays!B46 =B45+Inputs!$B$14
-Paydays!C46 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B46)>0,1,0)
+Paydays!C46 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B46)>0,1,0)
 Paydays!D46 =B46-C46
 Paydays!E46 =YEAR(D46)*100+MONTH(D46)
 Paydays!F46 1
+Paydays!G46 =IF(D46>Inputs!$B$21,1,0)
 Paydays!A47 46
 Paydays!B47 =B46+Inputs!$B$14
-Paydays!C47 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B47)>0,1,0)
+Paydays!C47 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B47)>0,1,0)
 Paydays!D47 =B47-C47
 Paydays!E47 =YEAR(D47)*100+MONTH(D47)
 Paydays!F47 1
+Paydays!G47 =IF(D47>Inputs!$B$21,1,0)
 Paydays!A48 47
 Paydays!B48 =B47+Inputs!$B$14
-Paydays!C48 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B48)>0,1,0)
+Paydays!C48 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B48)>0,1,0)
 Paydays!D48 =B48-C48
 Paydays!E48 =YEAR(D48)*100+MONTH(D48)
 Paydays!F48 1
+Paydays!G48 =IF(D48>Inputs!$B$21,1,0)
 Paydays!A49 48
 Paydays!B49 =B48+Inputs!$B$14
-Paydays!C49 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B49)>0,1,0)
+Paydays!C49 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B49)>0,1,0)
 Paydays!D49 =B49-C49
 Paydays!E49 =YEAR(D49)*100+MONTH(D49)
 Paydays!F49 1
+Paydays!G49 =IF(D49>Inputs!$B$21,1,0)
 Paydays!A50 49
 Paydays!B50 =B49+Inputs!$B$14
-Paydays!C50 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B50)>0,1,0)
+Paydays!C50 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B50)>0,1,0)
 Paydays!D50 =B50-C50
 Paydays!E50 =YEAR(D50)*100+MONTH(D50)
 Paydays!F50 1
+Paydays!G50 =IF(D50>Inputs!$B$21,1,0)
 Paydays!A51 50
 Paydays!B51 =B50+Inputs!$B$14
-Paydays!C51 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B51)>0,1,0)
+Paydays!C51 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B51)>0,1,0)
 Paydays!D51 =B51-C51
 Paydays!E51 =YEAR(D51)*100+MONTH(D51)
 Paydays!F51 1
+Paydays!G51 =IF(D51>Inputs!$B$21,1,0)
 Paydays!A52 51
 Paydays!B52 =B51+Inputs!$B$14
-Paydays!C52 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B52)>0,1,0)
+Paydays!C52 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B52)>0,1,0)
 Paydays!D52 =B52-C52
 Paydays!E52 =YEAR(D52)*100+MONTH(D52)
 Paydays!F52 1
+Paydays!G52 =IF(D52>Inputs!$B$21,1,0)
 Paydays!A53 52
 Paydays!B53 =B52+Inputs!$B$14
-Paydays!C53 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B53)>0,1,0)
+Paydays!C53 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B53)>0,1,0)
 Paydays!D53 =B53-C53
 Paydays!E53 =YEAR(D53)*100+MONTH(D53)
 Paydays!F53 1
+Paydays!G53 =IF(D53>Inputs!$B$21,1,0)
 Paydays!A54 53
 Paydays!B54 =B53+Inputs!$B$14
-Paydays!C54 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B54)>0,1,0)
+Paydays!C54 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B54)>0,1,0)
 Paydays!D54 =B54-C54
 Paydays!E54 =YEAR(D54)*100+MONTH(D54)
 Paydays!F54 1
+Paydays!G54 =IF(D54>Inputs!$B$21,1,0)
 Paydays!A55 54
 Paydays!B55 =B54+Inputs!$B$14
-Paydays!C55 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B55)>0,1,0)
+Paydays!C55 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B55)>0,1,0)
 Paydays!D55 =B55-C55
 Paydays!E55 =YEAR(D55)*100+MONTH(D55)
 Paydays!F55 1
+Paydays!G55 =IF(D55>Inputs!$B$21,1,0)
 Paydays!A56 55
 Paydays!B56 =B55+Inputs!$B$14
-Paydays!C56 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B56)>0,1,0)
+Paydays!C56 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B56)>0,1,0)
 Paydays!D56 =B56-C56
 Paydays!E56 =YEAR(D56)*100+MONTH(D56)
 Paydays!F56 1
+Paydays!G56 =IF(D56>Inputs!$B$21,1,0)
 Paydays!A57 56
 Paydays!B57 =B56+Inputs!$B$14
-Paydays!C57 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B57)>0,1,0)
+Paydays!C57 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B57)>0,1,0)
 Paydays!D57 =B57-C57
 Paydays!E57 =YEAR(D57)*100+MONTH(D57)
 Paydays!F57 1
+Paydays!G57 =IF(D57>Inputs!$B$21,1,0)
 Paydays!A58 57
 Paydays!B58 =B57+Inputs!$B$14
-Paydays!C58 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B58)>0,1,0)
+Paydays!C58 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B58)>0,1,0)
 Paydays!D58 =B58-C58
 Paydays!E58 =YEAR(D58)*100+MONTH(D58)
 Paydays!F58 1
+Paydays!G58 =IF(D58>Inputs!$B$21,1,0)
 Paydays!A59 58
 Paydays!B59 =B58+Inputs!$B$14
-Paydays!C59 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B59)>0,1,0)
+Paydays!C59 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B59)>0,1,0)
 Paydays!D59 =B59-C59
 Paydays!E59 =YEAR(D59)*100+MONTH(D59)
 Paydays!F59 1
+Paydays!G59 =IF(D59>Inputs!$B$21,1,0)
 Paydays!A60 59
 Paydays!B60 =B59+Inputs!$B$14
-Paydays!C60 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B60)>0,1,0)
+Paydays!C60 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B60)>0,1,0)
 Paydays!D60 =B60-C60
 Paydays!E60 =YEAR(D60)*100+MONTH(D60)
 Paydays!F60 1
+Paydays!G60 =IF(D60>Inputs!$B$21,1,0)
 Paydays!A61 60
 Paydays!B61 =B60+Inputs!$B$14
-Paydays!C61 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B61)>0,1,0)
+Paydays!C61 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B61)>0,1,0)
 Paydays!D61 =B61-C61
 Paydays!E61 =YEAR(D61)*100+MONTH(D61)
 Paydays!F61 1
+Paydays!G61 =IF(D61>Inputs!$B$21,1,0)
 Paydays!A62 61
 Paydays!B62 =B61+Inputs!$B$14
-Paydays!C62 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B62)>0,1,0)
+Paydays!C62 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B62)>0,1,0)
 Paydays!D62 =B62-C62
 Paydays!E62 =YEAR(D62)*100+MONTH(D62)
 Paydays!F62 1
+Paydays!G62 =IF(D62>Inputs!$B$21,1,0)
 Paydays!A63 62
 Paydays!B63 =B62+Inputs!$B$14
-Paydays!C63 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B63)>0,1,0)
+Paydays!C63 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B63)>0,1,0)
 Paydays!D63 =B63-C63
 Paydays!E63 =YEAR(D63)*100+MONTH(D63)
 Paydays!F63 1
+Paydays!G63 =IF(D63>Inputs!$B$21,1,0)
 Paydays!A64 63
 Paydays!B64 =B63+Inputs!$B$14
-Paydays!C64 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B64)>0,1,0)
+Paydays!C64 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B64)>0,1,0)
 Paydays!D64 =B64-C64
 Paydays!E64 =YEAR(D64)*100+MONTH(D64)
 Paydays!F64 1
+Paydays!G64 =IF(D64>Inputs!$B$21,1,0)
 Paydays!A65 64
 Paydays!B65 =B64+Inputs!$B$14
-Paydays!C65 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B65)>0,1,0)
+Paydays!C65 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B65)>0,1,0)
 Paydays!D65 =B65-C65
 Paydays!E65 =YEAR(D65)*100+MONTH(D65)
 Paydays!F65 1
+Paydays!G65 =IF(D65>Inputs!$B$21,1,0)
 Paydays!A66 65
 Paydays!B66 =B65+Inputs!$B$14
-Paydays!C66 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B66)>0,1,0)
+Paydays!C66 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B66)>0,1,0)
 Paydays!D66 =B66-C66
 Paydays!E66 =YEAR(D66)*100+MONTH(D66)
 Paydays!F66 1
+Paydays!G66 =IF(D66>Inputs!$B$21,1,0)
 Paydays!A67 66
 Paydays!B67 =B66+Inputs!$B$14
-Paydays!C67 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B67)>0,1,0)
+Paydays!C67 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B67)>0,1,0)
 Paydays!D67 =B67-C67
 Paydays!E67 =YEAR(D67)*100+MONTH(D67)
 Paydays!F67 1
+Paydays!G67 =IF(D67>Inputs!$B$21,1,0)
 Paydays!A68 67
 Paydays!B68 =B67+Inputs!$B$14
-Paydays!C68 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B68)>0,1,0)
+Paydays!C68 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B68)>0,1,0)
 Paydays!D68 =B68-C68
 Paydays!E68 =YEAR(D68)*100+MONTH(D68)
 Paydays!F68 1
+Paydays!G68 =IF(D68>Inputs!$B$21,1,0)
 Paydays!A69 68
 Paydays!B69 =B68+Inputs!$B$14
-Paydays!C69 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B69)>0,1,0)
+Paydays!C69 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B69)>0,1,0)
 Paydays!D69 =B69-C69
 Paydays!E69 =YEAR(D69)*100+MONTH(D69)
 Paydays!F69 1
+Paydays!G69 =IF(D69>Inputs!$B$21,1,0)
 Paydays!A70 69
 Paydays!B70 =B69+Inputs!$B$14
-Paydays!C70 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B70)>0,1,0)
+Paydays!C70 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B70)>0,1,0)
 Paydays!D70 =B70-C70
 Paydays!E70 =YEAR(D70)*100+MONTH(D70)
 Paydays!F70 1
+Paydays!G70 =IF(D70>Inputs!$B$21,1,0)
 Paydays!A71 70
 Paydays!B71 =B70+Inputs!$B$14
-Paydays!C71 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B71)>0,1,0)
+Paydays!C71 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B71)>0,1,0)
 Paydays!D71 =B71-C71
 Paydays!E71 =YEAR(D71)*100+MONTH(D71)
 Paydays!F71 1
+Paydays!G71 =IF(D71>Inputs!$B$21,1,0)
 Paydays!A72 71
 Paydays!B72 =B71+Inputs!$B$14
-Paydays!C72 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B72)>0,1,0)
+Paydays!C72 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B72)>0,1,0)
 Paydays!D72 =B72-C72
 Paydays!E72 =YEAR(D72)*100+MONTH(D72)
 Paydays!F72 1
+Paydays!G72 =IF(D72>Inputs!$B$21,1,0)
 Paydays!A73 72
 Paydays!B73 =B72+Inputs!$B$14
-Paydays!C73 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B73)>0,1,0)
+Paydays!C73 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B73)>0,1,0)
 Paydays!D73 =B73-C73
 Paydays!E73 =YEAR(D73)*100+MONTH(D73)
 Paydays!F73 1
+Paydays!G73 =IF(D73>Inputs!$B$21,1,0)
 Paydays!A74 73
 Paydays!B74 =B73+Inputs!$B$14
-Paydays!C74 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B74)>0,1,0)
+Paydays!C74 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B74)>0,1,0)
 Paydays!D74 =B74-C74
 Paydays!E74 =YEAR(D74)*100+MONTH(D74)
 Paydays!F74 1
+Paydays!G74 =IF(D74>Inputs!$B$21,1,0)
 Paydays!A75 74
 Paydays!B75 =B74+Inputs!$B$14
-Paydays!C75 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B75)>0,1,0)
+Paydays!C75 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B75)>0,1,0)
 Paydays!D75 =B75-C75
 Paydays!E75 =YEAR(D75)*100+MONTH(D75)
 Paydays!F75 1
+Paydays!G75 =IF(D75>Inputs!$B$21,1,0)
 Paydays!A76 75
 Paydays!B76 =B75+Inputs!$B$14
-Paydays!C76 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B76)>0,1,0)
+Paydays!C76 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B76)>0,1,0)
 Paydays!D76 =B76-C76
 Paydays!E76 =YEAR(D76)*100+MONTH(D76)
 Paydays!F76 1
+Paydays!G76 =IF(D76>Inputs!$B$21,1,0)
 Paydays!A77 76
 Paydays!B77 =B76+Inputs!$B$14
-Paydays!C77 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B77)>0,1,0)
+Paydays!C77 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B77)>0,1,0)
 Paydays!D77 =B77-C77
 Paydays!E77 =YEAR(D77)*100+MONTH(D77)
 Paydays!F77 1
+Paydays!G77 =IF(D77>Inputs!$B$21,1,0)
 Paydays!A78 77
 Paydays!B78 =B77+Inputs!$B$14
-Paydays!C78 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B78)>0,1,0)
+Paydays!C78 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B78)>0,1,0)
 Paydays!D78 =B78-C78
 Paydays!E78 =YEAR(D78)*100+MONTH(D78)
 Paydays!F78 1
+Paydays!G78 =IF(D78>Inputs!$B$21,1,0)
 Paydays!A79 78
 Paydays!B79 =B78+Inputs!$B$14
-Paydays!C79 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B79)>0,1,0)
+Paydays!C79 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B79)>0,1,0)
 Paydays!D79 =B79-C79
 Paydays!E79 =YEAR(D79)*100+MONTH(D79)
 Paydays!F79 1
+Paydays!G79 =IF(D79>Inputs!$B$21,1,0)
 Paydays!A80 79
 Paydays!B80 =B79+Inputs!$B$14
-Paydays!C80 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B80)>0,1,0)
+Paydays!C80 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B80)>0,1,0)
 Paydays!D80 =B80-C80
 Paydays!E80 =YEAR(D80)*100+MONTH(D80)
 Paydays!F80 1
+Paydays!G80 =IF(D80>Inputs!$B$21,1,0)
 Paydays!A81 80
 Paydays!B81 =B80+Inputs!$B$14
-Paydays!C81 =IF(SUMIFS(Inputs!$C$42:$C$49,Inputs!$B$42:$B$49,B81)>0,1,0)
+Paydays!C81 =IF(SUMIFS(Inputs!$C$46:$C$53,Inputs!$B$46:$B$53,B81)>0,1,0)
 Paydays!D81 =B81-C81
 Paydays!E81 =YEAR(D81)*100+MONTH(D81)
 Paydays!F81 1
+Paydays!G81 =IF(D81>Inputs!$B$21,1,0)
 Forecast!A1 "Month"
 Forecast!B1 "Paycheques"
 Forecast!C1 "Net salary"
@@ -3693,14 +3784,14 @@ Forecast!O1 "Cash floor"
 Forecast!P1 "To invest"
 Forecast!Q1 "Month end"
 Forecast!A2 =Inputs!$B$2
-Forecast!B2 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A2)*100+MONTH($A2)))))
+Forecast!B2 =IF(Inputs!$B$10="monthly",IF(MIN(DAY(Inputs!$B$13),Inputs!$B$22)>DAY(Inputs!$B$21),1,0),IF(Inputs!$B$10="semimonthly",IF(15>DAY(Inputs!$B$21),1,0)+IF(Inputs!$B$22>DAY(Inputs!$B$21),1,0),IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$G$2:$G$81,Paydays!$E$2:$E$81,YEAR($A2)*100+MONTH($A2)))))
 Forecast!C2 =B2*IF(MONTH($A2)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D2 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A2)*100+MONTH($A2))
+Forecast!D2 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A2)*100+MONTH($A2))
 Forecast!E2 =C2+D2
-Forecast!F2 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A2)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
-Forecast!G2 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A2)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
-Forecast!H2 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$I$2:$I$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A2)),IF(Inputs!$B$18="trailing-12 median",80,SUMIFS(History!$I$2:$I$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
-Forecast!I2 =MAX(0,Inputs!$B$19-SUM(F2:H2))
+Forecast!F2 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A2)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20*Inputs!$B$23/Inputs!$B$22,2)
+Forecast!G2 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A2)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20*Inputs!$B$23/Inputs!$B$22,2)
+Forecast!H2 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$I$2:$I$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A2)),IF(Inputs!$B$18="trailing-12 median",80,SUMIFS(History!$I$2:$I$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20*Inputs!$B$23/Inputs!$B$22,2)
+Forecast!I2 =ROUND(Inputs!$B$24*Inputs!$B$23/Inputs!$B$22,2)
 Forecast!J2 =SUM(F2:I2)
 Forecast!K2 0
 Forecast!L2 =E2-J2+K2
@@ -3712,7 +3803,7 @@ Forecast!Q2 =N2-P2
 Forecast!A3 =EDATE(A2,1)
 Forecast!B3 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A3)*100+MONTH($A3)))))
 Forecast!C3 =B3*IF(MONTH($A3)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D3 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A3)*100+MONTH($A3))
+Forecast!D3 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A3)*100+MONTH($A3))
 Forecast!E3 =C3+D3
 Forecast!F3 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A3)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G3 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A3)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -3729,7 +3820,7 @@ Forecast!Q3 =N3-P3
 Forecast!A4 =EDATE(A3,1)
 Forecast!B4 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A4)*100+MONTH($A4)))))
 Forecast!C4 =B4*IF(MONTH($A4)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D4 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A4)*100+MONTH($A4))
+Forecast!D4 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A4)*100+MONTH($A4))
 Forecast!E4 =C4+D4
 Forecast!F4 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A4)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G4 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A4)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -3746,7 +3837,7 @@ Forecast!Q4 =N4-P4
 Forecast!A5 =EDATE(A4,1)
 Forecast!B5 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A5)*100+MONTH($A5)))))
 Forecast!C5 =B5*IF(MONTH($A5)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D5 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A5)*100+MONTH($A5))
+Forecast!D5 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A5)*100+MONTH($A5))
 Forecast!E5 =C5+D5
 Forecast!F5 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A5)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G5 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A5)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -3763,7 +3854,7 @@ Forecast!Q5 =N5-P5
 Forecast!A6 =EDATE(A5,1)
 Forecast!B6 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A6)*100+MONTH($A6)))))
 Forecast!C6 =B6*IF(MONTH($A6)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D6 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A6)*100+MONTH($A6))
+Forecast!D6 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A6)*100+MONTH($A6))
 Forecast!E6 =C6+D6
 Forecast!F6 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A6)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G6 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A6)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -3780,7 +3871,7 @@ Forecast!Q6 =N6-P6
 Forecast!A7 =EDATE(A6,1)
 Forecast!B7 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A7)*100+MONTH($A7)))))
 Forecast!C7 =B7*IF(MONTH($A7)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D7 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A7)*100+MONTH($A7))
+Forecast!D7 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A7)*100+MONTH($A7))
 Forecast!E7 =C7+D7
 Forecast!F7 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A7)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G7 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A7)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -3797,7 +3888,7 @@ Forecast!Q7 =N7-P7
 Forecast!A8 =EDATE(A7,1)
 Forecast!B8 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A8)*100+MONTH($A8)))))
 Forecast!C8 =B8*IF(MONTH($A8)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D8 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A8)*100+MONTH($A8))
+Forecast!D8 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A8)*100+MONTH($A8))
 Forecast!E8 =C8+D8
 Forecast!F8 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A8)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G8 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A8)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -3814,7 +3905,7 @@ Forecast!Q8 =N8-P8
 Forecast!A9 =EDATE(A8,1)
 Forecast!B9 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A9)*100+MONTH($A9)))))
 Forecast!C9 =B9*IF(MONTH($A9)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D9 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A9)*100+MONTH($A9))
+Forecast!D9 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A9)*100+MONTH($A9))
 Forecast!E9 =C9+D9
 Forecast!F9 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A9)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G9 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A9)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -3831,7 +3922,7 @@ Forecast!Q9 =N9-P9
 Forecast!A10 =EDATE(A9,1)
 Forecast!B10 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A10)*100+MONTH($A10)))))
 Forecast!C10 =B10*IF(MONTH($A10)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D10 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A10)*100+MONTH($A10))
+Forecast!D10 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A10)*100+MONTH($A10))
 Forecast!E10 =C10+D10
 Forecast!F10 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A10)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G10 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A10)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -3848,7 +3939,7 @@ Forecast!Q10 =N10-P10
 Forecast!A11 =EDATE(A10,1)
 Forecast!B11 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A11)*100+MONTH($A11)))))
 Forecast!C11 =B11*IF(MONTH($A11)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D11 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A11)*100+MONTH($A11))
+Forecast!D11 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A11)*100+MONTH($A11))
 Forecast!E11 =C11+D11
 Forecast!F11 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A11)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G11 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A11)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -3865,7 +3956,7 @@ Forecast!Q11 =N11-P11
 Forecast!A12 =EDATE(A11,1)
 Forecast!B12 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A12)*100+MONTH($A12)))))
 Forecast!C12 =B12*IF(MONTH($A12)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D12 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A12)*100+MONTH($A12))
+Forecast!D12 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A12)*100+MONTH($A12))
 Forecast!E12 =C12+D12
 Forecast!F12 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A12)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G12 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A12)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -3882,7 +3973,7 @@ Forecast!Q12 =N12-P12
 Forecast!A13 =EDATE(A12,1)
 Forecast!B13 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A13)*100+MONTH($A13)))))
 Forecast!C13 =B13*IF(MONTH($A13)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D13 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A13)*100+MONTH($A13))
+Forecast!D13 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A13)*100+MONTH($A13))
 Forecast!E13 =C13+D13
 Forecast!F13 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A13)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G13 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A13)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -3899,7 +3990,7 @@ Forecast!Q13 =N13-P13
 Forecast!A14 =EDATE(A13,1)
 Forecast!B14 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A14)*100+MONTH($A14)))))
 Forecast!C14 =B14*IF(MONTH($A14)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D14 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A14)*100+MONTH($A14))
+Forecast!D14 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A14)*100+MONTH($A14))
 Forecast!E14 =C14+D14
 Forecast!F14 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A14)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G14 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A14)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -3916,7 +4007,7 @@ Forecast!Q14 =N14-P14
 Forecast!A15 =EDATE(A14,1)
 Forecast!B15 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A15)*100+MONTH($A15)))))
 Forecast!C15 =B15*IF(MONTH($A15)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D15 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A15)*100+MONTH($A15))
+Forecast!D15 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A15)*100+MONTH($A15))
 Forecast!E15 =C15+D15
 Forecast!F15 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A15)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G15 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A15)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -3933,7 +4024,7 @@ Forecast!Q15 =N15-P15
 Forecast!A16 =EDATE(A15,1)
 Forecast!B16 =IF(Inputs!$B$10="monthly",1,IF(Inputs!$B$10="semimonthly",2,IF(Inputs!$B$10="none",0,SUMIFS(Paydays!$F$2:$F$81,Paydays!$E$2:$E$81,YEAR($A16)*100+MONTH($A16)))))
 Forecast!C16 =B16*IF(MONTH($A16)<=6,Inputs!$B$11,Inputs!$B$12)
-Forecast!D16 =SUMIFS(Inputs!$B$24:$B$38,Inputs!$A$24:$A$38,YEAR($A16)*100+MONTH($A16))
+Forecast!D16 =SUMIFS(Inputs!$B$28:$B$42,Inputs!$A$28:$A$42,YEAR($A16)*100+MONTH($A16))
 Forecast!E16 =C16+D16
 Forecast!F16 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A16)),IF(Inputs!$B$18="trailing-12 median",1800,SUMIFS(History!$G$2:$G$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
 Forecast!G16 =ROUND(IF(Inputs!$B$18="same month last year",SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1,History!$B$2:$B$37,MONTH($A16)),IF(Inputs!$B$18="trailing-12 median",570,SUMIFS(History!$H$2:$H$37,History!$C$2:$C$37,1)/12))*Inputs!$B$20,2)
@@ -4174,7 +4265,7 @@ Live prices and fundamentals: run `bin/cashcast strategy --market` after the own
 ## Investment moves: ranked, with evidence
 
 - **Can invest today: $63,157.28**, the cash above your floor plus your margin.
-- **Forecast to invest by Dec 2027: $125,407.28**, only if the forecast income arrives. It keeps $10,290.00 in cash (the floor plus your margin).
+- **Forecast to invest by Dec 2027: $120,829.86**, only if the forecast income arrives. It keeps $10,290.00 in cash (the floor plus your margin).
 
 **Answer: do move 1.** Move $63,157 above your reserve to a higher-rate safe account you can withdraw in time (first do the steps in move 1). Gain until you need it: $60 to $119 a year. *Not personal advice: you decide.*
 
@@ -4244,9 +4335,9 @@ Made on 2026-10-18; oldest evidence as of 2016-08-01.
 
 ## Balance forecast
 
-- 15 months from Oct 2026: income $99,000.00, expenses $36,750.00.
+- 15 months from Oct 2026: income $93,000.00, expenses $35,327.42.
 - **Can invest today: $63,157.28**, the cash above your floor plus your margin.
-- **Forecast to invest by Dec 2027: $125,407.28**, only if the forecast income arrives. It keeps $10,290.00 in cash (the floor plus your margin).
+- **Forecast to invest by Dec 2027: $120,829.86**, only if the forecast income arrives. It keeps $10,290.00 in cash (the floor plus your margin).
 - Lowest month-end cash: $10,290.00 in Oct 2026.
 - Full table and editable workbook: `bin/cashcast forecast`.
 
