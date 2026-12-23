@@ -21,6 +21,7 @@ Run from the repo root.
 | Web app tests / build | `cd web && pnpm test` / `pnpm build` (fixture: `scripts/web-fixture.sh`) |
 | Fix loop / fast gate | `scripts/check.sh changed` / `fast` |
 | Full gate with e2e (before "done"; cached by input hash) | `scripts/check.sh` (`NO_CACHE=1` reruns all) |
+| One part of the full gate (hosted CI runs each as its own step; `tests/repo/ci-parts.sh` keeps `ci.yml` in step) | `scripts/check.sh parts` lists them · `scripts/check.sh part engine` · on a runner `scripts/ci-part.sh NAME` (memory and time limit, peaks printed) |
 | E2E only (arguments pick stories by file name) | `scripts/e2e.sh` · `scripts/e2e.sh us29` |
 | Speed report | `scripts/metrics.sh` |
 | Weekly page speed (cold, kept, warm) | `scripts/weekly-speed.sh [ROWS] [FILES]`; `CASHCAST_PROFILE=1` prints a part / seconds / calls table |
