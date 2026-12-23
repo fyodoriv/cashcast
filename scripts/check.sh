@@ -11,6 +11,9 @@
 # after a tool upgrade). CHECK_OFFLINE=1 skips steps that need the network.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# A push from a worktree gives its hook GIT_DIR. A test that makes its own repo would
+# then change this one (2026-12-22: `git init` in a test set core.bare here).
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
 mode="${1:-full}"
 # Queue behind every other heavy run on this Mac (heavy-run, from dotfiles): gates
 # run side by side by several agents froze the Mac on 2026-11-01. Inside

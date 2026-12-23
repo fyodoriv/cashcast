@@ -1980,11 +1980,13 @@ tr.fix-done {
 }
 
 /* Weekly and strategy reports (US-42) */
+/* The app menu styles every `nav` (a column; fixed to the bottom on a phone), so undo that here. */
 .report-nav {
   position: sticky;
-  top: 0;
+  inset: 0 auto auto auto;
   z-index: 5;
   display: flex;
+  flex-direction: row;
   gap: 4px;
   overflow-x: auto;
   padding: 6px;
@@ -2009,6 +2011,12 @@ tr.fix-done {
 .report-nav a:hover {
   background: var(--accent-soft);
   color: var(--accent);
+}
+.report-nav a[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 .report-nav a:active {
   transform: scale(0.97);
@@ -2072,6 +2080,16 @@ tr.fix-done {
 }
 .report-block {
   scroll-margin-top: 72px;
+}
+.passed-checks {
+  margin-top: var(--space-sm);
+}
+.passed-checks > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
 }
 .report-block h4 {
   margin: var(--space-md) 0 var(--space-sm);

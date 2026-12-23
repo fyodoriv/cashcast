@@ -883,6 +883,23 @@ function weeklyData(checks: SyncCheck[], over: Partial<WeeklyData> = {}): Weekly
 }
 
 describe("weekly report view", () => {
+  it("shows what is not finished first and folds the passed checks away", async () => {
+    const data = weeklyData([check("a", "pass"), check("b", "open")]);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    const left = await screen.findByRole("table", { name: "Checks not finished" });
+    expect(within(left).getAllByRole("row")).toHaveLength(2); // the header and the open check
+    const fold = screen.getByText("1 check passes: show them").closest("details");
+    expect(fold?.open).toBe(false);
+    expect(within(fold as HTMLElement).getByRole("table", { name: "Checks that pass", hidden: true })).toBeTruthy();
+  });
+
+  it("marks the current section in the section menu", async () => {
+    const data = weeklyData([check("a", "open")]);
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    const nav = await screen.findByRole("navigation", { name: "sections of this report" });
+    expect(nav.querySelectorAll('[aria-current="location"]')).toHaveLength(1);
+  });
+
   it("leads with the status block and says not finished while a check is open", async () => {
     const data = weeklyData([check("a", "pass"), check("b", "open")], {
       notes: { today: ["Pay the card"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
