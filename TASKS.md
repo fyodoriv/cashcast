@@ -49,6 +49,33 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Anchor**: Nielsen Norman Group, progressive disclosure
 
 
+
+- [ ] Settle refund, wrong-kind and no-category rows in `moneywiz edits --fixes`
+  - **ID**: moneywiz-auto-refunds
+  - **Tags**: moneywiz, fix-categories, engine, tests
+  - **Details**: Lane B of the "automate every fix" goal (2026-12-22). `moneywiz history --check`
+    already names a category for refund-in-income rows; nothing applies it. New rule file
+    `engine/src/moneywiz_refund_fix.rs`. Acts only when one answer fits: a refund moves to the
+    category of the one earlier purchase with the same payee, amount and account, or of all earlier
+    purchases of that payee when they share one category. A no-category row takes the category that
+    every other row with the same payee text has (same kind of money). A wrong-kind row follows the
+    same two rules. Everything else is held with a plain reason (card payment, cash back or
+    statement credit, no earlier purchase, several categories, refund larger than any purchase,
+    loan category). The reason goes into the rows JSON (`held`) and counts per reason print in
+    `history --check` and the `edits --fixes` preview.
+  - **Files**: `engine/src/moneywiz_refund_fix.rs`, `engine/tests/moneywiz_auto_refunds.rs`,
+    `engine/src/moneywiz_history.rs`, `engine/src/main.rs`, `docs/agent-reference.md`
+  - **Acceptance**: each rule has a test where it acts, one per hold reason, and a second run plans
+    nothing; a category set by hand (decided row, planned edit) is never replaced
+  - **Hypothesis**: the rules settle most of the 44 open refund, no-category and wrong-kind rows
+    without the owner
+  - **Measurement**: `moneywiz history --check` row count in those three groups, before and after one
+    `moneywiz edits --fixes` plus writer run (the owner runs it on real data)
+  - **Success**: at least 30 of the 44 rows leave the three groups; every row left has a named hold reason
+  - **Pivot**: if fewer than 15 rows settle, the payee text is too noisy: add the bank's text for
+    each row to the match, or stop and ask the owner for payee aliases
+  - **Anchor**: Fellegi and Sunter, "A theory for record linkage" (1969): act on a match only when
+    one candidate fits, else send the pair to review
 - [ ] The top of the Weekly page is scannable in one minute
   - **ID**: weekly-top-scannable
   - **Tags**: web, weekly, ux
@@ -111,6 +138,23 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: every pair proven by the rule text settles; 0 pairs with two candidates settle
   - **Pivot**: if the sync would not re-add a joined pair as one transfer, hold that pair
   - **Anchor**: PR for `auto-settle-card-payments`; decision 0007
+- [ ] Let the owner act from the Fix categories page
+  - **ID**: fix-page-actions
+  - **Tags**: web, engine, moneywiz, ux
+  - **Details**: Follow-up to `fix-row-story`. First the Link action on a pair card (the payload names the
+    one plain row a left-over row can join), then review one by one, accept all with a preview, picker
+    order by kind, named and forgettable "Leave" decisions, one confirm dialog, picks that survive a
+    reload, a "Settled for you" list with Undo, and the "Remove from totals" wording for accounts.
+  - **Files**: `engine/src/open_transfers.rs`, `engine/src/moneywiz.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
+  - **Acceptance**: a pair card with one candidate links in one click and applies through the same preview;
+    several candidates offer no link; a refusal shows at the card line
+  - **Hypothesis**: with the link on the card, the 6 open transfer pairs close without opening MoneyWiz
+  - **Measurement**: web tests `Link on a pair card`; engine tests `join` in `moneywiz`; the owner's next
+    review: open pairs on the page
+  - **Success**: every pair with exactly one candidate links in one click; 0 links offered for 0 or 2+ candidates
+  - **Pivot**: if the writer refuses more than 1 of 6 offered links, offer links only for proven pairs
+  - **Anchor**: owner feedback 2026-12-22; page review `fix-page-review.md` (12 findings)
+
 - [ ] Show the story of each row in Fix categories
   - **ID**: fix-row-story
   - **Tags**: web, engine, moneywiz, ux
