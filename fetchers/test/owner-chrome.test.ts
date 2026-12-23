@@ -257,12 +257,27 @@ test("the attach waits: refused twice, then accepted, one prompt line; gives up 
   let calls = 0;
   const said: string[] = [];
   const got = await attachWithRetry(async () => { if (++calls < 3) throw new Error("refused"); return "ok"; },
-    { totalMs: 5000, gapMs: 10, onFirstFailure: () => said.push("prompt") });
+    { totalMs: 5000, gapMs: 10, onPrompt: () => said.push("prompt") });
   assert.equal(got, "ok");
   assert.equal(calls, 3);
   assert.deepEqual(said, ["prompt"]);
   const never = await attachWithRetry(async () => { throw new Error("refused"); },
-    { totalMs: 60, gapMs: 20, onFirstFailure: () => said.push("again") });
+    { totalMs: 60, gapMs: 20, onPrompt: () => said.push("again") });
   assert.equal(never, undefined);
   assert.deepEqual(said, ["prompt", "again"]);
+});
+
+test("owner-chrome: one request stays open while the owner has not answered", async () => {
+  // Chrome's prompt belongs to one request. Dropping it makes a late click do nothing.
+  let calls = 0;
+  const left: number[] = [];
+  const said: string[] = [];
+  const got = await attachWithRetry((ms) => {
+    calls++; left.push(ms);
+    return new Promise<string>((r) => setTimeout(() => r("ok"), 120));
+  }, { totalMs: 60_000, gapMs: 10, tellMs: 20, onPrompt: () => said.push("prompt") });
+  assert.equal(got, "ok");
+  assert.equal(calls, 1);
+  assert.ok(left[0]! > 59_000, "the attempt gets all the time that is left");
+  assert.deepEqual(said, ["prompt"], "the line is printed while the request waits");
 });

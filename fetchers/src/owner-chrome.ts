@@ -44,22 +44,30 @@ export async function ownerEndpoint(dir: string): Promise<string | undefined> {
   return `ws://127.0.0.1:${port}${path}`;
 }
 
-/** Tries `attempt` until it works, every `gapMs`, for up to `totalMs`. Prints the
- * prompt line once, on the first failure. Returns undefined when time runs out. */
+/** Tries `attempt` until it works, for up to `totalMs`. Each attempt gets all the
+ * time that is left: a dropped request would leave a dead prompt on the screen, and
+ * a click on it does nothing. Only a refusal is tried again, after `gapMs`. Prints
+ * the prompt line once, when the first attempt fails or takes longer than `tellMs`. */
 export async function attachWithRetry<T>(
-  attempt: () => Promise<T>,
-  o: { totalMs: number; gapMs: number; onFirstFailure: () => void },
+  attempt: (leftMs: number) => Promise<T>,
+  o: { totalMs: number; gapMs: number; tellMs?: number; onPrompt: () => void },
 ): Promise<T | undefined> {
   const end = Date.now() + o.totalMs;
   let told = false;
-  for (;;) {
-    try {
-      return await attempt();
-    } catch {
-      if (!told) { told = true; o.onFirstFailure(); }
+  const tell = () => { if (!told) { told = true; o.onPrompt(); } };
+  const timer = setTimeout(tell, o.tellMs ?? 2_000);
+  try {
+    for (;;) {
+      try {
+        return await attempt(Math.max(1, end - Date.now()));
+      } catch {
+        tell();
+      }
+      if (Date.now() + o.gapMs > end) return undefined;
+      await new Promise(r => setTimeout(r, o.gapMs));
     }
-    if (Date.now() + o.gapMs > end) return undefined;
-    await new Promise(r => setTimeout(r, o.gapMs));
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -110,11 +118,11 @@ export async function runOwnerBatch(sites: Site[], opts: OwnerOptions, emit: (re
     }
     // One connection for the whole run. A refusal or an unanswered prompt is retried.
     // `noDefaults`: Playwright's own settings would move the owner's downloads.
-    browser = await attachWithRetry(async () => {
+    browser = await attachWithRetry(async (leftMs) => {
       const endpoint = await ownerEndpoint(dir);
       if (!endpoint) throw new Error("no endpoint");
-      return chromium.connectOverCDP(endpoint, { timeout: 15_000, noDefaults: true });
-    }, { totalMs: opts.attachWaitMs ?? 180_000, gapMs: 5_000, onFirstFailure: () => say("owner-chrome", "Click Allow in Chrome.", !opts.fixtures) });
+      return chromium.connectOverCDP(endpoint, { timeout: leftMs, noDefaults: true });
+    }, { totalMs: opts.attachWaitMs ?? 180_000, gapMs: 5_000, onPrompt: () => say("owner-chrome", "Click Allow in Chrome.", !opts.fixtures) });
     if (!browser) {
       say("owner-chrome", "Chrome did not allow the connection in time. Click Allow in Chrome, then run again.", !opts.fixtures);
       for (const site of sites) emit(blocked(site.id));
