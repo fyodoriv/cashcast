@@ -120,10 +120,10 @@ jobs:
 
   # Someone else's Mac: a clean macOS runner, a fresh HOME and a missing tool,
   # then the README one-line install and a first use (scripts/fresh-mac.sh).
-  # Runs nightly at 03:20 Toronto time and on manual dispatch. Pull requests
-  # and pushes to main use Linux runners only.
+  # Runs nightly at 03:20 Toronto time, on pushes to main, and on manual
+  # dispatch. Pull requests use Linux runners only.
   fresh-mac:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
