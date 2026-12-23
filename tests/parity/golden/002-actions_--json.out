@@ -164,7 +164,17 @@
   "name": "backtest",
   "command": "bin/cashcast backtest",
   "help": "import, then the last forecast vs actual, a backtest per line, and the spending methods learned",
-  "args": [],
+  "args": [
+   {
+    "name": "learn",
+    "flag": "--learn",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "also print how the forecast learns: the method in use, the past forecasts scored, the last decision",
+    "default": null
+   }
+  ],
   "ui": true,
   "terminal_only": null,
   "terminal_only_choices": {},

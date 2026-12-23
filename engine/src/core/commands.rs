@@ -342,6 +342,8 @@ fn command_args(name: &str) -> Vec<Arg> {
         "invest" => vec![Arg::switch("--market").help(MARKET)],
         "forecast" => vec![Arg::switch("--json-net-worth")
             .help("print only the net worth by month, as JSON")],
+        "backtest" => vec![Arg::switch("--learn")
+            .help("also print how the forecast learns: the method in use, the past forecasts scored, the last decision")],
         "weekly" => vec![
             Arg::switch("--after-fetch")
                 .help("continue after checking sites individually; skip only the browser downloads"),
