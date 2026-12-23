@@ -323,7 +323,7 @@ function MonthTable({ data, noRange }: { data: NetWorthForecast; noRange: boolea
 function MethodScores({ learning: l }: { learning: NetWorthLearning }) {
   if (l.scores.length === 0) return null;
   const rows = [...l.scores].sort(
-    (a, b) => (a.monthEndWape ?? Infinity) - (b.monthEndWape ?? Infinity),
+    (a, b) => (a.monthEndWape ?? Number.POSITIVE_INFINITY) - (b.monthEndWape ?? Number.POSITIVE_INFINITY),
   );
   return (
     <>

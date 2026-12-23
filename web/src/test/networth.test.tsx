@@ -412,7 +412,9 @@ describe("net worth by month", () => {
     };
     const rowsOf = (c: HTMLElement) =>
       [...c.querySelectorAll(".learning tbody")]
-        .find((t) => /Month-end|miss/i.test(t.closest("table")?.textContent ?? "") && t.textContent?.includes("(in use)"))
+        .find(
+          (t) => /Month-end|miss/i.test(t.closest("table")?.textContent ?? "") && t.textContent?.includes("(in use)"),
+        )
         ?.querySelectorAll("tr") ?? [];
 
     it("sorts by month-end miss, smallest first, nulls last, in whole percents with plain names", () => {
