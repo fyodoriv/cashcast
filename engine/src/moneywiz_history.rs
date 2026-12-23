@@ -19,7 +19,7 @@
 //! account, category, amount; never the payee), and the CLI then uses the
 //! stricter owner-only `agent:strategy` gate, as `charges` does.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use chrono::{Datelike, NaiveDate};
 
@@ -28,6 +28,7 @@ use crate::fx_rates::{Basis, Rates};
 use crate::inbox::Inbox;
 use crate::moneywiz::{self, Leg, MwTxn, Store};
 use crate::moneywiz_coverage::Coverage;
+use crate::moneywiz_outliers as outliers;
 use crate::strategy::py::money;
 
 /// Connector ids whose accounts hold money an employer pays in (a pension
@@ -90,6 +91,14 @@ pub struct Context {
     /// Accounts the owner chose to leave out of earned and spent
     /// (`[moneywiz.accepted_accounts]`).
     pub accepted_accounts: HashSet<i64>,
+    /// `[moneywiz.gift_accounts]` by account: the category path a move into
+    /// or out of it gets (People/Gifts when the value is empty).
+    pub gift_accounts: BTreeMap<i64, Vec<String>>,
+    /// MoneyWiz account to its `[moneywiz.out_of_scope]` reason. A reason that
+    /// says "not in use" settles the account's off-net-worth question.
+    pub account_notes: std::collections::HashMap<i64, String>,
+    /// Accounts a link must not name (`moneywiz_edit::link_blocked`): the page never offers them.
+    pub link_blocked: HashSet<i64>,
     pub rates: Rates,
 }
 
@@ -232,6 +241,32 @@ pub fn context(
         .filter(|a| cfg.is_some_and(|c| c.accepted_accounts.contains_key(&a.name)))
         .map(|a| a.pk)
         .collect();
+    let gift_accounts = store
+        .accounts
+        .iter()
+        .filter_map(|a| {
+            let value = cfg?.gift_accounts.get(&a.name)?;
+            let path: Vec<String> = value
+                .split('/')
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty())
+                .collect();
+            let path = if path.is_empty() {
+                vec!["People".to_string(), "Gifts".to_string()]
+            } else {
+                path
+            };
+            Some((a.pk, path))
+        })
+        .collect();
+    let account_notes = store
+        .accounts
+        .iter()
+        .filter_map(|a| {
+            cfg.and_then(|c| c.out_of_scope.get(&a.name))
+                .map(|why| (a.pk, why.clone()))
+        })
+        .collect();
     Ok(Context {
         home: base
             .map(|b| b.trim().to_uppercase())
@@ -243,6 +278,9 @@ pub fn context(
         bank_backed,
         accepted_rows,
         accepted_accounts,
+        gift_accounts,
+        account_notes,
+        link_blocked: crate::moneywiz_edit::link_blocked(store, cfg),
         rates: Rates::default(),
     })
 }
@@ -963,7 +1001,7 @@ pub fn render(store: &Store, ctx: &Context, o: &Options) -> String {
     out.push_str("\n\n");
     if !off_net_worth.is_empty() {
         out.push_str(&format!(
-            "{} accounts that MoneyWiz leaves out of net worth still have counted rows. Only accounts in `[moneywiz.not_tracked]` are skipped.\n\n",
+            "{} accounts that MoneyWiz leaves out of net worth still have counted rows. Their rows count in earned and spent: only accounts in `[moneywiz.not_tracked]` are skipped.\n\n",
             off_net_worth.len()
         ));
     }
@@ -1059,17 +1097,9 @@ pub fn render(store: &Store, ctx: &Context, o: &Options) -> String {
 
 // --- The statistics check ------------------------------------------------
 
-/// A month whose spending in one top-level category is at least this many
-/// times that category's median month is an outlier. Chosen from the data:
-/// the real history flagged 83 rows at 4, 66 at 6, 54 at 8 and 41 at 12, with
-/// no knee; 8 keeps a normal busy month (a holiday, an annual bill) under it
-/// and leaves the months built on one big event.
-pub const OUTLIER_MONTH_TIMES: f64 = 8.0;
-/// ...and it is at least this big (home currency cents).
-const OUTLIER_MONTH_MIN_CENTS: i64 = 50_000;
-/// A single row is an outlier when it is more than half of its category-year,
-/// at least this big, in a category-year of at least three rows.
-const OUTLIER_ROW_MIN_CENTS: i64 = 100_000;
+// Outlier thresholds (`OUTLIER_*` before 2026-12-22) live in
+// `moneywiz_outliers`, with the rules that settle an outlier row.
+
 /// A row flagged for the owner: group, item index, suggested category, the
 /// reason for it and the row it was matched with.
 type Flagged = (
@@ -1137,6 +1167,57 @@ pub struct FixMatch {
     pub text: String,
     pub cents: i64,
     pub currency: String,
+    /// The account this row is already a transfer with, when it is one.
+    pub linked: Option<String>,
+    /// The row's Core Data id: a link names its other row by it.
+    pub gid: String,
+    /// A plain, whole row the writer can join into a transfer.
+    pub linkable: bool,
+    /// The category the row holds (a transfer has none, so a link drops it).
+    pub category: String,
+}
+
+/// An earlier row with the same payee text.
+#[derive(Clone, Debug)]
+pub struct FixBefore {
+    pub day: NaiveDate,
+    pub cents: i64,
+    pub currency: String,
+    pub category: String,
+}
+
+/// For an outlier row or month: what is usual for the category, and the
+/// biggest rows that make this period large.
+#[derive(Clone, Debug)]
+pub struct FixUsual {
+    pub category: String,
+    /// `YYYY-MM` for a month, `YYYY` for a year.
+    pub period: String,
+    /// The period's total in the home currency.
+    pub total_cents: i64,
+    /// The category's median month (a month outlier only).
+    pub usual_cents: Option<i64>,
+    pub biggest: Vec<FixMatch>,
+}
+
+/// The story of a flagged row, so the owner can decide without opening
+/// MoneyWiz or a bank. Private, like the row: only the rows JSON carries it.
+#[derive(Clone, Debug, Default)]
+pub struct FixStory {
+    /// One sentence: money in or out, the account, who, the original text.
+    pub what: String,
+    /// Up to 3 rows in other accounts with the opposite sign, the same
+    /// amount and a day within `LINK_DAYS`.
+    pub others: Vec<FixMatch>,
+    /// Why no other side may be there, when known.
+    pub no_other: Option<String>,
+    /// Up to 3 earlier rows with the same payee text, newest first.
+    pub before: Vec<FixBefore>,
+    /// Rows with the same payee text per category, most first.
+    pub before_counts: Vec<(String, usize)>,
+    /// What each choice does to the totals: (choice, plain sentence).
+    pub effects: Vec<(String, String)>,
+    pub usual: Option<FixUsual>,
 }
 
 #[derive(Clone, Debug)]
@@ -1156,6 +1237,7 @@ pub struct FixRow {
     pub why: Option<String>,
     pub group: &'static str,
     pub matched: Option<FixMatch>,
+    pub story: FixStory,
 }
 
 #[derive(Clone, Debug)]
@@ -1175,7 +1257,12 @@ pub struct CheckResult {
     pub off_kinds: Vec<(String, usize, usize, bool)>,
     /// The same accounts left out of net worth, by name: (name, kind, rows,
     /// needs a decision). Names are private: only the rows JSON carries them.
-    pub off_accounts: Vec<(String, String, usize, bool)>,
+    /// The last item is the plain reason for the status (a fixed sentence).
+    pub off_accounts: Vec<(String, String, usize, bool, &'static str)>,
+    /// Outlier rows by reason: (reason, explained, rows). Counts only.
+    pub outlier_reasons: Vec<(&'static str, bool, usize)>,
+    /// Accounts outside net worth by reason: (reason, explained, rows).
+    pub off_reasons: Vec<(&'static str, bool, usize)>,
 }
 
 /// Payee-like words: 4+ characters with a letter, minus words every receipt has.
@@ -1242,6 +1329,138 @@ fn group_of(
         count: tally.count,
         years: tally.years,
     }
+}
+
+/// The most days apart that two rows may be and still be one move.
+pub const OTHER_SIDE_DAYS: i64 = 4;
+
+/// A plain deposit or withdrawal, not split, with an id: the writer can join it.
+fn plain_row(t: &MwTxn) -> bool {
+    matches!(
+        t.entity.as_str(),
+        "DepositTransaction" | "WithdrawTransaction"
+    ) && !t.split
+        && !t.gid.is_empty()
+}
+
+/// The account a transfer row is a transfer with.
+fn linked_of(store: &Store, t: &MwTxn) -> Option<String> {
+    if !t.entity.starts_with("Transfer") {
+        return None;
+    }
+    t.other_account
+        .and_then(|p| store.account(p))
+        .map(|a| a.name.clone())
+}
+
+/// Rows of the owner's other accounts that could be the other side of `t`:
+/// the opposite sign, the same amount, one currency, a day within
+/// `OTHER_SIDE_DAYS`. The closest days first, at most 3.
+fn other_sides<'a>(
+    store: &'a Store,
+    by_amount: &HashMap<i64, Vec<&'a MwTxn>>,
+    t: &MwTxn,
+    blocked: &HashSet<i64>,
+) -> Vec<&'a MwTxn> {
+    let cur = store.account(t.account).map(|a| a.currency.as_str());
+    let mut found: Vec<&MwTxn> = by_amount
+        .get(&-t.cents)
+        .map(|v| v.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .copied()
+        .filter(|o| {
+            o.account != t.account
+                && o.pk != t.pk
+                && !blocked.contains(&o.account)
+                && o.cents == -t.cents
+                && (o.date - t.date).num_days().abs() <= OTHER_SIDE_DAYS
+                && store.account(o.account).map(|a| a.currency.as_str()) == cur
+        })
+        .collect();
+    found.sort_by_key(|o| ((o.date - t.date).num_days().abs(), o.date, o.pk));
+    found.truncate(3);
+    found
+}
+
+/// Why no other side may be there: accounts in the same currency whose rows
+/// end before the row's day, so the bank file may not hold it yet.
+fn stale_accounts(
+    store: &Store,
+    last: &BTreeMap<i64, NaiveDate>,
+    t: &MwTxn,
+) -> Option<String> {
+    let mine = store.account(t.account)?;
+    let mut stale: Vec<(NaiveDate, &str)> = last
+        .iter()
+        .filter(|(pk, d)| **pk != t.account && **d < t.date)
+        .filter_map(|(pk, d)| store.account(*pk).map(|a| (*d, a)))
+        .filter(|(_, a)| !a.archived && a.net_worth && a.currency == mine.currency)
+        .map(|(d, a)| (d, a.name.as_str()))
+        .collect();
+    stale.sort_by(|x, y| y.cmp(x));
+    stale.truncate(2);
+    if stale.is_empty() {
+        return None;
+    }
+    Some(
+        stale
+            .iter()
+            .map(|(d, name)| {
+                format!(
+                    "{name} has rows only up to {}, so the other side may not be downloaded yet.",
+                    d.format("%b %d, %Y")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+/// What each choice does to the totals, in plain words. The transfer pick
+/// is a real link made by `moneywiz edit`; until it is applied the row counts.
+fn effects_of(t: &MwTxn, class: &Class, group: &str) -> Vec<(String, String)> {
+    let under = if t.category.is_empty() {
+        "under no category".to_string()
+    } else {
+        format!("under {}", t.category.join("/"))
+    };
+    let (now, kind) = match class {
+        Class::Earned(_, false) => (format!("Counts as income now, {under}."), "income"),
+        Class::Earned(_, true) => (
+            format!("Counts against income now: an expense row {under}."),
+            "income",
+        ),
+        Class::Spent(top, false) => (format!("Counts as spending in {top} now, {under}."), "spending"),
+        Class::Spent(top, true) => (
+            format!("Counts as a refund now: it lowers spending in {top}."),
+            "a refund",
+        ),
+        Class::Left(_) => ("Left out of earned and spent now.".to_string(), "left out"),
+    };
+    let mut leave = if matches!(class, Class::Left(_)) {
+        "Nothing changes in MoneyWiz. The row stays left out of earned and spent, and the check stops asking."
+            .to_string()
+    } else {
+        format!("Nothing changes in MoneyWiz. The row counts as before, as {kind}, and the check stops asking.")
+    };
+    if group == "refund-in-income" {
+        leave = "Nothing changes in MoneyWiz. The row counts as before, as income: it does not lower your spending. The check stops asking.".to_string();
+    }
+    let set = if matches!(class, Class::Left(_)) {
+        "A new category changes nothing in the totals: the row stays left out.".to_string()
+    } else {
+        format!("A new category moves it to that category's total. It still counts as {kind}.")
+    };
+    vec![
+        ("now".to_string(), now),
+        ("set".to_string(), set),
+        (
+            "transfer".to_string(),
+            "A real transfer counts as neither income nor spending. This pick links the row with its equal and opposite row when you apply the batch; until then the row still counts.".to_string(),
+        ),
+        ("leave".to_string(), leave),
+    ]
 }
 
 /// A row the owner decided (its GID is in `[moneywiz.accepted_rows]`).
@@ -1312,6 +1531,23 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         }
     }
 
+    // Earlier rows by payee text (exact, lower case), for "same payee before".
+    let mut by_payee: BTreeMap<String, Vec<&MwTxn>> = BTreeMap::new();
+    for t in &store.txns {
+        let key = t.text.trim().to_lowercase();
+        if !key.is_empty() && !t.entity.starts_with("Transfer") {
+            by_payee.entry(key).or_default().push(t);
+        }
+    }
+    // Indexes for the story: rows by amount, the last day of each account.
+    let mut by_amount: HashMap<i64, Vec<&MwTxn>> = HashMap::new();
+    let mut last_day: BTreeMap<i64, NaiveDate> = BTreeMap::new();
+    for t in &store.txns {
+        by_amount.entry(t.cents).or_default().push(t);
+        let e = last_day.entry(t.account).or_insert(t.date);
+        *e = (*e).max(t.date);
+    }
+    let mut biggest_cache: HashMap<(String, i32, u32), Vec<FixMatch>> = HashMap::new();
     // Flagged rows, in priority order (a row is listed once).
     let mut flagged: Vec<Flagged> = Vec::new();
     let matched_of = |t: &MwTxn| FixMatch {
@@ -1324,6 +1560,10 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         currency: store
             .account(t.account)
             .map_or(String::new(), |a| a.currency.clone()),
+        linked: linked_of(store, t),
+        gid: t.gid.clone(),
+        linkable: plain_row(t),
+        category: t.category.join("/"),
     };
     let mut wrong = Tally::default();
     let mut refunds = Tally::default();
@@ -1462,6 +1702,30 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         }
     }
     let (mut out_row, mut out_month) = (Tally::default(), Tally::default());
+    let mut out_ok = Tally::default();
+    let mut outlier_reasons = outliers::ReasonCounts::default();
+    let listed: HashSet<i64> = flagged.iter().map(|f| items[f.1].t.pk).collect();
+    // Only a bank-backed, counted spending row, not listed above, may vote
+    // that a payee is usual: wrong rows never vouch for each other.
+    let voters: HashSet<i64> = items
+        .iter()
+        .filter(|it| matches!(it.class, Class::Spent(_, false)) && it.t.cents < 0)
+        .filter(|it| {
+            ctx.bank_backed
+                .as_ref()
+                .is_some_and(|b| b.contains(&it.t.pk))
+                && !listed.contains(&it.t.pk)
+        })
+        .map(|it| it.t.pk)
+        .collect();
+    // First find the rows the outlier limits flag. They must not vouch for
+    // each other, except for a yearly bill, which needs earlier large rows.
+    struct Hit {
+        i: usize,
+        row: bool,
+        strict: bool,
+    }
+    let mut hits: Vec<Hit> = Vec::new();
     for (i, it) in items.iter().enumerate() {
         let (Class::Spent(top, false), Some((cents, _))) = (&it.class, &it.home) else {
             continue;
@@ -1471,23 +1735,58 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         }
         let d = it.t.date;
         let row_cents = -cents;
-        if let Some((total, n)) = year_total.get(&(top.clone(), d.year()))
-            && *n >= 3
-            && row_cents >= OUTLIER_ROW_MIN_CENTS
-            && row_cents * 2 > *total
-        {
-            out_row.add(d);
-            flagged.push(("outlier-row", i, None, None, None));
+        let year = year_total.get(&(top.clone(), d.year()));
+        let month = month_total.get(&(top.clone(), d.year(), d.month()));
+        let med = medians.get(top.as_str());
+        let row_hit = year.is_some_and(|(total, n)| outliers::row_outlier(row_cents, *total, *n));
+        let month_hit = matches!((med, month), (Some(m), Some(mo)) if outliers::month_outlier(*mo, *m, row_cents));
+        if !row_hit && !month_hit {
+            continue;
         }
-        if let (Some(med), Some(month)) = (
-            medians.get(top.as_str()),
-            month_total.get(&(top.clone(), d.year(), d.month())),
-        ) && *month >= OUTLIER_MONTH_MIN_CENTS
-            && (*month as f64) >= OUTLIER_MONTH_TIMES * (*med as f64)
-            && row_cents * 5 >= *month
-        {
+        // The stricter limits (travel, tax, small median) never un-flag a
+        // row: they are one more reason to explain a bank-backed row.
+        let strict_hit = (row_hit
+            && year.is_some_and(|(t, n)| outliers::row_outlier_strict(top, row_cents, *t, *n)))
+            || (month_hit
+                && matches!((med, month), (Some(m), Some(mo)) if outliers::month_outlier_strict(top, *mo, *m, row_cents)));
+        hits.push(Hit {
+            i,
+            row: row_hit,
+            strict: strict_hit,
+        });
+    }
+    let flagged_now: HashSet<i64> = hits.iter().map(|h| items[h.i].t.pk).collect();
+    let usual_voters: HashSet<i64> = voters.difference(&flagged_now).copied().collect();
+    let evidence = outliers::Evidence::with_yearly(store, &usual_voters, &voters);
+    for h in &hits {
+        let (i, row_hit, strict_hit) = (h.i, h.row, h.strict);
+        let it = &items[i];
+        let Class::Spent(top, _) = &it.class else {
+            continue;
+        };
+        let d = it.t.date;
+        // One verdict per row: settled by bank data, or held with a reason.
+        let verdict = evidence.judge(
+            it.t,
+            top,
+            ctx.bank_backed.as_ref(),
+            listed.contains(&it.t.pk),
+            !strict_hit,
+        );
+        outlier_reasons.add(verdict, 1);
+        if verdict.is_explained() {
+            out_ok.add(d);
+            continue;
+        }
+        let why = Some(verdict.reason().to_string());
+        // A row in both groups counts once, in the row group (one row decides
+        // its year).
+        if row_hit {
+            out_row.add(d);
+            flagged.push(("outlier-row", i, None, why, None));
+        } else {
             out_month.add(d);
-            flagged.push(("outlier-month", i, None, None, None));
+            flagged.push(("outlier-month", i, None, why, None));
         }
     }
 
@@ -1496,7 +1795,14 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
     let mut kinds: BTreeMap<String, (HashSet<i64>, usize, bool)> = BTreeMap::new();
     let mut off_rows: HashSet<i64> = HashSet::new();
     let mut off_decision = false;
-    let mut accounts: BTreeMap<i64, (usize, bool)> = BTreeMap::new();
+    let mut accounts: BTreeMap<i64, (usize, bool, &'static str)> = BTreeMap::new();
+    let mut off_ok = Tally::default();
+    let mut off_reasons = outliers::ReasonCounts::default();
+    let mut last_row: std::collections::HashMap<i64, NaiveDate> = std::collections::HashMap::new();
+    for t in &store.txns {
+        let e = last_row.entry(t.account).or_insert(t.date);
+        *e = (*e).max(t.date);
+    }
     let mut owner_decided: HashSet<i64> = HashSet::new();
     let mut decided = Tally::default();
     for it in &items {
@@ -1525,20 +1831,39 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
                 }
                 continue;
             }
-            off.add(it.t.date);
-            accounts.entry(a.pk).or_default().0 += 1;
+            let acct = accounts.entry(a.pk).or_default();
+            acct.0 += 1;
             let k = kinds.entry(a.kind.clone()).or_default();
             k.0.insert(a.pk);
             k.1 += 1;
             // Money in a bank or card account counts, yet MoneyWiz hides the
-            // account: that needs a decision. A cash wallet, a loan, an
-            // investment or an asset account is expected to sit outside net
-            // worth (hand-held cash is often kept out on purpose).
+            // account: that needs a decision, unless the owner declared the
+            // account not in use or it has had no row for 180 days (its past
+            // rows stay counted: net worth is not earned and spent). A cash
+            // wallet, a loan, an investment or an asset account is expected
+            // to sit outside net worth (hand-held cash is often kept out on
+            // purpose).
             if a.kind.starts_with("Bank") || a.is_card() {
+                let v = outliers::judge_account(
+                    ctx.account_notes.get(&a.pk).map(String::as_str),
+                    last_row.get(&a.pk).copied(),
+                    o.today,
+                    store.balance(a.pk),
+                );
+                acct.2 = v.reason();
+                off_reasons.add(v, 1);
+                if v.is_explained() {
+                    off_ok.add(it.t.date);
+                    continue;
+                }
+                off.add(it.t.date);
                 off_rows.insert(it.t.pk);
                 off_decision = true;
                 k.2 = true;
-                accounts.entry(a.pk).or_default().1 = true;
+                acct.1 = true;
+            } else {
+                acct.2 = outliers::A_EXPECTED;
+                off.add(it.t.date);
             }
         }
     }
@@ -1559,6 +1884,132 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         if !seen_pk.insert(t.pk) {
             continue;
         }
+        let cur_of = |x: &MwTxn| {
+            store
+                .account(x.account)
+                .map_or(String::new(), |a| a.currency.clone())
+        };
+        let acct = store.account(t.account).map_or("", |a| a.name.as_str());
+        let mut what = format!(
+            "Money {} {acct}",
+            if t.cents > 0 { "came in to" } else { "left" }
+        );
+        if !t.text.trim().is_empty() {
+            what.push_str(&format!(": {}", t.text.trim()));
+        }
+        what.push('.');
+        if !t.memo.trim().is_empty() && t.memo.trim() != t.text.trim() {
+            what.push_str(&format!(" The original text was: {}.", t.memo.trim()));
+        }
+        let sides = other_sides(store, &by_amount, t, &ctx.link_blocked);
+        let others: Vec<FixMatch> = sides.iter().map(|o| matched_of(o)).collect();
+        let no_other = if others.is_empty() {
+            stale_accounts(store, &last_day, t)
+        } else {
+            None
+        };
+        let (mut suggested, mut why) = (suggested.clone(), why.clone());
+        if suggested.is_none()
+            && t.cents < 0
+            && let Some((path, o)) = sides
+                .iter()
+                .find_map(|o| ctx.gift_accounts.get(&o.account).map(|p| (p, o)))
+        {
+            suggested = Some(path.join("/"));
+            why = Some(format!(
+                "the other side is in your gift account {}",
+                store.account(o.account).map_or("", |a| a.name.as_str())
+            ));
+        }
+        let mut before: Vec<&MwTxn> = by_payee
+            .get(&t.text.trim().to_lowercase())
+            .map(|v| {
+                v.iter()
+                    .copied()
+                    .filter(|o| o.pk != t.pk && o.date <= t.date)
+                    .collect()
+            })
+            .unwrap_or_default();
+        before.sort_by_key(|o| std::cmp::Reverse((o.date, o.pk)));
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for o in &before {
+            let c = if o.category.is_empty() {
+                "no category".to_string()
+            } else {
+                o.category.join("/")
+            };
+            *counts.entry(c).or_default() += 1;
+        }
+        let mut before_counts: Vec<(String, usize)> = counts.into_iter().collect();
+        before_counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let usual = match (&items[*i].class, items[*i].home.is_some()) {
+            (Class::Spent(top, false), true) if group.starts_with("outlier") => {
+                let d = t.date;
+                let month = *group == "outlier-month";
+                let in_period = |x: &Item| {
+                    matches!(&x.class, Class::Spent(c, _) if c == top)
+                        && x.t.date.year() == d.year()
+                        && (!month || x.t.date.month() == d.month())
+                };
+                let cache_key = (top.clone(), d.year(), if month { d.month() } else { 0 });
+                if !biggest_cache.contains_key(&cache_key) {
+                    let mut big: Vec<&Item> = items.iter().filter(|x| in_period(x)).collect();
+                    big.sort_by_key(|x| (x.home.as_ref().map_or(0, |h| h.0), x.t.pk));
+                    biggest_cache.insert(
+                        cache_key.clone(),
+                        big.iter().take(3).map(|x| matched_of(x.t)).collect(),
+                    );
+                }
+                let total = if month {
+                    month_total
+                        .get(&(top.clone(), d.year(), d.month()))
+                        .copied()
+                        .unwrap_or(0)
+                } else {
+                    year_total
+                        .get(&(top.clone(), d.year()))
+                        .map_or(0, |y| y.0)
+                };
+                Some(FixUsual {
+                    category: top.clone(),
+                    period: if month {
+                        format!("{}-{:02}", d.year(), d.month())
+                    } else {
+                        d.year().to_string()
+                    },
+                    total_cents: total,
+                    usual_cents: if month {
+                        medians.get(top.as_str()).copied()
+                    } else {
+                        None
+                    },
+                    biggest: biggest_cache.get(&cache_key).cloned().unwrap_or_default(),
+                })
+            }
+            _ => None,
+        };
+        let story = FixStory {
+            what,
+            others,
+            no_other,
+            before: before
+                .iter()
+                .take(3)
+                .map(|o| FixBefore {
+                    day: o.date,
+                    cents: o.cents,
+                    currency: cur_of(o),
+                    category: if o.category.is_empty() {
+                        "no category".to_string()
+                    } else {
+                        o.category.join("/")
+                    },
+                })
+                .collect(),
+            before_counts,
+            effects: effects_of(t, &items[*i].class, group),
+            usual,
+        };
         rows.push(FixRow {
             pk: t.pk,
             gid: t.gid.clone(),
@@ -1573,10 +2024,11 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             currency: items[*i].cur.clone(),
             category: t.category.join("/"),
             category_kind: t.category_kind,
-            suggested: suggested.clone(),
-            why: why.clone(),
+            suggested,
+            why,
             group,
             matched: matched.clone(),
+            story,
         });
     }
     let rows_total = rows.len();
@@ -1624,16 +2076,23 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         group_of(
             "outlier-month",
             "Rows in a month far above the category's median month",
-            "The month is at least 8 times the median month of that category.",
+            "The month is at least 8 times the median month of that category (16 for travel and tax), and no bank-backed usual payee explains it.",
             out_month,
             true,
         ),
         group_of(
             "outlier-row",
             "One row more than half of its category-year",
-            "A single large row decides the year of its category.",
+            "A single large row decides the year of its category, and no bank-backed usual payee explains it.",
             out_row,
             true,
+        ),
+        group_of(
+            "outlier-explained",
+            "Large rows a bank backs, from a payee that usually has that category",
+            "Real spending, not a question: each has a bank row and either 3 or more other rows of the same payee in this category or the same yearly bill in 2 or more earlier years. Counts per reason are below.",
+            out_ok,
+            false,
         ),
         group_of(
             "loan",
@@ -1645,9 +2104,16 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
         group_of(
             "off-net-worth",
             "Counted rows in a bank or card account MoneyWiz leaves out of net worth",
-            "Decide per account: track it, or leave it in `[moneywiz.not_tracked]`.",
+            "Decide per account: \"stop asking\" keeps the rows in earned and spent (`[moneywiz.accepted_accounts]`); \"remove from totals\" drops them (`[moneywiz.not_tracked]`); or count the account in net worth in MoneyWiz.",
             off_tally,
             true,
+        ),
+        group_of(
+            "off-net-worth-explained",
+            "Counted rows in a bank or card account outside net worth that needs no question",
+            "The account is declared not in use in `[moneywiz.out_of_scope]`, or has no row in the last 180 days. Its past rows stay counted in earned and spent.",
+            off_ok,
+            false,
         ),
         group_of(
             "hand-entries",
@@ -1668,10 +2134,10 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
     }
     let off_accounts = accounts
         .into_iter()
-        .filter_map(|(pk, (rows, decision))| {
+        .filter_map(|(pk, (rows, decision, reason))| {
             store
                 .account(pk)
-                .map(|a| (a.name.clone(), a.kind.clone(), rows, decision))
+                .map(|a| (a.name.clone(), a.kind.clone(), rows, decision, reason))
         })
         .collect();
     CheckResult {
@@ -1687,6 +2153,8 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             .map(|(k, (a, n, d))| (k, a.len(), n, d))
             .collect(),
         off_accounts,
+        outlier_reasons: outlier_reasons.list(),
+        off_reasons: off_reasons.list(),
     }
 }
 
@@ -1736,12 +2204,65 @@ pub fn render_check(r: &CheckResult, _o: &Options) -> String {
             ));
         }
     }
+    out.push_str(&outliers::render_reasons(
+        "Outlier rows by reason (counts only):",
+        &r.outlier_reasons,
+    ));
+    out.push_str(&outliers::render_reasons(
+        "Bank and card rows in accounts outside net worth, by reason (counts only):",
+        &r.off_reasons,
+    ));
     out.push_str(&format!("\n{} items need a decision\n", r.decisions));
     out
 }
 
+fn reasons_json(list: &[(&'static str, bool, usize)]) -> Vec<serde_json::Value> {
+    list.iter()
+        .map(|(reason, explained, rows)| {
+            serde_json::json!({"reason": reason, "status": if *explained { "explained" } else { "held" }, "rows": rows})
+        })
+        .collect()
+}
+
 /// The check as JSON. Rows (private: bank text, accounts) only when asked;
 /// the web app asks with the owner token.
+fn match_json(m: &FixMatch) -> serde_json::Value {
+    serde_json::json!({
+        "day": m.day.to_string(),
+        "account": m.account,
+        "text": m.text,
+        "cents": m.cents,
+        "currency": m.currency,
+        "linked": m.linked,
+        "gid": m.gid,
+        "linkable": m.linkable,
+        "category": m.category,
+    })
+}
+
+fn story_json(s: &FixStory) -> serde_json::Value {
+    serde_json::json!({
+        "what": s.what,
+        "others": s.others.iter().map(match_json).collect::<Vec<_>>(),
+        "no_other": s.no_other,
+        "before": s.before.iter().map(|b| serde_json::json!({
+            "day": b.day.to_string(),
+            "cents": b.cents,
+            "currency": b.currency,
+            "category": b.category,
+        })).collect::<Vec<_>>(),
+        "before_counts": s.before_counts.iter().map(|(c, n)| serde_json::json!({"category": c, "count": n})).collect::<Vec<_>>(),
+        "effects": s.effects.iter().map(|(c, t)| serde_json::json!({"choice": c, "text": t})).collect::<Vec<_>>(),
+        "usual": s.usual.as_ref().map(|u| serde_json::json!({
+            "category": u.category,
+            "period": u.period,
+            "total_cents": u.total_cents,
+            "usual_cents": u.usual_cents,
+            "biggest": u.biggest.iter().map(match_json).collect::<Vec<_>>(),
+        })),
+    })
+}
+
 pub fn check_json(r: &CheckResult, with_rows: bool) -> serde_json::Value {
     let groups: Vec<serde_json::Value> = r
         .groups
@@ -1765,13 +2286,15 @@ pub fn check_json(r: &CheckResult, with_rows: bool) -> serde_json::Value {
         "rows_total": r.rows_total,
         "off_net_worth_kinds": r.off_kinds.iter().map(|(k, a, n, d)| serde_json::json!({"kind": k, "accounts": a, "rows": n, "needs_decision": d})).collect::<Vec<_>>(),
         "groups": groups,
+        "outlier_reasons": reasons_json(&r.outlier_reasons),
+        "off_net_worth_reasons": reasons_json(&r.off_reasons),
     });
     if with_rows {
         v["off_net_worth_accounts"] = r
             .off_accounts
             .iter()
-            .map(|(name, kind, rows, d)| {
-                serde_json::json!({"account": name, "kind": kind, "rows": rows, "needs_decision": d})
+            .map(|(name, kind, rows, d, reason)| {
+                serde_json::json!({"account": name, "kind": kind, "rows": rows, "needs_decision": d, "reason": reason})
             })
             .collect();
         v["rows"] = r
@@ -1793,13 +2316,8 @@ pub fn check_json(r: &CheckResult, with_rows: bool) -> serde_json::Value {
                     "suggested": x.suggested,
                     "why": x.why,
                     "group": x.group,
-                    "matched": x.matched.as_ref().map(|m| serde_json::json!({
-                        "day": m.day.to_string(),
-                        "account": m.account,
-                        "text": m.text,
-                        "cents": m.cents,
-                        "currency": m.currency,
-                    })),
+                    "matched": x.matched.as_ref().map(match_json),
+                    "story": story_json(&x.story),
                 })
             })
             .collect();

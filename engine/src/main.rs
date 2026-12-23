@@ -907,7 +907,8 @@ fn run() -> Result<(), String> {
                     } else {
                         None
                     };
-                    let mut resolved = moneywiz_edit::resolve(&store, &file, fixes);
+                    let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
+                    let mut resolved = moneywiz_edit::resolve_with(&store, &file, fixes, &blocked);
                     if args.iter().any(|a| a == "--fixes") {
                         if let (Ok(h), Some(m)) =
                             (ledger::load_dir(&inbox_dir, &cfg), cfg.moneywiz.as_ref())
@@ -1070,6 +1071,39 @@ fn run() -> Result<(), String> {
                             );
                             resolved.problems.extend(problems);
                         }
+                        // Rule 1 of the auto-settle rules: card payments the
+                        // bank proves (`moneywiz_auto_settle`). Last of the row
+                        // edits, so it skips a row another edit changes.
+                        if let (Some((bank, sync)), Ok(links)) =
+                            (fixes, moneywiz::transfer_links(&db, &store))
+                        {
+                            let barred: Vec<&str> = cfg
+                                .moneywiz
+                                .iter()
+                                .flat_map(|m| m.gift_accounts.keys().chain(m.not_tracked.keys()))
+                                .map(String::as_str)
+                                .collect();
+                            let taken = resolved
+                                .plan
+                                .rows
+                                .iter()
+                                .map(|r| r.gid.clone())
+                                .chain(resolved.plan.to_transfers.iter().map(|t| t.gid.clone()))
+                                .collect();
+                            let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
+                                &store, bank, sync, &barred, taken,
+                            );
+                            let settled = cashcast_engine::moneywiz_auto_settle::card_payments(
+                                &store, &links, &ev,
+                            );
+                            for line in cashcast_engine::moneywiz_auto_settle::apply(
+                                &store,
+                                &settled,
+                                &mut resolved.plan,
+                            ) {
+                                println!("{line}");
+                            }
+                        }
                     }
                     // `--payroll` (also part of `--fixes`): payroll rows become transfers.
                     if let Some(m) = cfg.moneywiz.as_ref()
@@ -1176,8 +1210,15 @@ fn run() -> Result<(), String> {
                             .map_err(|_| "no edit plan: run `moneywiz edits` first")?;
                     let plan: moneywiz_edit::WriterPlan = serde_json::from_str(&text)
                         .map_err(|e| format!("the edit plan is damaged: {e}"))?;
-                    let (report, missing) = moneywiz_edit::verify(&moneywiz::open(&target)?, &plan);
+                    let after = moneywiz::open(&target)?;
+                    let (report, missing) = moneywiz_edit::verify(&after, &plan);
                     print!("{report}");
+                    let links = moneywiz::transfer_links(&target, &after).unwrap_or_default();
+                    let unlinked = moneywiz_edit::verify_links(&after, &plan, &links);
+                    for line in &unlinked {
+                        println!("{line}");
+                    }
+                    let missing = missing + unlinked.len();
                     let (budget_report, budget_missing) =
                         cashcast_engine::moneywiz_budgets::verify_fix(&target, &plan.budgets);
                     print!("{budget_report}");

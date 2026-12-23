@@ -58,6 +58,13 @@ struct ToTransfer: Decodable {
     let expect_amount: Double
     let expect_date: String
     let from_name: String
+    /// The row that becomes the withdrawal side, kept with its own date,
+    /// payee, description, notes and ids: a one-sided transfer withdrawal
+    /// (reused and linked) or a plain withdrawal (rebuilt as a transfer
+    /// withdrawal, then deleted). Absent: the withdrawal copies the deposit.
+    let from_gid: String?
+    let from_expect_amount: Double?
+    let from_expect_date: String?
 }
 
 /// A budget changed by name: tick more categories, or delete the budget.
@@ -707,7 +714,9 @@ func newAccount(_ a: NewAccount, _ ctx: NSManagedObjectContext) throws {
 /// withdrawal from another account: the same day, amount, text and status
 /// (copied from the plain row, so a pending row stays pending),
 /// so the receiving account's balance does not change. The deposit's
-/// category assignments go with it: a transfer has no category.
+/// category assignments go with it: a transfer has no category. With
+/// `from_gid`, the withdrawal side is that row, not a copy of the deposit:
+/// each bank keeps its own date, payee, notes and ids.
 func plainToTransfer(_ e: ToTransfer, _ ctx: NSManagedObjectContext) throws {
     try requireKeys("DepositTransaction", ["GID", "amount", "date", "account"], ctx)
     try requireKeys("TransferDepositTransaction", ["GID", "amount", "date", "account", "senderAccount", "senderTransaction"], ctx)
@@ -731,18 +740,53 @@ func plainToTransfer(_ e: ToTransfer, _ ctx: NSManagedObjectContext) throws {
     // withdrawal is negative in MoneyWiz).
     let sample = try fetch("TransferWithdrawTransaction", ctx).first { double($0.value(forKey: "amount")) != nil && !$0.isInserted }
     let negative = (double(sample?.value(forKey: "amount")) ?? -1) < 0
+    // The row the withdrawal side comes from, when the plan names one.
+    var source: NSManagedObject? = nil
+    var reuse = false
+    if let fg = e.from_gid {
+        guard let want = e.from_expect_amount, let day = e.from_expect_date else {
+            throw Fail("from_gid needs from_expect_amount and from_expect_date")
+        }
+        let wds = try fetch("TransferWithdrawTransaction", ctx, NSPredicate(format: "GID == %@", fg))
+        let plains = try fetch("WithdrawTransaction", ctx, NSPredicate(format: "GID == %@", fg))
+        guard wds.count + plains.count == 1, let src = wds.first ?? plains.first else {
+            throw Fail("expected one row to send from, found \(wds.count + plains.count)")
+        }
+        guard close(double(try get(src, "amount")), want), let sd = try get(src, "date") as? Date, localDay(sd) == day else {
+            throw Fail("a row changed since the plan was made; run the edit again")
+        }
+        guard same(try get(src, "account") as? NSManagedObject, from) else {
+            throw Fail("the row to send from is not in the named account")
+        }
+        guard (double(try get(src, "amount")) ?? 0) < 0 else {
+            throw Fail("the row to send from is not a withdrawal (its amount is not negative)")
+        }
+        guard abs(abs(double(try get(src, "amount")) ?? 0) - amount) < 0.005 else {
+            throw Fail("the row to send from has another amount than the deposit")
+        }
+        if let leg = wds.first {
+            guard try get(leg, "recipientTransaction") == nil else {
+                throw Fail("the transfer withdrawal already has another side")
+            }
+            reuse = true
+        }
+        source = src
+    }
     let dep = NSEntityDescription.insertNewObject(forEntityName: "TransferDepositTransaction", into: ctx)
-    let wd = NSEntityDescription.insertNewObject(forEntityName: "TransferWithdrawTransaction", into: ctx)
-    for side in [dep, wd] {
-        for (key, _) in side.entity.attributesByName where t.entity.attributesByName[key] != nil && !["GID", "objectCreationDate"].contains(key) {
-            side.setValue(t.value(forKey: key), forKey: key)
+    let wd = reuse ? source! : NSEntityDescription.insertNewObject(forEntityName: "TransferWithdrawTransaction", into: ctx)
+    for side in (reuse ? [dep] : [dep, wd]) {
+        // The deposit copies the plain deposit; a new withdrawal copies the
+        // row it replaces (or the deposit when none is named).
+        let origin = (side === wd ? source : nil) ?? t
+        for (key, _) in side.entity.attributesByName where origin.entity.attributesByName[key] != nil && !["GID", "objectCreationDate"].contains(key) {
+            side.setValue(origin.value(forKey: key), forKey: key)
         }
         try set(side, "GID", newGID())
         if has(side, "objectCreationDate") { side.setValue(Date(), forKey: "objectCreationDate") }
     }
     try set(dep, "amount", amount)
-    try set(wd, "amount", negative ? -amount : amount)
-    for (side, value) in [(dep, amount), (wd, negative ? -amount : amount)] {
+    if !reuse { try set(wd, "amount", negative ? -amount : amount) }
+    for (side, value) in [(dep, amount), (wd, negative ? -amount : amount)] where !(reuse && side === wd) {
         if has(side, "originalAmount"), double(side.value(forKey: "originalAmount")) != nil { side.setValue(value, forKey: "originalAmount") }
     }
     try set(dep, "account", to)
@@ -753,6 +797,11 @@ func plainToTransfer(_ e: ToTransfer, _ ctx: NSManagedObjectContext) throws {
     try set(wd, "recipientTransaction", dep)
     for s in try assignments(of: t, ctx) { ctx.delete(s) }
     ctx.delete(t)
+    // A plain withdrawal that was rebuilt as a transfer withdrawal goes.
+    if !reuse, let src = source {
+        for s in try assignments(of: src, ctx) { ctx.delete(s) }
+        ctx.delete(src)
+    }
 }
 
 // MARK: - Commands

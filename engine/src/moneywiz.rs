@@ -3163,7 +3163,7 @@ fn links_of(conn: &Connection, store: &Store) -> Result<HashMap<i64, LinkState>,
 
 /// A plain expense or income row `find_moves` may pair: not a correction, a
 /// split or an investment row, and with an id to edit it by.
-fn plain_mw_row(t: &MwTxn) -> bool {
+pub(crate) fn plain_mw_row(t: &MwTxn) -> bool {
     matches!(
         t.entity.as_str(),
         "WithdrawTransaction" | "DepositTransaction"
@@ -5695,6 +5695,7 @@ fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
             cents: t.cents,
             currency: a.currency.clone(),
             fingerprint: mw_fingerprint(t.pk),
+            proof: 0,
             text: t.text.clone(),
         });
     }
@@ -5765,6 +5766,7 @@ mod tests {
                 cents: -100,
                 currency: "CAD".into(),
                 fingerprint: 42,
+                proof: 0,
                 text: "canary-row".into(),
             });
             let path = dir.join(name);
@@ -5801,6 +5803,7 @@ mod tests {
             cents: -100,
             currency: "CAD".into(),
             fingerprint,
+            proof: 0,
             text: "canary-crypto".into(),
         };
         let mut coins = Export::empty("coins.csv", "canary-coin-csv");
