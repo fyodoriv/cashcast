@@ -2397,29 +2397,32 @@ tr.fix-done {
 }
 .wt-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
   gap: 0 var(--space-lg);
   align-items: start;
 }
 .wt-group {
-  display: flex;
-  align-items: flex-start;
+  position: relative;
   border-bottom: 1px solid var(--line);
 }
 .wt-group > details,
 .wt-group > .wt-g-plain {
-  flex: 1 1 auto;
   min-width: 0;
 }
-.wt-fold > summary,
-.wt-g-plain {
-  display: flex;
-  flex-wrap: wrap;
+/* One grid for every group: mark, name, count, then the date, or a slot for the link. */
+.wt-group .wt-fold > summary,
+.wt-group .wt-g-plain {
+  display: grid;
+  grid-template-columns: 1.4em max-content minmax(0, 1fr) max-content;
   align-items: center;
-  gap: 2px 10px;
+  gap: 0 8px;
   min-height: 44px;
   margin: 0;
   cursor: pointer;
+}
+.wt-g-slot {
+  display: block;
+  width: 3.5em;
 }
 .wt-g-plain {
   cursor: default;
@@ -2447,11 +2450,14 @@ tr.fix-done {
   margin-bottom: 3px;
 }
 .wt-g-link {
-  flex: none;
+  position: absolute;
+  top: 0;
+  right: 0;
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
+  min-width: 3.5em;
   min-height: 44px;
-  padding: 0 8px;
   font-weight: 700;
   color: var(--warn);
 }
@@ -2553,13 +2559,12 @@ tr.fix-done {
   column-gap: var(--space-md);
   align-items: start;
 }
-.wt-g-result,
 .wt-g-date,
-.wt-fold > summary > b {
+.wt-group .wt-fold > summary > b {
   white-space: nowrap;
 }
 .wt-g-date {
-  margin-left: auto;
+  justify-self: end;
   font-size: var(--text-xs);
 }
 .wt-actions {

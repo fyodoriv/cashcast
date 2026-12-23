@@ -79,3 +79,22 @@ export function ShortList({ items, empty, cap = 6 }: { items: string[]; empty: s
     </>
   );
 }
+
+const words = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9$%.\s]/g, " ")
+    .replace(/\.(?=\s|$)/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(" ");
+
+/** Note lines that do not repeat one of the actions: a line that says the same as an action, or adds only words to it, is dropped. */
+export function withoutActions(lines: string[], block: ActionsBlock, only?: (when: string) => boolean): string[] {
+  const rows = only ? block.rows.filter((r) => only(r.when)) : block.rows;
+  const acts = rows.map((r) => words(r.action)).filter((a) => a.length >= 8);
+  return lines.filter((l) => {
+    const w = words(l);
+    return !acts.some((a) => w === a || w.includes(a));
+  });
+}

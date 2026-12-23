@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Weekly } from "../views/Weekly";
+import { withoutActions } from "../views/weekly/top/ActionsList";
 import { allText, bySize, gapSize, itemText } from "../views/weekly/top/ItemCards";
 import { downloadLines, relDay, splitCause, whoCounts } from "../views/weekly/top/groups";
 import { bigChecks, check, weeklyData } from "./weeklyTopFixture";
@@ -87,6 +88,19 @@ describe("weekly top: the status block", () => {
     expect(text).toContain("Read Jan 4");
   });
 
+  it("says N of M once: in the banner, not again in a chip", async () => {
+    await open();
+    const chips = [...document.querySelectorAll(".wt-facts li")].map((l) => l.textContent);
+    expect(chips.some((c) => /checks pass/.test(c ?? ""))).toBe(false);
+    expect(screen.getAllByText(/30 of 32/)).toHaveLength(1);
+  });
+
+  it("titles a card with the check's label, never its id", async () => {
+    await open();
+    const titles = [...document.querySelectorAll(".wt-card-title")].map((h) => h.textContent);
+    expect(titles).toEqual(["Rows needing a category decision", "Statistics check items needing a decision"]);
+  });
+
   it("says nothing needs anyone when every check passes", async () => {
     await open(weeklyData([check("a", "Data", "pass")]));
     expect(document.querySelector(".wt-glance")?.textContent).toContain("Nothing needs you or the agent");
@@ -141,12 +155,25 @@ describe("weekly top: the status block", () => {
     const mw = screen.getByText("5 of 6 pass, 1 open").closest("li") as HTMLElement;
     const link = within(mw).getByRole("link");
     expect(link.getAttribute("href")).toBe("#check-category-decisions");
-    expect(link.textContent).toContain("1 open");
+    expect(link.textContent).toContain("1 open check");
     expect(document.getElementById("check-category-decisions")).toBeTruthy();
     const scroll = vi.fn();
     (document.getElementById("check-category-decisions") as HTMLElement).scrollIntoView = scroll;
     fireEvent.click(link);
     expect(scroll).toHaveBeenCalled();
+  });
+
+  it("gives every group the same four cells: mark, name, count, then the date or a slot for the link", async () => {
+    await open();
+    const rows = [...document.querySelectorAll(".wt-group")];
+    expect(rows).toHaveLength(7);
+    for (const row of rows) {
+      const cells = [...(row.querySelector("summary") as HTMLElement).children].map((c) => c.className || c.tagName);
+      expect(cells).toHaveLength(4);
+      expect(cells.slice(0, 3)).toEqual(["wt-g-mark", "B", "wt-g-result"]);
+      expect(cells[3]).toBe(row.classList.contains("wt-group-open") ? "wt-g-slot" : "muted wt-g-date");
+      expect(row.querySelector(".wt-g-link") !== null).toBe(row.classList.contains("wt-group-open"));
+    }
   });
 
   it("lists one line per bank inside Downloads, not two rows", async () => {
@@ -297,6 +324,35 @@ describe("weekly top: Today and This week", () => {
     const rest = document.getElementById("report-rest") as HTMLElement;
     const friday = within(rest).getByText("Pay the card").closest("li") as HTMLElement;
     expect(friday.querySelector("details")).toBeNull();
+  });
+
+  it("shows an action once: a note line that repeats an action is dropped", async () => {
+    const data = weeklyData([check("a", "Data", "pass")], {
+      notes: {
+        today: ["Move money.", "Check the rent site.", "move money"],
+        restOfWeek: [],
+        changed: [],
+        improvements: [],
+        checked: [],
+        asks: [],
+      },
+      actions: { asOf: "2026-01-04", stale: false, rows },
+    });
+    await open(data);
+    const today = document.getElementById("report-today") as HTMLElement;
+    expect(within(today).getAllByText(/^move money\.?$/i)).toHaveLength(1);
+    expect(within(today).getByText("Check the rent site.")).toBeTruthy();
+  });
+
+  it("matches a note to an action by its words, not its punctuation or case", () => {
+    const block = {
+      asOf: "",
+      stale: false,
+      rows: [{ when: "Today", action: "Pay the card in full", why: "", planB: "" }],
+    };
+    expect(withoutActions(["pay the card, in full.", "Something else"], block)).toEqual(["Something else"]);
+    expect(withoutActions(["Pay the card in full from Chequing today"], block)).toEqual([]);
+    expect(withoutActions(["Pay"], block)).toEqual(["Pay"]);
   });
 
   it("keeps the stale warning visible, never folded", async () => {

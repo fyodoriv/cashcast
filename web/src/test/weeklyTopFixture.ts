@@ -5,7 +5,7 @@ export function check(id: string, group: string, state: CheckState, extra: Parti
   return {
     id,
     group,
-    label: `Check ${id}`,
+    label: extra.label ?? `Synthetic check ${id.replace(/[^a-z0-9]/gi, " ")}`,
     state,
     value: state === "pass" ? "0" : "5",
     target: "0",
@@ -44,6 +44,7 @@ export function bigChecks(): SyncCheck[] {
   out.push(check("access0", "Access", "pass"));
   out.push(
     check("category-decisions", "MoneyWiz", "open", {
+      label: "Rows needing a category decision",
       value: "12",
       why: "12 items need a category decision",
       next: { text: "Decide the categories.", who: "you" },
@@ -52,6 +53,7 @@ export function bigChecks(): SyncCheck[] {
   );
   out.push(
     check("data-check-items", "Data", "open", {
+      label: "Statistics check items needing a decision",
       why: "5 pairs, total gap $120.00; Pair A: 2 rows; Pair B: 3 rows",
       next: { text: "Look at each pair.", who: "agent" },
     }),

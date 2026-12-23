@@ -60,12 +60,6 @@ function Glance({ status, readOn }: { status: SyncStatus; readOn?: string }) {
     <div className="wt-glance">
       <output className={`sync-line sync-${overall.style}`}>{overall.line}</output>
       <ul className="wt-facts">
-        <li>
-          <b>
-            {overall.passed} of {overall.total}
-          </b>{" "}
-          checks pass
-        </li>
         {left.length > 0 ? (
           <>
             <li>{needWord(who.you, "you")}</li>
@@ -162,10 +156,14 @@ function Groups({ checks, today }: { checks: SyncCheck[]; today?: string }) {
                   </span>
                   <b>{g.name}</b>
                   <span className="wt-g-result">{result}</span>
-                  {oldest && (
-                    <span className="muted wt-g-date">
-                      <span className="wt-g-old">oldest </span>read {dayLabel(oldest)}
-                    </span>
+                  {g.open.length > 0 ? (
+                    <span className="wt-g-slot" aria-hidden="true" />
+                  ) : (
+                    oldest && (
+                      <span className="muted wt-g-date">
+                        <span className="wt-g-old">oldest </span>read {dayLabel(oldest)}
+                      </span>
+                    )
                   )}
                 </summary>
                 <ul className="wt-g-list">
@@ -189,6 +187,7 @@ function Groups({ checks, today }: { checks: SyncCheck[]; today?: string }) {
                 </span>
                 <b>{g.name}</b>
                 <span className="wt-g-result">{result}</span>
+                <span className="wt-g-slot" aria-hidden="true" />
               </p>
             )}
             {g.open.length > 0 && (
@@ -197,10 +196,10 @@ function Groups({ checks, today }: { checks: SyncCheck[]; today?: string }) {
                 href={`#check-${g.open[0].id}`}
                 onClick={(e) => jumpTo(e, `check-${g.open[0].id}`)}
               >
-                {g.open.length} open ↑
+                Go ↑
                 <span className="wt-sr">
                   {" "}
-                  in {g.name}: {g.open[0].label}
+                  to the {g.open.length} open {g.open.length === 1 ? "check" : "checks"} in {g.name}: {g.open[0].label}
                 </span>
               </a>
             )}

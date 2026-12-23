@@ -4,7 +4,7 @@ import { fetchWeekly, fetchWeeklyStatus } from "../api";
 import { dayLabel, friendlyDates, money, monthLabel, pct } from "../format";
 import type { AccountRow, BudgetsBlock, SyncStatus, TransferRow, Weekly as WeeklyData } from "../types";
 import { Block, Calendar, FiveDayTable, Lines, ReportButton, SectionNav } from "./reportParts";
-import { ActionsList, ShortList } from "./weekly/top/ActionsList";
+import { ActionsList, ShortList, withoutActions } from "./weekly/top/ActionsList";
 import { StatusTop, usePrintOpen } from "./weekly/top/StatusTop";
 
 export interface WeeklyApi {
@@ -312,6 +312,9 @@ function PastBody({ data }: { data: WeeklyData }) {
   );
 }
 
+const isToday = (when: string) => /today/i.test(when);
+const notToday = (when: string) => !isToday(when);
+
 function Body({ data }: { data: WeeklyData }) {
   if (!data.live || !data.status) return <PastBody data={data} />;
   const n = data.notes;
@@ -321,14 +324,14 @@ function Body({ data }: { data: WeeklyData }) {
       <SectionNav items={SECTIONS} />
       <StatusBlock status={data.status} readOn={data.numbersAsOf} today={data.today} />
       <Block id="today" title="Today">
-        <Lines items={n.today} empty={EMPTY.today} />
-        <ActionsList block={data.actions} only={(w) => /today/i.test(w)} />
+        <Lines items={withoutActions(n.today, data.actions, isToday)} empty={EMPTY.today} />
+        <ActionsList block={data.actions} only={isToday} />
         <h4>Transfer plan</h4>
         <TransfersTable block={data.transfers} />
       </Block>
       <Block id="rest" title="Rest of this week">
-        <Lines items={n.restOfWeek} empty={EMPTY.rest} />
-        <ActionsList block={{ ...data.actions, stale: false }} only={(w) => !/today/i.test(w)} />
+        <Lines items={withoutActions(n.restOfWeek, data.actions, notToday)} empty={EMPTY.rest} />
+        <ActionsList block={{ ...data.actions, stale: false }} only={notToday} />
       </Block>
       <div className="wt-pair">
         <Block id="changed" title="What changed since last week">
