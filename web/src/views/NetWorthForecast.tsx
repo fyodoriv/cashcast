@@ -201,7 +201,7 @@ function Assumptions({ items }: { items: NetWorthAssumption[] }) {
         <h3>Assumptions</h3>
       </summary>
       <p className="lead">
-        These are planning numbers, not predictions of the market. Change one where the last column says, and the
+        These are planning numbers, not predictions of the market. Change one where it says under its name, and the
         forecast follows.
       </p>
       <TableWrap>

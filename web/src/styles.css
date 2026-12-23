@@ -3321,3 +3321,11 @@ tr.fix-done {
   color: var(--muted);
   font-size: var(--text-sm);
 }
+.networth .assumptions td:first-child {
+  white-space: normal;
+  min-width: 14rem;
+  max-width: 24rem;
+}
+.networth .assumptions td {
+  vertical-align: top;
+}
