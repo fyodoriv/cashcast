@@ -78,10 +78,12 @@ jobs:
       - name: Build the engine
         run: cargo build --release --quiet --manifest-path engine/Cargo.toml
       # The full gate, one step per part (scripts/check.sh parts; tests/repo/ci-parts.sh fails when
-      # one is missing here). A freeze then names its part, and GitHub keeps the logs of the parts
-      # before it. scripts/ci-part.sh runs each part in a memory-limited scope (below the runner's
+      # one is missing here). A freeze then names its part: the step that never ends. (A runner that
+      # dies loses its whole log, finished steps too.) scripts/ci-part.sh runs each part in a memory-limited scope (below the runner's
       # 16 GB, no swap) with a time limit, so a runaway process is killed with a log and the runner
-      # keeps answering. It prints memory, process count and disk after each part.
+      # keeps answering. It prints memory, process count and disk after each part. The freezes seen
+      # so far came from a `kill` call that ended every process of the runner (see
+      # tests/repo/no-group-kill.sh), not from memory: the limit is a guard.
       - name: "Gate 1/6: quick (docs, readiness, secrets, tasks)"
         run: scripts/ci-part.sh quick
       - name: "Gate 2/6: web (lint, types, tests, build)"

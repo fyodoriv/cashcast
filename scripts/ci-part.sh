@@ -7,8 +7,10 @@
 #     kernel kills one process (and prints it) instead of the whole runner freezing;
 #   - with a time limit (CI_PART_MINUTES, default 20) that lists the busiest processes first;
 #   - and prints memory, process count and disk before and after, with the peaks of the part.
-# Anywhere else (a Mac, a laptop) it runs the part plain. Variables: CI_PART_MEM_GB (default 11,
-# of the 16 GB a hosted runner has), CI_PART_MINUTES.
+# The limit is a guard: the freezes seen so far were a `kill` that ended every process of the
+# runner (tests/repo/no-group-kill.sh), not memory. Anywhere else (a Mac, a laptop) it runs the
+# part plain. Variables: CI_PART_MEM_GB (default 11, of the 16 GB a hosted runner has),
+# CI_PART_MINUTES.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 self="$PWD/scripts/ci-part.sh"
