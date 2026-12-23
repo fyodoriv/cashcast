@@ -1231,3 +1231,60 @@ describe("Link on a pair card", () => {
   });
 });
 const calls_: FixStageRequest[] = [];
+
+describe("the category picker order", () => {
+  const kinds = (list: [string, "income" | "expense"][]) =>
+    ({
+      tree: "",
+      categories: list.map(([path, kind]) => ({ path, kind })),
+      missing: [],
+      suggestions: [],
+      applied: 0,
+      lastApplied: null,
+      pending: [],
+    }) as unknown as MoneyWizCategories;
+  const options = () =>
+    within(screen.getByRole("list", { name: "Matching categories" }))
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+
+  it("offers the right kind first: income for money in, expense for money out", async () => {
+    setup({
+      categories: async () =>
+        kinds([
+          ["Food/Groceries", "expense"],
+          ["Food/Coffee", "expense"],
+          ["Salary", "income"],
+          ["Refund", "income"],
+        ]),
+      load: async () => ({ ...data, rows: [row(1, { cents: 250000 }), row(2, { cents: -4000 })] }),
+    });
+    await table();
+    const box = screen.getByRole("group", { name: "Fix rows" });
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "c" });
+    await screen.findByRole("combobox", { name: "Category" });
+    const first = options();
+    // Money in: income categories lead, under their own header.
+    expect(first.slice(0, 2).sort()).toEqual(["Refund", "Salary"]);
+    expect(screen.getByRole("list", { name: "Matching categories" }).textContent).toMatch(/Likely for/);
+  });
+
+  it("keeps plain filtering once the owner types", async () => {
+    setup({
+      categories: async () =>
+        kinds([
+          ["Food/Groceries", "expense"],
+          ["Salary", "income"],
+        ]),
+      load: async () => ({ ...data, rows: [row(1, { cents: 250000 })] }),
+    });
+    await table();
+    const box = screen.getByRole("group", { name: "Fix rows" });
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "c" });
+    const input = (await screen.findByRole("combobox", { name: "Category" })) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "groc" } });
+    expect(options()).toEqual(["Food/Groceries"]);
+  });
+});

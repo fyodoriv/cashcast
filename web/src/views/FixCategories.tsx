@@ -532,6 +532,7 @@ export function Story({ r, home = "CAD" }: { r: FixRow; home?: string }) {
 export function FixCategories({ user, api = realApi }: { user: string; api?: FixCategoriesApi }) {
   const [data, setData] = useState<FixRows | null>(null);
   const [cats, setCats] = useState<string[]>([]);
+  const [catKinds, setCatKinds] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [group, setGroup] = useState("");
   const [year, setYear] = useState("");
@@ -574,7 +575,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
     api
       .categories(user)
-      .then((c) => setCats(c.error ? [] : c.categories.map((x) => x.path)))
+      .then((c) => {
+        setCats(c.error ? [] : c.categories.map((x) => x.path));
+        setCatKinds(c.error ? {} : Object.fromEntries(c.categories.map((x) => [x.path, x.kind])));
+      })
       .catch(() => setCats([]));
   }, [user, api]);
   useEffect(() => load(), [load]);
@@ -774,9 +778,14 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     setPicker({ pk: r.pk, query: "", at: 0, transfer });
     setActive(shown.indexOf(r));
   };
-  const matches = (query: string) => {
+  /** Categories that fit the query. With no query, the kind that fits the sign of the row comes first. */
+  const matches = (query: string, forRow?: FixRow) => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return cats.filter((c) => words.every((w) => c.toLowerCase().includes(w))).slice(0, 8);
+    const hit = cats.filter((c) => words.every((w) => c.toLowerCase().includes(w)));
+    if (words.length > 0 || !forRow) return hit.slice(0, 8);
+    const want = forRow.cents > 0 ? "income" : "expense";
+    const likely = hit.filter((c) => catKinds[c] === want);
+    return [...likely, ...hit.filter((c) => catKinds[c] !== want)].slice(0, 8);
   };
 
   const onKey = (e: KeyboardEvent<HTMLFieldSetElement>) => {
@@ -984,7 +993,12 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const spanOf = (g: { years?: Record<string, number> }, fallback: string[]) =>
     yearSpan(g.years && Object.keys(g.years).length > 0 ? Object.keys(g.years) : fallback);
   const moreLeft = shown.length - drawn.length;
-  const pickerRows = picker ? matches(picker.query) : [];
+  const pickerRows = picker
+    ? matches(
+        picker.query,
+        rows.find((x) => x.pk === picker.pk),
+      )
+    : [];
   const left = rows.length + offAccounts.length - done - Object.keys(accountPicks).length;
   const doneAll = done + Object.keys(accountPicks).length + Object.keys(cardLinks).length;
   const catEdits = edits.filter((e) => !e.transfer_with).length;
@@ -1390,6 +1404,15 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                               <ul id={`fix-list-${r.pk}`} aria-label="Matching categories" className="fix-options">
                                 {pickerRows.map((c, i) => (
                                   <li key={c}>
+                                    {picker.query === "" &&
+                                      r.cents !== 0 &&
+                                      i === 0 &&
+                                      catKinds[c] === (r.cents > 0 ? "income" : "expense") && (
+                                        <div className="muted fix-detail">
+                                          Likely for {abs$(r.cents, r.currency)}{" "}
+                                          {r.cents > 0 ? "coming in" : "going out"}
+                                        </div>
+                                      )}
                                     <button
                                       type="button"
                                       className="fix-option"
