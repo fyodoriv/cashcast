@@ -2422,7 +2422,7 @@ pub fn check_json(r: &CheckResult, with_rows: bool) -> serde_json::Value {
             })
             .collect();
         v["decided_missing"] = serde_json::json!(r.decided_missing);
-        v["rows"] = r
+        let mut rows: Vec<serde_json::Value> = r
             .rows
             .iter()
             .map(|x| {
@@ -2447,6 +2447,8 @@ pub fn check_json(r: &CheckResult, with_rows: bool) -> serde_json::Value {
                 })
             })
             .collect();
+        v["card_texts"] = crate::moneywiz_fix_card::share_texts(&mut rows).into();
+        v["rows"] = rows.into();
     }
     v
 }

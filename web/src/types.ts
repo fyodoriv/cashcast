@@ -567,6 +567,8 @@ export interface FixDecidedAccount {
 
 export interface FixRows {
   error?: string;
+  /** Card texts and choices that repeat; `unshareCards` puts them back on the rows. */
+  card_texts?: unknown[];
   /** Rows the owner decided earlier; they no longer ask. */
   settled?: FixSettled[];
   /** Accounts the owner decided earlier. */

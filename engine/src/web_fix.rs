@@ -152,8 +152,10 @@ fn accepted_keys(user: &UserHome, table: &str) -> BTreeSet<String> {
 
 /// The rows payload without the rows the owner already decided.
 pub fn visible(mut raw: Value, seen: &BTreeSet<String>) -> Value {
-    let Some(rows) = raw.get("rows").and_then(Value::as_array).cloned() else {
-        return raw;
+    // Taken, not copied: a copy of thousands of rows cost most of a kept read.
+    let rows = match raw.get_mut("rows") {
+        Some(Value::Array(rows)) => std::mem::take(rows),
+        _ => return raw,
     };
     let (keep, gone): (Vec<Value>, Vec<Value>) = rows
         .into_iter()
@@ -393,7 +395,10 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
     let req: Stage =
         serde_json::from_str(body).map_err(|_| "the request is not a valid batch".to_string())?;
     for p in &req.edits {
-        let link = p.transfer_with.as_deref().is_some_and(|a| !a.trim().is_empty());
+        let link = p
+            .transfer_with
+            .as_deref()
+            .is_some_and(|a| !a.trim().is_empty());
         if p.category.trim().is_empty() && !link {
             return Err("every pick needs a category or an account to link with".into());
         }
@@ -413,7 +418,9 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
             .collect();
         let kept: Vec<EditPick> = earlier_picks(&path)
             .into_iter()
-            .filter(|p| !gone.contains(&(p.account.clone(), p.day.clone(), p.cents, p.text.clone())))
+            .filter(|p| {
+                !gone.contains(&(p.account.clone(), p.day.clone(), p.cents, p.text.clone()))
+            })
             .collect();
         if kept.is_empty() {
             let _ = std::fs::remove_file(&path);
@@ -579,7 +586,10 @@ pub fn rows_payload(user: &UserHome, raw: &str) -> Option<Value> {
     }
     // Accounts the owner decided: "stop asking" or "remove from totals".
     let mut accounts: Vec<Value> = Vec::new();
-    for (table, how) in [(ACCOUNTS, "stop asking"), (NOT_TRACKED, "removed from totals")] {
+    for (table, how) in [
+        (ACCOUNTS, "stop asking"),
+        (NOT_TRACKED, "removed from totals"),
+    ] {
         for (name, line) in accepted_values(user, table) {
             let (day, reason) = line.split_once(": ").unwrap_or(("", line.as_str()));
             accounts.push(json!({"account": name, "how": how, "decided": day, "reason": reason}));

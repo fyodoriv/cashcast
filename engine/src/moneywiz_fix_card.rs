@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{Datelike, NaiveDate};
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::moneywiz::{ADDED_MEMO, MwTxn, Store};
 use crate::moneywiz_history::{Context, FixMatch, FixRow, OTHER_SIDE_DAYS, payee_words};
@@ -71,19 +72,57 @@ pub struct FixCard {
     /// "$10.00 came into Chequing".
     pub title: String,
     /// The bank's text in plain words, when it is a known bank code.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub text_words: Option<&'static str>,
     /// Who put the row in MoneyWiz.
     pub added_by: &'static str,
     /// "What probably happened", in plain words, from evidence only.
     pub sentence: String,
-    /// The recommendation is `choices[0]`.
+    /// The recommendation is `choices[0]`, so the JSON does not repeat it.
+    #[serde(skip_serializing)]
     pub recommendation: String,
     pub confidence: Confidence,
     pub reason: String,
     pub choices: Vec<Choice>,
     /// What the possible other sides are linked to. With the row and
     /// `story.others` it is the money trail; those are not sent twice.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub partners: Vec<TrailRow>,
+}
+
+/// The card fields whose text repeats across rows.
+const SHARED: [&str; 5] = ["title", "sentence", "reason", "added_by", "text_words"];
+
+/// Sends each repeated card text and choice once. In the returned rows JSON,
+/// every `SHARED` field and every entry of `choices` under `story.card` is an
+/// index into the returned list. Thousands of rows say the same few things.
+pub fn share_texts(rows: &mut [Value]) -> Vec<Value> {
+    let mut list: Vec<Value> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut share = |v: &mut Value| {
+        let i = *at.entry(v.to_string()).or_insert_with(|| {
+            list.push(v.clone());
+            list.len() - 1
+        });
+        *v = Value::from(i);
+    };
+    for row in rows {
+        let Some(card) = row
+            .pointer_mut("/story/card")
+            .and_then(Value::as_object_mut)
+        else {
+            continue;
+        };
+        for key in SHARED {
+            if let Some(v) = card.get_mut(key) {
+                share(v);
+            }
+        }
+        if let Some(Value::Array(choices)) = card.get_mut("choices") {
+            choices.iter_mut().for_each(&mut share);
+        }
+    }
+    list
 }
 
 /// Bank codes in plain words. An unknown text stays as the bank wrote it.

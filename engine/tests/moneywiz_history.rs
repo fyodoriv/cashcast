@@ -1121,7 +1121,10 @@ fn fix_row_story_stays_in_the_owner_json_only() {
     assert!(what.contains("CANARYBANKTEXT"), "{rows}");
     // What each choice does is sent once, on the card's buttons.
     let choices = &rows["rows"][0]["story"]["card"]["choices"];
-    let said = |c: &serde_json::Value| c["effect"].as_str().is_some_and(|e| !e.is_empty());
+    let said = |i: &serde_json::Value| {
+        let shared = &rows["card_texts"][i.as_u64().unwrap_or(u64::MAX) as usize];
+        shared["effect"].as_str().is_some_and(|e| !e.is_empty())
+    };
     let all = choices.as_array();
     assert!(
         all.is_some_and(|a| !a.is_empty() && a.iter().all(said)),
@@ -1368,4 +1371,28 @@ fn the_card_is_only_in_the_rows_json() {
         !without.contains("CANARY") && !without.contains("\"card\""),
         "{without}"
     );
+}
+
+#[test]
+fn a_card_text_that_repeats_is_sent_once() {
+    let mut first = txn(1, 1, "2026-03-10", -1250, &[], 0);
+    first.text = "CANARYSHOP".into();
+    let mut second = first.clone();
+    second.pk = 2;
+    second.gid = "g2".into();
+    let r = check(
+        &store(vec![first, second]),
+        &ctx(),
+        &opts("2026-01-01", By::Year),
+    );
+    let rows = check_json(&r, true);
+    let card = |i: usize| rows["rows"][i]["story"]["card"].clone();
+    assert!(card(0)["sentence"].is_u64(), "{rows}");
+    assert_eq!(card(0)["sentence"], card(1)["sentence"]);
+    assert_eq!(card(0)["choices"], card(1)["choices"]);
+    let list = rows["card_texts"].as_array().cloned().unwrap_or_default();
+    let mut unique: Vec<String> = list.iter().map(|v| v.to_string()).collect();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), list.len(), "{rows}");
 }
