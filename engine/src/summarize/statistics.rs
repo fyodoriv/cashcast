@@ -40,10 +40,12 @@ pub struct PairLeft {
     pub idx: Vec<usize>,
     pub months: Vec<String>,
     pub reason: String,
+    /// The same reasons, one entry each (`reason` joins them).
+    pub reasons: Vec<String>,
 }
 
 /// One own-account pair that does not net to zero, as the check sees it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct PairItem {
     pub key: (String, String),
     pub gap_cents: i64,
@@ -51,6 +53,8 @@ pub struct PairItem {
     pub months: Vec<String>,
     /// The reason from `explain_pair`.
     pub reason: String,
+    /// The same reasons, one short sentence each.
+    pub reasons: Vec<String>,
     /// False when the owner's accepted entry matches the pair as it is now.
     pub open: bool,
 }
@@ -207,6 +211,7 @@ pub fn explain_pair(
         idx: left.iter().map(|r| r.idx).collect(),
         months: months_of(left.iter().map(|r| &r.date)),
         reason: reasons.join(" and "),
+        reasons,
     }
 }
 

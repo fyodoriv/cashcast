@@ -23,6 +23,7 @@ Run from the repo root.
 | Full gate with e2e (before "done"; cached by input hash) | `scripts/check.sh` (`NO_CACHE=1` reruns all) |
 | E2E only (arguments pick stories by file name) | `scripts/e2e.sh` · `scripts/e2e.sh us29` |
 | Speed report | `scripts/metrics.sh` |
+| Weekly page speed (cold, kept, warm) | `scripts/weekly-speed.sh [ROWS] [FILES]`; `CASHCAST_PROFILE=1` prints a part / seconds / calls table |
 | Parity with the frozen Python outputs (0 mismatches; `--record` after an intended change) | `scripts/rust-parity.sh` · `--runs 5` for medians · `--only WORD` · test: `tests/parity/harness-test.sh` |
 | Python lines left (must stay 0) | `scripts/python-lines.sh --by-dir` |
 | README Proof numbers (saves `docs/proof/metrics.json`, rewrites the section; `engine/tests/proof.rs` fails when stale) | `engine/target/release/cashcast-engine proof measure --events <main checkout>/.metrics/events.jsonl` · `field --private <main checkout>/private` (this machine's real-use totals, local only) · `render` |
@@ -61,6 +62,7 @@ Run from the repo root.
 | Add an app setting | `engine/src/core/settings.rs` | `README.md` |
 | Change users, consent, config, telemetry or knowledge commands | `engine/src/core/`, `engine/src/knowledge.rs`; add a row to `tests/parity/commands.txt` | decision 0010 |
 | Add a log event | the code via `events.log` | `docs/observability.md` |
+| Change the net worth by month (assumptions, range) | `engine/src/forecast/net_worth.rs` (pure maths), `net_worth_run.rs` (files), `knowledge/data/invest_evidence.toml` (`vol-*`, `corr-*`), `engine/tests/net_worth_forecast.rs`; `bin/cashcast forecast --json-net-worth` | `docs/plans/2026-12-22-net-worth-forecast.md` |
 | Change the forecast model | `engine/src/forecast/` (`status`, `forecast`, `backtest`, `verify-numbers`), `engine/tests/forecast_model.rs`; parity rows; it must lower the `bin/cashcast backtest` miss (decision 0012). The learning loop (`method = "auto"`, gate, rollback, range scale): `engine/src/forecast/learn.rs`, `engine/tests/forecast_learn.rs`, `scripts/forecast-eval.sh` (decision 0023; thresholds fixed, never tuned to pass) | `README.md` "How the forecast works", decision 0010 |
 | Change assistant behavior | `.claude/skills/cashcast/SKILL.md`, `skills/`, `prompts/`; run the evals | `evals/rubric.md` |
 | Change paperwork (citizenship steps, presence count, official sources, the vault) | `engine/src/paperwork/` (`store.rs`, `facts.rs`, `vault.rs`, `presence.rs`, `cli.rs`), `engine/tests/paperwork.rs`, `engine/tests/paperwork_vault.rs`, `skills/paperwork/SKILL.md` | US-36, `docs/paperwork-threat-model.md` |

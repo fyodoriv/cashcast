@@ -251,6 +251,19 @@ pub fn coverage(
     today: NaiveDate,
 ) -> Result<Coverage, String> {
     let plan = moneywiz::plan(store, inbox, cfg)?;
+    coverage_with_plan(store, inbox, cfg, connectors, today, &plan)
+}
+
+/// `coverage` over a plan the caller already has (`moneywiz::plan` of the same
+/// store, inbox and config), so a reader that needs both builds the plan once.
+pub fn coverage_with_plan(
+    store: &Store,
+    inbox: &Inbox,
+    cfg: Option<&MoneyWiz>,
+    connectors: &[Connector],
+    today: NaiveDate,
+    plan: &moneywiz::Plan,
+) -> Result<Coverage, String> {
     let days = cfg.and_then(|c| c.match_days).unwrap_or(4).clamp(0, 31);
     let recent = today - chrono::Duration::days(365);
     let since = cfg
@@ -560,7 +573,7 @@ pub fn coverage(
     }
 
     // What the same inbox would cover with the suggested links.
-    let mut matches = match_rows(store, inbox, &plan, days);
+    let mut matches = match_rows(store, inbox, plan, days);
     let with_links = if suggestions.is_empty() {
         None
     } else {

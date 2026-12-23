@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { TableWrap } from "../TableWrap";
-import { fetchWeekly, fetchWeeklyStatus } from "../api";
+import { fetchWeekly, fetchWeeklyKept, fetchWeeklyStatus, fetchWeeklyText } from "../api";
 import { dayLabel, friendlyDates } from "../format";
-import type { SyncStatus, Weekly as WeeklyData } from "../types";
+import type { SyncStatus, Weekly as WeeklyData, WeeklyKept, WeeklyText } from "../types";
 import { Block, Lines, ReportButton, SectionNav } from "./reportParts";
 import {
   BudgetsSection,
@@ -14,6 +14,7 @@ import {
   OpenItemsSection,
   TransfersSection,
 } from "./weekly/data";
+import { KeptAt } from "./weekly/data/parts";
 import { ActionsList, ShortList, withoutActions } from "./weekly/top/ActionsList";
 import { StatusTop, usePrintOpen } from "./weekly/top/StatusTop";
 
@@ -21,9 +22,53 @@ export interface WeeklyApi {
   load: (user: string, week?: string, refresh?: boolean) => Promise<WeeklyData>;
   /** The live status table alone, to paint before the full report arrives. */
   status?: (user: string) => Promise<SyncStatus>;
+  /** The last good report, shown at once while the fresh one is read (null: none kept). */
+  kept?: (user: string, week?: string) => Promise<WeeklyKept | null>;
+  /** The profile's text parts, which need no slow read. */
+  text?: (user: string, week?: string) => Promise<WeeklyText>;
 }
 
-const realApi: WeeklyApi = { load: fetchWeekly, status: fetchWeeklyStatus };
+const realApi: WeeklyApi = {
+  load: fetchWeekly,
+  status: fetchWeeklyStatus,
+  kept: fetchWeeklyKept,
+  text: fetchWeeklyText,
+};
+
+/**
+ * "14:02" in the reader's zone, from an ISO time. A read from another day also
+ * shows the date ("20 Dec, 14:02"), and the year when it is not this year.
+ */
+export function clock(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "an unknown time";
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return time;
+  const day = d.toLocaleDateString([], {
+    day: "numeric",
+    month: "short",
+    ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
+  return `${day}, ${time}`;
+}
+
+/** Where the report on screen came from. It keeps its place on the page: only its words change. */
+function ReadLine({ kept, readAt, busy }: { kept: WeeklyKept["kept"] | null; readAt: string | null; busy: boolean }) {
+  let text = "";
+  if (kept) {
+    const when = clock(kept.readAt);
+    const lead = kept.older ? `Older data, read at ${when}.` : `Read at ${when}.`;
+    if (!busy) text = `${lead} The refresh did not finish: this is the last good report.`;
+    else text = kept.older ? `${lead} Refreshing…` : `Read at ${when}, refreshing…`;
+  } else if (readAt) {
+    text = busy ? `Read at ${clock(readAt)}, refreshing…` : `Read at ${clock(readAt)}.`;
+  }
+  return (
+    <p className={`muted read-line${kept?.older ? " read-older" : ""}`} aria-live="polite">
+      {text}
+    </p>
+  );
+}
 
 const SECTIONS = [
   { id: "status", label: "Sync status" },
@@ -51,14 +96,22 @@ const EMPTY = {
 };
 
 /** The first block: the glance header, the open checks as cards, then the passed checks by group. */
-export function StatusBlock({ status, readOn, today }: { status: SyncStatus; readOn?: string; today?: string }) {
-  return <StatusTop status={status} readOn={readOn} today={today} />;
+export function StatusBlock({
+  status,
+  readOn,
+  today,
+  keptAt,
+}: { status: SyncStatus; readOn?: string; today?: string; keptAt?: string }) {
+  return <StatusTop status={status} readOn={readOn} today={today} keptNote={keptAt ? clock(keptAt) : undefined} />;
 }
 
 /** The weekly report: what the Sunday page showed, rendered from the engine's data. */
 export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi }) {
   const [data, setData] = useState<WeeklyData | null>(null);
   const [early, setEarly] = useState<SyncStatus | null>(null);
+  const [kept, setKept] = useState<WeeklyKept["kept"] | null>(null);
+  const [readAt, setReadAt] = useState<string | null>(null);
+  const [text, setText] = useState<WeeklyText | null>(null);
   const [week, setWeek] = useState<string | undefined>(undefined);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -72,6 +125,25 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
     setBusy(true);
     const fresh = force.current;
     force.current = false;
+    let arrived = false;
+    // The last good report and the profile's text need no slow read: show them
+    // at once, labelled, and let the fresh read replace them in place.
+    if (!fresh && api.kept) {
+      api
+        .kept(user, week)
+        .then((k) => {
+          if (!live || arrived || !k) return;
+          setData(k.report);
+          setKept(k.kept);
+        })
+        .catch(() => {});
+    }
+    if (!fresh && api.text) {
+      api
+        .text(user, week)
+        .then((t) => live && !arrived && setText(t))
+        .catch(() => {});
+    }
     // The status table alone is ready sooner: show it while the report loads.
     if (!week && api.status) {
       api
@@ -83,7 +155,10 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
       .load(user, week, fresh || undefined)
       .then((d) => {
         if (!live) return;
+        arrived = true;
         setData(d);
+        setKept(null);
+        setReadAt(new Date().toISOString());
         setError("");
       })
       .catch((e: Error) => live && setError(e.message))
@@ -130,8 +205,10 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
         </p>
       )}
       {!data && !error && <p className="muted">Reading this week's report…</p>}
+      {(data || readAt) && <ReadLine kept={kept} readAt={readAt} busy={busy} />}
       {!data && early && <StatusBlock status={early} />}
-      {data && <Body data={data} />}
+      {!data && text && <TextParts text={text} />}
+      {data && <Body data={data} keptAt={kept?.readAt} />}
     </section>
   );
 }
@@ -195,13 +272,38 @@ function PastBody({ data }: { data: WeeklyData }) {
 const isToday = (when: string) => /today/i.test(when);
 const notToday = (when: string) => !isToday(when);
 
-function Body({ data }: { data: WeeklyData }) {
+/** The profile's text parts alone, before any slow read: what the page can say at once. */
+function TextParts({ text }: { text: WeeklyText }) {
+  const n = text.notes;
+  return (
+    <>
+      <Block id="today" title="Today">
+        <Lines items={withoutActions(n.today, text.actions, isToday)} empty={EMPTY.today} />
+        <ActionsList block={text.actions} only={isToday} />
+      </Block>
+      <Block id="rest" title="Rest of this week">
+        <Lines items={withoutActions(n.restOfWeek, text.actions, notToday)} empty={EMPTY.rest} />
+        <ActionsList block={{ ...text.actions, stale: false }} only={notToday} />
+      </Block>
+      <div className="wt-pair">
+        <Block id="changed" title="What changed since last week">
+          <ShortList items={n.changed} empty={EMPTY.changed} />
+        </Block>
+        <Block id="improvements" title="Improvements made this week">
+          <ShortList items={n.improvements} empty={EMPTY.improvements} />
+        </Block>
+      </div>
+    </>
+  );
+}
+
+function Body({ data, keptAt }: { data: WeeklyData; keptAt?: string }) {
   if (!data.live || !data.status) return <PastBody data={data} />;
   const n = data.notes;
   return (
-    <>
+    <KeptAt.Provider value={keptAt ? clock(keptAt) : null}>
       <SectionNav items={SECTIONS} />
-      <StatusBlock status={data.status} readOn={data.numbersAsOf} today={data.today} />
+      <StatusBlock status={data.status} readOn={data.numbersAsOf} today={data.today} keptAt={keptAt} />
       <Block id="today" title="Today">
         <Lines items={withoutActions(n.today, data.actions, isToday)} empty={EMPTY.today} />
         <ActionsList block={data.actions} only={isToday} />
@@ -226,6 +328,6 @@ function Body({ data }: { data: WeeklyData }) {
       <InvestingSection data={data} />
       <OpenItemsSection data={data} />
       <CheckedSection data={data} />
-    </>
+    </KeptAt.Provider>
   );
 }

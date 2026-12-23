@@ -29,6 +29,10 @@ pub struct ForecastData {
     pub ranges: Vec<(f64, f64)>,
     /// Backtest misses (WAPE, 0..1): month-end cash, net per month, net per 3 months.
     pub accuracy: Option<(f64, f64, f64)>,
+    /// Month-end cash misses by origin and months ahead, for the net worth range.
+    pub origin_misses: Vec<Vec<f64>>,
+    /// The forecast's opening cash, to compare with the net total's cash.
+    pub opening_cash: Decimal,
 }
 
 pub fn f(d: Decimal) -> f64 {
@@ -182,6 +186,8 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         rows: rows.clone(),
         ranges,
         accuracy,
+        origin_misses: crate::forecast::net_worth::miss_matrix(&misses),
+        opening_cash: inputs.opening_cash(),
     });
     Ok(sec)
 }

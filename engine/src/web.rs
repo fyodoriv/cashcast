@@ -307,12 +307,19 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
         ("forecastAccuracy", accuracy),
         ("tasks", Json::List(tasks)),
         ("netTotal", net_total.unwrap_or(Json::Null)),
+        ("netWorthForecast", net_worth_forecast(user, &ctx)),
         ("cashback", cashback.unwrap_or(Json::Null)),
         ("holdings", sit.holdings.clone().unwrap_or(Json::Null)),
         ("connectors", connectors_json()?),
         ("knowledge", knowledge_json(sit.today)?),
         ("consent", consent_json(user, sit.today)?),
     ]))
+}
+
+/// `plan.netWorthForecast`: the same object as `forecast --json-net-worth`
+/// (the learning fields are added by the learning lane).
+fn net_worth_forecast(user: &UserHome, ctx: &strategy::Ctx) -> Json {
+    crate::forecast::net_worth_run::from_ctx(&user.home, ctx).to_json()
 }
 
 fn net_total_json(nd: &Json) -> Json {
@@ -781,6 +788,22 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
                 crate::web_reports::strategy(&u, today)
             };
             sent.map_err(|(code, msg)| error_json(code, &msg))
+                .and_then(|v| {
+                    pyjson::loads(&v.to_string()).ok_or_else(|| error_json(500, "bad report JSON"))
+                })
+        }
+        "/api/weekly-kept" => {
+            let u = who()?;
+            crate::web_reports::weekly_kept(&u, today, query(q, "week").as_deref())
+                .map_err(|(code, msg)| error_json(code, &msg))
+                .and_then(|v| {
+                    pyjson::loads(&v.to_string()).ok_or_else(|| error_json(500, "bad report JSON"))
+                })
+        }
+        "/api/weekly-text" => {
+            let u = who()?;
+            crate::web_reports::weekly_text(&u, today, query(q, "week").as_deref())
+                .map_err(|(code, msg)| error_json(code, &msg))
                 .and_then(|v| {
                     pyjson::loads(&v.to_string()).ok_or_else(|| error_json(500, "bad report JSON"))
                 })

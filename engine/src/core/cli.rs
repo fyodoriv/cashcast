@@ -712,6 +712,9 @@ fn run_paperwork(front: &[String]) -> Option<i32> {
     })
 }
 
+/// `forecast --json-net-worth`, read where the forecast engine is called.
+static JSON_NET_WORTH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Runs `bin/cashcast ARGS…` as Python's `cli.main` did; returns the exit code.
 pub fn run(argv: &[String]) -> i32 {
     // `--user` and `--today` are accepted before or after the command.
@@ -740,6 +743,7 @@ pub fn run(argv: &[String]) -> i32 {
         return 2;
     }
     let command = ns.str("command").unwrap_or_else(|| "start".into());
+    JSON_NET_WORTH.store(ns.flag("json_net_worth"), std::sync::atomic::Ordering::Relaxed);
     let user_arg = ns.str("user");
     let today_arg = ns.str("today").filter(|d| !d.is_empty());
     // Engine subprocesses read only `%Y-%m-%d`; a bad value stays as given
@@ -1199,7 +1203,11 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
                 super::gate::emit(user, &out, "agent:aggregates", args[0], day)?;
                 return Ok(code);
             }
-            let (code, out) = forecast_run(user, name, &args[1..])?;
+            let mut extra: Vec<&str> = args[1..].to_vec();
+            if *name == "forecast" && JSON_NET_WORTH.load(std::sync::atomic::Ordering::Relaxed) {
+                extra.push("--json-net-worth");
+            }
+            let (code, out) = forecast_run(user, name, &extra)?;
             super::gate::emit(user, &out, "agent:aggregates", name, day)?;
             return Ok(code);
         }
