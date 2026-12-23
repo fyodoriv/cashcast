@@ -1258,6 +1258,23 @@ fn one_time_costs_are_named_and_left_out_of_the_typical_month() {
     assert_eq!(steady.typical, steady.last12);
 }
 
+#[test]
+fn the_12_month_average_leaves_out_the_skipped_categories_as_the_forecast_does() {
+    use cashcast_engine::forecast::spending_check::check;
+    let mut hist = flat_year();
+    let mut furniture = vec![n(0); 12];
+    furniture[5] = n(6000);
+    hist.spending.push(("Furniture".into(), furniture));
+    let mut i = setting(1310);
+    i.skip_categories = vec!["Furniture".into()];
+    let rows = run(&i, &hist).unwrap();
+    let f = check(&i, &hist, &rows).unwrap();
+    assert_eq!(f.skipped, n(500));
+    assert_eq!(f.last12, n(1310), "the forecast spends nothing on a skipped category");
+    assert!(f.left_out.is_empty(), "a skipped category is no unusual cost: {:?}", f.left_out);
+    assert!(f.as_last_year.is_none(), "1310 is the like-for-like average");
+}
+
 // ---- which balance day sets the start (count_from_balances) ----
 
 fn counted_from(lines: &[(i64, Option<NaiveDate>)]) -> Inputs {

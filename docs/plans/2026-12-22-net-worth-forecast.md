@@ -59,6 +59,8 @@ row says what decides it: "your setting" when the baseline fills the month up
 (always with the flat baseline method), the method's name when the method
 gives more than the baseline, and both when it varies by month. Its range runs
 from the lower to the higher of the setting and the 12-month average.
+The average leaves out the categories in `[forecast] skip`, because the forecast
+spends nothing on them. The row says how much they were a month.
 
 An unusual cost is a category month at least 8 times the category's usual
 month (16 times for travel and tax) and at least $500. "Your usual month" is

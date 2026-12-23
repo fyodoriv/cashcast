@@ -32,8 +32,11 @@ pub struct SpendingFacts {
     /// when the method decides.
     pub source: String,
     pub decider: Decider,
-    /// The average month of the last 12 months.
+    /// The average month of the last 12 months, without the skipped categories: the
+    /// forecast spends nothing on them, so both numbers count the same things.
     pub last12: Decimal,
+    /// What the skipped categories (`[forecast] skip`) averaged a month.
+    pub skipped: Decimal,
     /// The same average without the unusual costs.
     pub typical: Decimal,
     /// The unusual costs left out of `typical`: category label and month.
@@ -93,6 +96,8 @@ pub fn check(inputs: &Inputs, hist: &History, whole: &[Row]) -> Option<SpendingF
     let used = (sum(&|r| r.expenses) / n).round_dp(2);
     let cheques = sum(&|r| Decimal::from(r.paycheques));
     let salary = sum(&|r| r.net_salary);
+    let all12 = hist.monthly_spending(inputs.start).round_dp(2);
+    let hist = &hist.without(&inputs.skip_categories);
     let last12 = hist.monthly_spending(inputs.start).round_dp(2);
     let left = one_time(inputs, hist);
     let left_total: Decimal = left.iter().map(|(_, _, v)| *v).sum();
@@ -129,6 +134,7 @@ pub fn check(inputs: &Inputs, hist: &History, whole: &[Row]) -> Option<SpendingF
         source,
         decider,
         last12,
+        skipped: all12 - last12,
         typical,
         left_out: left.into_iter().map(|(c, m, _)| (c, m)).collect(),
         unusual_months: months.len(),
