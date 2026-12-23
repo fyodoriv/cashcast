@@ -256,6 +256,7 @@ pub struct Mw {
     check: bool,
     fix: bool,
     payroll: bool,
+    copy_only: bool,
     list: bool,
     record_since: Option<String>,
     pair: Option<String>,
@@ -583,6 +584,7 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             check: ns.flag("check"),
             fix: ns.flag("fix"),
             payroll: ns.flag("payroll"),
+            copy_only: ns.flag("copy_only"),
             list: ns.flag("list"),
             record_since: s("record_since"),
             pair: s("pair"),
@@ -2746,6 +2748,17 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
         extra.extend(["--today", d.as_str()]);
     }
     let run = |args: &[&str]| engine(user, args);
+    // `--copy-only` is the proof step of `edit`. Any other action would
+    // ignore it and could write live, so it is refused before anything runs.
+    if mw.copy_only && mw.action != "edit" {
+        return Err(AppError::new(
+            "usage",
+            format!(
+                "--copy-only works only with `moneywiz edit`; `moneywiz {}` would ignore it and could write live. Nothing was changed.",
+                mw.action
+            ),
+        ));
+    }
     match mw.action.as_str() {
         "probe" => return Ok(app::probe_command(user, mw.ui)),
         "edit" => {
@@ -2761,6 +2774,7 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
                 accounts_file: file.as_deref(),
                 budgets: false,
                 payroll: mw.payroll,
+                copy_only: mw.copy_only,
             };
             return app::edit(user, &run, mw.dry_run, mw.fixes, flags, day);
         }
