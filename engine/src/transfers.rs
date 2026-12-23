@@ -10,6 +10,8 @@
 
 use std::collections::BTreeMap;
 
+use chrono::NaiveDate;
+
 use crate::core::pyjson::Json;
 use crate::money::fmt_cents;
 use crate::strategy::py::from_toml;
@@ -41,6 +43,11 @@ pub struct Account {
     pub wait_known: bool,
     /// Where the rate comes from when it is not the profile (catalog, promo, estimate).
     pub rate_note: String,
+    /// The MoneyWiz account that holds its balance (`moneywiz = "..."`).
+    pub moneywiz: Option<String>,
+    /// Cents below which the bank charges a monthly fee it would otherwise waive
+    /// (0: no such line). From the profile or `knowledge/data/banks.toml`.
+    pub fee_line: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -75,6 +82,8 @@ pub struct Move {
     pub same_bank: bool,
     /// Yearly interest this move adds, in cents (a sweep into savings; else 0).
     pub gain_cents: i64,
+    /// The sender would end below its own keep: not a step for today, wait for pay.
+    pub wait: bool,
 }
 
 /// Pay a card's whole balance from its bank, after the money lands.
@@ -83,6 +92,8 @@ pub struct Payment {
     pub card: String,
     pub from: String,
     pub cents: i64,
+    /// It needs money from a move that waits for pay: not a step for today.
+    pub wait: bool,
 }
 
 #[derive(Debug, Default)]
@@ -93,6 +104,103 @@ pub struct Plan {
     pub gaps: BTreeMap<String, i64>,
     /// Yearly interest all the sweeps add, in cents.
     pub gain_cents: i64,
+    /// A move that was not planned, and why (no balance read for its sender).
+    pub not_planned: Vec<String>,
+    /// Balances filled from the records, each with the day it was read.
+    pub dated: Vec<(String, NaiveDate)>,
+    /// A record that was left out, with its plain cause.
+    pub record_notes: Vec<String>,
+}
+
+/// A balance recorded earlier (a typed `[balances]` value or a bank file's
+/// closing balance), by profile account id. The same pick the forecast makes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Record {
+    pub id: String,
+    pub cents: i64,
+    pub date: Option<NaiveDate>,
+}
+
+/// The oldest a recorded balance may be and still plan a move out of its account.
+pub const MAX_RECORD_DAYS: i64 = 5;
+
+/// The recorded balance of each profile account with a `moneywiz` name, in
+/// CAD, by `accounts::balance` (decision 0020: the newest dated reading wins).
+pub fn records_from(
+    p: &Profile,
+    typed: &Json,
+    summary: Option<&Json>,
+    today: NaiveDate,
+) -> Vec<Record> {
+    let accounts = match summary.and_then(|s| s.get("accounts")) {
+        Some(Json::List(a)) => a.as_slice(),
+        _ => &[],
+    };
+    let mut out = Vec::new();
+    for a in &p.accounts {
+        let Some(name) = a.moneywiz.as_deref() else {
+            continue;
+        };
+        let account = accounts
+            .iter()
+            .find(|x| x.get("name").map(Json::py_str).as_deref() == Some(name));
+        let cad = account.is_none_or(|x| {
+            x.get("currency")
+                .map(Json::py_str)
+                .is_none_or(|c| c.is_empty() || c == "CAD")
+        });
+        if !cad {
+            continue;
+        }
+        let Ok(Some(chosen)) = crate::accounts::balance(typed, name, account, today) else {
+            continue;
+        };
+        let (cents, date) = match chosen {
+            crate::accounts::Balance::Typed(t) => ((t.value * 100.0).round() as i64, t.date),
+            crate::accounts::Balance::Bank(c) => {
+                (c.round() as i64, account.and_then(crate::accounts::bank_day))
+            }
+        };
+        out.push(Record {
+            id: a.id.clone(),
+            cents,
+            date,
+        });
+    }
+    out
+}
+
+/// Fills the accounts that have no balance today from `records`. A record
+/// counts only when its day is known and at most `MAX_RECORD_DAYS` old. The
+/// plan prints each used day. A balance already given is never replaced.
+pub fn fill_from_records(
+    balances: &mut BTreeMap<String, i64>,
+    records: &[Record],
+    today: NaiveDate,
+) -> (Vec<(String, NaiveDate)>, Vec<String>) {
+    let mut used = Vec::new();
+    let mut notes = Vec::new();
+    let missing: Vec<&Record> = records
+        .iter()
+        .filter(|r| !balances.contains_key(&r.id))
+        .collect();
+    for r in missing {
+        match r.date {
+            Some(d) if d <= today && (today - d).num_days() <= MAX_RECORD_DAYS => {
+                balances.insert(r.id.clone(), r.cents);
+                used.push((r.id.clone(), d));
+            }
+            Some(d) if d <= today => notes.push(format!(
+                "{}: the last recorded balance is from {d}, more than {MAX_RECORD_DAYS} days old: not used",
+                r.id
+            )),
+            _ => notes.push(format!(
+                "{}: the recorded balance has no usable day: not used",
+                r.id
+            )),
+        }
+    }
+    (used, notes)
 }
 
 const DEFAULT_DAILY_LIMIT: u32 = 3000;
@@ -168,6 +276,15 @@ pub fn parse(text: &str) -> Result<Profile, String> {
             ],
             wait_known: a.get("transfer_days").is_some(),
             rate_note: String::new(),
+            moneywiz: a
+                .get("moneywiz")
+                .and_then(|x| x.as_str())
+                .map(str::to_string),
+            fee_line: if cents(a.get("monthly_fee")) > 0 {
+                cents(a.get("waive_min_balance"))
+            } else {
+                0
+            },
         });
     }
     if accounts.is_empty() {
@@ -364,11 +481,22 @@ impl Profile {
         let Some(list) = v.get("accounts").and_then(|l| l.as_array()) else {
             return;
         };
-        for a in self.accounts.iter_mut().filter(|a| !a.savings && !a.set[0]) {
+        for a in self.accounts.iter_mut().filter(|a| !a.savings) {
             let found = list
                 .iter()
                 .rev()
                 .find(|c| c.get("id").and_then(|x| x.as_str()) == Some(a.id.as_str()));
+            // A fee the bank waives above a balance: a hard line, unless it counts all assets.
+            if a.fee_line == 0
+                && let Some(c) = found
+                && cents(c.get("monthly_fee")) > 0
+                && c.get("waive_counts").and_then(|x| x.as_str()) != Some("assets")
+            {
+                a.fee_line = cents(c.get("waive_min_balance"));
+            }
+            if a.set[0] {
+                continue;
+            }
             let rate = match found.and_then(|c| c.get("interest_rate")) {
                 Some(toml::Value::Float(f)) => *f,
                 Some(toml::Value::Integer(i)) => *i as f64,
@@ -487,6 +615,7 @@ fn draw(
         dollars,
         same_bank: true,
         gain_cents: 0,
+        wait: false,
     });
     if need > dollars {
         easy_up(need - dollars)
@@ -532,6 +661,7 @@ fn sweep(p: &Profile, chequing: &str, idle: u32) -> Option<Move> {
         dollars,
         same_bank: true,
         gain_cents,
+        wait: false,
     })
 }
 
@@ -563,6 +693,7 @@ impl Schedule {
                 dollars: part,
                 same_bank: false,
                 gain_cents: 0,
+                wait: false,
             });
             *used += part;
             // Round only a last part, and only when it gets smaller: rounding
@@ -605,6 +736,7 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
                 card: c.id.clone(),
                 from: c.paid_from.clone(),
                 cents,
+                wait: false,
             });
         }
     }
@@ -648,6 +780,12 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
                 sched.send(&mut out.moves, &e.0.clone(), &to, need);
                 e.1 -= need;
             }
+            None if !balances.contains_key(&p.hub) => out.not_planned.push(format!(
+                "{} → {to}: ${} is short, but there is no balance for {} read within {MAX_RECORD_DAYS} days, so it cannot be a source",
+                p.hub,
+                dollars(need),
+                p.hub
+            )),
             None => sched.send(&mut out.moves, &p.hub, &to, need),
         }
     }
@@ -733,6 +871,7 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
         }
     }
     out.gain_cents = out.moves.iter().map(|m| m.gain_cents).sum();
+    mark_waits(p, balances, &mut out);
     out.moves.sort_by(|a, b| {
         a.day
             .cmp(&b.day)
@@ -740,6 +879,81 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
             .then(a.to.cmp(&b.to))
     });
     Ok(out)
+}
+
+/// A bank that would end below its own keep does not send today: its moves
+/// wait for pay. The exception is a receiver that would otherwise fall under a
+/// hard fee line the config knows (`fee_line`).
+fn mark_waits(p: &Profile, balances: &BTreeMap<String, i64>, out: &mut Plan) {
+    let cards_of = |id: &str, plan: &Plan| -> i64 {
+        plan.payments
+            .iter()
+            .filter(|x| x.from == id)
+            .map(|x| x.cents)
+            .sum()
+    };
+    for a in p.accounts.iter().filter(|a| !a.savings) {
+        let Some(bal) = balances.get(&a.id) else {
+            continue;
+        };
+        let instant_in: i64 = out
+            .moves
+            .iter()
+            .filter(|m| m.same_bank && m.to == a.id)
+            .map(|m| i64::from(m.dollars) * 100)
+            .sum();
+        let sent: i64 = out
+            .moves
+            .iter()
+            .filter(|m| m.from == a.id)
+            .map(|m| i64::from(m.dollars) * 100)
+            .sum();
+        if sent == 0 || bal + instant_in - cards_of(&a.id, out) - sent >= a.keep {
+            continue;
+        }
+        // A receiver the move must reach today: under a fee line, or below zero
+        // after its own card payments (an overdraft or a missed payment costs more).
+        let urgent_to = |to: &str, plan: &Plan| {
+            p.accounts.iter().find(|r| r.id == to).is_some_and(|r| {
+                balances.get(&r.id).is_some_and(|b| {
+                    let left = b - cards_of(&r.id, plan);
+                    left < 0 || (r.fee_line > 0 && left < r.fee_line)
+                })
+            })
+        };
+        // What the sender can give and still hold its keep. Urgent moves go first;
+        // then the largest that still fit stay for today, the rest wait.
+        let mut room = bal + instant_in - cards_of(&a.id, out) - a.keep;
+        let mut order: Vec<usize> = (0..out.moves.len())
+            .filter(|&i| out.moves[i].from == a.id)
+            .collect();
+        order.sort_by_key(|&i| std::cmp::Reverse(out.moves[i].dollars));
+        for pass_urgent in [true, false] {
+            for &i in &order {
+                let urgent = urgent_to(&out.moves[i].to.clone(), out);
+                if urgent != pass_urgent {
+                    continue;
+                }
+                let c = i64::from(out.moves[i].dollars) * 100;
+                if urgent || c <= room {
+                    out.moves[i].wait = false;
+                    room -= c;
+                } else {
+                    out.moves[i].wait = true;
+                }
+            }
+        }
+    }
+    // A card payment that needs a waiting move waits with it.
+    for i in 0..out.payments.len() {
+        let from = out.payments[i].from.clone();
+        let cards = cards_of(&from, out);
+        // The payment would take the account under its keep: it relies on the move.
+        let keep = p.accounts.iter().find(|x| x.id == from).map_or(0, |x| x.keep);
+        let short = balances.get(&from).is_some_and(|b| *b - cards < keep);
+        let waiting_in = out.moves.iter().any(|m| m.to == from && m.wait);
+        out.payments[i].wait = short && waiting_in;
+    }
 }
 
 fn dollars(d: u32) -> String {
@@ -764,11 +978,18 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         }
         s += "\n";
     }
-    if plan.moves.is_empty() {
+    if plan.moves.is_empty() && plan.not_planned.is_empty() {
         s += "No transfers needed: every bank is at its keep amount plus its margin (within the minimum move).\n\n";
     }
+    if !plan.dated.is_empty() {
+        s += "## Balances read earlier\n\n";
+        for (id, day) in &plan.dated {
+            s += &format!("- {id}: recorded {day}, not read today.\n");
+        }
+        s += "\n";
+    }
     let mut day = 0;
-    for m in &plan.moves {
+    for m in plan.moves.iter().filter(|m| !m.wait) {
         if m.day != day {
             day = m.day;
             s += &format!("## Day {day}{}\n\n", if day == 1 { " (today)" } else { "" });
@@ -823,6 +1044,28 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
     if !plan.moves.is_empty() && !s.ends_with("\n\n") {
         s += "\n";
     }
+    if plan.moves.iter().any(|m| m.wait) || plan.payments.iter().any(|x| x.wait) {
+        s += "## Wait for pay\n\nNot today: the sender would end below its keep.\n\n";
+        for m in plan.moves.iter().filter(|m| m.wait) {
+            s += &format!("- {} → {}: ${}\n", m.from, m.to, dollars(m.dollars));
+        }
+        for x in plan.payments.iter().filter(|x| x.wait) {
+            s += &format!(
+                "- Pay the full current balance of {} from {} once that money is in: ${}\n",
+                x.card,
+                x.from,
+                fmt_cents(x.cents)
+            );
+        }
+        s += "\n";
+    }
+    if !plan.not_planned.is_empty() || !plan.record_notes.is_empty() {
+        s += "## Not planned\n\n";
+        for n in plan.not_planned.iter().chain(&plan.record_notes) {
+            s += &format!("- {n}\n");
+        }
+        s += "\n";
+    }
     if plan.gain_cents > 0 {
         s += &format!(
             "## Interest gained\n\nThe sweeps above earn about **${} a year** more (check each bank's current rate before you move money).\n\n",
@@ -843,9 +1086,9 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
             s += "\n";
         }
     }
-    if !plan.payments.is_empty() {
+    if plan.payments.iter().any(|x| !x.wait) {
         s += "## Card payments (once the money is in)\n\n";
-        for x in &plan.payments {
+        for x in plan.payments.iter().filter(|x| !x.wait) {
             s += &format!(
                 "- Pay the full current balance of {} from {}: ${}\n",
                 x.card,
@@ -884,6 +1127,7 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         let net = plan
             .moves
             .iter()
+            .filter(|m| !m.wait)
             .map(|m| {
                 let c = i64::from(m.dollars) * 100;
                 if m.to == a.id {
@@ -898,7 +1142,7 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
             - plan
                 .payments
                 .iter()
-                .filter(|x| x.from == a.id)
+                .filter(|x| x.from == a.id && !x.wait)
                 .map(|x| x.cents)
                 .sum::<i64>();
         let after = now + net;

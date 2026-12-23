@@ -452,12 +452,14 @@ fn balances_files_and_the_cross_check() {
         key: key.into(),
         kind: kind.into(),
         amount,
+        signed: true,
     };
     assert_eq!(cross_check(&b("8901", "bank", 200000), &ledger), Ok(200000));
     assert_eq!(
         cross_check(&b("8901", "bank", -200000), &ledger),
         Err(Refusal::Mismatch)
     );
+    // A card's value is what it owes; its file prints owed as negative.
     assert_eq!(cross_check(&b("4321", "card", 7510), &ledger), Ok(7510));
     assert_eq!(
         cross_check(&b("4321", "card", 7511), &ledger),
@@ -497,6 +499,7 @@ fn a_balance_matched_by_another_accounts_digits_is_refused() {
         key: "5555".into(),
         kind: "bank".into(),
         amount: 10000,
+        signed: true,
     };
     assert_eq!(
         cross_check(&page, &ledger),
@@ -1025,6 +1028,112 @@ fn a_report_file_that_cannot_be_written_does_not_stop_the_other_banks() {
     assert!(err.contains("could not save the download report"), "{out}{err}");
 }
 
+fn card(amount: i64, signed: bool) -> SiteBalance {
+    SiteBalance {
+        key: "4321".into(),
+        kind: "card".into(),
+        amount,
+        signed,
+    }
+}
+
+#[test]
+fn a_card_sign_the_file_contradicts_is_refused() {
+    // The file says credit (+75.10). A page that says "owed 75.10" disagrees:
+    // the old abs() compare accepted it and the plan paid a card in credit.
+    let credit_file: BTreeMap<String, i64> = [("4321".to_string(), 7510)].into();
+    assert_eq!(
+        cross_check(&card(7510, true), &credit_file),
+        Err(Refusal::Sign)
+    );
+    // A page that says credit agrees: the value is negative (owes less than 0).
+    assert_eq!(cross_check(&card(-7510, true), &credit_file), Ok(-7510));
+    // The file says owed (-75.10): a page that says credit disagrees.
+    let owed_file: BTreeMap<String, i64> = [("4321".to_string(), -7510)].into();
+    assert_eq!(
+        cross_check(&card(-7510, true), &owed_file),
+        Err(Refusal::Sign)
+    );
+    assert_eq!(cross_check(&card(7510, true), &owed_file), Ok(7510));
+    // A different size is still a plain mismatch.
+    assert_eq!(
+        cross_check(&card(7000, true), &owed_file),
+        Err(Refusal::Mismatch)
+    );
+}
+
+#[test]
+fn a_card_page_with_no_sign_takes_the_files_sign() {
+    let credit_file: BTreeMap<String, i64> = [("4321".to_string(), 7510)].into();
+    let owed_file: BTreeMap<String, i64> = [("4321".to_string(), -7510)].into();
+    // Never guess "owed": the file decides, the page gives the size.
+    assert_eq!(cross_check(&card(7510, false), &credit_file), Ok(-7510));
+    assert_eq!(cross_check(&card(7510, false), &owed_file), Ok(7510));
+    assert_eq!(
+        cross_check(&card(7000, false), &owed_file),
+        Err(Refusal::Mismatch)
+    );
+}
+
+#[test]
+fn the_balances_file_may_say_a_card_has_no_sign() {
+    let got = read_balances(
+        r#"[{"key":"4321","kind":"card","amount":7510,"signed":false},{"key":"8901","kind":"bank","amount":5}]"#,
+    )
+    .unwrap();
+    assert!(!got[0].signed && got[1].signed);
+    // Only a card can be unsigned: a bank's sign is its own.
+    assert!(
+        read_balances(r#"[{"key":"8901","kind":"bank","amount":5,"signed":false}]"#).is_err()
+    );
+}
+
+#[test]
+fn a_card_the_page_calls_owed_and_the_file_calls_credit_is_not_used() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td");
+    // The file: a credit of 75.10 (OFX: credit is positive). The page: owed 75.10.
+    std::fs::write(
+        dir.join("file.qfx"),
+        qfx(&[("CCSTMTRS", "4520xxxx4321", "75.10")]),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("balances.json"),
+        r#"[{"key":"4321","kind":"card","amount":7510}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("line.json"),
+        OK_LINE.replace("\"balances\":3", "\"balances\":1"),
+    )
+    .unwrap();
+    app::append(
+        &u.config(),
+        "\n[fetch.td]\npassword = \"op://cashcast-banks/td/password\"\n\n[fetch.td.accounts]\n\"4321\" = \"td-visa\"\n",
+    );
+    std::fs::write(
+        u.home.join(".env"),
+        "CASHCAST_FETCH_OP_TOKEN=ops_CANARY-TOKEN\n",
+    )
+    .unwrap();
+    let (code, out, err) = run(&["td"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("account td-visa: not used (the page and the download give opposite signs"),
+        "{out}"
+    );
+    no_canary(&out);
+    // The refusal is kept for the weekly check: the profile id only, no amount.
+    let saved = read(&u.data().join("site-balances.json"));
+    assert!(
+        saved.contains("cards_unverified") && saved.contains("td-visa"),
+        "{saved}"
+    );
+    assert!(saved.contains("opposite signs"), "{saved}");
+    assert!(!saved.contains("7510"), "{saved}");
+}
+
 #[test]
 fn a_named_service_keeps_one_page_balance_that_no_file_covers() {
     let ledger: BTreeMap<String, i64> = [("8901".to_string(), 200000)].into();
@@ -1032,6 +1141,7 @@ fn a_named_service_keeps_one_page_balance_that_no_file_covers() {
         key: key.into(),
         kind: "bank".into(),
         amount,
+        signed: true,
     };
     // No file covers these digits, and the site gave one account of this kind: kept, and
     // flagged as read on the site only.
@@ -1181,4 +1291,19 @@ fn a_run_that_reached_its_end_with_skipped_steps_says_ok_with_gaps() {
         assert_eq!(code, 4, "{out}{err}");
         assert!(out.contains(word), "{complete}: {out}");
     }
+}
+
+#[test]
+fn an_unsigned_card_with_no_file_is_refused_even_on_its_own_page_service() {
+    let ledger: BTreeMap<String, i64> = BTreeMap::new();
+    // Wealthsimple, one card, no sign, no file: nobody knows owed from credit.
+    assert_eq!(
+        check_balance("wealthsimple", &card(4000, false), &ledger, 1),
+        Err(Refusal::NoSign)
+    );
+    // A signed card on that page still stands, flagged as read on the site only.
+    assert_eq!(
+        check_balance("wealthsimple", &card(4000, true), &ledger, 1),
+        Ok((4000, true))
+    );
 }
