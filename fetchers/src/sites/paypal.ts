@@ -58,7 +58,7 @@ export const paypal: Site = {
       // Older reports load after the form: let them arrive before reading the first one.
       await p.waitForLoadState("networkidle", { timeout: s.opts.stepMs }).catch(() => {});
       await top().waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 10_000) }).catch(() => {});
-      return { ours: (await ready.allInnerTexts()).filter(ours).length, rows: await p.getByRole("row").count() };
+      return { ours: (await ready.allInnerTexts()).filter(ours), rows: await p.getByRole("row").count() };
     });
     // The page's default is "Since last download": a short report that would look
     // complete. Ask for six months and read the box back (seen 2026-12-21).
@@ -103,8 +103,12 @@ export const paypal: Site = {
         const texts = await ready.allInnerTexts();
         const building = (await p.getByRole("row").count()) > before.rows;
         const settled = Date.now() >= (building ? end : patient);
-        found = texts.findIndex(ours);
-        if (found >= 0 && (texts.filter(ours).length > before.ours || settled)) break;
+        // The new one when there is one: an earlier report of today can stand above it.
+        const left = [...before.ours];
+        const added = texts.findIndex((t) => ours(t) && !(left.includes(t) && left.splice(left.indexOf(t), 1)));
+        found = added >= 0 ? added : settled ? texts.findIndex(ours) : -1;
+        // The list can move while it is read: the row must still be the same one.
+        if (found >= 0 && (await ready.nth(found).innerText().catch(() => "")) === texts[found]) break;
         if (Date.now() >= end) {
           // Days only, never a date or an amount: what the first report is instead.
           const [asked, from, to] = dates(texts[0] ?? "");

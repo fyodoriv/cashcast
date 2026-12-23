@@ -133,7 +133,7 @@ export const etrade: Site = {
         // The same shape with the words of a failure is not an empty year.
         const after = p.getByRole("button", { name: /^apply$/i }).first();
         const notice = after.locator("xpath=following::div[i and not(*[2])]/following-sibling::div[p and div]").locator("visible=true")
-          .filter({ hasNotText: FAILURE }).or(after.locator("xpath=following::div[p and div]").locator("visible=true").filter({ hasText: NOTHING_SOLD }));
+          .filter({ hasNotText: FAILURE }).or(after.locator("xpath=following::div[p and div]").locator("visible=true").filter({ hasText: NOTHING_SOLD, hasNotText: /wrong|error|unable|unavailable|sorry/i }));
         const table = after.locator("xpath=following::*[self::table or @role='table' or @role='grid']").locator("visible=true");
         if (!shown && (await notice.count()) > 0 && (await table.count()) === 0) {
           said++;
