@@ -675,7 +675,8 @@ fn a_pair_in_two_currencies_with_one_bank_row_is_a_one_click_suggestion_on_the_p
     assert!(none.iter().all(|(_, s, _)| s.is_none()), "{none:?}");
     // With no click, the page says which test held the pair.
     assert!(
-        none.iter().all(|(_, _, w)| w.as_deref() == Some("no equal bank row on either row")),
+        none.iter()
+            .all(|(_, _, w)| w.as_deref() == Some("no equal bank row on either row")),
         "{none:?}"
     );
     // The row names a shop: one bank row, but no click, and the page says why.
@@ -687,11 +688,18 @@ fn a_pair_in_two_currencies_with_one_bank_row_is_a_one_click_suggestion_on_the_p
     named.bank_proof.proven.insert(2, Vec::new());
     named.bank_proof.text.insert(1, "UBER EATS 123".into());
     let r = check(&store(shop), &named, &opts("2026-05-01", By::Year));
-    let held: Vec<_> = r.rows.iter().filter(|x| x.group == "own-move-candidate").collect();
+    let held: Vec<_> = r
+        .rows
+        .iter()
+        .filter(|x| x.group == "own-move-candidate")
+        .collect();
     assert_eq!(held.len(), 2);
     assert!(held.iter().all(|x| x.suggested.is_none()), "{held:?}");
     assert!(
-        held.iter().all(|x| x.why.as_deref().is_some_and(|w| w.contains("a person or shop is named"))),
+        held.iter().all(|x| x
+            .why
+            .as_deref()
+            .is_some_and(|w| w.contains("a person or shop is named"))),
         "{held:?}"
     );
     // The owner can still pick the exact other row by hand: the row in the
@@ -710,7 +718,10 @@ fn a_pair_in_two_currencies_with_one_bank_row_is_a_one_click_suggestion_on_the_p
         assert_eq!(s.as_deref(), Some("transfer"), "{got:?}");
         let why = why.as_deref().unwrap_or("");
         assert!(why.contains("but no bank file shows that side"), "{why}");
-        assert!(why.contains("1350.00 CAD") || why.contains("1,350.00 CAD"), "{why}");
+        assert!(
+            why.contains("1350.00 CAD") || why.contains("1,350.00 CAD"),
+            "{why}"
+        );
     }
     // The same pair with sizes 20 % apart is not listed as one move at all.
     let far = vec![
@@ -927,10 +938,17 @@ fn fix_row_story_says_what_happened_in_plain_words() {
     let mut inn = with_text(txn(1, 1, "2026-04-01", 2_500, &[], 0), "CANARYPAYEE");
     inn.memo = "CANARYBANKTEXT".into();
     let out = with_text(txn(2, 2, "2026-04-02", -900, &[], 0), "CANARYSHOP");
-    let r = check(&store(vec![inn, out]), &ctx(), &opts("2026-01-01", By::Year));
+    let r = check(
+        &store(vec![inn, out]),
+        &ctx(),
+        &opts("2026-01-01", By::Year),
+    );
     let a = &story_row(&r, 1).story.what;
     assert!(a.starts_with("Money came in to CANARYCHEQUING"), "{a}");
-    assert!(a.contains("CANARYPAYEE") && a.contains("CANARYBANKTEXT"), "{a}");
+    assert!(
+        a.contains("CANARYPAYEE") && a.contains("CANARYBANKTEXT"),
+        "{a}"
+    );
     let b = &story_row(&r, 2).story.what;
     assert!(b.starts_with("Money left CANARYSAVINGS"), "{b}");
     assert!(!b.contains("original"), "no memo, no original text: {b}");
@@ -956,7 +974,11 @@ fn fix_row_story_lists_up_to_three_other_sides_and_says_if_linked() {
     let others = &story_row(&r, 1).story.others;
     assert_eq!(others.len(), 3, "at most 3: {others:?}");
     assert_eq!(others[0].day.to_string(), "2026-04-02", "closest day first");
-    assert!(others.iter().all(|o| o.cents == 30_000 && o.account == "CANARYSAVINGS"));
+    assert!(
+        others
+            .iter()
+            .all(|o| o.cents == 30_000 && o.account == "CANARYSAVINGS")
+    );
     let l = others.iter().find(|o| o.text == "CANARYLINKED");
     assert_eq!(l.and_then(|o| o.linked.as_deref()), Some("CANARYUSD"));
     assert!(others.iter().filter(|o| o.linked.is_none()).count() == 2);
@@ -973,14 +995,19 @@ fn fix_row_story_says_why_no_other_side_is_there() {
     assert!(s.others.is_empty());
     let why = s.no_other.as_deref().expect("a reason");
     assert!(
-        why.contains("CANARYSAVINGS") && why.contains("Mar 20, 2026") && why.contains("not be downloaded"),
+        why.contains("CANARYSAVINGS")
+            && why.contains("Mar 20, 2026")
+            && why.contains("not be downloaded"),
         "{why}"
     );
 }
 
 #[test]
 fn fix_row_story_shows_the_same_payee_before_with_counts_per_category() {
-    let mut rows = vec![with_text(txn(1, 1, "2026-04-01", -1_000, &[], 0), "CANARYSHOP")];
+    let mut rows = vec![with_text(
+        txn(1, 1, "2026-04-01", -1_000, &[], 0),
+        "CANARYSHOP",
+    )];
     let cats: [(&str, &[&str]); 5] = [
         ("2026-03-01", &["Food"]),
         ("2026-03-05", &["Food"]),
@@ -989,7 +1016,10 @@ fn fix_row_story_shows_the_same_payee_before_with_counts_per_category() {
         ("2026-03-20", &["Food"]),
     ];
     for (i, (d, c)) in cats.iter().enumerate() {
-        rows.push(with_text(txn(10 + i as i64, 1, d, -2_000, c, 1), "CANARYSHOP"));
+        rows.push(with_text(
+            txn(10 + i as i64, 1, d, -2_000, c, 1),
+            "CANARYSHOP",
+        ));
     }
     let r = check(&store(rows), &ctx(), &opts("2026-01-01", By::Year));
     let s = &story_row(&r, 1).story;
@@ -1005,7 +1035,12 @@ fn fix_row_story_tells_what_each_choice_does_to_the_totals() {
     let rows = vec![txn(1, 1, "2026-04-01", 4_000, &[], 0)];
     let r = check(&store(rows), &ctx(), &opts("2026-01-01", By::Year));
     let e = &story_row(&r, 1).story.effects;
-    let text = |k: &str| e.iter().find(|(c, _)| c == k).map(|(_, t)| t.as_str()).unwrap_or("");
+    let text = |k: &str| {
+        e.iter()
+            .find(|(c, _)| c == k)
+            .map(|(_, t)| t.as_str())
+            .unwrap_or("")
+    };
     assert!(text("now").contains("income"), "{e:?}");
     assert!(text("transfer").contains("neither"), "{e:?}");
     // The pick records an answer only: the row counts until MoneyWiz links it.
@@ -1029,7 +1064,10 @@ fn fix_row_story_suggests_the_gift_category_for_a_move_into_a_gift_account() {
     assert!(row.why.as_deref().unwrap_or("").contains("CANARYGIFTS"));
     // Without the setting there is no guess.
     let none = check(
-        &store(vec![txn(1, 1, "2026-04-01", -5_000, &[], 0), txn(2, 4, "2026-04-01", 5_000, &[], 0)]),
+        &store(vec![
+            txn(1, 1, "2026-04-01", -5_000, &[], 0),
+            txn(2, 4, "2026-04-01", 5_000, &[], 0),
+        ]),
         &ctx(),
         &opts("2026-01-01", By::Year),
     );
@@ -1074,7 +1112,10 @@ fn fix_row_story_stays_in_the_owner_json_only() {
     let o = opts("2026-01-01", By::Year);
     assert!(!render_check(&r, &o).contains("CANARY"), "counts only");
     let plain = check_json(&r, false).to_string();
-    assert!(!plain.contains("CANARY") && !plain.contains("story"), "{plain}");
+    assert!(
+        !plain.contains("CANARY") && !plain.contains("story"),
+        "{plain}"
+    );
     let rows = check_json(&r, true);
     let what = rows["rows"][0]["story"]["what"].as_str().unwrap_or("");
     assert!(what.contains("CANARYBANKTEXT"), "{rows}");
@@ -1088,7 +1129,11 @@ fn fix_row_story_effects_follow_the_row_class_not_only_its_sign() {
     let rows = vec![txn(2, 1, "2026-03-06", 3_000, &["Fun"], 1)];
     let r = check(&store(rows), &ctx(), &opts("2026-01-01", By::Year));
     let e = &story_row(&r, 2).story.effects;
-    let now = e.iter().find(|(c, _)| c == "now").map(|(_, t)| t.as_str()).unwrap();
+    let now = e
+        .iter()
+        .find(|(c, _)| c == "now")
+        .map(|(_, t)| t.as_str())
+        .unwrap();
     assert!(now.contains("lowers spending in Fun"), "{now}");
     assert!(!now.contains("income"), "{now}");
 }
@@ -1103,7 +1148,11 @@ fn the_gift_suggestion_is_for_money_going_out_only() {
     c.gift_accounts
         .insert(4, vec!["People".to_string(), "Gifts".to_string()]);
     let r = check(&store(rows), &c, &opts("2026-01-01", By::Year));
-    assert_eq!(story_row(&r, 1).suggested, None, "money in is not a gift out");
+    assert_eq!(
+        story_row(&r, 1).suggested,
+        None,
+        "money in is not a gift out"
+    );
 }
 
 #[test]
@@ -1112,7 +1161,14 @@ fn the_story_of_ten_thousand_rows_is_built_in_reasonable_time() {
         .map(|i| {
             let m = (i % 12) + 1;
             let d = (i % 27) + 1;
-            txn(i, 1 + (i % 2), &format!("2026-{m:02}-{d:02}"), -(100 + i), &[], 0)
+            txn(
+                i,
+                1 + (i % 2),
+                &format!("2026-{m:02}-{d:02}"),
+                -(100 + i),
+                &[],
+                0,
+            )
         })
         .collect();
     let start = std::time::Instant::now();
@@ -1130,7 +1186,11 @@ fn an_account_outside_the_totals_is_never_offered_as_the_other_side() {
         ]
     };
     let open = check(&store(rows()), &ctx(), &opts("2026-01-01", By::Year));
-    assert_eq!(story_row(&open, 1).story.others.len(), 1, "a tracked account is offered");
+    assert_eq!(
+        story_row(&open, 1).story.others.len(),
+        1,
+        "a tracked account is offered"
+    );
     let mut c = ctx();
     c.link_blocked.insert(2);
     let r = check(&store(rows()), &c, &opts("2026-01-01", By::Year));
@@ -1156,10 +1216,150 @@ fn a_new_read_lists_the_rows_the_owner_decided_and_counts_the_gone_ones() {
     assert_eq!(list[0]["cents"], -1_000);
     assert_eq!(json["decided_missing"], 1);
     // The decided row is in no group: it does not ask.
-    assert!(json["rows"].as_array().unwrap().iter().all(|x| x["gid"] != "g5"));
+    assert!(
+        json["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| x["gid"] != "g5")
+    );
     // Forget: a new read without the decision asks about the row again.
     let again = check(&store(rows), &ctx(), &o);
     let json = cashcast_engine::moneywiz_history::check_json(&again, true);
     assert!(json["decided_rows"].as_array().unwrap().is_empty());
-    assert!(json["rows"].as_array().unwrap().iter().any(|x| x["gid"] == "g5"));
+    assert!(
+        json["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["gid"] == "g5")
+    );
+}
+
+// --- the decision card of a Fix categories row -----------------------------
+
+use cashcast_engine::moneywiz_fix_card::{Confidence, FixCard};
+
+fn card_of(r: &CheckResult, pk: i64) -> &FixCard {
+    &story_row(r, pk).story.card
+}
+
+/// `b` left account 2 as a transfer into account 4; `c` is its far side.
+fn linked_elsewhere(b: i64, c: i64, date: &str, cents: i64) -> [MwTxn; 2] {
+    let mut out = txn(b, 2, date, -cents, &[], 0);
+    out.entity = "TransferWithdrawTransaction".into();
+    out.other_account = Some(4);
+    let mut far = txn(c, 4, date, cents, &[], 0);
+    far.entity = "TransferDepositTransaction".into();
+    far.other_account = Some(2);
+    [out, far]
+}
+
+#[test]
+fn a_same_amount_row_linked_elsewhere_is_the_clue_of_the_card() {
+    let mine = with_text(
+        txn(1, 1, "2026-04-08", 45600, &[], 0),
+        "moneymovement transfer",
+    );
+    let mut rows = vec![mine];
+    rows.extend(linked_elsewhere(2, 3, "2026-04-08", 45600));
+    let mut c = ctx();
+    c.bank_backed = Some([1].into_iter().collect());
+    let r = check(&store(rows), &c, &recent("2026-01-01"));
+    let card = card_of(&r, 1);
+    assert_eq!(card.kind, "linked-elsewhere");
+    assert_eq!(card.text_words, Some("Transfer between accounts"));
+    assert_eq!(card.title, "$456.00 came into CANARYCHEQUING");
+    assert!(
+        card.sentence.starts_with(
+            "$456.00 left CANARYSAVINGS the same day. MoneyWiz already links that money to CANARYGIFTS"
+        ),
+        "{}",
+        card.sentence
+    );
+    assert_eq!(card.confidence, Confidence::Likely);
+    assert_eq!(card.choices[0].action, "leave");
+    assert_eq!(card.recommendation, card.choices[0].label);
+    let trail: Vec<(&str, &str, i64)> = card
+        .trail
+        .iter()
+        .map(|t| (t.role, t.account.as_str(), t.cents))
+        .collect();
+    assert_eq!(
+        trail,
+        [
+            ("this", "CANARYCHEQUING", 45600),
+            ("other", "CANARYSAVINGS", -45600),
+            ("partner", "CANARYGIFTS", 45600),
+        ]
+    );
+}
+
+#[test]
+fn every_flagged_group_gets_one_recommendation_that_its_evidence_supports() {
+    let groceries = ["Food", "Groceries"];
+    let mut rows = vec![
+        // A usual payee.
+        with_text(txn(1, 1, "2026-04-01", -1000, &[], 0), "CANARYUSUAL shop"),
+        // One plain row on the other side.
+        with_text(txn(2, 1, "2026-04-02", 77700, &[], 0), "CANARYIN"),
+        with_text(txn(3, 2, "2026-04-02", -77700, &["Fees"], 1), "CANARYOUT"),
+        // Nothing known.
+        with_text(txn(4, 1, "2026-04-03", -3100, &[], 0), "CANARYNEW"),
+        // A refund with no purchase.
+        with_text(txn(5, 1, "2026-04-04", 900, &["Return"], 2), "CANARYBACK"),
+    ];
+    for pk in 10..13 {
+        rows.push(with_text(
+            txn(pk, 1, "2026-03-01", -1000 - pk, &groceries, 1),
+            "CANARYUSUAL shop",
+        ));
+    }
+    let r = check(&store(rows), &ctx(), &recent("2026-01-01"));
+    assert!(!r.rows.is_empty());
+    for row in &r.rows {
+        let card = &row.story.card;
+        assert!(
+            !card.sentence.is_empty() && !card.reason.is_empty(),
+            "{}",
+            row.group
+        );
+        assert_eq!(card.recommendation, card.choices[0].label, "{}", row.group);
+        assert!(!card.choices[0].effect.is_empty());
+        // The sentence never denies a row that the trail shows.
+        if card.trail.len() > 1 {
+            assert!(
+                !card.sentence.contains("no row with the same amount"),
+                "{}",
+                card.sentence
+            );
+        }
+    }
+    let usual = card_of(&r, 1);
+    assert_eq!((usual.kind, usual.confidence), ("rule", Confidence::Sure));
+    assert_eq!(usual.choices[0].category.as_deref(), Some("Food/Groceries"));
+    assert_eq!(
+        usual.choices[0].effect,
+        "It moves to this category. Your spending for April 2026 stays the same."
+    );
+    assert_eq!(card_of(&r, 4).kind, "unknown");
+    assert_eq!(card_of(&r, 4).confidence, Confidence::NotSure);
+    assert_eq!(card_of(&r, 5).kind, "refund-no-purchase");
+    assert_eq!(card_of(&r, 5).choices[0].label, "Not a refund, leave it");
+}
+
+#[test]
+fn the_card_is_only_in_the_rows_json() {
+    let rows = vec![with_text(
+        txn(1, 1, "2026-04-03", -3100, &[], 0),
+        "CANARYNEW",
+    )];
+    let r = check(&store(rows), &ctx(), &recent("2026-01-01"));
+    let with = check_json(&r, true).to_string();
+    assert!(with.contains("\"card\""), "{with}");
+    let without = check_json(&r, false).to_string();
+    assert!(
+        !without.contains("CANARY") && !without.contains("\"card\""),
+        "{without}"
+    );
 }

@@ -48,6 +48,7 @@ pub mod moneywiz_diagnose;
 pub mod moneywiz_edit;
 pub mod moneywiz_fx_probe;
 pub mod moneywiz_fx_verify;
+pub mod moneywiz_fix_card;
 pub mod moneywiz_history;
 pub mod profile;
 pub mod moneywiz_refund_fix;

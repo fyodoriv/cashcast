@@ -477,6 +477,48 @@ export interface FixStory {
   before_counts: { category: string; count: number }[];
   effects: { choice: "now" | "set" | "transfer" | "leave"; text: string }[];
   usual: FixUsual | null;
+  /** The decision card (engine/src/moneywiz_fix_card.rs): the page and an agent read the same answer. */
+  card?: FixCard;
+}
+
+/** One button of a card: a category, a link with another row, or "leave as is". */
+export interface FixChoice {
+  action: "category" | "link" | "leave";
+  label: string;
+  /** What changes for the owner, in one short line. */
+  effect: string;
+  category?: string;
+  account?: string;
+  other_gid?: string;
+  reason?: string;
+}
+
+/** One row of the money trail: this row, a possible other side, or what that side is linked to. */
+export interface FixTrailRow {
+  role: "this" | "other" | "partner";
+  day: string;
+  account: string;
+  text: string;
+  cents: number;
+  currency: string;
+  linked: string | null;
+}
+
+export type FixConfidence = "sure" | "likely" | "not-sure";
+
+export interface FixCard {
+  kind: string;
+  title: string;
+  /** The bank's text in plain words, when it is a known bank code. */
+  text_words: string | null;
+  added_by: string;
+  sentence: string;
+  recommendation: string;
+  confidence: FixConfidence;
+  reason: string;
+  /** The recommendation first. */
+  choices: FixChoice[];
+  trail: FixTrailRow[];
 }
 
 export interface FixRow {

@@ -1265,6 +1265,8 @@ pub struct FixStory {
     /// What each choice does to the totals: (choice, plain sentence).
     pub effects: Vec<(String, String)>,
     pub usual: Option<FixUsual>,
+    /// The decision card (`moneywiz_fix_card`).
+    pub card: crate::moneywiz_fix_card::FixCard,
 }
 
 #[derive(Clone, Debug)]
@@ -1456,11 +1458,7 @@ fn other_sides<'a>(
 
 /// Why no other side may be there: accounts in the same currency whose rows
 /// end before the row's day, so the bank file may not hold it yet.
-fn stale_accounts(
-    store: &Store,
-    last: &BTreeMap<i64, NaiveDate>,
-    t: &MwTxn,
-) -> Option<String> {
+fn stale_accounts(store: &Store, last: &BTreeMap<i64, NaiveDate>, t: &MwTxn) -> Option<String> {
     let mine = store.account(t.account)?;
     let mut stale: Vec<(NaiveDate, &str)> = last
         .iter()
@@ -1502,7 +1500,10 @@ fn effects_of(t: &MwTxn, class: &Class, group: &str) -> Vec<(String, String)> {
             format!("Counts against income now: an expense row {under}."),
             "income",
         ),
-        Class::Spent(top, false) => (format!("Counts as spending in {top} now, {under}."), "spending"),
+        Class::Spent(top, false) => (
+            format!("Counts as spending in {top} now, {under}."),
+            "spending",
+        ),
         Class::Spent(top, true) => (
             format!("Counts as a refund now: it lowers spending in {top}."),
             "a refund",
@@ -1513,7 +1514,9 @@ fn effects_of(t: &MwTxn, class: &Class, group: &str) -> Vec<(String, String)> {
         "Nothing changes in MoneyWiz. The row stays left out of earned and spent, and the check stops asking."
             .to_string()
     } else {
-        format!("Nothing changes in MoneyWiz. The row counts as before, as {kind}, and the check stops asking.")
+        format!(
+            "Nothing changes in MoneyWiz. The row counts as before, as {kind}, and the check stops asking."
+        )
     };
     if group == "refund-in-income" {
         leave = "Nothing changes in MoneyWiz. The row counts as before, as income: it does not lower your spending. The check stops asking.".to_string();
@@ -1675,10 +1678,17 @@ pub fn check_with_cap(
                     barred: ctx.bank_proof.barred.clone(),
                 };
                 let click = judge.suggestion(o, n);
-                let held = if click.is_none() { Some(judge.reason(o, n).to_string()) } else { None };
+                let held = if click.is_none() {
+                    Some(judge.reason(o, n).to_string())
+                } else {
+                    None
+                };
                 (click, held)
             } else {
-                (crate::moneywiz_auto_pairs::strong_suggestion(store, &ctx.bank_proof, o, n), None)
+                (
+                    crate::moneywiz_auto_pairs::strong_suggestion(store, &ctx.bank_proof, o, n),
+                    None,
+                )
             }
         };
         for (i, other) in [(*a, *b), (*b, *a)] {
@@ -1956,7 +1966,9 @@ pub fn check_with_cap(
             let mut across: Vec<&MwTxn> = judge
                 .fits(t)
                 .into_iter()
-                .filter(|o| !ctx.link_blocked.contains(&o.account) && !shown.iter().any(|s| s.pk == o.pk))
+                .filter(|o| {
+                    !ctx.link_blocked.contains(&o.account) && !shown.iter().any(|s| s.pk == o.pk)
+                })
                 .collect();
             across.sort_by_key(|o| ((o.date - t.date).num_days().abs(), o.date, o.pk));
             shown.extend(across);
@@ -2026,9 +2038,7 @@ pub fn check_with_cap(
                         .copied()
                         .unwrap_or(0)
                 } else {
-                    year_total
-                        .get(&(top.clone(), d.year()))
-                        .map_or(0, |y| y.0)
+                    year_total.get(&(top.clone(), d.year())).map_or(0, |y| y.0)
                 };
                 Some(FixUsual {
                     category: top.clone(),
@@ -2069,6 +2079,7 @@ pub fn check_with_cap(
             before_counts,
             effects: effects_of(t, &items[*i].class, group),
             usual,
+            card: Default::default(),
         };
         rows.push(FixRow {
             pk: t.pk,
@@ -2098,6 +2109,21 @@ pub fn check_with_cap(
     if let Some(cap) = cap {
         rows.truncate(cap);
     }
+    let now: HashMap<i64, crate::moneywiz_fix_card::Now> = items
+        .iter()
+        .map(|it| {
+            use crate::moneywiz_fix_card::Now;
+            let now = match &it.class {
+                Class::Earned(_, false) => Now::Income,
+                Class::Earned(_, true) => Now::AgainstIncome,
+                Class::Spent(_, false) => Now::Spending,
+                Class::Spent(_, true) => Now::Refund,
+                Class::Left(_) => Now::LeftOut,
+            };
+            (it.t.pk, now)
+        })
+        .collect();
+    crate::moneywiz_fix_card::annotate(store, ctx, &now, &mut rows);
     let mut decision_pks = seen_pk;
     decision_pks.extend(off_rows);
 
@@ -2348,6 +2374,7 @@ fn story_json(s: &FixStory) -> serde_json::Value {
             "usual_cents": u.usual_cents,
             "biggest": u.biggest.iter().map(match_json).collect::<Vec<_>>(),
         })),
+        "card": s.card,
     })
 }
 

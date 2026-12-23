@@ -1993,6 +1993,162 @@ tr.fix-done {
   }
 }
 
+/* ---- Fix categories: one decision card at a time ---- */
+.fixcats {
+  overflow-wrap: anywhere;
+}
+.fixcard-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.fixcard-box {
+  min-width: 0;
+  max-width: 44rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.fixcard-box:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.fixcard-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
+}
+.fixcard-progress output {
+  flex: 1;
+}
+.fixcard-progress progress {
+  flex-basis: 100%;
+  height: 8px;
+  accent-color: var(--accent);
+}
+.fixcard-undo,
+.fixcard-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: var(--space-xs) 0;
+}
+.fixcard h4 {
+  margin: var(--space-md) 0 var(--space-2xs);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.fixcard p {
+  margin: var(--space-2xs) 0;
+}
+.fixcard-title {
+  font-size: var(--text-xl);
+  margin: 0;
+}
+.fixcard-meta,
+.fixcard-bank,
+.fixcard-keys {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.fixcard-trail,
+.fixcard-list,
+.fixcard-options,
+.fixcard-summary {
+  margin: var(--space-2xs) 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.fixcard-trail li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  border-left: 3px solid var(--line);
+}
+.fixcard-trail li[data-role="this"] {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+}
+.fixcard-role {
+  grid-column: 1 / -1;
+  font-weight: 600;
+}
+.fixcard-amount {
+  font-variant-numeric: tabular-nums;
+}
+.fixcard-advice {
+  margin-top: var(--space-md);
+  padding: 0 var(--space-sm) var(--space-xs);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+}
+.fixcard-options {
+  display: grid;
+  gap: var(--space-xs);
+  margin-top: var(--space-md);
+}
+.fixcard-options .fix-btn {
+  width: 100%;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  text-align: left;
+}
+.fixcard-options kbd {
+  min-width: 1.5em;
+  font: inherit;
+  opacity: 0.8;
+}
+.fixcard-label,
+.fixcard-effect {
+  display: block;
+}
+.fixcard-effect {
+  font-weight: 400;
+}
+.fixcard-summary li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-2xs) 0;
+  border-bottom: 1px solid var(--line);
+}
+.fixcard-summary .fix-btn {
+  flex: none;
+  white-space: nowrap;
+}
+.fixcard-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-raised);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-sm);
+  max-width: 44rem;
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+@media (max-width: 760px) {
+  /* The app menu is fixed to the bottom of a phone screen: stay above it. */
+  .fixcard-bar {
+    bottom: 64px;
+  }
+  .fixcard-keys {
+    display: none;
+  }
+}
+
 /* Weekly and strategy reports (US-42) */
 /* The app menu styles every `nav` (a column; fixed to the bottom on a phone), so undo that here. */
 .report-nav {

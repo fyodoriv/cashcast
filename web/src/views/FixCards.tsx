@@ -1,0 +1,311 @@
+import { type KeyboardEvent, useMemo, useRef, useState } from "react";
+import { dateLabel } from "../format";
+import type { FixChoice, FixConfidence, FixRow, FixTrailRow } from "../types";
+import { CategoryPicker } from "./CategoryPicker";
+
+export const CONFIDENCE: Record<FixConfidence, string> = { sure: "Sure", likely: "Likely", "not-sure": "Not sure" };
+const RANK: Record<FixConfidence, number> = { sure: 0, likely: 1, "not-sure": 2 };
+const ROLE: Record<FixTrailRow["role"], string> = {
+  this: "This row",
+  other: "Possible other side",
+  partner: "What it is linked to",
+};
+
+/** Easiest first: sure, then likely, then not sure; newest first inside each. */
+export function easiestCards(rows: FixRow[]): FixRow[] {
+  const rank = (r: FixRow) => RANK[r.story?.card?.confidence ?? "not-sure"];
+  return [...rows].sort((a, b) => rank(a) - rank(b) || (a.day < b.day ? 1 : a.day > b.day ? -1 : a.pk - b.pk));
+}
+
+const signed = (cents: number, currency: string) =>
+  `${cents > 0 ? "+" : ""}${(cents / 100).toLocaleString("en-CA", { style: "currency", currency: currency || "CAD" })}`;
+const weekday = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-CA", { weekday: "long" });
+const path = (category: string) => category.replace(/\//g, " > ");
+
+interface Option {
+  id: string;
+  label: string;
+  effect: string;
+  primary?: boolean;
+  run: () => void;
+}
+
+export interface FixCardsProps {
+  /** The rows of one group. */
+  rows: FixRow[];
+  groupTitle: string;
+  /** Plain words for the pick a row has, or "" when it has none. */
+  picked: (r: FixRow) => string;
+  refused: Record<string, string>;
+  catKinds: Record<string, string>;
+  matches: (query: string, row: FixRow) => string[];
+  onChoice: (r: FixRow, c: FixChoice) => void;
+  onCategory: (r: FixRow, category: string) => void;
+  onUndo: (r: FixRow) => void;
+  onFinish: () => void;
+}
+
+/** One row at a time: everything about it, one recommendation and the options. */
+export function FixCards(props: FixCardsProps) {
+  const { rows, picked } = props;
+  const order = useMemo(() => easiestCards(rows), [rows]);
+  /** The row on screen; "end" is the summary; null is the first row with no pick. */
+  const [cursor, setCursor] = useState<number | "end" | null>(null);
+  const [last, setLast] = useState<number | null>(null);
+  const [picking, setPicking] = useState<number | null>(null);
+  const box = useRef<HTMLFieldSetElement>(null);
+
+  const open = order.find((r) => !picked(r));
+  const current = cursor === "end" ? undefined : (order.find((r) => r.pk === cursor) ?? open);
+  const at = current ? order.indexOf(current) : order.length;
+  const focus = () =>
+    setTimeout(() => {
+      box.current?.focus({ preventScroll: true });
+      box.current?.scrollIntoView?.({ block: "start" });
+    }, 0);
+  const show = (next: number | "end") => {
+    setCursor(next);
+    setPicking(null);
+    focus();
+  };
+  /** The next row with no pick after this one, then from the start; the summary when none is left. */
+  const advance = (from: FixRow, alsoDone?: string) => {
+    const i = order.indexOf(from);
+    const next = [...order.slice(i + 1), ...order.slice(0, i)].find((r) => !picked(r) && r.gid !== alsoDone);
+    setLast(from.pk);
+    show(next ? next.pk : "end");
+  };
+  const skip = () => show(order[at + 1]?.pk ?? "end");
+  const back = () => {
+    const previous = order[Math.max(0, at - 1)];
+    if (previous) show(previous.pk);
+  };
+  const undo = (r: FixRow) => {
+    props.onUndo(r);
+    setLast(null);
+    show(r.pk);
+  };
+  const lastRow = order.find((r) => r.pk === last && picked(r));
+
+  const card = current?.story?.card;
+  const options: Option[] = [];
+  if (current && card && !picked(current)) {
+    for (const [i, c] of card.choices.entries()) {
+      options.push({
+        id: `${c.action}|${c.category ?? c.other_gid ?? ""}`,
+        label: c.label,
+        effect: c.effect,
+        primary: i === 0,
+        run: () => {
+          props.onChoice(current, c);
+          advance(current, c.other_gid);
+        },
+      });
+    }
+    options.push({
+      id: "picker",
+      label: "Another category…",
+      effect: "Choose from all your categories.",
+      run: () => setPicking(current.pk),
+    });
+    options.push({
+      id: "later",
+      label: "Decide later",
+      effect: "Nothing changes. It asks again next time.",
+      run: skip,
+    });
+  }
+
+  const onKey = (e: KeyboardEvent<HTMLFieldSetElement>) => {
+    const t = e.target as HTMLElement;
+    if (t.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    const n = Number(k);
+    if (n >= 1 && n <= 9 && options[n - 1]) options[n - 1].run();
+    // Enter on a focused button presses that button.
+    else if (k === "Enter" && !t.closest("button") && options[0]) options[0].run();
+    else if (k === "s" || k === "ArrowRight") current && skip();
+    else if (k === "b" || k === "ArrowLeft") back();
+    else if (k === "u" && lastRow) undo(lastRow);
+    else if (k === "c" && current && !picked(current)) setPicking(current.pk);
+    else return;
+    e.preventDefault();
+  };
+
+  const done = order.filter((r) => picked(r)).length;
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: one keyboard region for the card shortcuts (WCAG 2.1.1)
+    <fieldset className="fixcard-box" aria-label="Decide one row" tabIndex={0} ref={box} onKeyDown={onKey}>
+      <div className="fixcard-progress">
+        <output aria-label="card position">
+          {current ? `${at + 1} of ${order.length}` : `${done} of ${order.length} decided`} · {props.groupTitle}
+        </output>
+        <button type="button" className="fix-btn" onClick={back} disabled={at === 0}>
+          Back
+        </button>
+        <button type="button" className="fix-btn" onClick={skip} disabled={!current}>
+          Skip
+        </button>
+        <progress aria-label="group progress" max={order.length} value={current ? at + 1 : done} />
+      </div>
+      {lastRow && current && (
+        <div className="fixcard-undo">
+          <output aria-label="last pick">
+            {lastRow.story?.card?.title}: {picked(lastRow)}.
+          </output>
+          <button type="button" className="fix-btn" onClick={() => undo(lastRow)}>
+            Undo
+          </button>
+        </div>
+      )}
+      {!current && (
+        <div className="panel fixcard" aria-label="summary">
+          <h3 className="fixcard-title">
+            {done === order.length ? "You decided every row here" : `${order.length - done} left for later`}
+          </h3>
+          <ul className="fixcard-summary">
+            {order
+              .filter((r) => picked(r))
+              .map((r) => (
+                <li key={r.pk}>
+                  <span>
+                    {r.story?.card?.title}, {dateLabel(r.day)}: <strong>{picked(r)}</strong>
+                  </span>
+                  <button type="button" className="fix-btn" aria-label={`Undo: ${r.text}`} onClick={() => undo(r)}>
+                    Undo
+                  </button>
+                </li>
+              ))}
+          </ul>
+          <p>Nothing is written to MoneyWiz yet. Preview the changes, then apply them.</p>
+          <div className="cat-buttons">
+            {done < order.length && open && (
+              <button type="button" className="fix-btn" onClick={() => show(open.pk)}>
+                Show the rows left
+              </button>
+            )}
+            <button type="button" className="fix-btn primary" onClick={props.onFinish} disabled={done === 0}>
+              Preview the picks
+            </button>
+          </div>
+        </div>
+      )}
+
+      {current && card && (
+        <article className="panel fixcard">
+          <h3 className="fixcard-title">{card.title}</h3>
+          <p className="fixcard-meta">
+            {weekday(current.day)}, {dateLabel(current.day)} ·{" "}
+            {current.category ? path(current.category) : "No category yet"} · {card.added_by}
+            {current.memo && !current.memo.startsWith("Added by cashcast") && ` · Memo: ${current.memo}`}
+          </p>
+          <p className="fixcard-bank">
+            {card.text_words && <strong>{card.text_words}. </strong>}
+            Bank's text: {current.text || "none"}
+          </p>
+          {props.refused[String(current.pk)] && (
+            <p role="alert" className="fix-refused">
+              {props.refused[String(current.pk)]}
+            </p>
+          )}
+
+          <section aria-label="What probably happened">
+            <h4>What probably happened</h4>
+            <p>{card.sentence}</p>
+          </section>
+
+          <section aria-label="Money trail">
+            <h4>Money trail</h4>
+            <ol className="fixcard-trail">
+              {card.trail.map((t) => (
+                <li key={`${t.role}|${t.day}|${t.account}|${t.cents}|${t.text}`} data-role={t.role}>
+                  <span className="fixcard-role">{ROLE[t.role]}</span>
+                  <span>
+                    {dateLabel(t.day)} · {t.account}
+                    {t.linked && ` · already a transfer with ${t.linked}`}
+                  </span>
+                  <strong className="fixcard-amount">{signed(t.cents, t.currency)}</strong>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          {(current.story?.usual?.biggest.length ?? 0) > 0 && (
+            <section aria-label="Biggest rows">
+              <h4>Biggest rows in that period</h4>
+              <ul className="fixcard-list">
+                {current.story?.usual?.biggest.map((b) => (
+                  <li key={`${b.day}|${b.account}|${b.cents}|${b.text}`}>
+                    {dateLabel(b.day)} · {b.account} · {signed(b.cents, b.currency)} · {b.text}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {(current.story?.before.length ?? 0) > 0 && (
+            <section aria-label="This payee before">
+              <h4>This payee before</h4>
+              <p>{current.story?.before_counts.map((c) => `${path(c.category)}: ${c.count}`).join(" · ")}</p>
+              <ul className="fixcard-list">
+                {current.story?.before.map((b, i) => (
+                  // Two identical rows are possible, so the position is part of the key.
+                  <li key={`${i}|${b.day}|${b.cents}`}>
+                    {dateLabel(b.day)} · {signed(b.cents, b.currency)} · {path(b.category)}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section aria-label="My recommendation" className="fixcard-advice">
+            <h4>My recommendation</h4>
+            <p>
+              <strong>{card.recommendation}</strong> <span className="chip">{CONFIDENCE[card.confidence]}</span>
+            </p>
+            <p>{card.reason}</p>
+          </section>
+
+          {picked(current) ? (
+            <div className="fixcard-done">
+              <span className="chip cat-ok">{picked(current)}</span>
+              <button type="button" className="fix-btn" onClick={() => undo(current)}>
+                Change my pick
+              </button>
+            </div>
+          ) : picking === current.pk ? (
+            <CategoryPicker
+              cents={current.cents}
+              currency={current.currency}
+              catKinds={props.catKinds}
+              matches={(q) => props.matches(q, current)}
+              onPick={(c) => {
+                props.onCategory(current, c);
+                advance(current);
+              }}
+              onCancel={() => {
+                setPicking(null);
+                focus();
+              }}
+            />
+          ) : (
+            <ol className="fixcard-options" aria-label="Options">
+              {options.map((o, i) => (
+                <li key={o.id}>
+                  <button type="button" className={`fix-btn${o.primary ? " primary" : ""}`} onClick={o.run}>
+                    <kbd>{i + 1}</kbd>
+                    <span>
+                      <span className="fixcard-label">{o.label}</span>
+                      <span className="fixcard-effect">{o.effect}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+          <p className="fixcard-keys">Keys: 1–9 pick · Enter takes the recommendation · S skip · B back · U undo</p>
+        </article>
+      )}
+    </fieldset>
+  );
+}
