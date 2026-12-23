@@ -66,6 +66,22 @@ reports to be rendered by the local app from engine data, so the files go away.
   web` warms them at launch. `GET /api/weekly-status` returns the status table
   alone, so the Weekly view paints it before the rest of the report. Every
   number is the same as the old path (tests compare kept and rebuilt reads).
+- The MoneyWiz database is copied and read once per request, not once per
+  check: the sync view, the coverage, the category check and the budgets share
+  one `Store` (and the budgets list) in `shared_reads`. Two requests that start
+  together wait for the first read.
+- The last good live report of each week is kept on disk
+  (`data/weekly-last-WEEK.json`, mode 0600, written to a temporary file and
+  renamed; `web_reports::cache`). `GET /api/weekly-kept` answers from that file
+  alone, so the view shows it at once with "Read at HH:MM, refreshing…", and
+  swaps in the fresh report in place when `GET /api/weekly` finishes (stale
+  while revalidate, RFC 5861). The file names its person, week, read time and
+  the key of its inputs (the Fix categories read key plus the profile file). A
+  changed input labels it "Older data", never hides it; a kept report is never
+  counted as measured now (`numbersAsOf` is the read day). A file that does not
+  parse, names another person or week, or is not a live report is ignored.
+  `GET /api/weekly-text` returns the profile's text parts (today, rest of the
+  week, changes, improvements) with no slow read.
 
 ## Consequences
 

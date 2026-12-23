@@ -388,7 +388,7 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
 pub(crate) const KEPT_SECS: u64 = 3600;
 
 /// Modification time and size of a file as text, or `-` when it is missing.
-fn stamp(path: &std::path::Path) -> String {
+pub(crate) fn stamp(path: &std::path::Path) -> String {
     std::fs::metadata(path)
         .map(|m| format!("{}:{:?}", m.len(), m.modified().ok()))
         .unwrap_or_else(|_| "-".into())
@@ -426,6 +426,26 @@ pub(crate) fn read_key(user: &UserHome, today: NaiveDate) -> Option<String> {
         inbox.len(),
         inbox.join(";"),
     ))
+}
+
+/// What a kept weekly report was read from, as one key: everything in
+/// `read_key` (the person, engine build, day, MoneyWiz files, inbox files and
+/// config) and the profile. Without a MoneyWiz database it names the rest.
+pub(crate) fn weekly_inputs_key(user: &UserHome, today: NaiveDate) -> String {
+    let profile = stamp(&user.home.join("profile.toml"));
+    match read_key(user, today) {
+        Some(k) => format!("{k}|profile={profile}"),
+        None => {
+            let exe = std::env::current_exe()
+                .map(|e| stamp(&e))
+                .unwrap_or_default();
+            format!(
+                "nodb|{}|{today}|{exe}|{}|profile={profile}",
+                user.home.display(),
+                stamp(&user.config())
+            )
+        }
+    }
 }
 
 /// The engine's rows text from `run`, kept while MoneyWiz, the inbox and the

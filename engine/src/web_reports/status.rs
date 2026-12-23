@@ -834,7 +834,11 @@ pub fn run_engine(user: &UserHome, args: &[&str], token: Option<&str>) -> Result
         .map(|m| format!("{}@{:?}", m.len(), m.modified().ok()))
         .unwrap_or_default();
     let key = format!("{}|{}|{build}", user.home.display(), args.join("\u{1f}"));
-    super::cache::get_or_run(&key, READ_KEPT_SECS, || run_program(user, args, token, exe))
+    super::cache::get_or_run(&key, READ_KEPT_SECS, || {
+        crate::profile::timed("engine subprocess (transfers)", || {
+            run_program(user, args, token, exe)
+        })
+    })
 }
 
 /// How long a slow read stays kept (seconds). Refresh clears it.
@@ -906,10 +910,21 @@ pub fn sync_view(user: &UserHome, today: NaiveDate, _token: Option<&str>) -> Res
         let cfg = load_cfg(user)?;
         let db = crate::moneywiz::find_db(cfg.moneywiz.as_ref())?;
         let exports = crate::shared_reads::exports(&user.home, &cfg, today)?;
-        let connectors = crate::moneywiz_coverage::load_connectors(
+        let store = crate::shared_reads::store(&user.home, &db, today)?;
+        // The same plan and coverage as the coverage check below builds: shared.
+        let plan = crate::shared_reads::plan(&user.home, &cfg, &store, &exports, today)?;
+        let coverage = crate::shared_reads::coverage(
+            &user.home,
+            &cfg,
+            &store,
             &crate::core::paths::root().join("connectors"),
-        );
-        let v = crate::moneywiz_view::view(&db, &exports, &cfg, &user.home, &connectors, today)?;
+            today,
+        )?;
+        let v = crate::profile::timed("sync view (links, balances)", || {
+            crate::moneywiz_view::view_with(
+                &store, &exports, &cfg, &user.home, &plan, &coverage, today,
+            )
+        })?;
         Ok(v.to_string())
     })?;
     serde_json::from_str(&raw).map_err(|_| "bad JSON from the sync view".to_string())
@@ -924,7 +939,7 @@ pub fn coverage_totals(
     let raw = kept(user, "coverage-since", today, || {
         let cfg = load_cfg(user)?;
         let db = crate::moneywiz::find_db(cfg.moneywiz.as_ref())?;
-        let store = crate::moneywiz::open(&db)?;
+        let store = crate::shared_reads::store(&user.home, &db, today)?;
         let c = crate::shared_reads::coverage(
             &user.home,
             &cfg,
@@ -1001,7 +1016,7 @@ pub fn category_result(
     use crate::moneywiz_history as hist;
     let cfg = load_cfg(user)?;
     let db = crate::moneywiz::find_db(cfg.moneywiz.as_ref())?;
-    let store = crate::moneywiz::open(&db)?;
+    let store = crate::shared_reads::store(&user.home, &db, today)?;
     let since = hist::default_since(
         &store,
         cfg.moneywiz.as_ref().and_then(|m| m.since.as_deref()),
@@ -1029,7 +1044,9 @@ pub fn category_result(
         by: hist::By::Year,
         large_cents: None,
     };
-    Ok(hist::check(&store, &ctx, &options))
+    Ok(crate::profile::timed("history check", || {
+        hist::check(&store, &ctx, &options)
+    }))
 }
 
 /// Rows that need a category decision: the number the Fix categories header
@@ -1056,9 +1073,11 @@ pub fn budgets_text(
     kept(user, "budgets", today, || {
         let cfg = load_cfg(user)?;
         let db = crate::moneywiz::find_db(cfg.moneywiz.as_ref())?;
-        let store = crate::moneywiz::open(&db)?;
-        let budgets = crate::moneywiz::budgets(&db)?;
-        Ok(crate::moneywiz_budgets::check(&store, &budgets, today))
+        let store = crate::shared_reads::store(&user.home, &db, today)?;
+        let budgets = crate::shared_reads::budgets(&user.home, &db, today)?;
+        Ok(crate::profile::timed("budgets check", || {
+            crate::moneywiz_budgets::check(&store, &budgets, today)
+        }))
     })
 }
 
