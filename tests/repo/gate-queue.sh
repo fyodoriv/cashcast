@@ -12,7 +12,8 @@ stub() { # stub <help text>: a heavy-run that lists those options and records a 
   chmod +x "$T/heavy-run"; rm -f "$T/calls"
 }
 # BASH_ENV (the shell profile) would put the real heavy-run first on PATH.
-gate() { env -u HEAVY_RUN_SLOT -u BASH_ENV "$@" PATH="$T:$PATH" bash scripts/check.sh; }
+# CI sets CHECK_NO_FETCHERS for the whole gate job, so each case starts without it.
+gate() { env -u HEAVY_RUN_SLOT -u BASH_ENV -u CHECK_NO_FETCHERS "$@" PATH="$T:$PATH" bash scripts/check.sh; }
 stub "Usage: heavy-run [--browser] <command...>"
 gate
 [ "$(cat "$T/calls")" = "--browser $ROOT/scripts/check.sh" ] || fail "the full gate must queue with --browser when heavy-run lists it: $(cat "$T/calls")"
