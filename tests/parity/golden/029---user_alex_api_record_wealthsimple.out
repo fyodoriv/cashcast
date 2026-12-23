@@ -270,8 +270,990 @@ exit 3
    "taxes": 0
   }
  ],
+ "net_worth": {
+  "assumptions": [
+   {
+    "asOf": "2026-11-14",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Stocks grow\"",
+    "confidence": "verified",
+    "high": 0.085,
+    "id": "pag-equity",
+    "label": "Stocks grow a year (nominal, before tax and fund fee)",
+    "low": 0.045,
+    "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+    "unit": "per_year",
+    "value": 0.065
+   },
+   {
+    "asOf": "2026-04-16",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Bonds grow\"",
+    "confidence": "verified",
+    "high": 0.052,
+    "id": "pag-fixed-income",
+    "label": "Bonds grow a year (nominal, before tax and fund fee)",
+    "low": 0.012,
+    "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+    "unit": "per_year",
+    "value": 0.032
+   },
+   {
+    "asOf": "2026-10-19",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Fund fees\"",
+    "confidence": "verified",
+    "high": 0.0019,
+    "id": "etf-mers",
+    "label": "Fund fee a year (taken from stocks and bonds)",
+    "low": 0.0019,
+    "source": "https://www.blackrock.com/ca/investors/en/products/309480/ishares-core-equity-etf-portfolio",
+    "unit": "per_year",
+    "value": 0.0019
+   },
+   {
+    "asOf": "",
+    "changeWhere": "Your profile.toml: the risk level in your goals",
+    "confidence": "heuristic",
+    "high": 0.8,
+    "id": "equity-share",
+    "label": "Share of investments in stocks",
+    "low": 0.8,
+    "source": "",
+    "unit": "ratio",
+    "value": 0.8
+   },
+   {
+    "asOf": "",
+    "changeWhere": "Not changeable yet",
+    "confidence": "heuristic",
+    "high": 0.5,
+    "id": "crypto-growth",
+    "label": "Crypto grows a year (no evidence for a number, so 0 %)",
+    "low": -0.5,
+    "source": "",
+    "unit": "per_year",
+    "value": 0.0
+   },
+   {
+    "asOf": "2026-04-16",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Cash and short-term deposits\"",
+    "confidence": "verified",
+    "high": 0.024,
+    "id": "cash-interest",
+    "label": "Cash earns a year (not counted, so the figure is not too rosy)",
+    "low": 0.0,
+    "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+    "unit": "per_year",
+    "value": 0.0
+   },
+   {
+    "asOf": "2026-12-22",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Stocks swing\"",
+    "confidence": "estimate",
+    "high": 0.15,
+    "id": "vol-equity",
+    "label": "Stocks swing a year (sets the range)",
+    "low": 0.15,
+    "source": "https://en.wikipedia.org/wiki/Volatility_(finance)",
+    "unit": "per_year",
+    "value": 0.15
+   },
+   {
+    "asOf": "2026-12-22",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Crypto swings\"",
+    "confidence": "estimate",
+    "high": 0.75,
+    "id": "vol-crypto",
+    "label": "Crypto swings a year (sets the range)",
+    "low": 0.75,
+    "source": "https://www.ishares.com/us/insights/bitcoin-volatility-trends",
+    "unit": "per_year",
+    "value": 0.75
+   },
+   {
+    "asOf": "2026-12-22",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Stocks and crypto move together\"",
+    "confidence": "estimate",
+    "high": 0.2,
+    "id": "corr-equity-crypto",
+    "label": "Stocks and crypto move together",
+    "low": 0.2,
+    "source": "https://www.cmegroup.com/insights/economic-research/2025/why-is-bitcoin-moving-in-tandem-with-equities.html",
+    "unit": "ratio",
+    "value": 0.2
+   },
+   {
+    "asOf": "2026-04-16",
+    "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Prices rise\"",
+    "confidence": "verified",
+    "high": 0.041,
+    "id": "pag-inflation",
+    "label": "Prices rise a year (for today's dollars)",
+    "low": 0.001,
+    "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+    "unit": "per_year",
+    "value": 0.021
+   },
+   {
+    "asOf": "",
+    "changeWhere": "Not changeable yet",
+    "confidence": "heuristic",
+    "high": 0.0,
+    "id": "fx-flat",
+    "label": "The US dollar rate is held flat (no currency change is projected)",
+    "low": 0.0,
+    "source": "",
+    "unit": "per_year",
+    "value": 0.0
+   },
+   {
+    "asOf": "",
+    "changeWhere": "Your cashcast.toml, forecast section: monthly payroll contributions",
+    "confidence": "heuristic",
+    "high": 0.0,
+    "id": "payroll-contributions",
+    "label": "Payroll contributions a month (not counted, so the forecast may be low)",
+    "low": 0.0,
+    "source": "",
+    "unit": "per_month",
+    "value": 0.0
+   }
+  ],
+  "months": [
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 103187.22,
+    "growth": 41.41,
+    "high": 103187.22,
+    "investments": 84768.97,
+    "low": 96163.07,
+    "month": "2026-10",
+    "netWorth": 103187.22,
+    "payroll": 0.0,
+    "realNetWorth": 103112.31,
+    "toInvest": 63157.28,
+    "toInvestNote": "Capped at what you can invest today, so a later dip stays covered."
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 106836.3,
+    "growth": 388.63,
+    "high": 107125.85,
+    "investments": 88707.6,
+    "low": 91375.01,
+    "month": "2026-11",
+    "netWorth": 107125.85,
+    "payroll": 0.0,
+    "realNetWorth": 106862.84,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 110485.83,
+    "growth": 406.69,
+    "high": 111082.54,
+    "investments": 92664.29,
+    "low": 88151.22,
+    "month": "2026-12",
+    "netWorth": 111082.54,
+    "payroll": 0.0,
+    "realNetWorth": 110618.07,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 114135.82,
+    "growth": 424.83,
+    "high": 115057.37,
+    "investments": 96639.12,
+    "low": 85423.54,
+    "month": "2027-01",
+    "netWorth": 115057.37,
+    "payroll": 0.0,
+    "realNetWorth": 114378.02,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 117786.27,
+    "growth": 443.05,
+    "high": 119050.42,
+    "investments": 100632.17,
+    "low": 82669.5,
+    "month": "2027-02",
+    "netWorth": 119050.42,
+    "payroll": 0.0,
+    "realNetWorth": 118142.71,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 121437.18,
+    "growth": 461.36,
+    "high": 123061.78,
+    "investments": 104643.53,
+    "low": 80311.22,
+    "month": "2027-03",
+    "netWorth": 123061.78,
+    "payroll": 0.0,
+    "realNetWorth": 121912.17,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 128088.55,
+    "growth": 479.75,
+    "high": 130091.53,
+    "investments": 111673.28,
+    "low": 83699.35,
+    "month": "2027-04",
+    "netWorth": 130091.53,
+    "payroll": 0.0,
+    "realNetWorth": 128653.24,
+    "toInvest": 6550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 131740.39,
+    "growth": 511.97,
+    "high": 134153.5,
+    "investments": 115735.25,
+    "low": 84361.44,
+    "month": "2027-05",
+    "netWorth": 134153.5,
+    "payroll": 0.0,
+    "realNetWorth": 132440.73,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 135392.69,
+    "growth": 530.6,
+    "high": 138234.1,
+    "investments": 119815.85,
+    "low": 85246.79,
+    "month": "2027-06",
+    "netWorth": 138234.1,
+    "payroll": 0.0,
+    "realNetWorth": 136233.09,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 139045.46,
+    "growth": 549.3,
+    "high": 142536.25,
+    "investments": 123915.15,
+    "low": 86139.33,
+    "month": "2027-07",
+    "netWorth": 142333.4,
+    "payroll": 0.0,
+    "realNetWorth": 140030.33,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 142698.7,
+    "growth": 568.1,
+    "high": 146737.54,
+    "investments": 128033.25,
+    "low": 87229.68,
+    "month": "2027-08",
+    "netWorth": 146451.5,
+    "payroll": 0.0,
+    "realNetWorth": 143832.48,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 146352.42,
+    "growth": 586.98,
+    "high": 151472.55,
+    "investments": 132170.23,
+    "low": 88347.77,
+    "month": "2027-09",
+    "netWorth": 150588.48,
+    "payroll": 0.0,
+    "realNetWorth": 147639.56,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 153006.61,
+    "growth": 605.94,
+    "high": 159274.02,
+    "investments": 139326.17,
+    "low": 92709.32,
+    "month": "2027-10",
+    "netWorth": 157744.42,
+    "payroll": 0.0,
+    "realNetWorth": 154387.75,
+    "toInvest": 6550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 156661.28,
+    "growth": 638.75,
+    "high": 163645.91,
+    "investments": 143514.92,
+    "low": 94564.79,
+    "month": "2027-11",
+    "netWorth": 161933.17,
+    "payroll": 0.0,
+    "realNetWorth": 158213.13,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   },
+   {
+    "cash": 16840.0,
+    "crypto": 1578.25,
+    "debts": 0.0,
+    "debtsNote": null,
+    "doNothing": 160316.43,
+    "growth": 657.95,
+    "high": 168109.86,
+    "investments": 147722.87,
+    "low": 95716.5,
+    "month": "2027-12",
+    "netWorth": 166141.12,
+    "payroll": 0.0,
+    "realNetWorth": 162043.53,
+    "toInvest": 3550.0,
+    "toInvestNote": null
+   }
+  ],
+  "start": {
+   "cash": 73447.28,
+   "crypto": 1578.25,
+   "debts": 0.0,
+   "debtsNote": null,
+   "investments": 21570.28,
+   "netWorth": 96595.81
+  }
+ },
  "rent_category": null,
  "start": "2026-10"
+}
+== users/alex/data/invest-plan-input.json
+{
+ "today": "2026-10-18",
+ "horizon_months": 10.0,
+ "high_interest_debt": null,
+ "crypto_max": null,
+ "marginal": 0.43409599999999043,
+ "inclusion": 0.5,
+ "target_equity": 0.8,
+ "target_source": "your risk level (growth, a rule of thumb from `risk-equity-shares`)",
+ "simplicity": 50.0,
+ "cash": 73447.28,
+ "reserve": 10290.0,
+ "cash_rate": 0.02,
+ "room": [
+  {
+   "account": "FHSA",
+   "room": 8000.0,
+   "why": "deductible now, tax-free out for a first home"
+  },
+  {
+   "account": "RRSP",
+   "room": 20000.0,
+   "why": "deduction at your 43.41% marginal rate"
+  },
+  {
+   "account": "TFSA",
+   "room": 7000.0,
+   "why": "tax-free growth, withdraw any time"
+  }
+ ],
+ "buckets": {
+  "RRSP": 570.28,
+  "TFSA": 21000.0,
+  "Crypto": 1578.25
+ },
+ "positions": [],
+ "employer": null,
+ "cheapest": {
+  "equity:global": {
+   "ticker": "ZEQT",
+   "mer": 0.0018
+  },
+  "equity": {
+   "ticker": "ZEQT",
+   "mer": 0.0018
+  },
+  "mix:100": {
+   "ticker": "ZEQT",
+   "mer": 0.0018
+  },
+  "balanced:global": {
+   "ticker": "XGRO",
+   "mer": 0.0019
+  },
+  "balanced": {
+   "ticker": "XGRO",
+   "mer": 0.0019
+  },
+  "mix:80": {
+   "ticker": "XGRO",
+   "mer": 0.0019
+  },
+  "mix:60": {
+   "ticker": "XBAL",
+   "mer": 0.0019
+  },
+  "equity:US": {
+   "ticker": "XUU",
+   "mer": 0.0007
+  },
+  "equity:global_ex_canada": {
+   "ticker": "XAW",
+   "mer": 0.0022
+  },
+  "equity:CA": {
+   "ticker": "XIC",
+   "mer": 0.0006
+  },
+  "bond:CA": {
+   "ticker": "ZAG",
+   "mer": 0.0009
+  },
+  "cash:CA": {
+   "ticker": "CASH",
+   "mer": 0.0011
+  },
+  "equity:US:US-listed": {
+   "ticker": "VTI",
+   "mer": 0.0003
+  },
+  "equity:international:US-listed": {
+   "ticker": "VXUS",
+   "mer": 0.0005
+  }
+ },
+ "superficial": [],
+ "facts": {
+  "pag-equity": {
+   "id": "pag-equity",
+   "value": 0.065,
+   "text": "Long-run planning assumption for a global all-equity mix: about 6.5% a year before fees. By region: Canadian stocks 6.3%, US stocks 6.4%, international developed stocks 6.6%, emerging-market stocks 7.5%. A mix like VEQT (about 46% US, 30% Canada, 18% international developed, 7% emerging, Sep 30 2026) blends to 6.5%. For projections of 10+ years, not a forecast for any one year.",
+   "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+   "as_of": "2026-11-14",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "pag-fixed-income": {
+   "id": "pag-fixed-income",
+   "value": 0.032,
+   "text": "Long-run planning assumption for bonds: 3.2% a year before fees.",
+   "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+   "as_of": "2026-04-16",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "pag-short-term": {
+   "id": "pag-short-term",
+   "value": 0.024,
+   "text": "Long-run planning assumption for cash and short-term deposits: 2.4% a year.",
+   "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+   "as_of": "2026-04-16",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "pag-inflation": {
+   "id": "pag-inflation",
+   "value": 0.021,
+   "text": "Long-run planning assumption for inflation: 2.1% a year.",
+   "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+   "as_of": "2026-04-16",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "return-band": {
+   "id": "return-band",
+   "judgment": true,
+   "value": 0.02,
+   "text": "Width of the range around each return assumption: plus or minus 2 points a year. Nobody knows long-run returns; this wide band is a judgment call to keep ranges honest, not a sourced number.",
+   "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+   "as_of": "2026-11-01",
+   "review_by": "2027-04-30",
+   "confidence": "heuristic"
+  },
+  "one-year-drop": {
+   "id": "one-year-drop",
+   "value": -0.42,
+   "text": "Global stocks can fall about 40% in one calendar year: the MSCI ACWI lost about 42% (net, USD) in 2008. Money you need within a few years does not belong in stocks.",
+   "source": "https://www.msci.com/documents/1296102/1636401/ACWI+factsheet/d5d4e6b0-3957-4938-a4aa-dbc956ae93af",
+   "as_of": "2026-11-01",
+   "review_by": "2027-04-30",
+   "confidence": "estimate",
+   "notes": "The 2008 figure is from memory of the factsheet's annual table; the factsheet page shown in a search did not include the 2008 row. Verify before quoting it."
+  },
+  "crypto-drawdown": {
+   "id": "crypto-drawdown",
+   "value": -0.7,
+   "text": "Bitcoin has fallen 70% or more from a peak within about a year more than once (2018 and 2022). Crypto above your own cap can fall much further than stocks.",
+   "source": "https://en.wikipedia.org/wiki/History_of_bitcoin",
+   "as_of": "2026-11-09",
+   "review_by": "2027-05-31",
+   "confidence": "estimate",
+   "notes": "Peak-to-trough falls of about 84% (Dec 2017 to Dec 2018) and about 77% (Nov 2021 to Nov 2022) from general price history; verify against an exchange price series before quoting exact figures."
+  },
+  "spiva-canada": {
+   "id": "spiva-canada",
+   "value": 0.988,
+   "text": "98.8% of Canadian equity funds trailed their benchmark over 10 years to the end of 2025. Professional stock picking rarely beats the index after fees, so this tool does not pick stocks.",
+   "source": "https://www.spglobal.com/spdji/en/spiva/article/spiva-canada-year-end-2025/",
+   "as_of": "2026-03-31",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "fees-predict": {
+   "id": "fees-predict",
+   "text": "Fees are one of the most reliable predictors of fund results: in Morningstar's 2016 study the cheapest fifth of US equity funds succeeded 62% of the time, the priciest fifth 20%. A fee saved is the one return you can count on.",
+   "source": "https://www.prnewswire.com/news-releases/study-by-morningstars-russel-kinnel-shows-fund-fees-are-proven-predictors-of-future-success-300263655.html",
+   "as_of": "2016-08-01",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "single-stock-risk": {
+   "id": "single-stock-risk",
+   "text": "Most single stocks lose to Treasury bills over their life: in US data from 1926 to 2016, about 58% did, and the best 4% of companies made all the net gain. One stock is a much wider bet than an index with the same expected return.",
+   "source": "https://econpapers.repec.org/RePEc:eee:jfinec:v:129:y:2018:i:3:p:440-457",
+   "as_of": "2018-06-01",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "concentration-limit": {
+   "id": "concentration-limit",
+   "value": 0.1,
+   "text": "Keep any one stock, your employer's included, to about 10% of investments. Your job already depends on the same company.",
+   "source": "https://www.investor.gov/introduction-investing/investing-basics/save-and-invest/diversify-your-investments",
+   "as_of": "2026-10-19",
+   "review_by": "2027-04-30",
+   "confidence": "heuristic",
+   "notes": "The SEC page warns about concentration but gives no number; 10% is a common planner rule of thumb, set as CONCENTRATION in strategy/invest.py."
+  },
+  "rebalance": {
+   "id": "rebalance",
+   "value": 0.05,
+   "text": "Rebalance about once a year, or when the stock share drifts more than about 5 points from the target. Rebalancing controls risk; it is not expected to add return. New money is the cheapest way to do it.",
+   "source": "https://www.vanguard.ca/en/investor/insights/when_and_how_to_rebalance",
+   "as_of": "2026-11-01",
+   "review_by": "2027-04-30",
+   "confidence": "heuristic",
+   "notes": "Vanguard's 2022 study favours yearly rebalancing; the 5-point threshold comes from its older 1926-2009 study as quoted by secondary sources."
+  },
+  "us-withholding": {
+   "id": "us-withholding",
+   "value": 0.15,
+   "text": "US dividends lose 15% to US withholding tax in a TFSA, FHSA or RESP. A US-listed fund held directly in an RRSP is exempt under the Canada-US treaty; in a non-registered account the foreign tax credit gets it back.",
+   "source": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/about-your-tax-return/tax-return/completing-a-tax-return/deductions-credits-expenses/line-40500-federal-foreign-tax-credit.html",
+   "as_of": "2026-10-19",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "us-dividend-yield": {
+   "id": "us-dividend-yield",
+   "value": 0.012,
+   "low": 0.01,
+   "high": 0.015,
+   "text": "Dividend yield of the broad US stock market: about 1.0-1.5% a year. It changes with prices.",
+   "source": "https://investor.vanguard.com/investment-products/etfs/profile/vti",
+   "as_of": "2026-11-01",
+   "review_by": "2027-04-30",
+   "confidence": "estimate"
+  },
+  "broker-fx-fee": {
+   "id": "broker-fx-fee",
+   "value": 0.015,
+   "text": "Wealthsimple charges 1.5% to convert CAD and USD when you trade a US-listed security from a CAD account. A USD account avoids the fee on later trades.",
+   "source": "https://www.wealthsimple.com/legal/fees/trade",
+   "as_of": "2026-11-01",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "norbert": {
+   "id": "norbert",
+   "value": 0.001,
+   "text": "Norbert's gambit (buy a dual-listed ETF in CAD, journal it, sell in USD) costs about 0.1% or less at brokers that allow journaling, versus about 1.5-2.5% for a plain conversion. Not every broker allows it.",
+   "source": "https://www.questrade.com/learning/Norberts-Gambit-Currency-conversion",
+   "as_of": "2026-11-01",
+   "review_by": "2027-04-30",
+   "confidence": "estimate"
+  },
+  "superficial-loss": {
+   "id": "superficial-loss",
+   "value": 30,
+   "text": "A capital loss is denied when you, your spouse or a company you control buy the same or an identical property within 30 days before or after the sale and still hold it 30 days after. RSU vests, ESPP purchases, DRIP buys and buys in your own TFSA or RRSP count.",
+   "source": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/about-your-tax-return/tax-return/completing-a-tax-return/personal-income/line-12700-capital-gains/capital-losses-deductions/what-a-superficial-loss.html",
+   "as_of": "2026-11-01",
+   "review_by": "2027-04-30",
+   "confidence": "verified",
+   "notes": "Whether your own registered plans are 'affiliated' is debated in advisor guides; a buy there within the window is treated as caught either way, and a loss denied that way never comes back."
+  },
+  "harvest-defers": {
+   "id": "harvest-defers",
+   "text": "Tax-loss harvesting usually defers tax rather than erasing it: the replacement fund starts with a lower cost base, so the tax comes back when you sell it. The gain is the time value of the deferred tax.",
+   "source": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/about-your-tax-return/tax-return/completing-a-tax-return/personal-income/line-12700-capital-gains.html",
+   "as_of": "2026-11-01",
+   "review_by": "2027-04-30",
+   "confidence": "heuristic"
+  },
+  "tfsa-shelter": {
+   "id": "tfsa-shelter",
+   "text": "Growth in a TFSA is never taxed. In a non-registered account, half of each realized gain is taxed at your marginal rate and interest is fully taxed every year.",
+   "source": "https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/rc4466/tax-free-savings-account-tfsa-guide-individuals.html",
+   "as_of": "2026-10-19",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "in-kind-loss": {
+   "id": "in-kind-loss",
+   "text": "Moving a fund that is below its cost into a TFSA or RRSP in kind denies the loss for good. Sell it in the taxable account first, then contribute the cash.",
+   "source": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/tax-free-savings-account/contributions.html",
+   "as_of": "2026-11-01",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "short-horizon": {
+   "id": "short-horizon",
+   "value": 60,
+   "text": "Money you need within about 5 years (a down payment, say) stays in safe places: high-interest savings, GICs or cash ETFs. Stocks can take years to recover from a fall.",
+   "source": "https://www.canada.ca/en/financial-consumer-agency/services/savings-investments/investing-basics.html",
+   "as_of": "2026-11-01",
+   "review_by": "2027-04-30",
+   "confidence": "heuristic",
+   "notes": "FCAC ties the choice of investment to when you need the money but gives no cut-off; 5 years is a common planner rule of thumb. investing.toml and reserve.py already keep down-payment money within about 2 years in cash or GICs."
+  },
+  "fhsa": {
+   "id": "fhsa",
+   "value": 8000,
+   "text": "A First Home Savings Account gives a first-time home buyer $8,000 of room in the first year, then $8,000 a year; unused room carries forward, but only up to $8,000, so the most you can add in one year is $16,000, up to $40,000 for life. Room starts only once the account is open. Contributions are generally deductible, and a qualifying withdrawal to buy a first home is tax-free when all its conditions are met.",
+   "source": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/first-home-savings-account.html",
+   "as_of": "2026-11-09",
+   "review_by": "2027-04-30",
+   "confidence": "verified",
+   "notes": "Checked 2026-11-09 on the CRA FHSA pages: contributing-your-fhsa (room formula, $40,000 lifetime) and withdrawals-transfers-out-your-fhsas (qualifying withdrawal conditions, Form RC725)."
+  },
+  "etf-mers": {
+   "id": "etf-mers",
+   "value": 0.0019,
+   "text": "Fund fees (MERs) for the core ETFs come from each provider's fund page and are copied into knowledge/data/investing.toml; the cheapest all-in-one equity ETF there charges 0.19%.",
+   "source": "https://www.blackrock.com/ca/investors/en/products/309480/ishares-core-equity-etf-portfolio",
+   "as_of": "2026-10-19",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "broker-trade-fee": {
+   "id": "broker-trade-fee",
+   "value": 0.0,
+   "text": "Wealthsimple charges no commission to buy or sell Canadian-listed stocks and ETFs.",
+   "source": "https://www.wealthsimple.com/legal/fees/trade",
+   "as_of": "2026-11-01",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "single-stock-drop": {
+   "id": "single-stock-drop",
+   "value": 0.5,
+   "text": "A planning stress test for one stock: a 50% fall. Single stocks spread far wider than an index; most lose to Treasury bills over their life, so a fall of half is a plausible bad case, not a forecast.",
+   "source": "https://econpapers.repec.org/RePEc:eee:jfinec:v:129:y:2018:i:3:p:440-457",
+   "as_of": "2018-06-01",
+   "review_by": "2027-04-30",
+   "confidence": "heuristic"
+  },
+  "risk-equity-shares": {
+   "id": "risk-equity-shares",
+   "value": 0.8,
+   "text": "Stock share by risk level, a rule of thumb that matches the common asset-allocation ETF lineup: conservative 40%, balanced 60%, growth 80%, all-equity 100%.",
+   "shares": {
+    "conservative": 0.4,
+    "balanced": 0.6,
+    "growth": 0.8,
+    "all-equity": 1.0
+   },
+   "source": "https://www.vanguard.ca/en/advisor/products/products-group/etfs/VBAL",
+   "as_of": "2026-11-09",
+   "review_by": "2027-04-30",
+   "confidence": "heuristic"
+  },
+  "cash-rate-capture": {
+   "id": "cash-rate-capture",
+   "judgment": true,
+   "value": 0.5,
+   "text": "Low end of the gain from a safe account: assume you capture only half the gap between the best safe rate and your current rate (rates change, money moves late). A rule of thumb used only for the low end of a range.",
+   "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+   "as_of": "2026-11-09",
+   "review_by": "2027-04-30",
+   "confidence": "heuristic"
+  },
+  "gain-deferral-share": {
+   "id": "gain-deferral-share",
+   "judgment": true,
+   "value": 0.5,
+   "text": "Low end of yearly tax drag on stock gains in a taxable account: about half of the gains are taxed each year when most gains are deferred for years. A rule of thumb used only for the low end of a range.",
+   "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+   "as_of": "2026-11-09",
+   "review_by": "2027-04-30",
+   "confidence": "heuristic"
+  },
+  "mer-lag": {
+   "id": "mer-lag",
+   "judgment": true,
+   "value": 0.8,
+   "text": "Low end of a fee saving: assume 80% of the fee gap is saved, since fund fees change and a swap can lag. A rule of thumb used only for the low end of a range.",
+   "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+   "as_of": "2026-11-09",
+   "review_by": "2027-04-30",
+   "confidence": "heuristic"
+  },
+  "high-interest-debt-rate": {
+   "id": "high-interest-debt-rate",
+   "value": 0.08,
+   "text": "Debt at about 8% a year or more is paid before investing: paying it is a sure return that beats expected market returns. FCAC confirms paying the highest-interest debt first saves the most; the 8% cut-off is a rule of thumb.",
+   "source": "https://www.canada.ca/en/financial-consumer-agency/services/debt/paying-debt.html",
+   "as_of": "2026-11-09",
+   "review_by": "2027-04-30",
+   "confidence": "heuristic"
+  },
+  "vol-crypto": {
+   "id": "vol-crypto",
+   "value": 0.75,
+   "text": "Bitcoin's volatility is about 5 times that of global stocks (iShares: 5.1 times, daily returns annualized, MSCI ACWI IMI as the stock benchmark). With stocks near 15% a year this gives about 75% a year. It has been falling over recent years.",
+   "source": "https://www.ishares.com/us/insights/bitcoin-volatility-trends",
+   "as_of": "2026-12-22",
+   "review_by": "2027-06-30",
+   "confidence": "estimate",
+   "notes": "The ratio comes from a search snippet of the iShares page; the page loads its text with a script, so the number was not read on the page itself. Multiplied by the 15% stock volatility. Verify before quoting."
+  },
+  "vol-equity": {
+   "id": "vol-equity",
+   "value": 0.15,
+   "text": "Global stocks swing about 15% a year (one standard deviation of yearly returns). A typical range planners use for a broad global stock mix. It sets how wide the net worth range is; it does not change the central growth.",
+   "source": "https://en.wikipedia.org/wiki/Volatility_(finance)",
+   "as_of": "2026-12-22",
+   "review_by": "2027-06-30",
+   "confidence": "estimate",
+   "notes": "The page explains volatility with an example of 20% for a single volatile stock; it gives no figure for a global mix. 15% is a planning estimate, not a sourced number."
+  },
+  "corr-equity-crypto": {
+   "id": "corr-equity-crypto",
+   "value": 0.2,
+   "text": "Bitcoin and global stocks moved together only a little over 2014 to 2025: daily correlation about 0.2 (CME Group), and it rises in a stock sell-off.",
+   "source": "https://www.cmegroup.com/insights/economic-research/2025/why-is-bitcoin-moving-in-tandem-with-equities.html",
+   "as_of": "2026-12-22",
+   "review_by": "2027-06-30",
+   "confidence": "estimate",
+   "notes": "The CME page refused an automated fetch (HTTP 403); the 0.2 comes from a search snippet of it. Verify before quoting."
+  },
+  "investing-data": {
+   "id": "investing-data",
+   "text": "Fund fees (MERs) and tickers in knowledge/data/investing.toml.",
+   "source": "https://www.blackrock.com/ca/investors/en/products/309480/ishares-core-equity-etf-portfolio",
+   "as_of": "2026-10-19",
+   "review_by": "2027-04-30",
+   "confidence": "verified"
+  },
+  "tax-rules": {
+   "id": "tax-rules",
+   "text": "Canada personal income tax 2026: capital gains inclusion rate and TFSA, RRSP and FHSA limits.",
+   "source": "https://www.canada.ca/en/revenue-agency/services/tax/individuals/tax-rates-brackets/current-year.html",
+   "as_of": "2026-10-19",
+   "review_by": "2027-01-31",
+   "confidence": "verified"
+  }
+ },
+ "overrides": []
+}
+== users/alex/data/net-total-history.json
+[
+  {
+    "date": "2026-10-18",
+    "total": 96595.81,
+    "by_kind": {
+      "cash": 73447.28,
+      "crypto": 1578.25,
+      "investment": 21570.28
+    },
+    "parts": [
+      {
+        "label": "Bank accounts",
+        "kind": "cash",
+        "cad": 71600.0,
+        "as_of": "2026-10-02"
+      },
+      {
+        "label": "Kraken BTC",
+        "kind": "crypto",
+        "cad": 1578.25,
+        "as_of": "2026-10-16",
+        "basis": "priced in USD"
+      },
+      {
+        "label": "Kraken CAD",
+        "kind": "cash",
+        "cad": 12.0,
+        "as_of": "2026-10-16"
+      },
+      {
+        "label": "Wealthsimple RRSP",
+        "kind": "investment",
+        "cad": 570.28,
+        "as_of": "2026-10-15"
+      },
+      {
+        "label": "Wealthsimple TFSA",
+        "kind": "investment",
+        "cad": 21000.0,
+        "as_of": "2026-10-15"
+      },
+      {
+        "label": "Wise CAD",
+        "kind": "cash",
+        "cad": 75.25,
+        "as_of": "2026-10-17"
+      },
+      {
+        "label": "Wise USD",
+        "kind": "cash",
+        "cad": 1760.03,
+        "as_of": "2026-10-17"
+      }
+    ]
+  }
+]
+== users/alex/data/net-total-input.json
+{
+ "today": "2026-10-18",
+ "items": [
+  {
+   "label": "Bank accounts",
+   "kind": "cash",
+   "cad": 71600.0,
+   "as_of": "2026-10-02",
+   "source": "running balance"
+  },
+  {
+   "label": "Wise CAD",
+   "kind": "cash",
+   "cad": 75.25,
+   "as_of": "2026-10-17",
+   "source": "api"
+  },
+  {
+   "label": "Wise USD",
+   "kind": "cash",
+   "cad": 1760.03,
+   "as_of": "2026-10-17",
+   "source": "api"
+  },
+  {
+   "label": "Kraken BTC",
+   "kind": "crypto",
+   "cad": 1578.25,
+   "as_of": "2026-10-16",
+   "source": "api",
+   "basis": "priced in USD"
+  },
+  {
+   "label": "Kraken CAD",
+   "kind": "cash",
+   "cad": 12.0,
+   "as_of": "2026-10-16",
+   "source": "api"
+  },
+  {
+   "label": "Wealthsimple RRSP",
+   "kind": "investment",
+   "cad": 570.28,
+   "as_of": "2026-10-15",
+   "source": "api"
+  },
+  {
+   "label": "Wealthsimple TFSA",
+   "kind": "investment",
+   "cad": 21000.0,
+   "as_of": "2026-10-15",
+   "source": "api"
+  }
+ ],
+ "missing": [
+  "Kraken ZZCANARY: no CAD price"
+ ],
+ "options": [
+  {
+   "id": "cashback-routing",
+   "title": "Pay each spending category with the card the cash-back section names",
+   "section": "cashback",
+   "effect_year": 194.2,
+   "why": "Compared with putting everything on your best single card."
+  },
+  {
+   "section": "invest_plan",
+   "id": "invest-plan:cash-drag",
+   "title": "Keep the $63,157 above your reserve safe, at the best rate (needed in about 10 months) (range $60 to $119 a year; long-run, not a forecast)",
+   "effect_year": 89.35,
+   "cost_once": 0.0,
+   "tags": [
+    "invest"
+   ],
+   "why": "You need this money within 10 months, too soon for stocks. A high-interest account, GIC or cash ETF pays about 2.4% versus your 2%. If it is for a first home, up to $8,000 of it can sit in your FHSA in the same safe holdings: the contribution is deductible (about $3,473 less tax once, at your marginal rate) and a withdrawal for the home is tax-free."
+  }
+ ],
+ "reserve": 9800.0,
+ "risk": "growth"
 }
 == users/alex/data/review.md
 # Cashcast review (private)

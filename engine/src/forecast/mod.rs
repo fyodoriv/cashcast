@@ -531,7 +531,7 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
             hi.low_month
         );
     }
-    let nw = net_worth_for_cli(home, today, &inputs, &hist, &base.rows)?;
+    let nw = net_worth_for_cli(home, today)?;
     say!(o, "\n{}", nw.render());
     let snap = backtest::save_snapshot(home, &inputs, &base.rows, today)?;
     net_worth_run::attach_to_snapshot(&snap, &nw);
@@ -552,57 +552,14 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
     Ok(())
 }
 
-/// The net worth table's report: the same net total and cash as the app prints.
-fn net_worth_for_cli(
-    home: &Path,
-    today: NaiveDate,
-    inputs: &Inputs,
-    hist: &History,
-    rows: &[Row],
-) -> Result<net_worth::Report, Failure> {
-    use crate::strategy::{reserve, savings, situation};
-    let un = |e: situation::Unported| Failure(e.0);
-    let evidence = situation::knowledge("invest_evidence", Some(home)).map_err(un)?;
-    let profile = read_toml(&home.join("profile.toml"))?;
-    let risk = profile
-        .get("goals")
-        .and_then(|g| g.get("risk"))
-        .and_then(|r| r.as_str())
-        .unwrap_or("growth")
-        .to_string();
-    let cfg = read_toml(&home.join("cashcast.toml"))?;
-    let payroll = cfg
-        .get("forecast")
-        .and_then(|f| f.get("payroll_contribution_month"))
-        .and_then(|v| match v {
-            toml::Value::Integer(i) => Some(Decimal::from(*i)),
-            toml::Value::Float(f) => Decimal::try_from(*f).ok().map(|d| d.round_dp(2)),
-            _ => None,
-        })
-        .filter(|d| *d >= ZERO);
-    let sit = situation::Situation::load_for_cash(home, today).map_err(un)?;
-    let spare = match (
-        savings::investable_cash(&sit).map_err(un)?,
-        reserve::invest_gate(&sit, None).map_err(un)?,
-    ) {
-        (Some(c), Some(g)) if inputs.invest_unknown.is_none() => {
-            Decimal::try_from((c - g).max(0.0)).ok().map(|d| d.round_dp(2))
-        }
-        _ => None,
-    };
-    let misses = net_worth::miss_matrix(&backtest::backtest(inputs, hist).unwrap_or_default());
-    Ok(net_worth_run::build(
-        home,
-        today,
-        &evidence,
-        &risk,
-        payroll,
-        net_worth_run::saved_kinds(home).as_ref(),
-        Some(inputs.opening_cash()),
-        rows,
-        spare,
-        &misses,
-    ))
+/// The net worth report: one plan run, the same function the web plan uses.
+fn net_worth_for_cli(home: &Path, today: NaiveDate) -> Result<net_worth::Report, Failure> {
+    let name = home
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().to_string());
+    let user = crate::core::paths::UserHome::new(&name, home.to_path_buf());
+    let (ctx, _) = crate::strategy::plan::run(&user, today).map_err(|e| Failure(e.0))?;
+    Ok(net_worth_run::from_ctx(home, &ctx))
 }
 
 fn pct(v: Option<Decimal>) -> String {

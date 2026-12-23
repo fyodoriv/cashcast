@@ -122,3 +122,42 @@ fn the_cli_withholds_the_json_without_consent() {
         assert!(pyjson::loads(&r.1).is_some(), "{}", r.1);
     }
 }
+
+#[test]
+fn the_command_and_the_plan_give_the_same_months() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let plan = cashcast_engine::web::plan_payload(&u, today())
+        .map_err(|e| e.0)
+        .unwrap();
+    let from_plan = get(&plan, "netWorthForecast").clone();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashcast-engine"))
+        .args(["forecast-run", "forecast", "--home"])
+        .arg(&u.home)
+        .args(["--today", &today().to_string(), "--json-net-worth"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let from_cli = pyjson::loads(&text)
+        .unwrap_or_else(|| panic!("not JSON: {text} {}", String::from_utf8_lossy(&out.stderr)));
+    assert_eq!(get(&from_cli, "months"), get(&from_plan, "months"));
+    assert_eq!(get(&from_cli, "start"), get(&from_plan, "start"));
+    assert_eq!(get(&from_cli, "warnings"), get(&from_plan, "warnings"));
+}
+
+#[test]
+fn a_blocked_cash_forecast_still_shows_the_start() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    // No imported summary: the cash forecast cannot run, but the balances exist.
+    std::fs::remove_file(app::summary_path(&u)).unwrap();
+    let plan = cashcast_engine::web::plan_payload(&u, today())
+        .map_err(|e| e.0)
+        .unwrap();
+    let nw = get(&plan, "netWorthForecast");
+    let status = get(nw, "status").py_str();
+    assert_eq!(status, "no-forecast", "{}", pyjson::dumps(nw, Some(1), false));
+    assert!(!matches!(get(nw, "start"), pyjson::Json::Null));
+    let text = pyjson::dumps(get(nw, "warnings"), None, false);
+    assert!(!text.contains("No net total yet"), "{text}");
+}

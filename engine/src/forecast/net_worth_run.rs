@@ -1,11 +1,14 @@
 //! File access for the net worth forecast; the maths is in `net_worth`.
+//!
+//! One function, `from_ctx`, builds the report for the web plan and for
+//! `bin/cashcast forecast`, so one day gives one answer.
 
+use super::net_worth::{self, CashMonth, Context, NetTotalView, Report, Start};
 use super::model::Row;
-use super::net_worth::{self, CashMonth, Report, Start};
 use crate::core::pyjson::{self, Json};
-use chrono::NaiveDate;
+use crate::strategy::{Ctx, Data};
 use rust_decimal::Decimal;
-use std::collections::BTreeMap;
+use rust_decimal::prelude::FromPrimitive;
 use std::path::Path;
 
 pub fn cash_months(rows: &[Row]) -> Vec<CashMonth> {
@@ -18,37 +21,8 @@ pub fn cash_months(rows: &[Row]) -> Vec<CashMonth> {
         .collect()
 }
 
-/// The newest saved net total (the one the app printed last), by kind.
-pub fn saved_kinds(home: &Path) -> Option<BTreeMap<String, f64>> {
-    let text = std::fs::read_to_string(home.join("data").join("net-total-history.json")).ok()?;
-    let Json::List(list) = pyjson::loads(&text)? else {
-        return None;
-    };
-    let Json::Obj(kinds) = list.last()?.get("by_kind")? else {
-        return None;
-    };
-    Some(
-        kinds
-            .iter()
-            .filter_map(|(k, v)| match v {
-                Json::Int(i) => Some((k.clone(), *i as f64)),
-                Json::Float(f) => Some((k.clone(), *f)),
-                _ => None,
-            })
-            .collect(),
-    )
-}
-
-/// The registry's `interval_scale`, 1.0 when there is no registry.
-pub fn scale(home: &Path) -> f64 {
-    let path = home.join("data").join("forecasts").join("model-registry.json");
-    let reg = std::fs::read_to_string(path).ok().and_then(|t| pyjson::loads(&t));
-    net_worth::interval_scale(reg.as_ref())
-}
-
 /// `[forecast] payroll_contribution_month` in a config read as JSON.
 pub fn payroll_json(cfg: &Json) -> Option<Decimal> {
-    use rust_decimal::prelude::FromPrimitive;
     let v = cfg.get("forecast")?.get("payroll_contribution_month")?;
     match v {
         Json::Int(i) => Some(Decimal::from(*i)),
@@ -58,30 +32,61 @@ pub fn payroll_json(cfg: &Json) -> Option<Decimal> {
     .filter(|d| *d >= Decimal::ZERO)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn build(
-    home: &Path,
-    today: NaiveDate,
-    evidence: &Json,
-    risk: &str,
-    payroll: Option<Decimal>,
-    kinds: Option<&BTreeMap<String, f64>>,
-    opening_cash: Option<Decimal>,
-    rows: &[Row],
-    invest_today: Option<Decimal>,
-    misses: &[Vec<f64>],
-) -> Report {
-    let a = net_worth::assumptions(evidence, risk, payroll);
-    net_worth::report(
-        today,
-        kinds.map(Start::from_kinds),
-        opening_cash,
-        &cash_months(rows),
-        &a,
-        invest_today,
-        misses,
-        scale(home),
-    )
+/// The registry's `interval_scale`, 1.0 when there is no registry.
+pub fn scale(home: &Path) -> f64 {
+    let path = home.join("data").join("forecasts").join("model-registry.json");
+    let reg = std::fs::read_to_string(path).ok().and_then(|t| pyjson::loads(&t));
+    net_worth::interval_scale(reg.as_ref())
+}
+
+/// The report from one run of the plan: the live net total, the forecast
+/// rows, the evidence facts and the owner's settings.
+pub fn from_ctx(home: &Path, ctx: &Ctx) -> Report {
+    let sit = &ctx.sit;
+    let evidence = sit
+        .knowledge("invest_evidence")
+        .unwrap_or(Json::Obj(Vec::new()));
+    let risk = sit.goal("risk").map_or("growth".to_string(), Json::py_str);
+    let a = net_worth::assumptions(&evidence, &risk, payroll_json(&sit.config));
+    let view = match ctx.result("net_total").map(|x| &x.data) {
+        Some(Data::NetTotal(nd)) => NetTotalView::from_json(nd),
+        _ => None,
+    };
+    let (start, mut context) = match view {
+        Some(v) => (Some(Start::from_kinds(&v.kinds)), v.context),
+        None => (None, Context::default()),
+    };
+    match ctx.result("forecast") {
+        Some(sec) => {
+            if let Data::Forecast(fc) = &sec.data {
+                if let Some(why) = &fc.invest_unknown {
+                    context.missing.push(format!(
+                        "what to invest is unknown ({why}), so the amounts shown are the forecast's own"
+                    ));
+                }
+                let today = fc.today.and_then(Decimal::from_f64).map(|d| d.round_dp(2));
+                return net_worth::report(
+                    sit.today,
+                    start,
+                    Some(fc.opening_cash),
+                    &cash_months(&fc.rows),
+                    &a,
+                    today,
+                    &fc.origin_misses,
+                    scale(home),
+                    &context,
+                );
+            }
+            context.blocked = sec
+                .lines
+                .iter()
+                .filter_map(|l| l.strip_prefix("- "))
+                .map(str::to_string)
+                .collect();
+        }
+        None => {}
+    }
+    net_worth::report(sit.today, start, None, &[], &a, None, &[], 1.0, &context)
 }
 
 /// Adds the prediction to the day's snapshot as the additive key `net_worth`.
