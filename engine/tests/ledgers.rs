@@ -648,6 +648,8 @@ fn run(home: &Path, args: &[&str]) -> String {
         .args(args)
         .arg("--home")
         .arg(home)
+        // The engine looks for a MoneyWiz database under $HOME: never this computer's.
+        .env("HOME", home)
         .output()
         .unwrap();
     let stdout = String::from_utf8(out.stdout).unwrap();

@@ -17,6 +17,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use chrono::Datelike;
 use rusqlite::{Connection, types::Value};
 
 use crate::moneywiz::{LinkState, MwTxn, Store};
@@ -138,6 +139,9 @@ fn render(conn: &Connection, store: &Store, links: &HashMap<i64, LinkState>) -> 
     let mut linked = 0usize;
     let mut two: BTreeMap<String, usize> = BTreeMap::new();
     let mut same: BTreeMap<String, usize> = BTreeMap::new();
+    // Two-currency patterns by the withdrawal leg's year: has the layout
+    // changed over the years?
+    let mut by_year: BTreeMap<i32, BTreeMap<String, usize>> = BTreeMap::new();
     let (mut n_two, mut n_same) = (0usize, 0usize);
     for w in store.txns.iter().filter(|t| t.entity == "TransferWithdrawTransaction") {
         let Some(LinkState::To(q)) = links.get(&w.pk) else {
@@ -170,7 +174,9 @@ fn render(conn: &Connection, store: &Store, links: &HashMap<i64, LinkState>) -> 
         );
         if cw != cd {
             n_two += 1;
-            *two.entry(format!("{cw}->{cd}: {pattern}")).or_default() += 1;
+            let key = format!("{cw}->{cd}: {pattern}");
+            *by_year.entry(w.date.year()).or_default().entry(key.clone()).or_default() += 1;
+            *two.entry(key).or_default() += 1;
         } else {
             n_same += 1;
             *same.entry(pattern).or_default() += 1;
@@ -190,6 +196,17 @@ fn render(conn: &Connection, store: &Store, links: &HashMap<i64, LinkState>) -> 
     out.push_str(&format!("Two currencies: {n_two} pairs, {} patterns\n\n", two.len()));
     for (p, n) in &two {
         out.push_str(&format!("- {n} pair{}, {p}\n", if *n == 1 { "" } else { "s" }));
+    }
+    out.push_str("\nTwo currencies by year of the withdrawal leg: pairs, patterns\n\n");
+    for (year, patterns) in &by_year {
+        out.push_str(&format!(
+            "- {year}: {} pairs, {} patterns\n",
+            patterns.values().sum::<usize>(),
+            patterns.len()
+        ));
+        for (p, n) in patterns {
+            out.push_str(&format!("  - {n} pair{}, {p}\n", if *n == 1 { "" } else { "s" }));
+        }
     }
     out.push_str(&format!(
         "\nOne currency, for comparison: {n_same} pairs, {} patterns\n\n",
