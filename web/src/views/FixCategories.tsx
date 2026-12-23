@@ -1139,7 +1139,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         <strong>{left} left</strong> · {doneAll} done
       </output>
       {keptNote && (
-        <output className="muted fix-detail" aria-label="kept picks">
+        <output className="muted fix-kept" aria-label="kept picks">
           {keptNote}
         </output>
       )}
