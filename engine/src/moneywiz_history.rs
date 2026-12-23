@@ -1653,7 +1653,7 @@ pub fn check_with_cap(
         pair_candidates.push((items[*a].t.pk, items[*b].t.pk, *across));
         // A proven pair the rules left for the owner: one click settles it
         // (`moneywiz_auto_pairs::strong_suggestion`).
-        let strong = {
+        let (strong, held) = {
             let (o, n) = if items[*a].t.cents < 0 {
                 (items[*a].t, items[*b].t)
             } else {
@@ -1662,9 +1662,10 @@ pub fn check_with_cap(
             if *across {
                 // Two currencies: rule 2b's judge, the same tests and the same
                 // words as the fix preview. Links are not known here, so a
-                // nearby transfer leg only makes the page offer less.
+                // nearby transfer leg only makes the page offer less. With no
+                // click, the page says which test held the pair.
                 let links = HashMap::new();
-                crate::moneywiz_auto_fx_pairs::Judge {
+                let judge = crate::moneywiz_auto_fx_pairs::Judge {
                     store,
                     backed: &ctx.bank_proof.proven,
                     taken: &HashSet::new(),
@@ -1672,10 +1673,12 @@ pub fn check_with_cap(
                     links: &links,
                     rates: &ctx.rates,
                     barred: ctx.bank_proof.barred.clone(),
-                }
-                .suggestion(o, n)
+                };
+                let click = judge.suggestion(o, n);
+                let held = if click.is_none() { Some(judge.reason(o, n).to_string()) } else { None };
+                (click, held)
             } else {
-                crate::moneywiz_auto_pairs::strong_suggestion(store, &ctx.bank_proof, o, n)
+                (crate::moneywiz_auto_pairs::strong_suggestion(store, &ctx.bank_proof, o, n), None)
             }
         };
         for (i, other) in [(*a, *b), (*b, *a)] {
@@ -1684,7 +1687,7 @@ pub fn check_with_cap(
                 "own-move-candidate",
                 i,
                 strong.as_ref().map(|_| "transfer".to_string()),
-                strong.clone(),
+                strong.clone().or(held.clone()),
                 Some(matched_of(items[other].t)),
             ));
         }
@@ -1936,7 +1939,30 @@ pub fn check_with_cap(
             what.push_str(&format!(" The original text was: {}.", t.memo.trim()));
         }
         let sides = other_sides(store, &by_amount, t, &ctx.link_blocked);
-        let others: Vec<FixMatch> = sides.iter().map(|o| matched_of(o)).collect();
+        // Two currencies: the owner may also pick, by hand, a row whose
+        // converted size fits within 3 % (rule 2b's own fit test).
+        let mut shown: Vec<&MwTxn> = sides.clone();
+        if shown.len() < 3 {
+            let links = HashMap::new();
+            let judge = crate::moneywiz_auto_fx_pairs::Judge {
+                store,
+                backed: &ctx.bank_proof.proven,
+                taken: &HashSet::new(),
+                pe: &ctx.bank_proof,
+                links: &links,
+                rates: &ctx.rates,
+                barred: ctx.bank_proof.barred.clone(),
+            };
+            let mut across: Vec<&MwTxn> = judge
+                .fits(t)
+                .into_iter()
+                .filter(|o| !ctx.link_blocked.contains(&o.account) && !shown.iter().any(|s| s.pk == o.pk))
+                .collect();
+            across.sort_by_key(|o| ((o.date - t.date).num_days().abs(), o.date, o.pk));
+            shown.extend(across);
+            shown.truncate(3);
+        }
+        let others: Vec<FixMatch> = shown.iter().map(|o| matched_of(o)).collect();
         let no_other = if others.is_empty() {
             stale_accounts(store, &last_day, t)
         } else {
