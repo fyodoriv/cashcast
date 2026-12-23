@@ -168,6 +168,9 @@ pub struct Inputs {
     pub floor_parts: Vec<(String, Decimal)>,
     pub method: String,
     pub baseline: Decimal,
+    /// Fill each month up to `baseline` (the owner's estimate). Always true for the shown
+    /// forecast; the learning loop turns it off to score a method's own prediction.
+    pub fill_to_baseline: bool,
     pub skip_categories: Vec<String>,
     pub extra_income: Vec<ExtraItem>,
     pub taxes: Vec<(String, Decimal)>,
@@ -754,6 +757,7 @@ pub fn inputs_from(
         floor_parts: parts,
         method,
         baseline,
+        fill_to_baseline: true,
         skip_categories: skip,
         extra_income: extra,
         taxes,
@@ -1070,7 +1074,11 @@ pub fn run(inputs: &Inputs, hist: &History) -> Result<Vec<Row>, Failure> {
             ));
         }
         let categories_total: Decimal = spend.iter().map(|(_, v)| *v).sum();
-        let untracked_full = (inputs.baseline - full_total).max(ZERO);
+        let untracked_full = if inputs.fill_to_baseline {
+            (inputs.baseline - full_total).max(ZERO)
+        } else {
+            ZERO
+        };
         let untracked = if part.is_some() {
             round2(untracked_full * Decimal::from(left) / Decimal::from(dim))
         } else {

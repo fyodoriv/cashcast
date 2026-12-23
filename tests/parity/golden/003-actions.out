@@ -8,7 +8,7 @@
 - `bin/cashcast import`: read the exports in your inbox
 - `bin/cashcast status`: import, then the forecast summary
 - `bin/cashcast forecast [--json-net-worth]`: import, then the month-by-month forecast
-- `bin/cashcast backtest`: import, then the last forecast vs actual, a backtest per line, and the spending methods learned
+- `bin/cashcast backtest [--learn]`: import, then the last forecast vs actual, a backtest per line, and the spending methods learned
 - `bin/cashcast numbers`: make an Apple Numbers copy of the forecast workbook
 - `bin/cashcast totals`: totals per category and month
 - `bin/cashcast first-error`: print the first unreadable export row (confirm: shows one raw row of your data on screen; agents: only with the owner's OK in chat and the agent:raw-row scope)

@@ -31,8 +31,39 @@ const MIN_RANGE_PRIORS: usize = 5;
 const MIN_SCALE_POINTS: usize = 6;
 const REGISTRY: &str = "model-registry.json";
 
+/// The owner's `[forecast] baseline` as a candidate with its own name.
+pub const OWN_BASELINE: &str = "your own baseline";
+
 pub fn candidates() -> Vec<&'static str> {
-    METHODS.iter().chain(COMBINED.iter()).copied().collect()
+    METHODS
+        .iter()
+        .chain(COMBINED.iter())
+        .copied()
+        .chain([OWN_BASELINE])
+        .collect()
+}
+
+/// The inputs to score `method` with: its own prediction, not filled up to the
+/// owner's baseline (a baseline above every method would make them all tie). The
+/// baseline itself is the candidate `OWN_BASELINE`: the average, filled to it.
+/// None when the method is not a candidate for these inputs.
+pub fn trial_inputs(inputs: &Inputs, method: &str) -> Option<Inputs> {
+    let mut trial = inputs.clone();
+    if method == OWN_BASELINE {
+        if inputs.baseline.is_zero() {
+            return None;
+        }
+        trial.method = "trailing-12 average".into();
+        trial.fill_to_baseline = true;
+    } else {
+        // "flat baseline" needs the owner's own spending estimate; without one it is not a candidate.
+        if method == "flat baseline" && inputs.baseline.is_zero() {
+            return None;
+        }
+        trial.method = method.into();
+        trial.fill_to_baseline = false;
+    }
+    Some(trial)
 }
 
 fn rank(method: &str) -> usize {
@@ -107,11 +138,8 @@ pub fn obs_from(misses: &[Miss]) -> Vec<Obs> {
 pub fn run_candidates(inputs: &Inputs, hist: &History) -> Vec<Run> {
     candidates()
         .into_iter()
-        // "flat baseline" needs the owner's own spending estimate; without one it is not a candidate.
-        .filter(|m| *m != "flat baseline" || !inputs.baseline.is_zero())
         .filter_map(|method| {
-            let mut trial = inputs.clone();
-            trial.method = method.into();
+            let trial = trial_inputs(inputs, method)?;
             let misses = backtest::backtest(&trial, hist).ok()?;
             Some(Run {
                 method: method.into(),
@@ -754,6 +782,23 @@ pub struct Learning {
     pub warnings: Vec<String>,
     /// Manual mode only: what the gate would do. Never applied.
     pub advice: Option<String>,
+    /// One plain line when the owner's baseline, not a method, decides the spending.
+    pub baseline_note: Option<String>,
+}
+
+/// Says when `[forecast] baseline` fills the spending instead of a method.
+fn baseline_note(inputs: &Inputs, hist: &History) -> Option<String> {
+    if inputs.baseline.is_zero() {
+        return None;
+    }
+    let rows = model::run(inputs, hist).ok()?;
+    let filled = rows.iter().filter(|r| r.untracked > rust_decimal::Decimal::ZERO).count();
+    (filled > 0).then(|| {
+        format!(
+            "Your own baseline decides the spending in {filled} of {} forecast months, not a method. Each method is scored on its own prediction, and your baseline is scored as one more candidate.",
+            rows.len()
+        )
+    })
 }
 
 /// Runs the loop for `today`. In auto mode it records the decision in the
@@ -896,6 +941,7 @@ pub fn refresh(
         misses,
         warnings,
         advice,
+        baseline_note: baseline_note(inputs, hist),
     })
 }
 
@@ -905,11 +951,10 @@ pub fn refresh(
 pub fn shadow(inputs: &Inputs, hist: &History) -> Vec<Json> {
     let mut out = Vec::new();
     for method in candidates() {
-        if method == inputs.method || (method == "flat baseline" && inputs.baseline.is_zero()) {
+        if method == inputs.method {
             continue;
         }
-        let mut trial = inputs.clone();
-        trial.method = method.into();
+        let Some(trial) = trial_inputs(inputs, method) else { continue };
         let Ok(rows) = model::run(&trial, hist) else { continue };
         let months: Vec<Json> = rows
             .iter()
@@ -1059,6 +1104,9 @@ pub fn render(l: &Learning) -> String {
         (Some(d), _) => put(format!("Last decision ({}): {}. {}", d.date, d.action, d.why)),
         (None, Some(a)) => put(a.clone()),
         _ => put("No decision yet. Set `[forecast] method = \"auto\"` to turn the loop on.".into()),
+    }
+    if let Some(n) = &l.baseline_note {
+        put(n.clone());
     }
     if let Some(a) = &l.advice {
         if l.last_decision.is_some() {

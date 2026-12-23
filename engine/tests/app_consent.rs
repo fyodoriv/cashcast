@@ -150,3 +150,28 @@ fn the_learning_output_of_backtest_stays_behind_the_aggregates_consent() {
     assert!(!shown.contains("Report saved for the owner only"), "{shown}");
     assert!(shown.contains("Learning"), "after consent the learning section appears: {shown}");
 }
+
+#[test]
+fn backtest_learn_prints_the_learning_section_with_a_named_method() {
+    // The owner's real setting is a named method. `backtest --learn` must parse in
+    // `bin/cashcast`, print the section, and stay behind `agent:aggregates`.
+    let env = Env::new();
+    set("CASHCAST_AGENT", "1");
+    let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::copy(repo().join("tests/parity/fixture/bank.csv"), u.inbox().join("bank.csv")).unwrap();
+    std::fs::write(u.config(), "[forecast]\nmethod = \"trailing-12 average\"\n").unwrap();
+    let with = ["--user", "alex", "backtest", "--learn", "--today", "2026-10-18"];
+    let without = ["--user", "alex", "backtest", "--today", "2026-10-18"];
+    let hidden = cli(&with);
+    assert_ne!(hidden.0, 2, "the flag is known: {}", out(&hidden));
+    assert!(out(&hidden).contains("Report saved for the owner only"), "{}", out(&hidden));
+    assert!(!out(&hidden).contains("Learning"), "{}", out(&hidden));
+    grant_by_hand(&u, &["agent:aggregates"]);
+    let shown = cli(&with);
+    assert_eq!(shown.0, 0, "{}", out(&shown));
+    assert!(out(&shown).contains("## Learning (decision 0023)"), "{}", out(&shown));
+    assert!(out(&shown).contains("Mode: manual"), "{}", out(&shown));
+    // Without the flag nothing changes.
+    let plain = cli(&without);
+    assert!(!out(&plain).contains("Learning (decision 0023)"), "{}", out(&plain));
+}

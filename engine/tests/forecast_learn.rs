@@ -30,6 +30,7 @@ fn inputs() -> Inputs {
         floor_parts: vec![("Bank".into(), n(1500))],
         method: "trailing-12 average".into(),
         baseline: n(0),
+        fill_to_baseline: true,
         skip_categories: vec![],
         extra_income: vec![],
         taxes: vec![],
@@ -403,4 +404,58 @@ fn every_candidate_counts_the_first_month_the_same_part_month_way() {
         };
         assert_eq!(cents, backtest::cents(rows[0].net_cash_flow), "{method}");
     }
+}
+
+fn with_baseline() -> Inputs {
+    let mut i = inputs();
+    i.baseline = n(5000); // far above what any method predicts (rent 1000 + food about 300)
+    i
+}
+
+#[test]
+fn a_baseline_above_every_method_does_not_make_them_all_tie() {
+    let h = history(40, wave);
+    let mut inp = with_baseline();
+    inp.start = d(2027, 5, 1);
+    // The shown forecast fills each month up to the baseline: every plain method predicts the same.
+    let shown = |method: &str| {
+        let mut i = inp.clone();
+        i.method = method.into();
+        cashcast_engine::forecast::model::run(&i, &h).unwrap()[0].net_cash_flow
+    };
+    assert_eq!(shown("trailing-12 average"), shown("same month last year"));
+    assert_eq!(shown("trailing-12 average"), shown("trailing-12 median"));
+    // The loop scores each method's own prediction, so they differ and it can learn.
+    let runs = learn::run_candidates(&with_baseline(), &h);
+    let net = |m: &str| -> Vec<f64> {
+        runs.iter().find(|r| r.method == m).unwrap_or_else(|| panic!("no run for {m}")).obs.iter().map(|o| o.net_f).collect()
+    };
+    assert_ne!(net("trailing-12 average"), net("same month last year"));
+    // The owner's baseline is one more candidate, with its own name.
+    assert!(runs.iter().any(|r| r.method == learn::OWN_BASELINE), "the baseline is a candidate");
+    assert_ne!(net(learn::OWN_BASELINE), net("trailing-12 average"));
+    // Learning works: the seasonal pattern wins even though the baseline hides it on screen.
+    let policy = learn::nested_policy(&runs, "trailing-12 average");
+    assert_eq!(policy.final_champion, "same month last year");
+    // The displayed forecast did not change: still filled to the baseline.
+    let own = {
+        let mut i = inp.clone();
+        i.method = learn::OWN_BASELINE.into();
+        cashcast_engine::forecast::model::run(&i, &h).unwrap()
+    };
+    assert_eq!(own[0].expenses, n(5000));
+    assert_eq!(own[0].net_cash_flow, shown("trailing-12 average"));
+}
+
+#[test]
+fn a_baseline_that_decides_is_said_in_one_plain_line() {
+    let home = home("baseline-line");
+    let h = history(40, wave);
+    let l = learn::refresh(&home, d(2027, 4, 10), AUTO, &with_baseline(), &h).unwrap();
+    let text = learn::render(&l);
+    assert!(text.contains("Your own baseline"), "{text}");
+    // With no baseline the line is not there.
+    let none = learn::refresh(&home, d(2027, 4, 10), AUTO, &inputs(), &h).unwrap();
+    assert!(!learn::render(&none).contains("Your own baseline"));
+    let _ = std::fs::remove_dir_all(&home);
 }

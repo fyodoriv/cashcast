@@ -66,6 +66,15 @@ better. So the switch needs a gate, an undo and an honest test.
   picks using only earlier origins, then is scored on the next months. It is
   reported beside "never switch" and the seasonal-naive baseline.
 
+- **The owner's baseline is a candidate, not a fill.** `[forecast] baseline` fills
+  each month up to it. When it is above every method, all methods would
+  predict the same spending, every score would tie and the loop could never
+  learn (`a_baseline_above_every_method_does_not_make_them_all_tie`). So each
+  method is scored and saved on its own prediction, without the fill
+  (`learn::trial_inputs`), and "your own baseline" (the average, filled to the
+  baseline) is one more candidate. The shown forecast does not change. When the
+  baseline decides the spending, the backtest output says so in one line.
+
 ## Pre-registration (written before any result)
 
 - **Hypothesis**: a gated loop keeps the forecast at least as accurate as the
