@@ -5,7 +5,7 @@ import { html, PDF, XLSX, zip, type Files } from "../../helpers.ts";
  * opens tabs, one shared Download menu, a custom Tax Year list with Apply, and a
  * Documents page with a timeframe list and a select-all checkbox. Names and
  * amounts are invented. */
-export function etrade(opts: { sellLinks?: boolean; years?: string[]; emptyYears?: string[]; silentYears?: string[] } = {}): Files {
+export function etrade(opts: { sellLinks?: boolean; years?: string[]; emptyYears?: string[]; silentYears?: string[]; missingYears?: string[] } = {}): Files {
   const h = "us.etrade.com";
   const years = opts.years ?? ["2026", "2025", "2024"];
   const money = opts.sellLinks
@@ -33,9 +33,9 @@ export function etrade(opts: { sellLinks?: boolean; years?: string[]; emptyYears
     <div id="dl" hidden><button type="button" id="dlb" onclick="document.getElementById('menu').hidden=false">Download</button>
       <ul role="menu" id="menu" hidden><li role="none"><button role="menuitem" type="button">Download Collapsed</button></li>
       <li role="none"><button role="menuitem" type="button" onclick="expanded()">Download Expanded</button></li></ul></div>`,
-    `var tab='bh', applied='${years[0]}', empty=${JSON.stringify(opts.emptyYears ?? [])}, silent=${JSON.stringify(opts.silentYears ?? [])};
+    `var tab='bh', applied='${years[0]}', empty=${JSON.stringify(opts.emptyYears ?? [])}, silent=${JSON.stringify(opts.silentYears ?? [])}, missing=${JSON.stringify(opts.missingYears ?? [])};
     function cur(){return document.getElementById('tyv').textContent;}
-    function applyYear(){applied=cur();document.getElementById('none').hidden=empty.indexOf(applied)<0;document.getElementById('dlb').disabled=silent.indexOf(applied)>=0;}
+    function applyYear(){applied=cur();document.getElementById('none').hidden=empty.indexOf(applied)<0;document.getElementById('dlb').disabled=silent.indexOf(applied)>=0;document.getElementById('dlb').hidden=missing.indexOf(applied)>=0;}
     function pick(t){tab=t;document.getElementById('bh').hidden=t!=='bh';document.getElementById('gl').hidden=t!=='gl';document.getElementById('dl').hidden=false;}
     function choose(y){document.getElementById('tyv').textContent=y;document.getElementById('lb').hidden=true;var o=document.querySelectorAll('#lb .ck');for(var i=0;i<o.length;i++){o[i].textContent=o[i].parentNode.firstChild.textContent===y?'check':'';}}
     function expanded(){ if(tab==='bh') location.href='/bh.xlsx'; else if(applied===cur() && empty.indexOf(applied)<0) location.href='/gl-'+applied+'.xlsx'; }`,
