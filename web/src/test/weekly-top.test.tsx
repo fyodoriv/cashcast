@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Weekly } from "../views/Weekly";
 import { withoutActions } from "../views/weekly/top/ActionsList";
-import { allText, bySize, gapSize, itemText } from "../views/weekly/top/ItemCards";
+import { allText, bySize, gapSize, isRich, itemText } from "../views/weekly/top/ItemCards";
 import { downloadLines, relDay, splitCause, whoCounts } from "../views/weekly/top/groups";
 import { bigChecks, check, weeklyData } from "./weeklyTopFixture";
 
@@ -58,19 +58,19 @@ describe("weekly top: pure helpers", () => {
     expect(gapSize("$1,200.50")).toBe(1200.5);
     expect(gapSize(-3)).toBe(3);
     expect(gapSize("none")).toBe(0);
-    const mk = (title: string, gap: string | number) => ({
+    const mk = (title: string, gap: string | number | null) => ({
+      kind: "check",
       title,
-      accounts: [],
       months: [],
       rows: 1,
       gap,
       reasons: [],
+      ask: "",
+      link: null,
     });
-    expect(bySize([mk("small", "$5"), mk("big", 900), mk("mid", "$40")]).map((i) => i.title)).toEqual([
-      "big",
-      "mid",
-      "small",
-    ]);
+    expect(bySize([mk("small", "$5"), mk("none", null), mk("big", 900), mk("mid", "$40")]).map((i) => i.title)).toEqual(
+      ["big", "mid", "small", "none"],
+    );
   });
 });
 
@@ -200,26 +200,50 @@ describe("weekly top: the status block", () => {
   });
 });
 
+// Shapes copied from the statistics lane's test (engine/tests/web_reports.rs), with synthetic names.
 const RICH = [
   {
-    title: "Money moved between two of your accounts, but the two sides do not match",
-    accounts: ["Test Chequing", "Test Card"],
-    months: ["Nov 2026", "Dec 2026"],
-    rows: 4,
-    gap: "$40.00",
-    reasons: ["one side is missing", "dates are 6 days apart"],
-    question: "Which side is right?",
-    href: "/#/fixcategories?pair=1",
+    id: "p1",
+    kind: "transfer-pair",
+    title: "Bank A / Card B",
+    name: "Bank A / Card B",
+    count: 2,
+    rows: 2,
+    months: ["2026-03"],
+    gap: "50.00",
+    reasons: ["The other half is a plain row in Bank X (counted as income).", "Two possible partners."],
+    ask: "Which row is the other half?",
+    link: "/#/fixcategories?group=transfers-to-check&pair=Bank%20A%20%2F%20Card%20B",
+    next: { text: "Decide it.", who: "you" },
   },
   {
-    title: "A second pair",
-    accounts: ["Test Savings", "Test Chequing"],
-    months: ["Dec 2026"],
-    rows: 2,
-    gap: "$900.00",
-    reasons: ["amounts differ"],
-    question: "Which side is right?",
-    href: "/#/fixcategories?pair=2",
+    id: "p2",
+    kind: "transfer-pair",
+    title: "Bank A / Cash",
+    name: "Bank A / Cash",
+    count: 1,
+    rows: 1,
+    months: ["2026-04"],
+    gap: "900.00",
+    reasons: ["No other half in any account."],
+    ask: "Was this a cash withdrawal?",
+    link: "/#/fixcategories?group=transfers-to-check&pair=Bank%20A%20%2F%20Cash",
+    next: { text: "Decide it.", who: "you" },
+  },
+  {
+    id: "d1",
+    kind: "duplicate-group",
+    title: "Possible duplicate rows",
+    name: "Possible duplicate rows",
+    count: 1,
+    rows: 3,
+    months: ["2026-04"],
+    gap: null,
+    reasons: ["Same date and amount."],
+    ask: "Are these the same row?",
+    link: null,
+    accounts: ["Bank C"],
+    next: { text: "Look.", who: "you" },
   },
 ];
 
@@ -228,39 +252,56 @@ function richData() {
 }
 
 describe("weekly top: item cards", () => {
+  it("recognises the statistics lane's item shape and not the old one", () => {
+    expect(RICH.every(isRich)).toBe(true);
+    expect(isRich({ name: "Old", count: 2, next: { text: "x", who: "you" } })).toBe(false);
+    expect(isRich(null)).toBe(false);
+  });
+
   it("draws one card per item, largest gap first, with reasons as bullets and a button to decide it", async () => {
     await open(richData());
     const items = document.querySelectorAll<HTMLElement>(".wt-item");
-    expect(items).toHaveLength(2);
-    expect(items[0].querySelector("h5")?.textContent).toBe("A second pair");
-    const first = items[1];
-    expect(first.textContent).toContain("Test Chequing and Test Card");
-    expect(first.textContent).toContain("Nov 2026, Dec 2026");
+    expect(items).toHaveLength(3);
+    expect([...items].map((i) => i.querySelector("h5")?.textContent)).toEqual([
+      "Bank A / Cash",
+      "Bank A / Card B",
+      "Possible duplicate rows",
+    ]);
+    const pair = items[1];
+    expect(pair.textContent).toContain("Mar 2026");
+    expect(pair.textContent).toContain("$50.00");
+    expect(pair.textContent).toContain("Which row is the other half?");
     expect(
-      within(first)
+      within(pair)
         .getAllByRole("listitem")
         .map((l) => l.textContent),
-    ).toEqual(["one side is missing", "dates are 6 days apart"]);
-    const decide = within(first).getByRole("link", { name: /Decide this one/ });
-    expect(decide.getAttribute("href")).toBe("/#/fixcategories?pair=1");
+    ).toEqual(RICH[0].reasons);
+    expect(
+      within(pair)
+        .getByRole("link", { name: /Decide this one/ })
+        .getAttribute("href"),
+    ).toBe(RICH[0].link);
+    const dupes = items[2];
+    expect(dupes.textContent).toContain("Bank C");
+    expect(dupes.textContent).not.toContain("Gap");
+    expect(within(dupes).queryByRole("link")).toBeNull();
   });
 
   it("builds clean plain text with line breaks for one item and for all", () => {
     expect(itemText(RICH[0])).toBe(
       [
-        "Money moved between two of your accounts, but the two sides do not match",
-        "Accounts: Test Chequing, Test Card",
-        "Months: Nov 2026, Dec 2026",
-        "Rows: 4",
-        "Gap: $40.00",
+        "Bank A / Card B",
+        "Months: Mar 2026",
+        "Rows: 2",
+        "Gap: $50.00",
         "Reasons:",
-        "- one side is missing",
-        "- dates are 6 days apart",
-        "Question: Which side is right?",
+        "- The other half is a plain row in Bank X (counted as income).",
+        "- Two possible partners.",
+        "Question: Which row is the other half?",
       ].join("\n"),
     );
     const all = allText("Check", RICH);
-    expect(all.startsWith("Check: 2 items\n\nA second pair\n")).toBe(true);
+    expect(all.startsWith("Check: 3 items\n\nBank A / Cash\n")).toBe(true);
   });
 
   it("copies, shows Copied for 2 seconds in a live region, then clears it", async () => {
@@ -351,7 +392,12 @@ describe("weekly top: Today and This week", () => {
       rows: [{ when: "Today", action: "Pay the card in full", why: "", planB: "" }],
     };
     expect(withoutActions(["pay the card, in full.", "Something else"], block)).toEqual(["Something else"]);
-    expect(withoutActions(["Pay the card in full from Chequing today"], block)).toEqual([]);
+    // A line with more words stays: "Do not ..." means the opposite of the action.
+    const more = "Do not pay the card in full: it has a credit";
+    expect(withoutActions([more, "Pay the card in full from Chequing today"], block)).toEqual([
+      more,
+      "Pay the card in full from Chequing today",
+    ]);
     expect(withoutActions(["Pay"], block)).toEqual(["Pay"]);
   });
 
