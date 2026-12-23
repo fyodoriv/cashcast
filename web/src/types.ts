@@ -915,6 +915,8 @@ export interface NetWorthLearning {
   lastDecision: { date: string; action: string; why: string } | null;
   history: NetWorthDecision[];
   misses: NetWorthMiss[];
+  /** Manual mode only: what the gate would do, in words. Advice only; never applied. Null in auto mode or when the gate would keep the method. */
+  advice: string | null;
 }
 
 export interface NetWorthForecast {

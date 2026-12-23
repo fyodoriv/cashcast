@@ -562,6 +562,21 @@ fn the_learning_json_has_exactly_the_keys_of_the_web_type() {
 }
 
 #[test]
+fn the_advice_travels_in_the_json_in_manual_mode_only() {
+    use cashcast_engine::core::pyjson::Json;
+    let home = home("advice-json");
+    let h = history(40, wave);
+    let today = d(2027, 4, 10);
+    let manual = learn::preview(&home, today, "trailing-12 average", &inputs(), &h).unwrap().web_json();
+    matches_type(&manual, "NetWorthLearning");
+    let Some(Json::Str(a)) = manual.get("advice") else { panic!("manual advice must be a string: {manual:?}") };
+    assert!(a.starts_with("Advice only"), "{a}");
+    let auto = learn::preview(&home, today, AUTO, &inputs(), &h).unwrap().web_json();
+    assert_eq!(auto.get("advice"), Some(&Json::Null), "auto mode applies the gate, so it has no advice");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
 fn a_preview_writes_nothing() {
     let home = home("preview");
     let h = history(40, wave);

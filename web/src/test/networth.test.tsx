@@ -121,6 +121,7 @@ const synthetic = (over: Partial<NetWorthForecast> = {}): NetWorthForecast => ({
         byPart: { cash: 300, investments: 1500, crypto: 100, debts: 0 },
       },
     ],
+    advice: null,
   },
   ...over,
 });
@@ -395,5 +396,86 @@ describe("net worth by month", () => {
     const { container } = show(synthetic());
     for (const w of container.querySelectorAll(".table-wrap")) expect((w as HTMLElement).tabIndex).toBe(0);
     expect(container.querySelector("details.assumptions > summary")).toBeTruthy();
+  });
+
+  describe("method scores", () => {
+    const scores = [
+      { method: "trailing-12 median", monthEndWape: 0.124, netWape: 0.3, coverage80: 0.8, role: "champion" },
+      { method: "same month last year", monthEndWape: 0.061, netWape: 0.2, coverage80: null, role: "challenger" },
+      { method: "my new method", monthEndWape: null, netWape: null, coverage80: 0.5, role: "challenger" },
+      { method: "trailing-12 average", monthEndWape: 0.09, netWape: 0.25, coverage80: 0.7, role: "challenger" },
+    ];
+    const withScores = (over: Partial<NonNullable<NetWorthForecast["learning"]>> = {}) => {
+      const nw = synthetic();
+      if (nw.learning) Object.assign(nw.learning, { scores, ...over });
+      return nw;
+    };
+    const rowsOf = (c: HTMLElement) =>
+      [...c.querySelectorAll(".learning tbody")]
+        .find((t) => /Month-end|miss/i.test(t.closest("table")?.textContent ?? "") && t.textContent?.includes("(in use)"))
+        ?.querySelectorAll("tr") ?? [];
+
+    it("sorts by month-end miss, smallest first, nulls last, in whole percents with plain names", () => {
+      const { container } = show(withScores());
+      const rows = [...rowsOf(container)].map((r) => [...r.querySelectorAll("td")].map((d) => d.textContent));
+      expect(rows).toEqual([
+        ["Same month last year", "6%", "20%", "—"],
+        ["Average of the last 12 months", "9%", "25%", "70%"],
+        ["Median of the last 12 months (in use)", "12%", "30%", "80%"],
+        ["my new method", "—", "—", "50%"],
+      ]);
+      const heads = [...container.querySelectorAll(".learning th")].map((t) => t.textContent);
+      expect(heads).toEqual(expect.arrayContaining(["Month-end miss", "Net miss", "In range"]));
+    });
+
+    it("marks only the method in use", () => {
+      const { container } = show(withScores());
+      expect(container.querySelector(".learning")?.textContent?.match(/\(in use\)/g)).toHaveLength(1);
+    });
+
+    it("says where the scores come from and calls under 12 a small sample", () => {
+      const { container } = show(withScores({ origins: 11 }));
+      expect(container.textContent).toContain("These scores come from 11 past forecasts.");
+      expect(container.textContent).toContain("small sample");
+      const big = show(withScores({ origins: 12 }));
+      expect(big.container.textContent).toContain("These scores come from 12 past forecasts.");
+      expect(big.container.textContent).not.toContain("small sample");
+    });
+
+    it("shows no table and no sentence when there are no scores", () => {
+      const { container } = show(withScores({ scores: [] }));
+      expect(container.textContent).not.toContain("These scores come from");
+      expect(container.textContent).not.toContain("Month-end miss");
+    });
+
+    it("auto mode: the switching line stands and there is no advice", () => {
+      const nw = withScores();
+      const { container } = show(nw);
+      const t = container.querySelector(".learning")?.textContent ?? "";
+      expect(t).toContain("the forecast may switch method on its own");
+      expect(t).not.toContain("never switches");
+      expect(t).not.toContain("Advice only");
+    });
+
+    it("manual mode: no switching claim, and the engine's advice shows with plain names", () => {
+      const advice =
+        "Advice only, because method is set by you: the loop would switch from trailing-12 median to same month last year. Month-end miss fell from 12% to 6%.";
+      const nw = withScores({ mode: "trailing-12 median", advice, lastDecision: null });
+      const { container } = show(nw);
+      const t = container.querySelector(".learning")?.textContent ?? "";
+      expect(t).toContain("you chose it; it never switches");
+      expect(t).toContain("You chose this method, so the forecast never switches.");
+      expect(t).not.toContain("until the evidence is strong enough to switch");
+      expect(t).not.toContain("may switch method on its own");
+      expect(t).toContain(
+        "the loop would switch from Median of the last 12 months to Same month last year. Month-end miss fell from 12% to 6%.",
+      );
+      expect(t).not.toContain("trailing-12 median");
+    });
+
+    it("manual mode without advice shows no advice line", () => {
+      const { container } = show(withScores({ mode: "trailing-12 median", advice: null, lastDecision: null }));
+      expect(container.querySelector(".learning")?.textContent).not.toContain("Advice only");
+    });
   });
 });

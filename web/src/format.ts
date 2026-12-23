@@ -46,3 +46,23 @@ export function friendlyDates(text: string): string {
     return date.toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" });
   });
 }
+
+/** The one map from the engine's forecast method names to words for a person. */
+const METHOD_LABELS: Record<string, string> = {
+  "trailing-12 median": "Median of the last 12 months",
+  "trailing-12 average": "Average of the last 12 months",
+  "mean of methods": "Average of all methods",
+  "median of methods": "Middle of all methods",
+  "flat baseline": "Your fixed monthly number",
+  "your own baseline": "12-month average, raised to your number",
+  "same month last year": "Same month last year",
+};
+
+/** A method name for a person; an unknown name shows as it is. */
+export const methodLabel = (name: string): string => METHOD_LABELS[name] ?? name;
+
+/** Engine text with every known method name swapped for its plain label. */
+export const plainMethods = (text: string): string =>
+  Object.keys(METHOD_LABELS)
+    .sort((a, b) => b.length - a.length)
+    .reduce((t, k) => t.split(k).join(METHOD_LABELS[k]), text);

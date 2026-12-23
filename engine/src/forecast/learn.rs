@@ -1433,6 +1433,7 @@ impl Learning {
             ("lastDecision", self.last_decision.as_ref().map_or(Json::Null, decision)),
             ("history", Json::List(history)),
             ("misses", Json::List(misses)),
+            ("advice", self.advice.as_deref().map_or(Json::Null, text)),
         ])
     }
 }
