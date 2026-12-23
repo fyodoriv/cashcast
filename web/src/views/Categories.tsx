@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { LoadLine, useRead } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchCategories, runAction } from "../api";
 import type { ActionResult, CategoryOp, MoneyWizCategories, MoneyWizCategory } from "../types";
 
 export interface CategoriesApi {
-  load: (user: string) => Promise<MoneyWizCategories>;
+  load: (user: string, signal?: AbortSignal) => Promise<MoneyWizCategories>;
   run: (
     user: string,
     name: string,
@@ -82,8 +83,12 @@ const BACKUP = /Backup of the database before the change: (.+)/;
 
 /** MoneyWiz categories beside cashcast's: pick changes, preview the plan, apply with a backup, undo. */
 export function Categories({ user, api = realApi }: { user: string; api?: CategoriesApi }) {
-  const [data, setData] = useState<MoneyWizCategories | null>(null);
+  const read = useRead(`categories|${user}`, (signal) => api.load(user, signal), {
+    route: "/api/moneywiz-categories",
+  });
+  const data = read.data;
   const [error, setError] = useState("");
+  const [done, setDone] = useState("");
   const [picks, setPicks] = useState<Record<string, Pick>>({});
   const [adds, setAdds] = useState<string[]>([]);
   const [accepted, setAccepted] = useState<number[]>([]);
@@ -94,19 +99,19 @@ export function Categories({ user, api = realApi }: { user: string; api?: Catego
   const [yes, setYes] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => {
-    api
-      .load(user)
-      .then(setData)
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-  }, [user, api]);
-  useEffect(() => load(), [load]);
-
-  if (error || !data) {
+  const line = (
+    <LoadLine
+      read={read}
+      what="Reading your MoneyWiz categories"
+      failed="Could not read your MoneyWiz categories."
+      minHeight="14rem"
+    />
+  );
+  if (!data) {
     return (
       <section>
         <h2>Categories</h2>
-        {error ? <p role="alert">{error}</p> : <p className="muted">Loading…</p>}
+        {line}
       </section>
     );
   }
@@ -140,9 +145,11 @@ export function Categories({ user, api = realApi }: { user: string; api?: Catego
   const guard = async (work: () => Promise<void>) => {
     setBusy(true);
     setError("");
+    setDone("");
     setResult(null);
     try {
       await work();
+      setDone("Done.");
     } catch (e) {
       const r = (e as { result?: ActionResult }).result;
       if (r) setResult(r);
@@ -167,7 +174,7 @@ export function Categories({ user, api = realApi }: { user: string; api?: Catego
       setAdds([]);
       setAccepted([]);
       setPreview(null);
-      load();
+      read.reload();
     });
 
   const matched = data.categories.filter((c) => c.cashcast).length;
@@ -181,6 +188,8 @@ export function Categories({ user, api = realApi }: { user: string; api?: Catego
         Each MoneyWiz category beside the cashcast category it matches. Pick changes, preview them, then apply them to
         MoneyWiz. A backup comes first, and you can undo.
       </p>
+      {line}
+      <output className="load-words task-note">{error ? `Failed: ${error}` : busy ? "" : done}</output>
       <div className="cards">
         <div className="card">
           <div className="card-label">Match cashcast</div>
@@ -349,7 +358,7 @@ export function Categories({ user, api = realApi }: { user: string; api?: Catego
             ))}
           </ol>
         )}
-        <div className="cat-buttons">
+        <div className="cat-buttons" aria-busy={busy}>
           <button type="button" className="cat-btn" disabled={busy || ops.length === 0} onClick={doPreview}>
             {busy && !confirming ? "Working…" : "Preview plan"}
           </button>
@@ -395,7 +404,7 @@ export function Categories({ user, api = realApi }: { user: string; api?: Catego
           </p>
           {data.lastApplied &&
             (confirming === "undo" ? (
-              <div className="cat-buttons">
+              <div className="cat-buttons" aria-busy={busy}>
                 <button type="button" className="cat-btn primary" disabled={busy} onClick={() => doApply("rollback")}>
                   {busy ? "Undoing…" : "Yes, undo it"}
                 </button>

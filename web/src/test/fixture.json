@@ -141,7 +141,17 @@
   },
   {
    "agent_note": null,
-   "args": [],
+   "args": [
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--json-net-worth",
+     "help": "print only the net worth by month, as JSON",
+     "kind": "flag",
+     "name": "json_net_worth",
+     "required": false
+    }
+   ],
    "command": "bin/cashcast forecast",
    "confirm": null,
    "confirm_choices": {},
@@ -3340,15 +3350,20 @@
   "forecast": [
    {
     "end": 34989.5,
-    "expenses": 1922.5,
+    "expenses": 806.21,
     "high": null,
     "income": 0.0,
     "low": null,
     "month": "2026-10",
-    "net": -1922.5,
+    "net": -806.21,
+    "partMonth": {
+     "asOf": "2026-10-18",
+     "daysInMonth": 31,
+     "daysLeft": 13
+    },
     "paycheques": 0,
     "start": 40000.0,
-    "toInvest": 3088.0
+    "toInvest": 4204.29
    },
    {
     "end": 33067.0,
@@ -3521,7 +3536,7 @@
   ],
   "forecastAccuracy": null,
   "headline": {
-   "canInvest": 3088.0,
+   "canInvest": 4204.29,
    "cash": {
     "asOf": null,
     "total": 40000.0
@@ -3529,7 +3544,7 @@
    "emergencyFund": 5767.5,
    "forecastFloor": 8074.5,
    "investAbove": 8074.5,
-   "investToday": 3088.0,
+   "investToday": 4204.29,
    "lowestMonth": "2027-12",
    "lowestMonthEnd": 8074.5,
    "marginalRate": 0.43409599999999043,
@@ -3582,8 +3597,8 @@
    "superficial_loss_flags": []
   },
   "knowledge": {
-   "estimates": 35,
-   "facts": 249,
+   "estimates": 38,
+   "facts": 252,
    "files": 17,
    "heuristics": 24,
    "problems": [],
@@ -3715,7 +3730,7 @@
      "netEffect": 271.0,
      "refused": [],
      "section": "invest_plan",
-     "title": "Keep the $28,837.50 set aside for later months safe, at the best rate (needed in about 10 months) (range $181 to $361 a year; long-run, not a forecast)",
+     "title": "Keep the $27,721.21 set aside for later months safe, at the best rate (needed in about 10 months) (range $181 to $361 a year; long-run, not a forecast)",
      "why": "You need this money within 10 months, too soon for stocks. A high-interest account, GIC or cash ETF pays about 2.4% versus your 0%. If it is for a first home, up to $8,000 of it can sit in your FHSA in the same safe holdings: the contribution is deductible (about $3,473 less tax once, at your marginal rate) and a withdrawal for the home is tax-free."
     },
     {
@@ -3731,6 +3746,429 @@
    "refused": [],
    "stale": [],
    "total": 52600.0
+  },
+  "netWorthForecast": {
+   "asOf": "2026-10-18",
+   "assumptions": [
+    {
+     "asOf": "2026-11-14",
+     "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Stocks grow\"",
+     "confidence": "verified",
+     "high": 0.085,
+     "id": "pag-equity",
+     "label": "Stocks grow a year (nominal, before tax and fund fee)",
+     "low": 0.045,
+     "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+     "unit": "per_year",
+     "value": 0.065
+    },
+    {
+     "asOf": "2026-04-16",
+     "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Bonds grow\"",
+     "confidence": "verified",
+     "high": 0.052,
+     "id": "pag-fixed-income",
+     "label": "Bonds grow a year (nominal, before tax and fund fee)",
+     "low": 0.012,
+     "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+     "unit": "per_year",
+     "value": 0.032
+    },
+    {
+     "asOf": "2026-10-19",
+     "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Fund fees\"",
+     "confidence": "verified",
+     "high": 0.0019,
+     "id": "etf-mers",
+     "label": "Fund fee a year (taken from stocks and bonds)",
+     "low": 0.0019,
+     "source": "https://www.blackrock.com/ca/investors/en/products/309480/ishares-core-equity-etf-portfolio",
+     "unit": "per_year",
+     "value": 0.0019
+    },
+    {
+     "asOf": "",
+     "changeWhere": "Your profile.toml: the risk level in your goals",
+     "confidence": "heuristic",
+     "high": 0.8,
+     "id": "equity-share",
+     "label": "Share of investments in stocks",
+     "low": 0.8,
+     "source": "",
+     "unit": "ratio",
+     "value": 0.8
+    },
+    {
+     "asOf": "",
+     "changeWhere": "Not changeable yet",
+     "confidence": "heuristic",
+     "high": 0.5,
+     "id": "crypto-growth",
+     "label": "Crypto grows a year (no evidence for a number, so 0 %)",
+     "low": -0.5,
+     "source": "",
+     "unit": "per_year",
+     "value": 0.0
+    },
+    {
+     "asOf": "2026-04-16",
+     "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Cash and short-term deposits\"",
+     "confidence": "verified",
+     "high": 0.024,
+     "id": "cash-interest",
+     "label": "Cash earns a year (not counted, so the figure is not too rosy)",
+     "low": 0.0,
+     "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+     "unit": "per_year",
+     "value": 0.0
+    },
+    {
+     "asOf": "2026-12-22",
+     "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Stocks swing\"",
+     "confidence": "estimate",
+     "high": 0.15,
+     "id": "vol-equity",
+     "label": "Stocks swing a year (sets the range)",
+     "low": 0.15,
+     "source": "https://en.wikipedia.org/wiki/Volatility_(finance)",
+     "unit": "per_year",
+     "value": 0.15
+    },
+    {
+     "asOf": "2026-12-22",
+     "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Crypto swings\"",
+     "confidence": "estimate",
+     "high": 0.75,
+     "id": "vol-crypto",
+     "label": "Crypto swings a year (sets the range)",
+     "low": 0.75,
+     "source": "https://www.ishares.com/us/insights/bitcoin-volatility-trends",
+     "unit": "per_year",
+     "value": 0.75
+    },
+    {
+     "asOf": "2026-12-22",
+     "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Stocks and crypto move together\"",
+     "confidence": "estimate",
+     "high": 0.2,
+     "id": "corr-equity-crypto",
+     "label": "Stocks and crypto move together",
+     "low": 0.2,
+     "source": "https://www.cmegroup.com/insights/economic-research/2025/why-is-bitcoin-moving-in-tandem-with-equities.html",
+     "unit": "ratio",
+     "value": 0.2
+    },
+    {
+     "asOf": "2026-04-16",
+     "changeWhere": "Your own facts file (knowledge/invest_evidence.toml), entry \"Prices rise\"",
+     "confidence": "verified",
+     "high": 0.041,
+     "id": "pag-inflation",
+     "label": "Prices rise a year (for today's dollars)",
+     "low": 0.001,
+     "source": "https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners",
+     "unit": "per_year",
+     "value": 0.021
+    },
+    {
+     "asOf": "",
+     "changeWhere": "Not changeable yet",
+     "confidence": "heuristic",
+     "high": 0.0,
+     "id": "fx-flat",
+     "label": "The US dollar rate is held flat (no currency change is projected)",
+     "low": 0.0,
+     "source": "",
+     "unit": "per_year",
+     "value": 0.0
+    },
+    {
+     "asOf": "",
+     "changeWhere": "Your cashcast.toml, forecast section: monthly payroll contributions",
+     "confidence": "heuristic",
+     "high": 0.0,
+     "id": "payroll-contributions",
+     "label": "Payroll contributions a month (not counted, so the forecast may be low)",
+     "low": 0.0,
+     "source": "",
+     "unit": "per_month",
+     "value": 0.0
+    }
+   ],
+   "doNothingNote": "New money kept as cash, before cash interest.",
+   "months": [
+    {
+     "cash": 34989.5,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 51817.98,
+     "growth": 24.19,
+     "high": null,
+     "investments": 16828.48,
+     "low": null,
+     "month": "2026-10",
+     "netWorth": 51817.98,
+     "payroll": 0.0,
+     "realNetWorth": 51780.36,
+     "toInvest": 4204.29,
+     "toInvestNote": null
+    },
+    {
+     "cash": 33067.0,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 49953.36,
+     "growth": 77.15,
+     "high": null,
+     "investments": 16905.63,
+     "low": null,
+     "month": "2026-11",
+     "netWorth": 49972.63,
+     "payroll": 0.0,
+     "realNetWorth": 49849.94,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    },
+    {
+     "cash": 31144.5,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 48089.0,
+     "growth": 77.51,
+     "high": null,
+     "investments": 16983.14,
+     "low": null,
+     "month": "2026-12",
+     "netWorth": 48127.64,
+     "payroll": 0.0,
+     "realNetWorth": 47926.41,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    },
+    {
+     "cash": 29222.0,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 46224.91,
+     "growth": 77.86,
+     "high": null,
+     "investments": 17061.0,
+     "low": null,
+     "month": "2027-01",
+     "netWorth": 46283.0,
+     "payroll": 0.0,
+     "realNetWorth": 46009.73,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    },
+    {
+     "cash": 27299.5,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 44361.09,
+     "growth": 78.22,
+     "high": null,
+     "investments": 17139.22,
+     "low": null,
+     "month": "2027-02",
+     "netWorth": 44438.72,
+     "payroll": 0.0,
+     "realNetWorth": 44099.89,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    },
+    {
+     "cash": 25377.0,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 42497.54,
+     "growth": 78.58,
+     "high": null,
+     "investments": 17217.8,
+     "low": null,
+     "month": "2027-03",
+     "netWorth": 42594.8,
+     "payroll": 0.0,
+     "realNetWorth": 42196.89,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    },
+    {
+     "cash": 23454.5,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 40634.26,
+     "growth": 78.94,
+     "high": null,
+     "investments": 17296.74,
+     "low": null,
+     "month": "2027-04",
+     "netWorth": 40751.24,
+     "payroll": 0.0,
+     "realNetWorth": 40300.7,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    },
+    {
+     "cash": 21532.0,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 38771.25,
+     "growth": 79.3,
+     "high": null,
+     "investments": 17376.04,
+     "low": null,
+     "month": "2027-05",
+     "netWorth": 38908.04,
+     "payroll": 0.0,
+     "realNetWorth": 38411.29,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    },
+    {
+     "cash": 19609.5,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 36908.51,
+     "growth": 79.66,
+     "high": null,
+     "investments": 17455.7,
+     "low": null,
+     "month": "2027-06",
+     "netWorth": 37065.2,
+     "payroll": 0.0,
+     "realNetWorth": 36528.66,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    },
+    {
+     "cash": 17687.0,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 35046.04,
+     "growth": 80.03,
+     "high": null,
+     "investments": 17535.73,
+     "low": null,
+     "month": "2027-07",
+     "netWorth": 35222.73,
+     "payroll": 0.0,
+     "realNetWorth": 34652.8,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    },
+    {
+     "cash": 15764.5,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 33183.85,
+     "growth": 80.39,
+     "high": null,
+     "investments": 17616.12,
+     "low": null,
+     "month": "2027-08",
+     "netWorth": 33380.62,
+     "payroll": 0.0,
+     "realNetWorth": 32783.67,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    },
+    {
+     "cash": 13842.0,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 31321.94,
+     "growth": 80.76,
+     "high": null,
+     "investments": 17696.88,
+     "low": null,
+     "month": "2027-09",
+     "netWorth": 31538.88,
+     "payroll": 0.0,
+     "realNetWorth": 30921.27,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    },
+    {
+     "cash": 11919.5,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 29460.3,
+     "growth": 81.13,
+     "high": null,
+     "investments": 17778.01,
+     "low": null,
+     "month": "2027-10",
+     "netWorth": 29697.51,
+     "payroll": 0.0,
+     "realNetWorth": 29065.57,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    },
+    {
+     "cash": 9997.0,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 27598.94,
+     "growth": 81.5,
+     "high": null,
+     "investments": 17859.51,
+     "low": null,
+     "month": "2027-11",
+     "netWorth": 27856.51,
+     "payroll": 0.0,
+     "realNetWorth": 27216.57,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    },
+    {
+     "cash": 8074.5,
+     "crypto": 0.0,
+     "debts": 0.0,
+     "debtsNote": null,
+     "doNothing": 25737.86,
+     "growth": 81.88,
+     "high": null,
+     "investments": 17941.39,
+     "low": null,
+     "month": "2027-12",
+     "netWorth": 26015.89,
+     "payroll": 0.0,
+     "realNetWorth": 25374.25,
+     "toInvest": 0.0,
+     "toInvestNote": null
+    }
+   ],
+   "rangeNote": "The range comes from past forecast misses and market swings. It is not a guarantee.",
+   "start": {
+    "cash": 40000.0,
+    "crypto": 0.0,
+    "debts": 0.0,
+    "debtsNote": null,
+    "investments": 12600.0,
+    "netWorth": 52600.0
+   },
+   "status": "ok",
+   "warnings": [
+    "Not counted in your net total yet: investment market values: record them with `bin/cashcast api record wealthsimple --set TFSA=…`.",
+    "Some investments are valued at what you paid, not at market value.",
+    "Payroll contributions are not counted, so the forecast may be low.",
+    "No range yet: it needs at least 6 past forecasts to learn from, and there are 0."
+   ]
   },
   "sections": [
    {
@@ -3755,7 +4193,7 @@
    },
    {
     "id": "reserve",
-    "markdown": "## Cash reserve and where new money goes\n\n- Monthly spending: $1,922.50.\n- Emergency fund: **$5,767.50** (3 months). Keep it in cash or a high-interest account.\n- Monthly float: $1,922.50 so card payments never bounce.\n- Invest anything above **$8,074.50** of total cash: your floor of $7,690.00 plus the margin.\n- Cash now: $40,000.00 → **$31,925.50 can be invested**.\n\nOrder for new money:\n1. FHSA (room $8,000.00): deductible now, tax-free out for a first home.\n2. RRSP (room $20,000.00): deduction at your 43.41% marginal rate.\n3. TFSA (room $7,000.00): tax-free growth, withdraw any time.\n4. Non-registered: after registered room is full.\n- Down-payment money needed within about 2 years stays in cash or GICs, not stocks. The RRSP Home Buyers' Plan needs contributions to sit 90 days before withdrawal.\n- The forecast keeps $28,837.50 of that for later months that dip: invest $3,088.00 now.\n",
+    "markdown": "## Cash reserve and where new money goes\n\n- Monthly spending: $1,922.50.\n- Emergency fund: **$5,767.50** (3 months). Keep it in cash or a high-interest account.\n- Monthly float: $1,922.50 so card payments never bounce.\n- Invest anything above **$8,074.50** of total cash: your floor of $7,690.00 plus the margin.\n- Cash now: $40,000.00 → **$31,925.50 can be invested**.\n\nOrder for new money:\n1. FHSA (room $8,000.00): deductible now, tax-free out for a first home.\n2. RRSP (room $20,000.00): deduction at your 43.41% marginal rate.\n3. TFSA (room $7,000.00): tax-free growth, withdraw any time.\n4. Non-registered: after registered room is full.\n- Down-payment money needed within about 2 years stays in cash or GICs, not stocks. The RRSP Home Buyers' Plan needs contributions to sit 90 days before withdrawal.\n- The forecast keeps $27,721.21 of that for later months that dip: invest $4,204.29 now.\n",
     "title": "Cash reserve and where new money goes"
    },
    {
@@ -3780,12 +4218,12 @@
    },
    {
     "id": "invest_plan",
-    "markdown": "## Investment moves: ranked, with evidence\n\n- **Can invest today: $3,088.00**, the cash above your floor plus your margin.\n- **Forecast to invest by Dec 2027: $3,088.00**, only if the forecast income arrives. It keeps $8,074.50 in cash (the floor plus your margin).\n\n**Answer: do move 1.** Move $31,926 above your reserve to a higher-rate safe account you can withdraw in time (first do the steps in move 1). Gain until you need it: $181 to $361 a year. *Not personal advice: you decide.*\n\n*Education and arithmetic on your own data, not personal financial advice. This assistant is not a licensed financial advisor. No stock picks, no market timing: every gain below is a range from long-run planning assumptions, not a forecast. No provider pays for any recommendation. The ranking is fixed rules in code; chat explanations come from an AI model and can be wrong.*\n\nQuestion any move: say \"challenge `<id>`\" (skill `invest-challenge`). Override one in profile.toml under `[[invest.overrides]]` with `move`, `reason` and an optional `until` date; the plan respects it.\n\n| # | Move | Long-run average gain a year (range, not next year) | One-time cost | Task |\n|---|---|---|---|---|\n| 1 | Keep the $28,837.50 set aside for later months in a safe place, at the best rate (needed in about 10 months) (`cash-drag`) | $181 to $361 a year | — | yes |\n| 2 | Do nothing (`do-nothing`) | $0 (baseline) | — | no |\n\n### 1. Keep the $28,837.50 set aside for later months in a safe place, at the best rate (needed in about 10 months) (`cash-drag`)\n\n- **Do:** Move $31,926 above your reserve to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA (First Home Savings Account), in savings you can withdraw in time inside it\n- **Gain vs. doing nothing:** $181 to $361 a year.\n- **Why:** You need this money within 10 months, too soon for stocks. A high-interest account, GIC (a deposit with a fixed rate and term) or cash ETF pays about 2.4% versus your 0%. If it is for a first home, up to $8,000 of it can sit in your FHSA in the same safe holdings: the contribution is deductible (about $3,473 less tax once, at your marginal rate (the tax on your next dollar of income)) and a withdrawal for the home is tax-free.\n- **Risk:** GICs lock money until maturity; cash ETFs are not CDIC (the federal deposit insurance)-insured.\n- **Assumes:** After tax at your marginal rate, earned for about 10 months, not a full year. Safe rates near 2.4% (planning assumption; low end half of the gap).\n- **Assumes:** The FHSA tip applies only if this money is for a first home.\n- **Strongest objection:** Markets can fall about 42% in a bad year (estimate, `one-year-drop`); money invested now may be needed before it recovers.\n- **Evidence:**\n  - `short-horizon` (heuristic): Money you need within about 5 years (a down payment, say) stays in safe places: high-interest savings, GICs or cash ETFs. Stocks can take years to recover from a fall. [source](https://www.canada.ca/en/financial-consumer-agency/services/savings-investments/investing-basics.html), as of 2026-11-01, review by 2027-04-30.\n  - `cash-rate-capture` (heuristic): Low end of the gain from a safe account: assume you capture only half the gap between the best safe rate and your current rate (rates change, money moves late). A rule of thumb used only for the low end of a range. No external source: a judgment call, as of 2026-11-09, review by 2027-04-30.\n  - `one-year-drop` (estimate): Global stocks can fall about 40% in one calendar year: the MSCI ACWI lost about 42% (net, USD) in 2008. Money you need within a few years does not belong in stocks. [source](https://www.msci.com/documents/1296102/1636401/ACWI+factsheet/d5d4e6b0-3957-4938-a4aa-dbc956ae93af), as of 2026-11-01, review by 2027-04-30.\n  - `pag-short-term` (verified): Long-run planning assumption for cash and short-term deposits: 2.4% a year. [source](https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners), as of 2026-04-16, review by 2027-04-30.\n  - `fhsa` (verified): A First Home Savings Account gives a first-time home buyer $8,000 of room in the first year, then $8,000 a year; unused room carries forward, but only up to $8,000, so the most you can add in one year is $16,000, up to $40,000 for life. Room starts only once the account is open. Contributions are generally deductible, and a qualifying withdrawal to buy a first home is tax-free when all its conditions are met. [source](https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/first-home-savings-account.html), as of 2026-11-09, review by 2027-04-30.\n  - `tax-rules` (verified): Canada personal income tax 2026: capital gains inclusion rate and TFSA (Tax-Free Savings Account), RRSP (Registered Retirement Savings Plan) and FHSA limits. [source](https://www.canada.ca/en/revenue-agency/services/tax/individuals/tax-rates-brackets/current-year.html), as of 2026-10-19, review by 2027-01-31.\n  - `investing-data` (verified): Fund fees (MERs) and tickers in knowledge/data/investing.toml. [source](https://www.blackrock.com/ca/investors/en/products/309480/ishares-core-equity-etf-portfolio), as of 2026-10-19, review by 2027-04-30.\n\n### 2. Do nothing (`do-nothing`)\n\n- **Gain vs. doing nothing:** $0 (baseline).\n- **Why:** Zero effort, zero trading cost, no new tax. It is the baseline every move must beat.\n- **Risk:** Your money keeps today's risks: the $31,926 above your reserve earns -2.1% a year after inflation (-$670); EMPL stays 71.4% of your investments.\n- **Strongest objection:** Idle cash and drift compound quietly; doing nothing for years has a real cost.\n- **Evidence:**\n  - `pag-inflation` (verified): Long-run planning assumption for inflation: 2.1% a year. [source](https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners), as of 2026-04-16, review by 2027-04-30.\n\n## Risk moves (no expected gain; they cut the chance of a large loss)\n\n### 1. Sell down EMPL from 71.4% to 10% of your investments (`concentration:EMPL`)\n\n- **Do:** Decide whether to sell about $7,740 of EMPL (to 10% of investments)\n- **Gain vs. doing nothing:** about $0 (risk move).\n- **Why:** Expected gain about $0: one stock and an index have similar expected returns, but the stock's range is far wider, and your pay depends on the same company. A 50% fall in EMPL would cost you about $4,500 today.\n- **Risk:** Selling can miss a rally in the stock. Keeping it can lose savings and job at once.\n- **Cost:** Tax on the gain you realize: about $0.\n- **Assumes:** EMPL valued at $9,000 (cost base (what you paid, including fees), market value unknown); total investments $12,600.\n- **Strongest objection:** Selling employer stock realizes tax now and may miss its upside. Weakest evidence: `single-stock-drop` is a heuristic only.\n- **Unknown:** How EMPL will do: nobody knows.\n- **Evidence:**\n  - `single-stock-risk` (verified): Most single stocks lose to Treasury bills over their life: in US data from 1926 to 2016, about 58% did, and the best 4% of companies made all the net gain. One stock is a much wider bet than an index with the same expected return. [source](https://econpapers.repec.org/RePEc:eee:jfinec:v:129:y:2018:i:3:p:440-457), as of 2018-06-01, review by 2027-04-30.\n  - `single-stock-drop` (heuristic): A planning stress test for one stock: a 50% fall. Single stocks spread far wider than an index; most lose to Treasury bills over their life, so a fall of half is a plausible bad case, not a forecast. [source](https://econpapers.repec.org/RePEc:eee:jfinec:v:129:y:2018:i:3:p:440-457), as of 2018-06-01, review by 2027-04-30.\n  - `concentration-limit` (heuristic): Keep any one stock, your employer's included, to about 10% of investments. Your job already depends on the same company. [source](https://www.investor.gov/introduction-investing/investing-basics/save-and-invest/diversify-your-investments), as of 2026-10-19, review by 2027-04-30.\n  - `spiva-canada` (verified): 98.8% of Canadian equity funds trailed their benchmark over 10 years to the end of 2025. Professional stock picking rarely beats the index after fees, so this tool does not pick stocks. [source](https://www.spglobal.com/spdji/en/spiva/article/spiva-canada-year-end-2025/), as of 2026-03-31, review by 2027-04-30.\n\n## What this plan does not know\n\n- Your stock/bond mix: only 28.6% of your investments have a known asset class, so drift from your 80% target is not checked.\n- The kind of EMPL: name each under [invest.classes] in profile.toml (`AAPL = \"equity\"`; equity, bond, balanced, cash, crypto or gold), so your whole mix is checked.\n- Today's Bank of Canada rates: none is fresh, so safe-rate and inflation numbers use the yearly planning assumptions. Run `bin/cashcast knowledge refresh`.\n- Debt at 8% a year or more: not recorded, so the debt-first rule is not checked. Set `high_interest_debt` under [invest] in profile.toml (0 when you have none).\n- Market prices per holding: some holdings are valued at cost. Add [invest.prices] to profile.toml for fee, tax and loss moves.\n\nYour whole mix: stocks 28.6% · of unknown kind 71.4% of $12,600. Crypto and gold do not count as stocks.\nTarget mix: 80% stocks, from your risk level (growth, a rule of thumb from `risk-equity-shares`). Agents never move money: each task is yours to do.\nMade on 2026-10-18; oldest evidence as of 2016-08-01.\n",
+    "markdown": "## Investment moves: ranked, with evidence\n\n- **Can invest today: $4,204.29**, the cash above your floor plus your margin.\n- **Forecast to invest by Dec 2027: $4,204.29**, only if the forecast income arrives. It keeps $8,074.50 in cash (the floor plus your margin).\n\n**Answer: do move 1.** Move $31,926 above your reserve to a higher-rate safe account you can withdraw in time (first do the steps in move 1). Gain until you need it: $181 to $361 a year. *Not personal advice: you decide.*\n\n*Education and arithmetic on your own data, not personal financial advice. This assistant is not a licensed financial advisor. No stock picks, no market timing: every gain below is a range from long-run planning assumptions, not a forecast. No provider pays for any recommendation. The ranking is fixed rules in code; chat explanations come from an AI model and can be wrong.*\n\nQuestion any move: say \"challenge `<id>`\" (skill `invest-challenge`). Override one in profile.toml under `[[invest.overrides]]` with `move`, `reason` and an optional `until` date; the plan respects it.\n\n| # | Move | Long-run average gain a year (range, not next year) | One-time cost | Task |\n|---|---|---|---|---|\n| 1 | Keep the $27,721.21 set aside for later months in a safe place, at the best rate (needed in about 10 months) (`cash-drag`) | $181 to $361 a year | — | yes |\n| 2 | Do nothing (`do-nothing`) | $0 (baseline) | — | no |\n\n### 1. Keep the $27,721.21 set aside for later months in a safe place, at the best rate (needed in about 10 months) (`cash-drag`)\n\n- **Do:** Move $31,926 above your reserve to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA (First Home Savings Account), in savings you can withdraw in time inside it\n- **Gain vs. doing nothing:** $181 to $361 a year.\n- **Why:** You need this money within 10 months, too soon for stocks. A high-interest account, GIC (a deposit with a fixed rate and term) or cash ETF pays about 2.4% versus your 0%. If it is for a first home, up to $8,000 of it can sit in your FHSA in the same safe holdings: the contribution is deductible (about $3,473 less tax once, at your marginal rate (the tax on your next dollar of income)) and a withdrawal for the home is tax-free.\n- **Risk:** GICs lock money until maturity; cash ETFs are not CDIC (the federal deposit insurance)-insured.\n- **Assumes:** After tax at your marginal rate, earned for about 10 months, not a full year. Safe rates near 2.4% (planning assumption; low end half of the gap).\n- **Assumes:** The FHSA tip applies only if this money is for a first home.\n- **Strongest objection:** Markets can fall about 42% in a bad year (estimate, `one-year-drop`); money invested now may be needed before it recovers.\n- **Evidence:**\n  - `short-horizon` (heuristic): Money you need within about 5 years (a down payment, say) stays in safe places: high-interest savings, GICs or cash ETFs. Stocks can take years to recover from a fall. [source](https://www.canada.ca/en/financial-consumer-agency/services/savings-investments/investing-basics.html), as of 2026-11-01, review by 2027-04-30.\n  - `cash-rate-capture` (heuristic): Low end of the gain from a safe account: assume you capture only half the gap between the best safe rate and your current rate (rates change, money moves late). A rule of thumb used only for the low end of a range. No external source: a judgment call, as of 2026-11-09, review by 2027-04-30.\n  - `one-year-drop` (estimate): Global stocks can fall about 40% in one calendar year: the MSCI ACWI lost about 42% (net, USD) in 2008. Money you need within a few years does not belong in stocks. [source](https://www.msci.com/documents/1296102/1636401/ACWI+factsheet/d5d4e6b0-3957-4938-a4aa-dbc956ae93af), as of 2026-11-01, review by 2027-04-30.\n  - `pag-short-term` (verified): Long-run planning assumption for cash and short-term deposits: 2.4% a year. [source](https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners), as of 2026-04-16, review by 2027-04-30.\n  - `fhsa` (verified): A First Home Savings Account gives a first-time home buyer $8,000 of room in the first year, then $8,000 a year; unused room carries forward, but only up to $8,000, so the most you can add in one year is $16,000, up to $40,000 for life. Room starts only once the account is open. Contributions are generally deductible, and a qualifying withdrawal to buy a first home is tax-free when all its conditions are met. [source](https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/first-home-savings-account.html), as of 2026-11-09, review by 2027-04-30.\n  - `tax-rules` (verified): Canada personal income tax 2026: capital gains inclusion rate and TFSA (Tax-Free Savings Account), RRSP (Registered Retirement Savings Plan) and FHSA limits. [source](https://www.canada.ca/en/revenue-agency/services/tax/individuals/tax-rates-brackets/current-year.html), as of 2026-10-19, review by 2027-01-31.\n  - `investing-data` (verified): Fund fees (MERs) and tickers in knowledge/data/investing.toml. [source](https://www.blackrock.com/ca/investors/en/products/309480/ishares-core-equity-etf-portfolio), as of 2026-10-19, review by 2027-04-30.\n\n### 2. Do nothing (`do-nothing`)\n\n- **Gain vs. doing nothing:** $0 (baseline).\n- **Why:** Zero effort, zero trading cost, no new tax. It is the baseline every move must beat.\n- **Risk:** Your money keeps today's risks: the $31,926 above your reserve earns -2.1% a year after inflation (-$670); EMPL stays 71.4% of your investments.\n- **Strongest objection:** Idle cash and drift compound quietly; doing nothing for years has a real cost.\n- **Evidence:**\n  - `pag-inflation` (verified): Long-run planning assumption for inflation: 2.1% a year. [source](https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners), as of 2026-04-16, review by 2027-04-30.\n\n## Risk moves (no expected gain; they cut the chance of a large loss)\n\n### 1. Sell down EMPL from 71.4% to 10% of your investments (`concentration:EMPL`)\n\n- **Do:** Decide whether to sell about $7,740 of EMPL (to 10% of investments)\n- **Gain vs. doing nothing:** about $0 (risk move).\n- **Why:** Expected gain about $0: one stock and an index have similar expected returns, but the stock's range is far wider, and your pay depends on the same company. A 50% fall in EMPL would cost you about $4,500 today.\n- **Risk:** Selling can miss a rally in the stock. Keeping it can lose savings and job at once.\n- **Cost:** Tax on the gain you realize: about $0.\n- **Assumes:** EMPL valued at $9,000 (cost base (what you paid, including fees), market value unknown); total investments $12,600.\n- **Strongest objection:** Selling employer stock realizes tax now and may miss its upside. Weakest evidence: `single-stock-drop` is a heuristic only.\n- **Unknown:** How EMPL will do: nobody knows.\n- **Evidence:**\n  - `single-stock-risk` (verified): Most single stocks lose to Treasury bills over their life: in US data from 1926 to 2016, about 58% did, and the best 4% of companies made all the net gain. One stock is a much wider bet than an index with the same expected return. [source](https://econpapers.repec.org/RePEc:eee:jfinec:v:129:y:2018:i:3:p:440-457), as of 2018-06-01, review by 2027-04-30.\n  - `single-stock-drop` (heuristic): A planning stress test for one stock: a 50% fall. Single stocks spread far wider than an index; most lose to Treasury bills over their life, so a fall of half is a plausible bad case, not a forecast. [source](https://econpapers.repec.org/RePEc:eee:jfinec:v:129:y:2018:i:3:p:440-457), as of 2018-06-01, review by 2027-04-30.\n  - `concentration-limit` (heuristic): Keep any one stock, your employer's included, to about 10% of investments. Your job already depends on the same company. [source](https://www.investor.gov/introduction-investing/investing-basics/save-and-invest/diversify-your-investments), as of 2026-10-19, review by 2027-04-30.\n  - `spiva-canada` (verified): 98.8% of Canadian equity funds trailed their benchmark over 10 years to the end of 2025. Professional stock picking rarely beats the index after fees, so this tool does not pick stocks. [source](https://www.spglobal.com/spdji/en/spiva/article/spiva-canada-year-end-2025/), as of 2026-03-31, review by 2027-04-30.\n\n## What this plan does not know\n\n- Your stock/bond mix: only 28.6% of your investments have a known asset class, so drift from your 80% target is not checked.\n- The kind of EMPL: name each under [invest.classes] in profile.toml (`AAPL = \"equity\"`; equity, bond, balanced, cash, crypto or gold), so your whole mix is checked.\n- Today's Bank of Canada rates: none is fresh, so safe-rate and inflation numbers use the yearly planning assumptions. Run `bin/cashcast knowledge refresh`.\n- Debt at 8% a year or more: not recorded, so the debt-first rule is not checked. Set `high_interest_debt` under [invest] in profile.toml (0 when you have none).\n- Market prices per holding: some holdings are valued at cost. Add [invest.prices] to profile.toml for fee, tax and loss moves.\n\nYour whole mix: stocks 28.6% · of unknown kind 71.4% of $12,600. Crypto and gold do not count as stocks.\nTarget mix: 80% stocks, from your risk level (growth, a rule of thumb from `risk-equity-shares`). Agents never move money: each task is yours to do.\nMade on 2026-10-18; oldest evidence as of 2016-08-01.\n",
     "title": "Investment moves: ranked, with evidence"
    },
    {
     "id": "forecast",
-    "markdown": "## Balance forecast\n\n- 15 months from Oct 2026: income $0.00, expenses $28,837.50.\n- **Can invest today: $3,088.00**, the cash above your floor plus your margin.\n- **Forecast to invest by Dec 2027: $3,088.00**, only if the forecast income arrives. It keeps $8,074.50 in cash (the floor plus your margin).\n- Lowest month-end cash: $8,074.50 in Dec 2027.\n- Full table and editable workbook: `bin/cashcast forecast`.\n",
+    "markdown": "## Balance forecast\n\n- 15 months from Oct 2026: income $0.00, expenses $27,721.21.\n- **Can invest today: $4,204.29**, the cash above your floor plus your margin.\n- **Forecast to invest by Dec 2027: $4,204.29**, only if the forecast income arrives. It keeps $8,074.50 in cash (the floor plus your margin).\n- Lowest month-end cash: $8,074.50 in Dec 2027.\n- Full table and editable workbook: `bin/cashcast forecast`.\n",
     "title": "Balance forecast"
    },
    {
@@ -3815,7 +4253,7 @@
    },
    {
     "id": "net_total",
-    "markdown": "## Net total: $52,600\n\nEverything you have minus everything you owe. Higher is better. Every option below is ranked by what it adds to this number, inside your boundaries.\n\n- Trend: first point saved today. The change shows after 30 days.\n\n| Part | CAD |\n|---|---|\n| Cash | $40,000 |\n| Investments | $12,600 |\n| **Net total** | **$52,600** |\n\n<details><summary>Each source</summary>\n\n| Source | Part | CAD | Oldest reading |\n|---|---|---|---|\n| Bank accounts | cash | $40,000 | - |\n| Investments at cost (no market value recorded) | investment | $12,600 | - |\n\n</details>\n- Not counted yet: investment market values: record them with `bin/cashcast api record wealthsimple --set TFSA=…`.\n\n### Your boundaries\n\n- Work: at most 45 hours a week (now: unknown).\n- Cash floor: $7,690 + 5 % margin, from your reserve (emergency fund + float).\n- Risk: at most growth.\n- New debt: at most $0.\n- Home: kept, never sold.\n- Change them in `[boundaries]` of your profile.toml.\n\n### Options, best first\n\nEach option's net total is a long-run planning estimate, not a forecast; investing can lose money. Education and arithmetic on your own data, not personal financial advice.\n\n| # | Option | Net total a year | From |\n|---|---|---|---|\n| 1 | Keep the $28,837.50 set aside for later months safe, at the best rate (needed in about 10 months) (range $181 to $361 a year; long-run, not a forecast) | +$271 | invest_plan |\n| 2 | Pay each spending category with the card the cash-back section names | +$57 | cashback |\n",
+    "markdown": "## Net total: $52,600\n\nEverything you have minus everything you owe. Higher is better. Every option below is ranked by what it adds to this number, inside your boundaries.\n\n- Trend: first point saved today. The change shows after 30 days.\n\n| Part | CAD |\n|---|---|\n| Cash | $40,000 |\n| Investments | $12,600 |\n| **Net total** | **$52,600** |\n\n<details><summary>Each source</summary>\n\n| Source | Part | CAD | Oldest reading |\n|---|---|---|---|\n| Bank accounts | cash | $40,000 | - |\n| Investments at cost (no market value recorded) | investment | $12,600 | - |\n\n</details>\n- Not counted yet: investment market values: record them with `bin/cashcast api record wealthsimple --set TFSA=…`.\n\n### Your boundaries\n\n- Work: at most 45 hours a week (now: unknown).\n- Cash floor: $7,690 + 5 % margin, from your reserve (emergency fund + float).\n- Risk: at most growth.\n- New debt: at most $0.\n- Home: kept, never sold.\n- Change them in `[boundaries]` of your profile.toml.\n\n### Options, best first\n\nEach option's net total is a long-run planning estimate, not a forecast; investing can lose money. Education and arithmetic on your own data, not personal financial advice.\n\n| # | Option | Net total a year | From |\n|---|---|---|---|\n| 1 | Keep the $27,721.21 set aside for later months safe, at the best rate (needed in about 10 months) (range $181 to $361 a year; long-run, not a forecast) | +$271 | invest_plan |\n| 2 | Pay each spending category with the card the cash-back section names | +$57 | cashback |\n",
     "title": "Net total: $52,600"
    }
   ],
@@ -3845,7 +4283,7 @@
     "notes": "From `bin/cashcast invest-plan` (cash-drag). Gain $181 to $361 a year, a long-run range, not a forecast. Cost: none known. Risk: GICs lock money until maturity; cash ETFs are not CDIC-insured. Not personal advice: you decide. You make the trade. Question it with the invest-challenge skill. Next, once this is done, run the plan again for: Decide whether to sell about $7,740 of EMPL (to 10% of investments).",
     "risk": "money",
     "service": "",
-    "title": "Move the $28,837.50 set aside for later months to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA, in savings you can withdraw in time inside it"
+    "title": "Move the $27,721.21 set aside for later months to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA, in savings you can withdraw in time inside it"
    },
    {
     "action": "",
@@ -3863,7 +4301,7 @@
     "notes": "Follow the account order in your strategy. You make the transfer.",
     "risk": "money",
     "service": "",
-    "title": "Invest $3,088.00 of the $31,925.50 above the reserve now; keep $28,837.50 for later months"
+    "title": "Invest $4,204.29 of the $31,925.50 above the reserve now; keep $27,721.21 for later months"
    },
    {
     "action": "",

@@ -484,9 +484,26 @@ describe("detail, year filter, sort, paging and speed", () => {
     expect(screen.queryByRole("button", { name: /Show .* more/ })).toBeNull();
   });
 
-  it("shows a loading state at once, before any data arrives", () => {
+  it("shows what it reads after 0.3 s, not before, and keeps the placeholder's room", async () => {
     setup({ load: () => new Promise(() => {}) });
-    expect(screen.getByRole("status", { name: "loading" }).textContent).toMatch(/Reading MoneyWiz/);
+    expect(screen.queryByText(/Reading your MoneyWiz rows and bank files/)).toBeNull();
+    expect(await screen.findByText(/Reading your MoneyWiz rows and bank files/)).toBeTruthy();
+    expect(document.querySelector(".load-area")?.getAttribute("aria-busy")).toBe("true");
+  });
+
+  it("says in one sentence when the rows cannot be read, with Try again", async () => {
+    let n = 0;
+    setup({
+      load: async () => {
+        n++;
+        if (n === 1) throw new Error("MoneyWiz is closed");
+        return { decisions: 1, groups: [group(1)], rows: many(1) };
+      },
+    });
+    expect(await screen.findByText("Could not read your MoneyWiz rows.")).toBeTruthy();
+    expect(screen.getByText("MoneyWiz is closed")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await bodyRows()).toHaveLength(1);
   });
 
   it("paints a 2,000-row group in under a second", async () => {
@@ -563,6 +580,19 @@ describe("Transfers to check", () => {
     expect(text).toMatch(/linked to Card .*Mar 3, 2026.*US\$190\.00.*PAY CANARY88/);
   });
 
+  it("opens the transfers group and marks the pair a status link names", async () => {
+    window.location.hash = "#/fixcategories?group=transfers-to-check&pair=X%20%2F%20Y";
+    try {
+      server([pair(), pair({ key: "X / Y", a: "X", b: "Y", lines: [] })]);
+      const cards = await screen.findByRole("list", { name: "Transfers to check" });
+      const marked = cards.querySelectorAll('.transfer-card[aria-current="true"]');
+      expect(marked).toHaveLength(1);
+      expect(marked[0].textContent).toContain("X");
+    } finally {
+      window.location.hash = "";
+    }
+  });
+
   it("has no group when no pair is open or left", async () => {
     server([]);
     await table();
@@ -572,7 +602,7 @@ describe("Transfers to check", () => {
   it("shows a loading state while the pairs are read", async () => {
     server([], { transfers: () => new Promise(() => undefined) });
     fireEvent.click(await tab());
-    expect(await screen.findByLabelText("loading transfers")).toBeTruthy();
+    expect(await screen.findByText(/Reading your transfer pairs/)).toBeTruthy();
   });
 
   it("says so when the pairs cannot be read, never 'no open pairs'", async () => {

@@ -35,7 +35,9 @@ pub mod ledger;
 pub mod live_facts;
 pub mod money;
 pub mod moneywiz;
+pub mod moneywiz_auto_fx_pairs;
 pub mod moneywiz_auto_pairs;
+pub mod moneywiz_pair_reasons;
 pub mod moneywiz_auto_settle;
 pub mod moneywiz_budgets;
 pub mod moneywiz_categories;
@@ -44,6 +46,7 @@ pub mod moneywiz_coverage;
 pub mod moneywiz_diagnose;
 pub mod moneywiz_edit;
 pub mod moneywiz_fx_probe;
+pub mod moneywiz_fx_verify;
 pub mod moneywiz_history;
 pub mod profile;
 pub mod moneywiz_refund_fix;
@@ -68,6 +71,7 @@ pub mod text;
 pub mod transfers;
 pub mod web;
 pub mod web_fix;
+pub mod web_progress;
 pub mod web_reports;
 
 /// Writes a file readable only by its owner. The file is created with mode

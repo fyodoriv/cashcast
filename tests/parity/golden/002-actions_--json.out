@@ -142,7 +142,17 @@
   "name": "forecast",
   "command": "bin/cashcast forecast",
   "help": "import, then the month-by-month forecast",
-  "args": [],
+  "args": [
+   {
+    "name": "json_net_worth",
+    "flag": "--json-net-worth",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "print only the net worth by month, as JSON",
+    "default": null
+   }
+  ],
   "ui": true,
   "terminal_only": null,
   "terminal_only_choices": {},
@@ -2820,7 +2830,8 @@ deposit groups and recurring payments apart. It stays in private/ and the app ne
       "count": 1,
       "detail": ""
     }
-  ]
+  ],
+  "transfer_pairs": []
 }
 == users/alex/logs/events.jsonl
 {"event": "user_created", "user_kind": "added"}

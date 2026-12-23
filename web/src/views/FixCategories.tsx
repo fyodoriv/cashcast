@@ -1,4 +1,5 @@
-import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { LoadLine, useRead } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchCategories, fetchFixRows, fetchOpenTransfers, runAction, stageFixes } from "../api";
 import { dateLabel } from "../format";
@@ -20,9 +21,9 @@ import type {
 import { forgetPicks, restorePicks, savePicks } from "./fixPicks";
 
 export interface FixCategoriesApi {
-  load: (user: string) => Promise<FixRows>;
-  categories: (user: string) => Promise<MoneyWizCategories>;
-  transfers: (user: string) => Promise<OpenTransfers>;
+  load: (user: string, signal?: AbortSignal) => Promise<FixRows>;
+  categories: (user: string, signal?: AbortSignal) => Promise<MoneyWizCategories>;
+  transfers: (user: string, signal?: AbortSignal) => Promise<OpenTransfers>;
   stage: (user: string, req: FixStageRequest) => Promise<FixStageResult>;
   run: (
     user: string,
@@ -226,6 +227,12 @@ function pairWhy(reason: string): string {
   if (!reason) return "Open because the bank files cannot settle it.";
   if (/^no other half/i.test(reason)) return "No account shows the other half.";
   return `Open because ${reason}.`;
+}
+
+/** One query value of the page link (`#/fixcategories?name=value`), or "". */
+function hashParam(name: string): string {
+  const query = window.location.hash.split("?")[1] ?? "";
+  return new URLSearchParams(query).get(name) ?? "";
 }
 
 /** The rows a link may name: plain rows the writer can join, not already a transfer. */
@@ -484,21 +491,26 @@ export function TransferCards({
   onLink?: (p: TransferPair, l: TransferLine) => void;
   onUnlink?: (gid: string) => void;
 }) {
-  if (state.status === "loading") {
-    return (
-      <output className="fix-loading" aria-label="loading transfers">
-        <span className="fix-spin" aria-hidden="true" />
-        Reading your transfer pairs…
-      </output>
-    );
-  }
+  const scrolled = useRef(false);
+  // The loading words and the placeholder come from the page's LoadLine.
+  if (state.status === "loading") return null;
   if (state.status === "error") return <p role="alert">Could not read the transfer pairs: {state.message}</p>;
   const shown = state.pairs.filter((p) => p.open || p.accepted);
   if (shown.length === 0) return <p className="muted">No transfer pairs are open.</p>;
   return (
     <ul className="transfer-cards" aria-label="Transfers to check">
       {shown.map((p) => (
-        <li key={p.key} className="panel transfer-card">
+        <li
+          key={p.key}
+          className="panel transfer-card"
+          aria-current={hashParam("pair") === p.key ? "true" : undefined}
+          ref={(el) => {
+            if (el && !scrolled.current && hashParam("pair") === p.key) {
+              scrolled.current = true;
+              el.scrollIntoView?.({ block: "center" });
+            }
+          }}
+        >
           <h4>
             {p.a} ↔ {p.b}
           </h4>
@@ -708,11 +720,16 @@ export function Story({ r, home = "CAD" }: { r: FixRow; home?: string }) {
 
 /** Rows that need a category decision, one pick each, applied in one batch through `moneywiz edit`. */
 export function FixCategories({ user, api = realApi }: { user: string; api?: FixCategoriesApi }) {
-  const [data, setData] = useState<FixRows | null>(null);
+  const read = useRead(`fix|${user}`, (signal) => api.load(user, signal), { route: "/api/fix-categories" });
+  const tRead = useRead(`transfers|${user}`, (signal) => api.transfers(user, signal), {
+    route: "/api/open-transfers",
+  });
+  const data = read.data ?? null;
   const [cats, setCats] = useState<string[]>([]);
   const [catKinds, setCatKinds] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
-  const [group, setGroup] = useState("");
+  // A link such as `#/fixcategories?group=transfers-to-check&pair=A%20%2F%20B` opens that group and marks that pair.
+  const [group, setGroup] = useState(() => hashParam("group"));
   const [year, setYear] = useState("");
   const [sort, setSort] = useState<"newest" | "oldest">("newest");
   const [limit, setLimit] = useState(PAGE);
@@ -742,36 +759,35 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [keptNote, setKeptNote] = useState("");
   const box = useRef<HTMLFieldSetElement>(null);
 
-  const load = useCallback(() => {
-    api
-      .load(user)
-      .then((d) => {
-        setData(d);
-        if (restoredFor.current !== user && !d.error) {
-          restoredFor.current = user;
-          const kept = restorePicks(user, d.rows);
-          setDecisions(kept.decisions);
-          const many = (n: number) => `${n} ${n === 1 ? "pick" : "picks"}`;
-          setKeptNote(
-            [
-              kept.restored > 0 ? `Restored ${many(kept.restored)} from your last visit.` : "",
-              kept.dropped > 0 ? `${many(kept.dropped)} dropped because the row changed or left the list.` : "",
-            ]
-              .filter(Boolean)
-              .join(" "),
-          );
-        }
-        setGroup(
-          (g) =>
-            g ||
-            easiest(
-              d.groups.filter((x) => x.status === "needs-decision" && x.count > 0),
-              d.rows,
-            )[0]?.word ||
-            "",
-        );
-      })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  // The rows arrived: restore the saved picks once per person, and open the easiest group.
+  useEffect(() => {
+    const d = read.data;
+    if (!d) return;
+    if (restoredFor.current !== user && !d.error) {
+      restoredFor.current = user;
+      const kept = restorePicks(user, d.rows);
+      setDecisions(kept.decisions);
+      const many = (n: number) => `${n} ${n === 1 ? "pick" : "picks"}`;
+      setKeptNote(
+        [
+          kept.restored > 0 ? `Restored ${many(kept.restored)} from your last visit.` : "",
+          kept.dropped > 0 ? `${many(kept.dropped)} dropped because the row changed or left the list.` : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+    }
+    setGroup(
+      (g) =>
+        g ||
+        easiest(
+          d.groups.filter((x) => x.status === "needs-decision" && x.count > 0),
+          d.rows,
+        )[0]?.word ||
+        "",
+    );
+  }, [read.data, user]);
+  useEffect(() => {
     api
       .categories(user)
       .then((c) => {
@@ -780,25 +796,16 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       })
       .catch(() => setCats([]));
   }, [user, api]);
-  useEffect(() => load(), [load]);
   // Keep the picks on this computer, so a reload does not lose them.
   useEffect(() => {
     if (restoredFor.current === user && data && !data.error) savePicks(user, data.rows, decisions);
   }, [user, data, decisions]);
-  const readTransfers = useCallback(
-    () =>
-      api
-        .transfers(user)
-        .then(
-          (t): TransferState => (t.error ? { status: "error", message: t.error } : { status: "ready", pairs: t.pairs }),
-        )
-        .catch((e): TransferState => ({ status: "error", message: e instanceof Error ? e.message : String(e) }))
-        .then(setTransfers),
-    [user, api],
-  );
+  // The pair list follows its own read; the card list stays what the page last knew until it ends.
   useEffect(() => {
-    readTransfers();
-  }, [readTransfers]);
+    const t = tRead.data;
+    if (t) setTransfers(t.error ? { status: "error", message: t.error } : { status: "ready", pairs: t.pairs });
+    else if (tRead.loading) setTransfers({ status: "loading" });
+  }, [tRead.data, tRead.loading]);
 
   const rows = data?.rows ?? [];
   const inGroup = useMemo(() => rows.filter((r) => r.group === group), [rows, group]);
@@ -815,18 +822,17 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const done = rows.filter((r) => decisions[key(r)]).length;
   const row = shown[Math.min(active, Math.max(shown.length - 1, 0))];
 
-  if (error || !data) {
+  if (!data) {
     return (
       <section>
         <h2>Fix categories</h2>
-        {error ? (
-          <p role="alert">{error}</p>
-        ) : (
-          <output className="fix-loading" aria-label="loading">
-            <span className="fix-spin" aria-hidden="true" />
-            Reading MoneyWiz… the first read takes a few seconds, and the next ones are instant.
-          </output>
-        )}
+        <LoadLine
+          read={read}
+          what="Reading your MoneyWiz rows and bank files"
+          failed="Could not read your MoneyWiz rows."
+          minHeight="20rem"
+        />
+        {error && <p role="alert">{error}</p>}
       </section>
     );
   }
@@ -898,7 +904,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   /** Takes saved decisions back: the rows or accounts ask again. The list is read again from the server. */
   const forgetDecision = async (req: Pick<FixStageRequest, "reopen" | "reopen_accounts">) => {
     await api.stage(user, { edits: [], accepted: [], ...req });
-    load();
+    read.reload();
   };
   const pickAccount = (account: string, pick: "count" | "leave" | "remove" | null) => {
     setAccountPicks((all) => {
@@ -1171,8 +1177,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       setPreview(null);
       setConfirming(false);
       setYes(false);
-      load();
-      readTransfers();
+      read.reload();
+      tRead.reload();
     });
 
   /** Saves or takes back "leave as it is" for one pair, through the same action an agent runs. The card then shows what the server says. */
@@ -1248,6 +1254,12 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   return (
     <section className="fixcats">
       <h2>Fix categories</h2>
+      <LoadLine
+        read={read}
+        what="Reading your MoneyWiz rows"
+        failed="Could not read your MoneyWiz rows."
+        minHeight="0"
+      />
       <p className="lead">
         Each row below needs a category decision. Pick one answer per row, then apply them all at once. A backup comes
         first, and you can undo.
@@ -1451,6 +1463,12 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         <div className="panel cat-panel">
           <h3>Transfers to check</h3>
           {tError && <p role="alert">{tError}</p>}
+          <LoadLine
+            read={tRead}
+            what="Reading your transfer pairs"
+            failed="Could not read the transfer pairs."
+            minHeight="10rem"
+          />
           <TransferCards
             state={transfers}
             busy={tBusy}

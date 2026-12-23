@@ -729,12 +729,7 @@ fn statistics_check_items_count_items_not_rows() {
     let s = status::build(&u, today());
     let c = find(&s, "data-check-items");
     assert_eq!(c["value"], "2", "two items, not 6,900 rows: {c}");
-    assert!(
-        c["why"]
-            .as_str()
-            .unwrap()
-            .contains("CANARY first item: 6000")
-    );
+    assert_eq!(c["why"], "2 other items need a look.", "{c}");
 }
 
 #[test]
@@ -1241,7 +1236,58 @@ fn a_savings_sweep_is_a_transfer_row_with_its_yearly_gain_in_the_reason() {
 }
 
 #[test]
-fn the_statistics_check_names_its_open_pairs_and_months() {
+fn the_statistics_check_lists_each_open_pair_as_data_and_says_the_rest_in_one_sentence() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("summary.json"),
+        r#"{"checks":[
+        {"name":"possible duplicate groups inside one file","count":1,"detail":"months: 2026-04; accounts: Bank C"},
+        {"name":"own-account transfer pairs that do not net to zero","count":2,"detail":"total gap 80.00 (long text that is not read)"}],
+        "transfer_pairs":[
+        {"key":["Bank A","Card B"],"gap_cents":5000,"rows":2,"months":["2026-03"],"reasons":["the other half is a plain row in Bank X (counted as income)","two possible partners"],"open":true},
+        {"key":["Bank A","Cash"],"gap_cents":3000,"rows":1,"months":["2026-04"],"reasons":["no other half in any account"],"open":true},
+        {"key":["Bank A","Done"],"gap_cents":100,"rows":1,"months":["2026-02"],"reasons":["x"],"open":false}]}"#,
+    )
+    .unwrap();
+    let s = status::build(&u, today());
+    let c = find(&s, "data-check-items");
+    assert_eq!(c["value"], "3", "two pairs and one duplicate group: {c}");
+    assert_eq!(
+        c["why"], "2 transfer pairs and 1 duplicate group need a look.",
+        "{c}"
+    );
+    let items = c["items"].as_array().unwrap();
+    let pair = items.iter().find(|i| i["title"] == "Bank A / Card B").unwrap();
+    assert_eq!(pair["kind"], "transfer-pair");
+    assert_eq!(pair["rows"], 2);
+    assert_eq!(pair["months"][0], "2026-03");
+    assert_eq!(pair["gap"], "50.00");
+    assert_eq!(pair["reasons"].as_array().unwrap().len(), 2, "{pair}");
+    assert_eq!(
+        pair["reasons"][0],
+        "The other half is a plain row in Bank X (counted as income)."
+    );
+    assert!(!pair["ask"].as_str().unwrap().is_empty());
+    assert_eq!(
+        pair["link"],
+        "/#/fixcategories?group=transfers-to-check&pair=Bank%20A%20%2F%20Card%20B"
+    );
+    assert!(items.iter().all(|i| i["title"] != "Bank A / Done"));
+    let dupes = items.iter().find(|i| i["kind"] == "duplicate-group").unwrap();
+    assert_eq!(dupes["months"][0], "2026-04");
+    assert_eq!(dupes["accounts"][0], "Bank C");
+    let text = status::cli_text(&s);
+    assert!(!text.contains(".. "), "no doubled full stop: {text}");
+    assert!(
+        text.contains("    - Bank A / Card B: 2 row(s) in 2026-03, gap 50.00."),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_old_summary_without_pairs_still_gives_one_item_for_the_pair_check() {
     let env = Env::new();
     let u = env.person(&[("Chequing", 40000.0)]);
     std::fs::create_dir_all(u.data()).unwrap();
@@ -1253,13 +1299,6 @@ fn the_statistics_check_names_its_open_pairs_and_months() {
     let s = status::build(&u, today());
     let c = find(&s, "data-check-items");
     assert_eq!(c["value"], "1", "{c}");
-    assert!(
-        c["why"].as_str().unwrap().contains("Bank A / Card B"),
-        "{c}"
-    );
     let items = c["items"].as_array().unwrap();
-    assert!(
-        items[0]["detail"].as_str().unwrap().contains("2026-03"),
-        "{c}"
-    );
+    assert!(items[0]["detail"].as_str().unwrap().contains("2026-03"));
 }

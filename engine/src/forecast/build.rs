@@ -4,7 +4,7 @@
 //! IF, MAX, ROUND, ROUNDUP, EDATE, YEAR, MONTH. Light-yellow cells are inputs.
 
 use super::book::{Book, Chart, Sheet, V, col_letter as l};
-use super::model::{History, Inputs, add_months, forecast_categories};
+use super::model::{History, Inputs, add_months, extra_counts, forecast_categories, rent_ahead};
 use chrono::Datelike;
 use std::collections::HashMap;
 
@@ -40,6 +40,34 @@ fn style_header(ws: &mut Sheet, ncols: u32) {
         ws.cell(1, c).bold = true;
     }
     ws.freeze = true;
+}
+
+/// The spending method for one category, before the scale: same month last year, the
+/// median (written as a value at build time) or the average. `month_of` is the month
+/// the formula is for, as a cell expression.
+#[allow(clippy::too_many_arguments)]
+fn category_base(
+    inp: &Inputs,
+    hist: &History,
+    c: &str,
+    method: &str,
+    in12: &str,
+    moy: &str,
+    month_of: &str,
+    col: &str,
+) -> String {
+    let same = format!("SUMIFS({col},{in12},1,{moy},{month_of})");
+    let avg = format!("SUMIFS({col},{in12},1)/12");
+    // The median has no filtered spreadsheet form that Numbers and the
+    // checker both read, so it is written as the value at build time.
+    let med = super::model::median12(
+        hist.spend(c).expect("category from history"),
+        &hist.last12(inp.start),
+    )
+    .normalize();
+    format!(
+        "IF({method}=\"same month last year\",{same},IF({method}=\"trailing-12 median\",{med},{avg}))"
+    )
 }
 
 pub fn build(inp: &Inputs, hist: &History) -> Book {
@@ -361,6 +389,83 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
         false,
     );
 
+    // A part month: the first month counts only what is still ahead of the as-of day.
+    let part = inp.part_month();
+    let in12 = h_range("In last 12 months");
+    let moy = h_range("Month of year");
+    if let Some(day) = part {
+        let dim = format!("DAY(EDATE({},1)-1)", r["start"]);
+        put(
+            &mut ws_in,
+            &mut r,
+            Some("asof"),
+            "As-of day (the opening cash is as of this day)",
+            Some(V::Date(day)),
+            Some(DAY_FMT),
+            "The first month counts only the days and paydays after it.",
+            true,
+        );
+        put(
+            &mut ws_in,
+            &mut r,
+            Some("dim"),
+            "Days in the first month (helper)",
+            Some(f(dim.clone())),
+            Some("0"),
+            "",
+            false,
+        );
+        let left = format!("{}-DAY({})", r["dim"], r["asof"]);
+        put(
+            &mut ws_in,
+            &mut r,
+            Some("left"),
+            "Days of spending still ahead in the first month (helper)",
+            Some(f(left)),
+            Some("0"),
+            "",
+            false,
+        );
+        // What the whole first month would spend, so untracked spending can take its share.
+        let rent_name = inp.rent_category.as_ref();
+        let mut terms: Vec<String> = Vec::new();
+        for c in &cats {
+            if Some(c) == rent_name {
+                terms.push(r["rent"].clone());
+                continue;
+            }
+            let month_of = format!("MONTH({})", r["start"]);
+            terms.push(format!(
+                "ROUND({}*{},2)",
+                category_base(
+                    inp,
+                    hist,
+                    c,
+                    &r["method"],
+                    &in12,
+                    &moy,
+                    &month_of,
+                    &h_range(c)
+                ),
+                r["scale"]
+            ));
+        }
+        let held = match terms.len() {
+            0 => format!("MAX(0,{})", r["baseline"]),
+            _ => format!("MAX(0,{}-SUM({}))", r["baseline"], terms.join(",")),
+        };
+        put(
+            &mut ws_in,
+            &mut r,
+            Some("untracked_full"),
+            "Untracked spending in a whole first month (helper)",
+            Some(f(held)),
+            Some(MONEY),
+            "",
+            false,
+        );
+    }
+
     // Extra income by forecast month (YYYYMM), so dated lines stay in their months.
     row += 2;
     ws_in
@@ -381,11 +486,7 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
         row += 1;
         ws_in.set(row, 1, V::Int(m.year() as i64 * 100 + month));
         for (j, item) in items.iter().enumerate() {
-            let v = if item.months.contains(&month)
-                && item.from.is_none_or(|f| m >= f)
-                && item.until.is_none_or(|u| m <= u)
-                && item.known.is_none_or(|k| inp.start >= k)
-            {
+            let v = if extra_counts(inp, item, m) {
                 V::Num(item.amount)
             } else {
                 V::Int(0)
@@ -519,6 +620,9 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
         .map(|s| V::Str(s.into()))
         .to_vec(),
     );
+    if part.is_some() {
+        ws_p.set(1, 7, V::Str("Still ahead".into()));
+    }
     for k in 0..PAYDAY_ROWS {
         let rr = 2 + k;
         let nominal = if k == 0 {
@@ -541,8 +645,12 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
         ]);
         ws_p.cell(rr, 2).fmt = Some(DAY_FMT);
         ws_p.cell(rr, 4).fmt = Some(DAY_FMT);
+        if part.is_some() {
+            // 1 when the payday is after the as-of day: the first month counts only these.
+            ws_p.set(rr, 7, f(format!("IF(D{rr}>{},1,0)", r["asof"])));
+        }
     }
-    style_header(&mut ws_p, 6);
+    style_header(&mut ws_p, if part.is_some() { 7 } else { 6 });
 
     // Forecast.
     let mut f_cols: Vec<String> = [
@@ -577,6 +685,7 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
     let (first, last) = (2u32, 1 + inp.horizon as u32);
     let pay_keys = format!("Paydays!$E$2:$E${}", 1 + PAYDAY_ROWS);
     let pay_counts = format!("Paydays!$F$2:$F${}", 1 + PAYDAY_ROWS);
+    let pay_ahead = format!("Paydays!$G$2:$G${}", 1 + PAYDAY_ROWS);
     let cat_first = cats
         .first()
         .map_or(fc["Untracked spending"].clone(), |c| fc[c].clone());
@@ -584,8 +693,6 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
         .last()
         .map_or(fc["Untracked spending"].clone(), |c| fc[c].clone());
     let sched = &r["schedule"];
-    let in12 = h_range("In last 12 months");
-    let moy = h_range("Month of year");
     for n in 0..inp.horizon as u32 {
         let rr = first + n;
         let a = format!("$A{rr}");
@@ -603,9 +710,22 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
         );
         put(
             "Paycheques",
-            f(format!(
-                "IF({sched}=\"monthly\",1,IF({sched}=\"semimonthly\",2,IF({sched}=\"none\",0,SUMIFS({pay_counts},{pay_keys},YEAR({a})*100+MONTH({a})))))"
-            )),
+            f(if part.is_some() && n == 0 {
+                // Only cheques paid after the as-of day. Semimonthly pays on the 15th and
+                // the last day; monthly on the anchor's day (none known: already received).
+                let (asof, dim) = (&r["asof"], &r["dim"]);
+                let monthly = match inp.anchor {
+                    Some(_) => format!("IF(MIN(DAY({}),{dim})>DAY({asof}),1,0)", r["anchor"]),
+                    None => "0".into(),
+                };
+                format!(
+                    "IF({sched}=\"monthly\",{monthly},IF({sched}=\"semimonthly\",IF(15>DAY({asof}),1,0)+IF({dim}>DAY({asof}),1,0),IF({sched}=\"none\",0,SUMIFS({pay_ahead},{pay_keys},YEAR({a})*100+MONTH({a})))))"
+                )
+            } else {
+                format!(
+                    "IF({sched}=\"monthly\",1,IF({sched}=\"semimonthly\",2,IF({sched}=\"none\",0,SUMIFS({pay_counts},{pay_keys},YEAR({a})*100+MONTH({a})))))"
+                )
+            }),
         );
         put(
             "Net salary",
@@ -629,7 +749,12 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
         );
         put(
             "Untracked spending",
-            f(if cats.is_empty() {
+            f(if part.is_some() && n == 0 {
+                format!(
+                    "ROUND({}*{}/{},2)",
+                    r["untracked_full"], r["left"], r["dim"]
+                )
+            } else if cats.is_empty() {
                 format!("MAX(0,{})", r["baseline"])
             } else {
                 format!(
@@ -648,7 +773,12 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
         let key = add_months(inp.start, n as i32).format("%Y-%m").to_string();
         put(
             "Taxes (refund + / owing -)",
-            V::Float(inp.tax(&key).to_string().parse().unwrap_or(0.0)),
+            // A tax line has no day: in a part month it counts as already received.
+            V::Float(if part.is_some() && n == 0 {
+                0.0
+            } else {
+                inp.tax(&key).to_string().parse().unwrap_or(0.0)
+            }),
         );
         put(
             "Net cash flow",
@@ -706,29 +836,36 @@ pub fn build(inp: &Inputs, hist: &History) -> Book {
                 format!("{}{rr}-{}{rr}", fc["Before investing"], fc["To invest"])
             }),
         );
+        let part_row = part.is_some() && n == 0;
         for c in &cats {
             if Some(c) == rent_cat.as_ref() {
-                put(c, f(r["rent"].clone()));
+                put(
+                    c,
+                    if part_row && !rent_ahead(inp, hist) {
+                        V::Int(0)
+                    } else {
+                        f(r["rent"].clone())
+                    },
+                );
                 continue;
             }
-            let col = h_range(c);
-            let same = format!("SUMIFS({col},{in12},1,{moy},MONTH({a}))");
-            let avg = format!("SUMIFS({col},{in12},1)/12");
-            // The median has no filtered spreadsheet form that Numbers and the
-            // checker both read, so it is written as the value at build time.
-            let med = super::model::median12(
-                hist.spend(c).expect("category from history"),
-                &hist.last12(inp.start),
-            )
-            .normalize();
-            put(
+            let month_of = format!("MONTH({a})");
+            let base = category_base(
+                inp,
+                hist,
                 c,
-                f(format!(
-                    "ROUND(IF({m}=\"same month last year\",{same},IF({m}=\"trailing-12 median\",{med},{avg}))*{},2)",
-                    r["scale"],
-                    m = r["method"]
-                )),
+                &r["method"],
+                &in12,
+                &moy,
+                &month_of,
+                &h_range(c),
             );
+            let ahead = if part_row {
+                format!("*{}/{}", r["left"], r["dim"])
+            } else {
+                String::new()
+            };
+            put(c, f(format!("ROUND({base}*{}{ahead},2)", r["scale"])));
         }
         ws_f.append(f_cols.iter().map(|n| values[n].clone()).collect());
         ws_f.cell(rr, 1).fmt = Some(MONTH_FMT);

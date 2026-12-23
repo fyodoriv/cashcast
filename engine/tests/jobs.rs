@@ -731,6 +731,8 @@ impl Stub {
             .env("CASHCAST_ROOT", repo())
             .env_remove("CASHCAST_USER")
             .env("CASHCAST_HOME", &self.0)
+            // Never this computer's HOME: a MoneyWiz database would be found there.
+            .env("HOME", &self.0)
             .env("CASHCAST_PRIVATE", &self.0)
             .env("CASHCAST_CAREERBREW", program)
             .env("CASHCAST_AGENT", "1")
