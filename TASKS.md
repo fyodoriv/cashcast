@@ -122,6 +122,9 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     one plain row a left-over row can join), then review one by one, accept all with a preview, picker
     order by kind, named and forgettable "Leave" decisions, one confirm dialog, picks that survive a
     reload, a "Settled for you" list with Undo, and the "Remove from totals" wording for accounts.
+    Done so far: the pair-card link and picker order (PR 144); review one by one, accept all with a preview
+    and picks kept across a reload (PR A). Next (PR B): "Your decisions" with Forget, "Settled by the rules"
+    lines, one shared confirm dialog, the "Remove from totals" wording.
   - **Files**: `engine/src/open_transfers.rs`, `engine/src/moneywiz.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
   - **Acceptance**: a pair card with one candidate links in one click and applies through the same preview;
     several candidates offer no link; a refusal shows at the card line
