@@ -768,6 +768,7 @@ export interface NetWorthMonth {
   investments: number;
   crypto: number;
   debts: number;
+  debtsNote?: string | null;
   netWorth: number;
   /** 80 % range; null when there is too little history to compute one. */
   low: number | null;
@@ -838,8 +839,20 @@ export interface NetWorthForecast {
   status: NetWorthStatus;
   warnings: string[];
   /** Null when there is no net total to start from. */
-  start: { cash: number; investments: number; crypto: number; debts: number; netWorth: number } | null;
+  start: {
+    cash: number;
+    investments: number;
+    crypto: number;
+    debts: number;
+    /** Words for debts when they are a credit, such as "$785.07 owed to you"; else null. */
+    debtsNote?: string | null;
+    netWorth: number;
+  } | null;
+  /** Where the range comes from, in words. */
+  rangeNote?: string | null;
+  /** What the do-nothing line means, in words. */
+  doNothingNote?: string | null;
   months: NetWorthMonth[];
   assumptions: NetWorthAssumption[];
-  learning: NetWorthLearning | null;
+  learning?: NetWorthLearning | null;
 }

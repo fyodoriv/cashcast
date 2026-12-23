@@ -6,6 +6,7 @@ import {
   assumptionRange,
   assumptionValue,
   biggestPart,
+  debtCell,
   debtText,
   missWords,
   plainWhere,
@@ -175,7 +176,7 @@ describe("net worth by month", () => {
   it("the range text is not a guarantee and makes no 8 in 10 claim", () => {
     const { container } = show(synthetic());
     const text = container.textContent ?? "";
-    expect(text).toContain("range from past forecast misses and market swings, not a guarantee");
+    expect(text).toContain("past forecast misses and market swings. It is not a guarantee.");
     expect(text).not.toMatch(/8 times in 10|8 in 10|80 % range/);
     expect(text).toContain("Amounts are nominal and before tax");
   });
@@ -186,8 +187,9 @@ describe("net worth by month", () => {
     expect(assumptionRange(a[0])).toBe("4.5 to 8.5 % a year");
     expect(assumptionValue(a[1])).toBe("80 %");
     expect(assumptionRange(a[1])).toBe("One value");
-    expect(assumptionValue(a[2])).toBe("$250 a month");
+    expect(assumptionValue(a[2])).toBe("$250");
     expect(assumptionRange(a[2])).toBe("$0 to $400");
+    expect(assumptionValue({ ...a[0], value: 0.0019, low: 0.0019, high: 0.0019 })).toBe("0.19 % a year");
   });
 
   it("shows no assumption id and no bare config key", () => {
@@ -224,6 +226,7 @@ describe("net worth by month", () => {
     const warn = "No forecast months, so there is nothing to project.";
     const { container } = show(synthetic({ status: "no-forecast", months: [], warnings: [warn] }));
     expect(container.textContent).toContain("the cash forecast is blocked");
+    expect(container.textContent).toMatch(/Where you start today: net worth\s*\$61,000/);
     expect(container.textContent).toContain(warn);
     expect(container.querySelector("figure[aria-label^='Net worth']")).toBeNull();
   });
@@ -239,6 +242,73 @@ describe("net worth by month", () => {
     const { container } = show(synthetic({ warnings }));
     for (const w of warnings.filter(Boolean)) expect(container.textContent, w).toContain(w);
     expect(container.querySelectorAll(".networth .banner").length).toBe(4);
+  });
+
+  it("shows the engine's debts note instead of the number, in the table and at the start", () => {
+    const nw = synthetic();
+    nw.months[0].debts = -785.07;
+    nw.months[0].debtsNote = "$785.07 owed to you";
+    expect(debtCell("$785.07 owed to you", -785.07)).toBe("$785.07 owed to you");
+    expect(debtCell(null, 1000)).toBe("$1,000");
+    const a = show(nw);
+    expect(a.container.textContent).toContain("$785.07 owed to you");
+    expect(a.container.textContent).not.toMatch(/-\$785|\$-785/);
+    cleanup();
+    const b = show(
+      synthetic({
+        status: "no-forecast",
+        months: [],
+        start: { ...synthetic().start!, debts: -785.07, debtsNote: "$785.07 owed to you" },
+      }),
+    );
+    expect(b.container.textContent).toContain("debts $785.07 owed to you");
+  });
+
+  it("shows the range note beside the range and the do-nothing note beside its line", () => {
+    const { container } = show(
+      synthetic({ rangeNote: "Range note from the engine.", doNothingNote: "Do-nothing note from the engine." }),
+    );
+    const lead = container.querySelector(".networth .lead:not(.assumptions .lead)") as HTMLElement;
+    expect(lead.textContent).toMatch(/inside a range of \$60,600 to \$65,000\.\s*Range note from the engine\./);
+    expect(lead.textContent).toContain("Do-nothing note from the engine.");
+    expect(container.querySelector(".legend")?.textContent).toContain("Do-nothing note from the engine.");
+  });
+
+  it("shows a fund fee and a flat exchange rate as plain rows, and estimate as estimate", () => {
+    const nw = synthetic();
+    nw.assumptions.push(
+      {
+        id: "etf-mers",
+        label: "Fund fee a year (taken from stocks and bonds)",
+        value: 0.0019,
+        low: 0.0019,
+        high: 0.0019,
+        unit: "per_year",
+        source: "https://example.test/fee",
+        asOf: "2026-10-19",
+        confidence: "verified",
+        changeWhere: 'Your own facts file (knowledge/invest_evidence.toml), entry "Fund fees"',
+      },
+      {
+        id: "fx-flat",
+        label: "The US dollar rate is held flat (no currency change is projected)",
+        value: 0,
+        low: 0,
+        high: 0,
+        unit: "per_year",
+        source: "",
+        asOf: "",
+        confidence: "heuristic",
+        changeWhere: "Not changeable yet",
+      },
+    );
+    const { container } = show(nw);
+    const text = container.textContent ?? "";
+    expect(text).toContain("Fund fee a year (taken from stocks and bonds)0.19 % a year");
+    expect(text).toContain("The US dollar rate is held flat (no currency change is projected)0 % a year");
+    expect(text).toContain('Your own facts file (knowledge/invest_evidence.toml), entry "Fund fees"');
+    expect(text).toContain("$250$0 to $400No sourceestimate");
+    expect(text).not.toContain("Estimate");
   });
 
   it("learning null: the page still shows net worth and assumptions", () => {

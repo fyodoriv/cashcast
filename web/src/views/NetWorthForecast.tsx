@@ -26,13 +26,17 @@ export function missWords(part: keyof typeof PART_NAMES, amount: number): string
   return `${PART_NAMES[part]}: forecast ${size} too ${amount > 0 ? "high" : "low"}`;
 }
 
-const percent = (x: number) => `${(x * 100).toFixed(1).replace(/\.0$/, "")} %`;
+/** Small rates (a fund fee of 0.19 %) keep two digits; the rest one. */
+const percent = (x: number) => {
+  const digits = x !== 0 && Math.abs(x) < 0.01 ? 2 : 1;
+  return `${(x * 100).toFixed(digits).replace(/\.0+$/, "")} %`;
+};
 
 /** One number in its unit: a rate a year, a share (ratio) in percent, or dollars a month. */
 function inUnit(x: number, unit: string): string {
   if (unit === "per_year") return `${percent(x)} a year`;
   if (unit === "ratio") return percent(x);
-  if (unit === "per_month") return `${money(x)} a month`;
+  if (unit === "per_month") return money(x);
   return String(x);
 }
 
@@ -67,10 +71,18 @@ export function debtText(x: number): string {
 }
 
 const SURE: Record<NetWorthAssumption["confidence"], string> = {
-  verified: "Verified",
-  estimate: "Estimate",
-  heuristic: "Rule of thumb",
+  verified: "verified",
+  estimate: "estimate",
+  heuristic: "rule of thumb",
 };
+
+const RANGE_NOTE = "The range comes from past forecast misses and market swings. It is not a guarantee.";
+const DO_NOTHING_NOTE = "New money kept as cash.";
+
+/** Debt as the engine words it (a credit is "$X owed to you"); the number only when there is no note. */
+export function debtCell(note: string | null | undefined, debts: number): string {
+  return note ?? debtText(debts);
+}
 
 export function NetWorthForecastView({ data }: { data: NetWorthForecast }) {
   const noRange = data.months.length > 0 && data.months.every((m) => m.low == null || m.high == null);
@@ -91,6 +103,7 @@ export function NetWorthForecastView({ data }: { data: NetWorthForecast }) {
             down says how to fix it.
           </p>
         )}
+        {data.status === "no-forecast" && data.start && <Start start={data.start} />}
         {data.warnings
           .filter((w) => w.trim() !== "")
           .map((w) => (
@@ -117,7 +130,7 @@ export function NetWorthForecastView({ data }: { data: NetWorthForecast }) {
               )}
               <span>
                 <span className="swatch base" />
-                do nothing (dashed line): no new investing, cash kept as cash
+                do nothing (dashed line): {data.doNothingNote ?? DO_NOTHING_NOTE}
               </span>
             </p>
           </div>
@@ -128,6 +141,16 @@ export function NetWorthForecastView({ data }: { data: NetWorthForecast }) {
       {data.status !== "ok" && <Assumptions items={data.assumptions} />}
       {data.learning && <Learning learning={data.learning} firstMonth={data.months[0]?.month ?? null} />}
     </div>
+  );
+}
+
+function Start({ start }: { start: NonNullable<NetWorthForecast["start"]> }) {
+  return (
+    <p className="lead">
+      Where you start today: net worth <b>{money(start.netWorth)}</b>. Cash <b>{money(start.cash)}</b>, investments{" "}
+      <b>{money(start.investments)}</b>, crypto <b>{money(start.crypto)}</b>, debts{" "}
+      <b>{debtCell(start.debtsNote, start.debts)}</b>.
+    </p>
   );
 }
 
@@ -142,12 +165,12 @@ function Lead({ data, noRange }: { data: NetWorthForecast; noRange: boolean }) {
         <>. There is no range yet, so no band is shown (the reason is above).</>
       ) : (
         <>
-          , inside a range of <b>{money(last.low)}</b> to <b>{money(last.high)}</b>. That is a range from past forecast
-          misses and market swings, not a guarantee.
+          , inside a range of <b>{money(last.low)}</b> to <b>{money(last.high)}</b>. {data.rangeNote ?? RANGE_NOTE}
         </>
       )}{" "}
       Amounts are nominal and before tax. After inflation that is about <b>{money(last.realNetWorth)}</b> in today's
-      dollars. Doing nothing would give <b>{money(last.doNothing)}</b>. {investSentence(data)}
+      dollars. Doing nothing would give <b>{money(last.doNothing)}</b>. {data.doNothingNote ?? DO_NOTHING_NOTE}{" "}
+      {investSentence(data)}
     </p>
   );
 }
@@ -256,7 +279,7 @@ function MonthTable({ data, noRange }: { data: NetWorthForecast; noRange: boolea
                 <td className="num">{money(m.cash)}</td>
                 <td className="num">{money(m.investments)}</td>
                 <td className="num">{money(m.crypto)}</td>
-                <td className="num">{debtText(m.debts)}</td>
+                <td className="num">{debtCell(m.debtsNote, m.debts)}</td>
                 <td className={`num ${sign(m.netWorth) ?? ""}`}>
                   <b>{money(m.netWorth)}</b>
                 </td>
