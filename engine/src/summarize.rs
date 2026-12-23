@@ -859,6 +859,8 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         .enumerate()
         .map(|(i, t)| t.transfer.is_empty() && !matches!(kinds_of[i], Kind::Internal { .. }))
         .collect();
+    let no_aliases = BTreeMap::new();
+    let aliases = cfg.moneywiz.as_ref().map_or(&no_aliases, |m| &m.export_aliases);
     for (key, rows) in pair_rows.iter_mut() {
         rows.sort_by_key(|r| (r.1, r.2));
         let n = rows.len();
@@ -917,10 +919,10 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
                 idx: r.3,
             })
             .collect();
-        left_over.insert(
-            key.clone(),
-            statistics::explain_pair(key, left, txns, &plain, &classes),
-        );
+        let explained = statistics::explain_pair(key, left, txns, &plain, &classes, aliases);
+        // Rows proved by an excluded alias file leave the pair's gap.
+        *pair_net.entry(key.clone()).or_insert(0) -= explained.proved_cents;
+        left_over.insert(key.clone(), explained);
     }
     // The owner's decisions on these items. Each key must match an item.
     let accepted_cfg = &cfg.statistics.accepted;

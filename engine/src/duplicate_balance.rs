@@ -293,8 +293,18 @@ pub fn account_label(name: &str, store: &Store, plan: Option<&Plan>, cfg: Option
     {
         return a.name.clone();
     }
-    if target != name || !name.contains(|c: char| c.is_ascii_digit() || c == '-') {
+    export_label(name, &cfg.map(|c| c.export_aliases.clone()).unwrap_or_default())
+}
+
+/// What to call a saved export on a page when no MoneyWiz account is known:
+/// its alias target, else the name itself, else (a file id) a plain
+/// description of the file. Never the file's id.
+pub fn export_label(name: &str, aliases: &BTreeMap<String, String>) -> String {
+    if let Some(target) = crate::inbox::alias_target(aliases, name) {
         return target;
+    }
+    if !name.contains(|c: char| c.is_ascii_digit() || c == '-') {
+        return name.to_string();
     }
     file_words(name)
 }
