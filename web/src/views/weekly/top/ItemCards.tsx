@@ -1,30 +1,46 @@
 import { useEffect, useRef, useState } from "react";
-import { friendlyDates } from "../../../format";
+import { friendlyDates, monthLabel } from "../../../format";
 
-/** One item of a check, in the new shape. Until the engine sends it, the old `{name, count, next}` shape stays. */
+/** One open item of a check, in the statistics lane's shape (`SyncCheckItem` in types.ts on that lane). Until it is on main, the same field names. */
 export interface RichItem {
+  kind: string;
   title: string;
-  accounts: string[];
   months: string[];
   rows: number;
-  gap: string | number;
+  /** The gap as text without a currency sign, or null. */
+  gap: string | number | null;
   reasons: string[];
-  question?: string;
-  href?: string;
+  /** What the owner has to answer, one sentence. */
+  ask: string;
+  /** The page that settles it, or null. */
+  link: string | null;
+  accounts?: string[];
 }
 
-/** True for an item in the new shape: a title and a list of reasons. */
+/** True for an item in the new shape. The old `{name, count, next}` shape is not. */
 export function isRich(x: unknown): x is RichItem {
   const o = x as Partial<RichItem> | null;
-  return !!o && typeof o.title === "string" && Array.isArray(o.reasons) && Array.isArray(o.accounts);
+  return (
+    !!o &&
+    typeof o.title === "string" &&
+    typeof o.ask === "string" &&
+    typeof o.rows === "number" &&
+    Array.isArray(o.reasons) &&
+    Array.isArray(o.months)
+  );
 }
 
-/** The size of a gap as one number, so the largest comes first. "$1,200.50" and 1200.5 both read 1200.5. */
-export function gapSize(g: string | number): number {
+/** The size of a gap as one number, so the largest comes first. "$1,200.50", "1200.50" and 1200.5 all read 1200.5; no gap reads 0. */
+export function gapSize(g: string | number | null): number {
+  if (g === null) return 0;
   if (typeof g === "number") return Math.abs(g);
   const n = Number.parseFloat(g.replace(/[^0-9.-]/g, ""));
   return Number.isNaN(n) ? 0 : Math.abs(n);
 }
+
+const monthText = (m: string) => (/^\d{4}-\d{2}$/.test(m) ? monthLabel(m) : m);
+const gapText = (g: string | number | null) =>
+  g === null ? null : typeof g === "number" ? `$${g}` : g.startsWith("$") ? g : `$${g}`;
 
 export function bySize(items: RichItem[]): RichItem[] {
   return [...items].sort((a, b) => gapSize(b.gap) - gapSize(a.gap));
@@ -33,11 +49,12 @@ export function bySize(items: RichItem[]): RichItem[] {
 /** Clean plain text with line breaks, ready to paste into a chat. */
 export function itemText(i: RichItem): string {
   const lines = [i.title];
-  if (i.accounts.length) lines.push(`Accounts: ${i.accounts.join(", ")}`);
-  if (i.months.length) lines.push(`Months: ${i.months.join(", ")}`);
-  lines.push(`Rows: ${i.rows}`, `Gap: ${i.gap}`);
+  if (i.accounts?.length) lines.push(`Accounts: ${i.accounts.join(", ")}`);
+  if (i.months.length) lines.push(`Months: ${i.months.map(monthText).join(", ")}`);
+  lines.push(`Rows: ${i.rows}`);
+  if (i.gap !== null) lines.push(`Gap: ${gapText(i.gap)}`);
   if (i.reasons.length) lines.push("Reasons:", ...i.reasons.map((r) => `- ${r}`));
-  if (i.question) lines.push(`Question: ${i.question}`);
+  if (i.ask) lines.push(`Question: ${i.ask}`);
   return lines.join("\n");
 }
 
@@ -89,10 +106,10 @@ export function ItemCards({ heading, items }: { heading: string; items: RichItem
       </div>
       <ul className="wt-item-list">
         {sorted.map((i) => (
-          <li key={`${i.title}-${i.accounts.join("|")}-${i.months.join("|")}`} className="wt-item">
+          <li key={`${i.kind}-${i.title}-${i.months.join("|")}`} className="wt-item">
             <h5 className="wt-item-title">{friendlyDates(i.title)}</h5>
             <dl className="wt-item-facts">
-              {i.accounts.length > 0 && (
+              {i.accounts && i.accounts.length > 0 && (
                 <div>
                   <dt>Accounts</dt>
                   <dd>{i.accounts.join(" and ")}</dd>
@@ -101,19 +118,21 @@ export function ItemCards({ heading, items }: { heading: string; items: RichItem
               {i.months.length > 0 && (
                 <div>
                   <dt>Months</dt>
-                  <dd>{i.months.join(", ")}</dd>
+                  <dd>{i.months.map(monthText).join(", ")}</dd>
                 </div>
               )}
               <div>
                 <dt>Rows</dt>
                 <dd>{i.rows}</dd>
               </div>
-              <div>
-                <dt>Gap</dt>
-                <dd>
-                  <b>{i.gap}</b>
-                </dd>
-              </div>
+              {i.gap !== null && (
+                <div>
+                  <dt>Gap</dt>
+                  <dd>
+                    <b>{gapText(i.gap)}</b>
+                  </dd>
+                </div>
+              )}
             </dl>
             {i.reasons.length > 0 && (
               <ul className="wt-item-reasons">
@@ -122,9 +141,14 @@ export function ItemCards({ heading, items }: { heading: string; items: RichItem
                 ))}
               </ul>
             )}
+            {i.ask && (
+              <p className="wt-item-ask">
+                <b>Question:</b> {friendlyDates(i.ask)}
+              </p>
+            )}
             <div className="wt-item-foot">
-              {i.href && (
-                <a className="wt-btn" href={i.href}>
+              {i.link && (
+                <a className="wt-btn" href={i.link}>
                   Decide this one
                   <span className="wt-sr">: {i.title}</span>
                 </a>

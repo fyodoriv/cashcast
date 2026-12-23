@@ -89,12 +89,9 @@ const words = (s: string) =>
     .filter(Boolean)
     .join(" ");
 
-/** Note lines that do not repeat one of the actions: a line that says the same as an action, or adds only words to it, is dropped. */
+/** Note lines that do not repeat an action. A line is dropped only when it says the same as an action; a line with more words stays, because the extra words can change the meaning. */
 export function withoutActions(lines: string[], block: ActionsBlock, only?: (when: string) => boolean): string[] {
   const rows = only ? block.rows.filter((r) => only(r.when)) : block.rows;
-  const acts = rows.map((r) => words(r.action)).filter((a) => a.length >= 8);
-  return lines.filter((l) => {
-    const w = words(l);
-    return !acts.some((a) => w === a || w.includes(a));
-  });
+  const acts = new Set(rows.map((r) => words(r.action)).filter((a) => a.length >= 8));
+  return lines.filter((l) => !acts.has(words(l)));
 }

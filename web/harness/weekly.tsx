@@ -10,9 +10,9 @@ if (location.search.includes("items=1")) {
   const c = data.status?.checks.find((x) => x.id === "data-check-items");
   if (c)
     (c as { items?: unknown }).items = [
-      { title: "Money moved between two of your accounts, but the two sides do not match", accounts: ["Test Chequing", "Test Card"], months: ["Nov 2026", "Dec 2026"], rows: 4, gap: "$40.00", reasons: ["One side is missing.", "The dates are 6 days apart."], question: "Which side is right?", href: "/#/fixcategories?pair=1" },
-      { title: "Money moved between two of your accounts, but the amounts differ", accounts: ["Test Savings", "Test Chequing"], months: ["Dec 2026"], rows: 2, gap: "$900.00", reasons: ["The amounts differ by $900.00."], question: "Which amount is right?", href: "/#/fixcategories?pair=2" },
-      { title: "A card payment with no matching deposit", accounts: ["Test Card"], months: ["Oct 2026"], rows: 1, gap: "$12.50", reasons: ["No deposit within 3 days.", "The bank shows the payment.", "MoneyWiz has no row."], question: "Add the deposit?", href: "/#/fixcategories?pair=3" },
+      { kind: "transfer-pair", title: "Test Chequing / Test Card", rows: 4, months: ["2026-11", "2026-12"], gap: "40.00", reasons: ["One side is missing.", "The dates are 6 days apart."], ask: "Which side is right?", link: "/#/fixcategories?pair=1", next: { text: "Decide it.", who: "you" } },
+      { kind: "transfer-pair", title: "Test Savings / Test Chequing", rows: 2, months: ["2026-12"], gap: "900.00", reasons: ["The amounts differ by $900.00."], ask: "Which amount is right?", link: "/#/fixcategories?pair=2", next: { text: "Decide it.", who: "you" } },
+      { kind: "duplicate-group", title: "Possible duplicate rows", rows: 3, months: ["2026-10"], gap: null, reasons: ["Same date and amount.", "Same payee.", "Seen in one file."], ask: "Are these the same row?", link: null, accounts: ["Test Card"], next: { text: "Look.", who: "you" } },
     ];
 }
 const api = { load: async () => data };
