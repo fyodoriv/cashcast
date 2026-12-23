@@ -7160,3 +7160,41 @@ fn no_link_is_offered_for_none_or_for_several_candidates() {
     assert!(far.is_none() && nf == 0, "more than 4 days apart");
     let _ = std::fs::remove_dir_all(home);
 }
+
+#[test]
+fn the_fixes_preview_explains_every_own_move_candidate_pair_and_no_private_value() {
+    let (home, _db, _cfg) = plain_pair_world("why-held-preview", 1, 4);
+    let out = engine(&home, &["moneywiz", "edits", "--fixes"]);
+    let start = out
+        .lines()
+        .position(|l| l.starts_with("Own-move candidates on the Fix categories page: "))
+        .unwrap_or_else(|| panic!("no candidate lines:\n{out}"));
+    let head = out.lines().nth(start).unwrap();
+    // "N pairs (2N rows)": the reasons below add up to N.
+    let n: usize = head
+        .trim_start_matches("Own-move candidates on the Fix categories page: ")
+        .split(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(n >= 1, "{head}");
+    let sum: usize = out
+        .lines()
+        .skip(start + 1)
+        .take_while(|l| l.starts_with("  "))
+        .map(|l| l.trim().split(' ').next().unwrap().parse::<usize>().unwrap())
+        .sum();
+    assert_eq!(sum, n, "reasons add up to the pairs:\n{out}");
+    // Only the new lines are checked: an older line names an account.
+    let mine: String = out
+        .lines()
+        .skip(start)
+        .take_while(|l| !l.starts_with('#') && !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for private in ["CANARY", "900.00", "Chequing", "Savings", "2026-"] {
+        assert!(!mine.contains(private), "{private} in:\n{mine}");
+    }
+    let _ = std::fs::remove_dir_all(home);
+}

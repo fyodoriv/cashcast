@@ -103,3 +103,28 @@ Real-data effect is unmeasured here: the owner runs `moneywiz history --check`
 before and after. Pivot: if fewer than 20 % of the outlier rows settle, require
 2 earlier rows instead of 3; if a settled row proves a duplicate, require a bank
 row on the same day.
+
+## Why a move is still open (the fix preview)
+
+`moneywiz edit --fixes --dry-run` ends its refund lines with two counted
+lists. They hold fixed sentences and counts, never a payee, an amount, a date
+or an account name. The code is `engine/src/moneywiz_pair_reasons.rs`.
+
+- **Own-move candidate pairs** (the pairs `moneywiz history --check` lists).
+  Each pair is in exactly one reason, so the counts add up to the check's
+  rows. A pair gets the first test it fails, in the order the rule runs them:
+  two currencies, a barred account (gift, untracked, pension, plan), a row that
+  is already a transfer leg, a row that is not plain, more than 3 days apart,
+  no equal bank row, one equal bank row only (a click on the page, or no
+  click), another fix already changes a row, the rule's own verdicts (a
+  category you chose, income, a Return or Refund), two rows that could be the
+  other half. A pair that fails none is "ready": the next fix run joins it.
+- **Outlier rows held as "reads like a move" or "possible own move"**. Each
+  row gets one reason why no partner was found: an equal opposite row exists
+  (then the pair's own reason), the other side is in an account with no bank
+  export, the other side has a different amount (a fee or an edit), the other
+  side is in another currency, or there is no opposite row within 5 days and
+  the bank row carries a Transfer mark, the text matches an account of the
+  owner, or the text names a person.
+
+Nothing in these lists writes a row. A new rule needs these counts first.
