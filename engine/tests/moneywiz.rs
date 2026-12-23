@@ -6247,15 +6247,23 @@ fn a_pair_with_nothing_left_over_prints_no_line() {
 
 // --- End to end: the trace loads the same inbox as `import` ------------------
 
-fn engine(home: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashcast-engine"))
+/// The engine started on a test home. HOME is the test home too: the engine
+/// looks for a MoneyWiz database under $HOME, and a test must never find the
+/// owner's own one. A test names its synthetic database in `[moneywiz] db`.
+fn engine_output(home: &Path, args: &[&str]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_cashcast-engine"))
         .args(args)
         .arg("--home")
         .arg(home)
         .arg("--today")
         .arg("2026-12-20")
+        .env("HOME", home)
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn engine(home: &Path, args: &[&str]) -> String {
+    let out = engine_output(home, args);
     let stdout = String::from_utf8(out.stdout).unwrap();
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(out.status.success(), "{args:?} failed: {stderr}");
@@ -7209,10 +7217,13 @@ fn the_fx_probe_reports_the_layout_of_two_currency_transfers_and_no_private_valu
     assert!(out.contains("ZORIGINALCURRENCY present =other currency"), "{out}");
     assert!(out.contains("ZAMOUNT1 present - =this"), "{out}");
     assert!(out.contains("ZORIGINALAMOUNT1 empty"), "{out}");
+    // The same pattern, cut by the year of the withdrawal leg (a year only).
+    assert!(out.contains("Two currencies by year of the withdrawal leg: pairs, patterns"), "{out}");
+    assert!(out.contains("- 2026: 1 pairs, 1 patterns"), "{out}");
     // The one-currency pair is the comparison.
     assert!(out.contains("One currency, for comparison: 1 pairs"), "{out}");
-    // No amount, date, payee or account name.
-    for private in ["CANARY", "100", "72", "0.725", "2026", "-20", "Visa", "Chequing"] {
+    // No amount, full date, payee or account name.
+    for private in ["CANARY", "100", "72", "0.725", "2026-", "-20", "Visa", "Chequing"] {
         assert!(!out.contains(private), "the report holds {private:?}:\n{out}");
     }
     let _ = std::fs::remove_dir_all(home);
@@ -7225,5 +7236,22 @@ fn the_fx_probe_says_so_when_there_is_no_two_currency_transfer() {
     let out = cashcast_engine::moneywiz_fx_probe::report(&db, &store, &Default::default()).unwrap();
     assert!(out.contains("in two currencies: 0"), "{out}");
     assert!(!out.contains("CANARY"));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn an_engine_test_without_a_db_setting_never_finds_the_owners_database() {
+    // No `[moneywiz] db`: the engine searches $HOME, which the helper points at
+    // the empty test home. On any computer the answer is the same.
+    let home = scratch("no-db-setting");
+    std::fs::write(
+        home.join("cashcast.toml"),
+        "[window]\nfirst_month = \"2026-01\"\nlast_month = \"2026-12\"\n",
+    )
+    .unwrap();
+    let out = engine_output(&home, &["moneywiz", "edits", "--fixes"]);
+    assert!(!out.status.success());
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("no MoneyWiz database found"), "{err}");
     let _ = std::fs::remove_dir_all(home);
 }

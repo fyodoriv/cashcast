@@ -2340,7 +2340,7 @@ mod transfer_join {
         ]);
         let r = moneywiz_edit::resolve(&s, &file(&pick_usd), None);
         assert!(r.plan.to_transfers.is_empty());
-        assert!(r.problems[0].contains("one currency"), "{:?}", r.problems);
+        assert!(r.problems[0].contains("two currencies needs the exact other row"), "{:?}", r.problems);
         let mut done = row(2, 2, "2026-04-02", -30_000);
         done.entity = "TransferWithdrawTransaction".into();
         done.other_account = Some(3);
@@ -2351,6 +2351,33 @@ mod transfer_join {
         );
         assert!(r.plan.to_transfers.is_empty(), "already linked: not a plain row");
         assert!(!r.problems.is_empty());
+    }
+
+    #[test]
+    fn a_pick_across_currencies_names_the_row_and_keeps_both_amounts() {
+        // 300.00 CAD in, 217.39 USD out: the owner's pick of the exact row.
+        let s = store(vec![
+            row(1, 1, "2026-04-01", 30_000),
+            row(2, 3, "2026-04-02", -21_739),
+            row(3, 3, "2026-04-02", -21_000),
+        ]);
+        let pick = format!(
+            "{}\n        other_gid = \"g2\"\n",
+            PICK.replace("CANARYB", "CANARYUSD").trim_end()
+        );
+        let r = moneywiz_edit::resolve(&s, &file(&pick), None);
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        let t = &r.plan.to_transfers[0];
+        assert_eq!((t.gid.as_str(), t.from_gid.as_deref()), ("g1", Some("g2")));
+        assert_eq!((t.expect_amount, t.from_expect_amount), (300.0, Some(-217.39)));
+        let fx = t.fx.as_ref().expect("two currencies: an fx layout");
+        assert_eq!((fx.from_currency.as_str(), fx.to_currency.as_str()), ("USD", "CAD"));
+        assert_eq!((fx.from_amount, fx.to_amount), (217.39, 300.0));
+        assert!((fx.rate - 300.0 / 217.39).abs() < 1e-9);
+        // A row of the same sign is no other half.
+        let same = store(vec![row(1, 1, "2026-04-01", 30_000), row(2, 3, "2026-04-02", 21_739)]);
+        let r = moneywiz_edit::resolve(&same, &file(&pick), None);
+        assert!(r.plan.to_transfers.is_empty() && !r.problems.is_empty());
     }
 
     #[test]
