@@ -116,6 +116,7 @@ pub fn explain_pair(
     plain: &[bool],
     classes: &std::collections::BTreeMap<String, Class>,
     aliases: &BTreeMap<String, String>,
+    names: &BTreeMap<String, String>,
 ) -> PairLeft {
     settle_transfer_pairs(&mut left);
     settle_groups(&mut left);
@@ -169,7 +170,11 @@ pub fn explain_pair(
                 let t = &txns[*i];
                 let excluded = classes.get(&t.account) == Some(&Class::Excluded);
                 let target = crate::inbox::alias_target(aliases, &t.account);
-                if excluded && target.as_deref() == Some(other_of(key, &r.account)) {
+                if excluded
+                    && target
+                        .as_deref()
+                        .is_some_and(|t| same_account(t, other_of(key, &r.account), names))
+                {
                     proved.push(r.idx);
                     continue;
                 }
@@ -255,6 +260,15 @@ fn alias_hint(file: &str, declared: bool, key: &(String, String), account: &str)
     }
     let pattern = format!("{}*", file.trim_end_matches(|c: char| c.is_ascii_digit()));
     format!("; add \"{pattern}\" = \"{side}\" under [moneywiz.export_aliases]")
+}
+
+/// Whether an alias target (the bank's name of an account) and a pair side
+/// (the pair may use the MoneyWiz name) are one account: equal, or joined by
+/// `[moneywiz.accounts]` (MoneyWiz name to export name), either way round.
+fn same_account(target: &str, side: &str, names: &BTreeMap<String, String>) -> bool {
+    target == side
+        || names.get(side).is_some_and(|e| e == target)
+        || names.get(target).is_some_and(|e| e == side)
 }
 
 fn other_of<'a>(key: &'a (String, String), account: &str) -> &'a str {

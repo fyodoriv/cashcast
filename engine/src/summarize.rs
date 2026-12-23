@@ -879,6 +879,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         .collect();
     let no_aliases = BTreeMap::new();
     let aliases = cfg.moneywiz.as_ref().map_or(&no_aliases, |m| &m.export_aliases);
+    let names = cfg.moneywiz.as_ref().map_or(&no_aliases, |m| &m.accounts);
     for (key, rows) in pair_rows.iter_mut() {
         rows.sort_by_key(|r| (r.1, r.2));
         let n = rows.len();
@@ -937,7 +938,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
                 idx: r.3,
             })
             .collect();
-        let explained = statistics::explain_pair(key, left, txns, &plain, &classes, aliases);
+        let explained = statistics::explain_pair(key, left, txns, &plain, &classes, aliases, names);
         // Rows proved by an excluded alias file leave the pair's gap.
         *pair_net.entry(key.clone()).or_insert(0) -= explained.proved_cents;
         left_over.insert(key.clone(), explained);
