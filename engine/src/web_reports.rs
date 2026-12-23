@@ -151,40 +151,33 @@ pub fn transfer_rows(text: &str, today: NaiveDate) -> Vec<Value> {
 }
 
 /// Adds `fromId` and `toId` beside the labels a transfer row shows, for
-/// programs only: a page shows `from` and `to`. An id whose label two accounts
-/// share is left out.
-fn with_ids(mut rows: Vec<Value>, user: &UserHome) -> Vec<Value> {
+/// programs only: a page shows `from` and `to`. Two accounts that share a name
+/// get different labels, so every row keeps both ids.
+pub fn with_ids(mut rows: Vec<Value>, user: &UserHome) -> Vec<Value> {
     let text = std::fs::read_to_string(user.profile()).unwrap_or_default();
-    let labels = crate::labels::Labels::load(&text);
     let profile: toml::Value =
         toml::from_str(&text).unwrap_or(toml::Value::Table(Default::default()));
-    let mut by_label: std::collections::BTreeMap<String, Option<String>> = Default::default();
+    let mut ids: Vec<String> = Vec::new();
     for (table, key) in [("banking", "accounts"), ("wallet", "cards")] {
         let list = profile
             .get(table)
             .and_then(|t| t.get(key))
             .and_then(|l| l.as_array());
-        for id in list
-            .into_iter()
-            .flatten()
-            .filter_map(|e| e.get("id").and_then(|i| i.as_str()))
-        {
-            let entry = by_label
-                .entry(labels.label(id))
-                .or_insert_with(|| Some(id.to_string()));
-            if entry.as_deref() != Some(id) {
-                *entry = None;
-            }
-        }
+        ids.extend(
+            list.into_iter()
+                .flatten()
+                .filter_map(|e| e.get("id").and_then(|i| i.as_str()))
+                .map(str::to_string),
+        );
     }
+    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    // The same distinct names the transfer plan printed.
+    let labels = crate::labels::Labels::load(&text).distinct(&refs);
+    let by_label: std::collections::BTreeMap<String, String> =
+        ids.iter().map(|i| (labels.label(i), i.clone())).collect();
     for r in &mut rows {
         for (label_key, id_key) in [("from", "fromId"), ("to", "toId")] {
-            let id = r[label_key]
-                .as_str()
-                .and_then(|l| by_label.get(l))
-                .cloned()
-                .flatten();
-            if let Some(id) = id {
+            if let Some(id) = r[label_key].as_str().and_then(|l| by_label.get(l)).cloned() {
                 r[id_key] = json!(id);
             }
         }

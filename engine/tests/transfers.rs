@@ -1365,3 +1365,24 @@ fn moves_that_still_fit_above_the_keep_go_today_the_largest_first() {
     assert_eq!(today, vec![3000], "{plan:?}");
     assert!(plan.moves.iter().any(|m| m.wait), "{plan:?}");
 }
+
+#[test]
+fn two_accounts_with_one_name_read_differently_in_the_plan() {
+    let named = PROFILE
+        .replace("id = \"alpha-chequing\"\n", "id = \"alpha-chequing\"\nname = \"Everyday\"\n")
+        .replace("id = \"beta-chequing\"\n", "id = \"beta-chequing\"\nname = \"Everyday\"\n");
+    let p = transfers::parse(&named).unwrap();
+    assert_ne!(p.labels.label("alpha-chequing"), p.labels.label("beta-chequing"));
+    let b = balances(&[
+        ("hub-chequing", 40_000),
+        ("alpha-chequing", 1_000),
+        ("beta-chequing", 1_000),
+    ]);
+    let plan = transfers::plan(&p, &b).unwrap();
+    let text = transfers::render(&p, &b, &plan);
+    assert!(!text.contains("Everyday → Everyday"), "{text}");
+    assert!(
+        text.contains(&p.labels.label("alpha-chequing")) && text.contains(&p.labels.label("beta-chequing")),
+        "{text}"
+    );
+}

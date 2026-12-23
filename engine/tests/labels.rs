@@ -69,3 +69,19 @@ fn two_ids_with_one_label_get_a_short_addition() {
     );
     assert_eq!(m["c"], "C");
 }
+
+#[test]
+fn equal_last_characters_still_give_different_names() {
+    let l = Labels::default()
+        .with_service("x-a1234", "Same")
+        .with_service("x-b1234", "Same")
+        .with_service("x-b1234-c", "Same");
+    let m = unique(&l, &["x-a1234", "x-b1234", "x-b1234-c"]);
+    let names: std::collections::BTreeSet<&String> = m.values().collect();
+    assert_eq!(names.len(), 3, "{m:?}");
+    // The same id twice is one id.
+    assert_eq!(unique(&l, &["x-a1234", "x-a1234"]).len(), 1);
+    // A distinct set changes the labels the plan prints.
+    let d = l.distinct(&["x-a1234", "x-b1234"]);
+    assert_ne!(d.label("x-a1234"), d.label("x-b1234"));
+}

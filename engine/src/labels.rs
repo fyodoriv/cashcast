@@ -123,6 +123,16 @@ impl Labels {
         l
     }
 
+    /// The same labels, made different for these ids: two ids that share a
+    /// label get a short addition (see `unique`). Use it once per plan or page,
+    /// with every id the page can show.
+    pub fn distinct(mut self, ids: &[&str]) -> Labels {
+        for (id, name) in unique(&self, ids) {
+            self.own.insert(id, name);
+        }
+        self
+    }
+
     /// The label of an account, card, bank, savings account or service.
     pub fn label(&self, id: &str) -> String {
         self.own
@@ -133,26 +143,45 @@ impl Labels {
     }
 }
 
-/// Labels for many ids at once. Two ids with one label get a short addition,
-/// their last four characters ("Scotia chequing …1234"), so a person can tell
-/// them apart without the id.
+/// Labels for many ids at once, always different from each other. Two ids with
+/// one label get a short addition, their last four characters ("Scotia
+/// chequing …1234"); when those are equal too, more characters; at last a
+/// number. A person can tell them apart without seeing the id.
 pub fn unique(labels: &Labels, ids: &[&str]) -> BTreeMap<String, String> {
     let mut by_label: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for id in ids {
-        by_label.entry(labels.label(id)).or_default().push(id);
+        let same = by_label.entry(labels.label(id)).or_default();
+        if !same.contains(id) {
+            same.push(id);
+        }
     }
     let mut out = BTreeMap::new();
     for (label, same) in by_label {
-        for id in &same {
-            let name = if same.len() > 1 {
-                let tail: String = {
-                    let rev: Vec<char> = id.chars().rev().take(4).collect();
-                    rev.into_iter().rev().collect()
-                };
-                format!("{label} …{tail}")
-            } else {
-                label.clone()
-            };
+        if same.len() == 1 {
+            out.insert(same[0].to_string(), label);
+            continue;
+        }
+        let longest = same.iter().map(|i| i.chars().count()).max().unwrap_or(0);
+        let tail = |id: &str, n: usize| -> String {
+            let rev: Vec<char> = id.chars().rev().take(n).collect();
+            rev.into_iter().rev().collect()
+        };
+        let mut names: Option<Vec<String>> = None;
+        for n in 4..=longest.max(4) {
+            let tried: Vec<String> = same.iter().map(|i| format!("{label} …{}", tail(i, n))).collect();
+            let distinct: std::collections::BTreeSet<&String> = tried.iter().collect();
+            if distinct.len() == tried.len() {
+                names = Some(tried);
+                break;
+            }
+        }
+        let names = names.unwrap_or_else(|| {
+            same.iter()
+                .enumerate()
+                .map(|(k, _)| format!("{label} {}", k + 1))
+                .collect()
+        });
+        for (id, name) in same.iter().zip(names) {
             out.insert((*id).to_string(), name);
         }
     }

@@ -400,6 +400,14 @@ pub fn parse(text: &str) -> Result<Profile, String> {
             .as_ref(),
     );
     warnings.extend(warning);
+    let labels = {
+        let ids: Vec<&str> = accounts
+            .iter()
+            .map(|a| a.id.as_str())
+            .chain(cards.iter().map(|c| c.id.as_str()))
+            .collect();
+        crate::labels::Labels::load(text).distinct(&ids)
+    };
     Ok(Profile {
         hub,
         buffer: buffer as u32,
@@ -410,7 +418,7 @@ pub fn parse(text: &str) -> Result<Profile, String> {
         accounts,
         cards,
         warnings,
-        labels: crate::labels::Labels::load(text),
+        labels,
     })
 }
 
