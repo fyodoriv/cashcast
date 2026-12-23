@@ -494,8 +494,38 @@ export interface FixRow {
   story?: FixStory;
 }
 
+/** A row the owner already decided: what the page lists back under "Your decisions". No story, no ids to show. */
+export interface FixSettled {
+  gid: string;
+  day: string;
+  account: string;
+  text: string;
+  cents: number;
+  currency: string;
+  group: string;
+  /** The day the owner decided. */
+  decided: string;
+  /** The reason in plain words ("this is real", "leave as is"). */
+  reason: string;
+}
+
+/** An account the owner decided: left out of the questions, or removed from the totals. */
+export interface FixDecidedAccount {
+  account: string;
+  /** Plain words: "stop asking" or "removed from totals". */
+  how: string;
+  decided: string;
+  reason: string;
+}
+
 export interface FixRows {
   error?: string;
+  /** Rows the owner decided earlier; they no longer ask. */
+  settled?: FixSettled[];
+  /** Accounts the owner decided earlier. */
+  decided_accounts?: FixDecidedAccount[];
+  /** Decisions for rows that are no longer in MoneyWiz. */
+  decided_missing?: number;
   /** The currency the totals are in. */
   home?: string;
   decisions: number;
@@ -593,16 +623,48 @@ export interface FixStageRequest {
   accounts?: { name: string; net_worth: boolean }[];
   /** Accounts the owner chose to leave out: remembered only. */
   accepted_accounts?: { account: string; reason: string }[];
+  /** Accounts the owner removes from earned, spent and net worth. */
+  not_tracked?: { account: string; reason: string }[];
+  /** Saved decisions to take back: the rows ask again. */
+  reopen?: string[];
+  /** Accounts whose saved decision (stop asking, or removed from totals) is taken back. */
+  reopen_accounts?: string[];
 }
 export interface FixStageResult {
   edits: number;
   remembered: number;
   accounts?: number;
   accounts_file?: string;
+  reopened?: number;
 }
 
 // GET /api/weekly and GET /api/strategy (engine/src/web_reports.rs): this week's report, from the engine.
 export type CheckState = "pass" | "open" | "blocked" | "unknown";
+
+/** One open item of a check, as data: the page draws it, never parses a sentence. */
+export interface SyncCheckItem {
+  id: string;
+  kind: "transfer-pair" | "duplicate-group" | "check";
+  /** A short title: the pair "A / B", or the check name. */
+  title: string;
+  /** Same as `title` (older field). */
+  name: string;
+  /** Same as `rows` (older field). */
+  count: number;
+  rows: number;
+  months: string[];
+  /** The gap of a pair, as text without a currency sign, or null. */
+  gap: string | null;
+  /** Plain reasons, one short sentence each. */
+  reasons: string[];
+  /** What the owner has to answer, one sentence. */
+  ask: string;
+  /** The page that settles it, or null. */
+  link: string | null;
+  /** Account names of a duplicate group. */
+  accounts?: string[];
+  next: { text: string; who: string };
+}
 
 export interface SyncCheck {
   id: string;
@@ -617,7 +679,7 @@ export interface SyncCheck {
   link: string | null;
   baseline: string | null;
   /** What the check counts, one entry each, when it counts items. */
-  items?: { name: string; count: number; next: { text: string; who: string } }[];
+  items?: SyncCheckItem[];
 }
 
 /** The status of the latest weekly sync; `weekly --status --json` prints the same object. */

@@ -1,0 +1,191 @@
+part,case,date,own_text,bank_text,amount,category
+history,,2026-06-01,LOBLAWS #1021 TORONTO,,-81.10,Food/Groceries
+history,,2026-06-02,LOBLAWS #1144 TORONTO,,-64.35,Food/Groceries
+history,,2026-06-03,LOBLAWS CITY MARKET,,-22.80,Food/Groceries
+history,,2026-06-04,NO FRILLS DUNDAS,,-47.05,Food/Groceries
+history,,2026-06-05,NO FRILLS #318,,-39.90,Food/Groceries
+history,,2026-06-06,MAPLE CORNER MARKET,,-18.45,Food/Groceries
+history,,2026-06-07,MAPLE CORNER MARKET,,-27.30,Food/Groceries
+history,,2026-06-08,COSTCO WHOLESALE W512,,-212.60,Food/Groceries
+history,,2026-06-09,WALMART STORE #1061,,-58.20,Food/Groceries
+history,,2026-06-10,WALMART STORE #1061,,-44.75,Food/Groceries
+history,,2026-06-11,WALMART SUPERCENTRE,,-71.15,Food/Groceries
+history,,2026-06-12,WALMART.CA,,-32.40,Shopping/General
+history,,2026-06-13,WALMART.CA,,-19.99,Shopping/General
+history,,2026-06-14,PIZZA NOVA #44,,-24.60,Food/Dining
+history,,2026-06-15,PIZZA NOVA #44,,-31.20,Food/Dining
+history,,2026-06-16,BLUE HERON BISTRO,,-62.00,Food/Dining
+history,,2026-06-17,BLUE HERON BISTRO,,-48.50,Food/Dining
+history,,2026-06-18,UBER EATS TORONTO,,-33.85,Food/Dining
+history,,2026-06-19,UBER EATS TORONTO,,-28.10,Food/Dining
+history,,2026-06-20,SAKURA HOUSE,,-54.30,Food/Dining
+history,,2026-06-21,SAKURA HOUSE,,-41.75,Food/Dining
+history,,2026-06-22,TIM HORTONS #2210,,-6.45,Food/Coffee
+history,,2026-06-23,TIM HORTONS #0871,,-4.95,Food/Coffee
+history,,2026-06-24,TIM HORTONS #2210,,-8.10,Food/Coffee
+history,,2026-06-25,STARBUCKS 04412,,-7.35,Food/Coffee
+history,,2026-06-26,STARBUCKS 01290,,-9.20,Food/Coffee
+history,,2026-06-27,LITTLE OWL ROASTERS,,-5.75,Food/Coffee
+history,,2026-06-28,LITTLE OWL ROASTERS,,-12.40,Food/Coffee
+history,,2026-06-29,PRESTO AUTOLOAD,,-40.00,Transport/Transit
+history,,2026-06-30,PRESTO AUTOLOAD,,-40.00,Transport/Transit
+history,,2026-07-01,PRESTO FARE TORONTO,,-3.30,Transport/Transit
+history,,2026-07-02,PETRO-CANADA 71822,,-58.40,Transport/Fuel
+history,,2026-07-03,PETRO-CANADA 10455,,-62.15,Transport/Fuel
+history,,2026-07-04,ESSO CIRCLE K,,-55.05,Transport/Fuel
+history,,2026-07-05,ESSO CIRCLE K,,-49.70,Transport/Fuel
+history,,2026-07-06,UBER TRIP HELP.UBER.COM,,-17.85,Transport/Rides
+history,,2026-07-07,UBER TRIP HELP.UBER.COM,,-23.40,Transport/Rides
+history,,2026-07-08,LYFT *RIDE,,-15.60,Transport/Rides
+history,,2026-07-09,LYFT *RIDE,,-21.25,Transport/Rides
+history,,2026-07-10,TORONTO HYDRO,,-96.20,Home/Utilities
+history,,2026-07-11,TORONTO HYDRO,,-88.75,Home/Utilities
+history,,2026-07-12,ENBRIDGE GAS,,-52.30,Home/Utilities
+history,,2026-07-13,ENBRIDGE GAS,,-47.90,Home/Utilities
+history,,2026-07-14,ROGERS WIRELESS,,-75.71,Bills/Phone and internet
+history,,2026-07-15,ROGERS WIRELESS,,-75.72,Bills/Phone and internet
+history,,2026-07-16,KOODO MOBILE,,-45.20,Bills/Phone and internet
+history,,2026-07-17,NETFLIX.COM,,-18.63,Fun/Subscriptions
+history,,2026-07-18,NETFLIX.COM,,-18.64,Fun/Subscriptions
+history,,2026-07-19,SPOTIFY P2A91,,-11.29,Fun/Subscriptions
+history,,2026-07-20,SPOTIFY P7C03,,-11.30,Fun/Subscriptions
+history,,2026-07-21,CINEPLEX #7130,,-29.95,Fun/Entertainment
+history,,2026-07-22,CINEPLEX #7402,,-35.50,Fun/Entertainment
+history,,2026-07-23,SHOPPERS DRUG MART #801,,-16.45,Health/Pharmacy
+history,,2026-07-24,SHOPPERS DRUG MART #922,,-24.90,Health/Pharmacy
+history,,2026-07-25,REXALL #1204,,-13.20,Health/Pharmacy
+history,,2026-07-26,GOODLIFE FITNESS CLUBS,,-33.89,Health/Fitness
+history,,2026-07-27,GOODLIFE FITNESS CLUBS,,-33.88,Health/Fitness
+history,,2026-07-28,AMAZON.CA*A41T2,,-26.99,Shopping/General
+history,,2026-07-29,AMAZON.CA*K90QX,,-54.49,Shopping/General
+history,,2026-07-30,AMZN MKTP CA*7H2LM,,-18.75,Shopping/General
+history,,2026-07-31,DOLLARAMA # 512,,-9.04,Shopping/General
+history,,2026-08-01,DOLLARAMA # 318,,-12.43,Shopping/General
+history,,2026-08-02,UNIQLO EATON CENTRE,,-79.90,Shopping/Clothing
+history,,2026-08-03,UNIQLO YORKDALE,,-49.90,Shopping/Clothing
+history,,2026-08-04,WINNERS 244,,-61.02,Shopping/Clothing
+history,,2026-08-05,IKEA ETOBICOKE,,-189.00,Home/Furnishing
+history,,2026-08-06,IKEA NORTH YORK,,-42.97,Home/Furnishing
+history,,2026-08-07,AIR CANADA 0142,,-412.30,Travel/Flights
+history,,2026-08-08,PORTER AIRLINES,,-238.60,Travel/Flights
+history,,2026-08-09,AIRBNB * HM4K2,,-356.00,Travel/Lodging
+history,,2026-08-10,PET VALU #1188,,-38.40,Pets/Pet care
+history,,2026-08-11,PET VALU #1188,,-52.15,Pets/Pet care
+history,,2026-08-12,MONTHLY FEE,,-16.95,Fees/Bank fees
+history,,2026-08-13,MONTHLY FEE,,-16.96,Fees/Bank fees
+history,,2026-08-14,CANADIAN TIRE #0091,,-43.20,Shopping/General
+history,,2026-08-15,CANADIAN TIRE #0274,,-68.80,Shopping/General
+history,,2026-08-16,CDN TIRE GAS BAR #0091,,-51.30,Transport/Fuel
+history,,2026-08-17,CDN TIRE GAS BAR #0091,,-57.60,Transport/Fuel
+history,,2026-08-18,IMPARK00044,,-11.20,Transport/Parking
+history,,2026-08-19,GREEN P PARKING,,-9.75,Transport/Parking
+history,,2026-08-20,QUEEN WEST DENTAL,,-132.00,Health/Dental
+history,,2026-08-21,QUEEN WEST DENTAL,,-96.00,Health/Dental
+dev,same_payee,2026-09-01,,LOBLAWS #1007 MISSISSAUGA,-73.11,Food/Groceries
+dev,same_payee,2026-09-02,,NO FRILLS #552 SCARBOROUGH,-28.12,Food/Groceries
+dev,same_payee,2026-09-03,,COSTCO WHOLESALE W1140,-188.13,Food/Groceries
+dev,same_payee,2026-09-04,,PIZZA NOVA #12,-19.14,Food/Dining
+dev,same_payee,2026-09-05,,BLUE HERON BISTRO TORONTO,-57.15,Food/Dining
+dev,same_payee,2026-09-06,,TIM HORTONS #5533,-3.16,Food/Coffee
+dev,same_payee,2026-09-07,,STARBUCKS 08871,-6.17,Food/Coffee
+dev,same_payee,2026-09-08,,PETRO-CANADA 44019,-64.18,Transport/Fuel
+dev,same_payee,2026-09-09,,PRESTO AUTOLOAD,-40.19,Transport/Transit
+dev,same_payee,2026-09-10,,TORONTO HYDRO,-91.20,Home/Utilities
+dev,same_payee,2026-09-11,,ROGERS WIRELESS,-75.21,Bills/Phone and internet
+dev,same_payee,2026-09-12,,NETFLIX.COM,-18.22,Fun/Subscriptions
+dev,same_payee,2026-09-13,,GOODLIFE FITNESS CLUBS,-33.23,Health/Fitness
+dev,same_payee,2026-09-14,,REXALL #0877,-21.24,Health/Pharmacy
+dev,same_payee,2026-09-15,,IKEA VAUGHAN,-96.25,Home/Furnishing
+dev,noisy,2026-09-16,,POS PURCHASE LOBLAWS 1029 ON,-52.26,Food/Groceries
+dev,noisy,2026-09-17,,CONTACTLESS INTERAC PURCHASE - 4471 TIM HORTONS,-5.27,Food/Coffee
+dev,noisy,2026-09-18,,OPOS 7781 SHOPPERS DRUG MART,-14.28,Health/Pharmacy
+dev,noisy,2026-09-19,,VISA DEBIT PUR PIZZA NOVA 0449,-22.29,Food/Dining
+dev,noisy,2026-09-20,,PRE-AUTH PAYMENT ENBRIDGE GAS 88121,-49.30,Home/Utilities
+dev,noisy,2026-09-21,,SPOTIFY P1D44 STOCKHOLM,-11.31,Fun/Subscriptions
+dev,noisy,2026-09-22,,AMZN MKTP CA*Q11ZP WWW.AMAZON.CA,-37.32,Shopping/General
+dev,noisy,2026-09-23,,IDP PURCHASE - 9912 ESSO CIRCLE K,-60.33,Transport/Fuel
+dev,processor_prefix,2026-09-24,,SQ *LITTLE OWL ROASTERS,-8.34,Food/Coffee
+dev,processor_prefix,2026-09-25,,TST* SAKURA HOUSE,-47.35,Food/Dining
+dev,processor_prefix,2026-09-26,,PAYPAL *NETFLIX,-18.36,Fun/Subscriptions
+dev,processor_prefix,2026-09-27,,SQ *MAPLE CORNER MARKET,-31.37,Food/Groceries
+dev,processor_prefix,2026-09-28,,SQ *HARBOUR PAGES BOOKS,-26.38,Shopping/General
+dev,processor_prefix,2026-09-29,,TST* GOLDEN LANTERN NOODLES,-29.39,Food/Dining
+dev,new_merchant,2026-09-30,,FARM BOY #27,-44.40,Food/Groceries
+dev,new_merchant,2026-10-01,,SOBEYS URBAN FRESH,-36.41,Food/Groceries
+dev,new_merchant,2026-10-02,,CEDAR STREET GROCER,-23.42,Food/Groceries
+dev,new_merchant,2026-10-03,,SECOND CUP #311,-6.43,Food/Coffee
+dev,new_merchant,2026-10-04,,THE COPPER KETTLE CAFE,-13.44,Food/Coffee
+dev,new_merchant,2026-10-05,,SWISS CHALET #1402,-46.45,Food/Dining
+dev,new_merchant,2026-10-06,,MARIGOLD KITCHEN,-71.46,Food/Dining
+dev,new_merchant,2026-10-07,,SHELL C10433,-53.47,Transport/Fuel
+dev,new_merchant,2026-10-08,,IMPARK00120,-14.48,Transport/Parking
+dev,new_merchant,2026-10-09,,BECK TAXI TORONTO,-26.49,Transport/Rides
+dev,new_merchant,2026-10-10,,BELL MOBILITY,-65.50,Bills/Phone and internet
+dev,new_merchant,2026-10-11,,CRAVE BELL MEDIA,-22.51,Fun/Subscriptions
+dev,new_merchant,2026-10-12,,HOT DOCS CINEMA,-17.52,Fun/Entertainment
+dev,new_merchant,2026-10-13,,GUARDIAN DRUGS,-11.53,Health/Pharmacy
+dev,new_merchant,2026-10-14,,ZARA CANADA,-89.54,Shopping/Clothing
+dev,new_merchant,2026-10-15,,WESTJET 8382,-301.55,Travel/Flights
+dev,new_merchant,2026-10-16,,FAIRMONT ROYAL YORK,-289.56,Travel/Lodging
+dev,new_merchant,2026-10-17,,GLOBAL PET FOODS,-41.57,Pets/Pet care
+dev,split_merchant,2026-10-18,,WALMART STORE #3050,-66.58,Food/Groceries
+dev,split_merchant,2026-10-19,,WALMART.CA,-27.59,Shopping/General
+dev,split_merchant,2026-10-20,,CANADIAN TIRE #0311,-33.60,Shopping/General
+dev,split_merchant,2026-10-21,,CDN TIRE GAS BAR #0311,-48.61,Transport/Fuel
+dev,split_merchant,2026-10-22,,UBER EATS TORONTO,-35.62,Food/Dining
+dev,split_merchant,2026-10-23,,UBER TRIP HELP.UBER.COM,-19.63,Transport/Rides
+dev,terse_own,2026-10-24,lunch,BLUE HERON BISTRO,-18.64,Food/Dining
+dev,terse_own,2026-10-25,gas,PETRO-CANADA 90211,-59.65,Transport/Fuel
+dev,terse_own,2026-10-26,meds,REXALL #1204,-9.66,Health/Pharmacy
+dev,refund,2026-10-27,,AMAZON.CA REFUND,26.67,Shopping/General
+dev,refund,2026-10-28,,UNIQLO EATON CENTRE,49.68,Shopping/Clothing
+dev,refund,2026-10-29,,IKEA ETOBICOKE RETURN,42.69,Home/Furnishing
+dev,transfer,2026-10-30,,INTERAC E-TRANSFER SENT,-120.70,none
+dev,transfer,2026-10-31,,PAYMENT THANK YOU VISA,-640.71,none
+dev,transfer,2026-11-01,,TFR TO SAVINGS 0092,-300.72,none
+dev,transfer,2026-11-02,,ATM WITHDRAWAL 7712,-80.73,none
+dev,transfer,2026-11-03,,ONLINE TRANSFER TO DEPOSIT ACCOUNT,-250.74,none
+heldout,same_payee,2026-09-01,,NO FRILLS BLOOR ST,-33.75,Food/Groceries
+heldout,same_payee,2026-09-02,,SAKURA HOUSE TORONTO,-38.76,Food/Dining
+heldout,same_payee,2026-09-03,,LITTLE OWL ROASTERS,-7.77,Food/Coffee
+heldout,same_payee,2026-09-04,,ESSO CIRCLE K #221,-57.78,Transport/Fuel
+heldout,same_payee,2026-09-05,,LYFT *RIDE,-16.79,Transport/Rides
+heldout,same_payee,2026-09-06,,KOODO MOBILE,-45.80,Bills/Phone and internet
+heldout,same_payee,2026-09-07,,CINEPLEX #9185,-31.81,Fun/Entertainment
+heldout,same_payee,2026-09-08,,SHOPPERS DRUG MART #1377,-19.82,Health/Pharmacy
+heldout,same_payee,2026-09-09,,DOLLARAMA # 901,-7.83,Shopping/General
+heldout,same_payee,2026-09-10,,PET VALU #2041,-29.84,Pets/Pet care
+heldout,noisy,2026-09-11,,MISC PAYMENT TORONTO HYDRO 55102,-84.85,Home/Utilities
+heldout,noisy,2026-09-12,,INTERAC PURCHASE 3310 STARBUCKS,-8.86,Food/Coffee
+heldout,noisy,2026-09-13,,POS MERCHANDISE WINNERS #880,-54.87,Shopping/Clothing
+heldout,noisy,2026-09-14,,RECURRING PMT GOODLIFE CLUBS,-33.88,Health/Fitness
+heldout,noisy,2026-09-15,,BILL PYMT MONTHLY FEE,-16.89,Fees/Bank fees
+heldout,processor_prefix,2026-09-16,,SQ *BLUE HERON BISTRO,-44.90,Food/Dining
+heldout,processor_prefix,2026-09-17,,PAYPAL *SPOTIFY,-11.91,Fun/Subscriptions
+heldout,processor_prefix,2026-09-18,,SQ *NORTHWIND BAKERY,-10.92,Food/Coffee
+heldout,processor_prefix,2026-09-19,,PAYPAL *STEAMGAMES,-21.93,Fun/Entertainment
+heldout,new_merchant,2026-09-20,,METRO #447,-61.94,Food/Groceries
+heldout,new_merchant,2026-09-21,,SUNNYSIDE PRODUCE,-15.95,Food/Groceries
+heldout,new_merchant,2026-09-22,,HARVEY'S #2093,-14.96,Food/Dining
+heldout,new_merchant,2026-09-23,,PAI NORTHERN THAI,-67.97,Food/Dining
+heldout,new_merchant,2026-09-24,,ULTRAMAR 21904,-55.98,Transport/Fuel
+heldout,new_merchant,2026-09-25,,UP EXPRESS PEARSON,-12.99,Transport/Transit
+heldout,new_merchant,2026-09-26,,FIDO MOBILE,-50.01,Bills/Phone and internet
+heldout,new_merchant,2026-09-27,,DISNEY PLUS,-13.02,Fun/Subscriptions
+heldout,new_merchant,2026-09-28,,ROYAL ONTARIO MUSEUM,-26.03,Fun/Entertainment
+heldout,new_merchant,2026-09-29,,BAYVIEW DENTAL,-145.04,Health/Dental
+heldout,new_merchant,2026-09-30,,OLD NAVY #6112,-39.05,Shopping/Clothing
+heldout,new_merchant,2026-10-01,,SPORT CHEK 408,-72.06,Shopping/General
+heldout,new_merchant,2026-10-02,,MARRIOTT OTTAWA,-231.07,Travel/Lodging
+heldout,new_merchant,2026-10-03,,RONA L'ENTREPOT,-47.08,Home/Furnishing
+heldout,split_merchant,2026-10-04,,WALMART SUPERCENTRE #1009,-55.09,Food/Groceries
+heldout,split_merchant,2026-10-05,,CDN TIRE GAS BAR #0274,-52.10,Transport/Fuel
+heldout,split_merchant,2026-10-06,,CANADIAN TIRE #0091,-21.11,Shopping/General
+heldout,split_merchant,2026-10-07,,UBER TRIP HELP.UBER.COM,-14.12,Transport/Rides
+heldout,terse_own,2026-10-08,coffee,TIM HORTONS #2210,-2.13,Food/Coffee
+heldout,terse_own,2026-10-09,phone,ROGERS WIRELESS,-75.14,Bills/Phone and internet
+heldout,refund,2026-10-10,,WINNERS 244,61.15,Shopping/Clothing
+heldout,refund,2026-10-11,,AIR CANADA REFUND,412.16,Travel/Flights
+heldout,transfer,2026-10-12,,E-TRANSFER RECEIVED,95.17,none
+heldout,transfer,2026-10-13,,MB-CREDIT CARD PAYMENT,-512.18,none
+heldout,transfer,2026-10-14,,INTERNET TRANSFER FROM CHEQUING,400.19,none

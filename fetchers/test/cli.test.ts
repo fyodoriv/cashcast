@@ -83,7 +83,9 @@ test("leak test: no canary outside the inbox and balance files", { concurrency: 
         const bal = await readFile(join(out.work, "balances.json"), "utf8");
         noCanary("balances", bal);
         for (const b of JSON.parse(bal)) {
-          assert.deepEqual(Object.keys(b).filter((k) => k !== "signed").sort(), ["amount", "key", "kind"]);
+          // `signed` may only say "false", and only for a card: the page showed no owed or credit.
+          assert.deepEqual(Object.keys(b).sort().filter((k) => k !== "signed"), ["amount", "key", "kind"]);
+          if ("signed" in b) assert.deepEqual([b.kind, b.signed], ["card", false]);
           // Account digits stay in the balance file, never on the way out.
           if (/^\d{4}$/.test(b.key)) assert.ok(!(out.stdout + out.stderr).includes(b.key), `${svc}: account digits printed`);
         }

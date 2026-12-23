@@ -58,6 +58,7 @@ fetchers/node_modules/
 !engine/tests/fixtures/*
 !tests/parity/fixture/*
 !tests/parity/fixture/notion-export/**
+!evals/categorize/rows.csv
 *.pdf
 *.json
 !.claude/settings.json
