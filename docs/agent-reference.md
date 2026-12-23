@@ -62,6 +62,7 @@ Run from the repo root.
 | Add an app setting | `engine/src/core/settings.rs` | `README.md` |
 | Change users, consent, config, telemetry or knowledge commands | `engine/src/core/`, `engine/src/knowledge.rs`; add a row to `tests/parity/commands.txt` | decision 0010 |
 | Add a log event | the code via `events.log` | `docs/observability.md` |
+| Change the net worth by month (assumptions, range) | `engine/src/forecast/net_worth.rs` (pure maths), `net_worth_run.rs` (files), `knowledge/data/invest_evidence.toml` (`vol-*`, `corr-*`), `engine/tests/net_worth_forecast.rs`; `bin/cashcast forecast --json-net-worth` | `docs/plans/2026-12-22-net-worth-forecast.md` |
 | Change the forecast model | `engine/src/forecast/` (`status`, `forecast`, `backtest`, `verify-numbers`), `engine/tests/forecast_model.rs`; parity rows; it must lower the `bin/cashcast backtest` miss (decision 0012) | `README.md` "How the forecast works", decision 0010 |
 | Change assistant behavior | `.claude/skills/cashcast/SKILL.md`, `skills/`, `prompts/`; run the evals | `evals/rubric.md` |
 | Change paperwork (citizenship steps, presence count, official sources, the vault) | `engine/src/paperwork/` (`store.rs`, `facts.rs`, `vault.rs`, `presence.rs`, `cli.rs`), `engine/tests/paperwork.rs`, `engine/tests/paperwork_vault.rs`, `skills/paperwork/SKILL.md` | US-36, `docs/paperwork-threat-model.md` |

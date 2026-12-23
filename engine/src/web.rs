@@ -307,12 +307,19 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
         ("forecastAccuracy", accuracy),
         ("tasks", Json::List(tasks)),
         ("netTotal", net_total.unwrap_or(Json::Null)),
+        ("netWorthForecast", net_worth_forecast(user, &ctx)),
         ("cashback", cashback.unwrap_or(Json::Null)),
         ("holdings", sit.holdings.clone().unwrap_or(Json::Null)),
         ("connectors", connectors_json()?),
         ("knowledge", knowledge_json(sit.today)?),
         ("consent", consent_json(user, sit.today)?),
     ]))
+}
+
+/// `plan.netWorthForecast`: the same object as `forecast --json-net-worth`
+/// (the learning fields are added by the learning lane).
+fn net_worth_forecast(user: &UserHome, ctx: &strategy::Ctx) -> Json {
+    crate::forecast::net_worth_run::from_ctx(&user.home, ctx).to_json()
 }
 
 fn net_total_json(nd: &Json) -> Json {
