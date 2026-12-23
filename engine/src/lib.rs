@@ -28,6 +28,7 @@ pub mod groceries;
 pub mod inbox;
 pub mod inspect;
 pub mod invest_plan;
+pub mod labels;
 pub mod jobs;
 pub mod knowledge;
 pub mod kraken_orders;

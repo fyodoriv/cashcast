@@ -130,3 +130,23 @@ fn fast_and_changed_runs_and_runs_inside_a_slot_skip_the_queue() {
         "the queue condition changed"
     );
 }
+
+#[test]
+fn the_learning_output_of_backtest_stays_behind_the_aggregates_consent() {
+    // Decision 0023, review point 11: `backtest` with the learning section goes
+    // through the same gate as `forecast`. Without `agent:aggregates` it prints no amount.
+    let env = Env::new();
+    set("CASHCAST_AGENT", "1");
+    let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::copy(repo().join("tests/parity/fixture/bank.csv"), u.inbox().join("bank.csv")).unwrap();
+    std::fs::write(u.config(), "[forecast]\nmethod = \"auto\"\n").unwrap();
+    let args = ["--user", "alex", "backtest", "--today", "2026-10-18"];
+    let hidden = out(&cli(&args));
+    assert!(hidden.contains("Report saved for the owner only"), "{hidden}");
+    assert!(!hidden.contains("Learning") && !hidden.contains("Champion"), "{hidden}");
+    assert!(!hidden.contains('$') && !hidden.contains("WAPE"), "{hidden}");
+    grant_by_hand(&u, &["agent:aggregates"]);
+    let shown = out(&cli(&args));
+    assert!(!shown.contains("Report saved for the owner only"), "{shown}");
+    assert!(shown.contains("Learning"), "after consent the learning section appears: {shown}");
+}

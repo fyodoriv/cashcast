@@ -16,13 +16,16 @@ on:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    - cron: '20 3 * * *'
+      timezone: America/Toronto
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}
+  group: ci-${{ github.event_name == 'schedule' && 'nightly-' || '' }}${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref && format('refs/heads/{0}', github.head_ref) || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -33,8 +36,15 @@ env:
 
 jobs:
   gate:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
+    env:
+      NO_CACHE: "1"
+      # The download-script tests run in the `fetchers` job below: run
+      # before the engine suite on one runner, they froze it, and no
+      # leftover we removed helped (AGENTS.md gotchas, 2026-12-06).
+      CHECK_NO_FETCHERS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,33 +81,35 @@ jobs:
         run: jq --version && yq --version && sqlite3 --version
       - name: Build the engine
         run: cargo build --release --quiet --manifest-path engine/Cargo.toml
-      - name: Full gate (readiness, docs, tasks, web, engine, repo, knowledge, e2e, parity)
-        env:
-          NO_CACHE: "1"
-          # The download-script tests run in the `fetchers` job below: run
-          # before the engine suite on one runner, they froze it, and no
-          # leftover we removed helped (AGENTS.md gotchas, 2026-12-06).
-          CHECK_NO_FETCHERS: "1"
-        # A watchdog: after 25 minutes (a full gate takes about 7) it lists the
-        # busiest processes and stops the gate, so the job ends with its log.
-        # A runner that hangs until the job limit loses the whole log.
-        run: |
-          scripts/check.sh &
-          gate=$!
-          ( sleep 1500
-            echo "::error::the gate ran past 25 minutes; busiest processes:"
-            ps -eo pid,ppid,pgid,pcpu,rss,etime,args --sort=-pcpu | head -30 | cut -c1-220
-            pkill -TERM -P "$gate"; kill -TERM "$gate" ) &
-          watchdog=$!
-          wait "$gate"; code=$?
-          kill "$watchdog" 2> /dev/null || true
-          exit "$code"
+      # The full gate, one step per part (scripts/check.sh parts; tests/repo/ci-parts.sh fails when
+      # one is missing here). A freeze then names its part: the step that never ends. (A runner that
+      # dies loses its whole log, finished steps too.) scripts/ci-part.sh runs each part in a memory-limited scope (below the runner's
+      # 16 GB, no swap) with a time limit, so a runaway process is killed with a log and the runner
+      # keeps answering. It prints memory, process count and disk after each part. The freezes seen
+      # so far came from a `kill` call that ended every process of the runner (see
+      # tests/repo/no-group-kill.sh), not from memory: the limit is a guard.
+      - name: "Gate 1/6: quick (docs, readiness, secrets, tasks)"
+        run: scripts/ci-part.sh quick
+      - name: "Gate 2/6: web (lint, types, tests, build)"
+        run: scripts/ci-part.sh web
+      - name: "Gate 3/6: engine (tests, knowledge)"
+        run: scripts/ci-part.sh engine
+      - name: "Gate 4/6: repo tests"
+        run: scripts/ci-part.sh repo
+      - name: "Gate 5/6: end-to-end stories"
+        run: scripts/ci-part.sh e2e
+      - name: "Gate 6/6: parity"
+        run: scripts/ci-part.sh parity
 
   # The bank download scripts on synthetic pages, with the runner's Google
   # Chrome. Their own runner: see CHECK_NO_FETCHERS above.
   fetchers:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
+    env:
+      NO_CACHE: "1"
+      CI_PART_MINUTES: "22"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,15 +122,17 @@ jobs:
           node-version: "22"
           cache: pnpm
           cache-dependency-path: fetchers/pnpm-lock.yaml
+      - name: Install the download scripts
+        run: cd fetchers && pnpm install --frozen-lockfile
       - name: Types and tests of the download scripts
-        run: cd fetchers && pnpm install --frozen-lockfile && pnpm -s typecheck && pnpm -s test
+        run: scripts/ci-part.sh fetchers
 
   # Someone else's Mac: a clean macOS runner, a fresh HOME and a missing tool,
   # then the README one-line install and a first use (scripts/fresh-mac.sh).
-  # Only by hand (Actions > ci > Run workflow): hosted Macs were often not
-  # available, so a merge does not wait for one. Run the script on a Mac instead.
+  # Runs nightly at 03:20 Toronto time, on pushes to main, and on manual
+  # dispatch. Pull requests use Linux runners only.
   fresh-mac:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:

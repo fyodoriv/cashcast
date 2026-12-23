@@ -62,6 +62,8 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     let inputs = match model::inputs_from(&cfg, summary, sit.today).map_err(fail)? {
         Ok(mut i) => {
             super::cash::apply_opening(&mut i, sit)?;
+            // `method = "auto"` runs with the learning loop's champion, as `forecast` does.
+            crate::forecast::learn::resolve_auto(&sit.home, &mut i);
             i
         }
         Err(MissingInputs(problems)) => {

@@ -16,6 +16,7 @@ pub mod backtest;
 pub mod book;
 pub mod build;
 pub mod formula;
+pub mod learn;
 pub mod model;
 pub mod net_worth;
 pub mod net_worth_run;
@@ -33,6 +34,8 @@ use std::path::{Path, PathBuf};
 struct Out {
     text: String,
     code: i32,
+    /// `backtest --learn`: always print the learning section (auto mode prints it anyway).
+    learn: bool,
     /// `--json-net-worth`: print only the net worth object.
     json_nw: bool,
 }
@@ -46,10 +49,12 @@ pub fn main(args: &[String]) -> i32 {
     let mut cmd = None;
     let mut home = None;
     let mut today = None;
+    let mut learn = false;
     let mut json_nw = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
+            "--learn" => learn = true,
             "--home" => home = it.next().cloned(),
             "--today" => today = it.next().cloned(),
             "--json-net-worth" => json_nw = true,
@@ -84,6 +89,7 @@ pub fn main(args: &[String]) -> i32 {
     let mut o = Out {
         text: String::new(),
         code: 0,
+        learn,
         json_nw,
     };
     let result = match cmd.as_str() {
@@ -310,6 +316,8 @@ fn load_inputs(
             let sit = crate::strategy::situation::Situation::load_for_cash(home, today)
                 .map_err(|e| Failure(e.0))?;
             crate::strategy::cash::apply_opening(&mut inputs, &sit).map_err(|e| Failure(e.0))?;
+            // `method = "auto"`: the learning loop's champion (decision 0023).
+            learn::resolve_auto(home, &mut inputs);
             Ok(Some((inputs, model::load_history(&summary)?)))
         }
         Err(MissingInputs(problems)) => {
@@ -542,6 +550,10 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
             hi.low_month
         );
     }
+    // Every run saves the challengers' predictions (`shadow`), also with a named
+    // method: in manual mode they are the evidence that says if auto is worth it
+    // (decision 0023). The net worth by part is the net worth model's own key.
+    let auto = learn::configured_method(home).as_deref() == Some(model::AUTO);
     let nw = net_worth_for_cli(home, today);
     say!(o, "\n{}", nw.render());
     // A saved forecast is scored against whole months, so its first month counts in full.
@@ -549,7 +561,20 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
         Some(_) => model::run(&inputs.whole_month(), &hist)?,
         None => base.rows.clone(),
     };
-    let snap = backtest::save_snapshot(home, &inputs, &whole, today)?;
+    let snap = backtest::save_snapshot_ext(
+        home,
+        &inputs,
+        &whole,
+        today,
+        &learn::shadow(&inputs.whole_month(), &hist),
+    )?;
+    if auto {
+        let l = learn::refresh(home, today, model::AUTO, &inputs, &hist)?;
+        say!(o, "Learning: champion {}. {}", l.champion, l.last_decision.as_ref().map_or("", |d| d.why.as_str()));
+        for w in &l.warnings {
+            say!(o, "Warning: {w}");
+        }
+    }
     net_worth_run::attach_to_snapshot(&snap, &nw);
     let rel = |p: &Path| p.strip_prefix(home).unwrap_or(p).display().to_string();
     say!(o, "\nWorkbook: {}. Formula check: {check}.", rel(&xlsx));
@@ -869,6 +894,11 @@ fn cmd_backtest(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
     );
     mid_month_section(&inputs, &hist, o)?;
     let _ = LABELS;
+    let configured = learn::configured_method(home).unwrap_or_else(|| inputs.method.clone());
+    if o.learn || configured == model::AUTO {
+        let l = learn::refresh(home, today, &configured, &inputs, &hist)?;
+        o.text.push_str(&learn::render(&l));
+    }
     Ok(())
 }
 

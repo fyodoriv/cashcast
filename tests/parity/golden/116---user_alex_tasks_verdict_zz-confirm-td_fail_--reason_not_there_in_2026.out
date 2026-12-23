@@ -782,6 +782,328 @@ exit 0
   }
  },
  "rent_category": null,
+ "shadow": [
+  {
+   "method": "trailing-12 median",
+   "months": [
+    {
+     "month": "2026-10",
+     "month_end": 1029000,
+     "net_cash_flow": 655000
+    },
+    {
+     "month": "2026-11",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2026-12",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-01",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-02",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-03",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-04",
+     "month_end": 1029000,
+     "net_cash_flow": 655000
+    },
+    {
+     "month": "2027-05",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-06",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-07",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-08",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-09",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-10",
+     "month_end": 1029000,
+     "net_cash_flow": 655000
+    },
+    {
+     "month": "2027-11",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-12",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    }
+   ]
+  },
+  {
+   "method": "same month last year",
+   "months": [
+    {
+     "month": "2026-10",
+     "month_end": 1029000,
+     "net_cash_flow": 655000
+    },
+    {
+     "month": "2026-11",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2026-12",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-01",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-02",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-03",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-04",
+     "month_end": 1029000,
+     "net_cash_flow": 655000
+    },
+    {
+     "month": "2027-05",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-06",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-07",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-08",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-09",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-10",
+     "month_end": 1029000,
+     "net_cash_flow": 655000
+    },
+    {
+     "month": "2027-11",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-12",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    }
+   ]
+  },
+  {
+   "method": "mean of methods",
+   "months": [
+    {
+     "month": "2026-10",
+     "month_end": 1029000,
+     "net_cash_flow": 655000
+    },
+    {
+     "month": "2026-11",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2026-12",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-01",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-02",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-03",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-04",
+     "month_end": 1029000,
+     "net_cash_flow": 655000
+    },
+    {
+     "month": "2027-05",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-06",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-07",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-08",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-09",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-10",
+     "month_end": 1029000,
+     "net_cash_flow": 655000
+    },
+    {
+     "month": "2027-11",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-12",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    }
+   ]
+  },
+  {
+   "method": "median of methods",
+   "months": [
+    {
+     "month": "2026-10",
+     "month_end": 1029000,
+     "net_cash_flow": 655000
+    },
+    {
+     "month": "2026-11",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2026-12",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-01",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-02",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-03",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-04",
+     "month_end": 1029000,
+     "net_cash_flow": 655000
+    },
+    {
+     "month": "2027-05",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-06",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-07",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-08",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-09",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-10",
+     "month_end": 1029000,
+     "net_cash_flow": 655000
+    },
+    {
+     "month": "2027-11",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    },
+    {
+     "month": "2027-12",
+     "month_end": 1029000,
+     "net_cash_flow": 355000
+    }
+   ]
+  }
+ ],
  "start": "2026-10"
 }
 == users/alex/data/invest-plan-input.json

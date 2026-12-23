@@ -54,7 +54,7 @@ us40_error_refuses_a_balance_that_does_not_match_and_needs_consent() {
   try fetch run; code_not0; has "actions:site-fetch"
   grant alex actions:site-fetch
   ok fetch run
-  has "cibc: done" "account alpha-chequing: not used (the page and the download disagree)" "account alpha-visa: not used"
+  has "cibc: done" "account Alpha chequing: not used (the page and the download disagree)" "account Alpha visa: not used"
   lacks 7890 1234
   [ ! -e "$(home alex)/data/site-balances.json" ] \
     || jq -e '(.cibc.accounts // []) | length == 0' "$(home alex)/data/site-balances.json" > /dev/null \

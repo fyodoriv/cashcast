@@ -374,7 +374,7 @@ fn transfers_use_todays_checked_balances_when_none_are_given() {
         "{err}"
     );
     // The stale hub balance (another day) is not used.
-    assert!(out.contains("hub: no balance given"), "{out}{err}");
+    assert!(out.contains("Hub: no balance given"), "{out}{err}");
 }
 
 #[test]
@@ -1120,7 +1120,7 @@ fn a_card_the_page_calls_owed_and_the_file_calls_credit_is_not_used() {
     let (code, out, err) = run(&["td"]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(
-        out.contains("account td-visa: not used (the page and the download give opposite signs"),
+        out.contains("account Td visa: not used (the page and the download give opposite signs"),
         "{out}"
     );
     no_canary(&out);

@@ -193,6 +193,13 @@ pub fn row_key(t: &Txn) -> RowKey {
     }
 }
 
+/// Rows that passed through to an account held for someone else
+/// (`[moneywiz.pass_through]`): counted as neither earned nor spent.
+pub const HELD_PASS_CHECK: &str = "rows passed through, not yours";
+/// Rows moved to such an account that no deposit explains (or explains only
+/// in part, or in two ways): nothing is netted, and the owner is asked once.
+pub const HELD_ASK_CHECK: &str = "pass-through moves with no single matching deposit";
+
 /// The name of the check that counts the open duplicate groups.
 pub const DUPLICATE_CHECK: &str = "possible duplicate groups inside one file";
 
@@ -504,6 +511,11 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     }
 
     let passed_through = mark_pass_through(txns, &classes, &mut kinds_of);
+    let held_accounts = cfg
+        .moneywiz
+        .as_ref()
+        .map_or(&[][..], |m| m.pass_through.accounts.as_slice());
+    let held = mark_held_pass_through(txns, &classes, &mut kinds_of, held_accounts);
 
     let mut income: BTreeMap<String, Vec<i64>> = BTreeMap::new();
     let mut income_by_category: BTreeMap<String, Vec<i64>> = BTreeMap::new();
@@ -566,7 +578,13 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             t.currency.as_str()
         };
         *currencies.entry(currency).or_insert(0) += 1;
-        let cents = to_base(t);
+        let cents = match held.kept.get(&idx) {
+            // A deposit that only partly passed through counts the kept part.
+            Some(kept) if t.cents != 0 => {
+                (i128::from(to_base(t)) * i128::from(*kept) / i128::from(t.cents)) as i64
+            }
+            _ => to_base(t),
+        };
         if partners[idx].is_some() {
             matched += 1;
         }
@@ -859,6 +877,8 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         .enumerate()
         .map(|(i, t)| t.transfer.is_empty() && !matches!(kinds_of[i], Kind::Internal { .. }))
         .collect();
+    let no_aliases = BTreeMap::new();
+    let aliases = cfg.moneywiz.as_ref().map_or(&no_aliases, |m| &m.export_aliases);
     for (key, rows) in pair_rows.iter_mut() {
         rows.sort_by_key(|r| (r.1, r.2));
         let n = rows.len();
@@ -917,10 +937,10 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
                 idx: r.3,
             })
             .collect();
-        left_over.insert(
-            key.clone(),
-            statistics::explain_pair(key, left, txns, &plain, &classes),
-        );
+        let explained = statistics::explain_pair(key, left, txns, &plain, &classes, aliases);
+        // Rows proved by an excluded alias file leave the pair's gap.
+        *pair_net.entry(key.clone()).or_insert(0) -= explained.proved_cents;
+        left_over.insert(key.clone(), explained);
     }
     // The owner's decisions on these items. Each key must match an item.
     let accepted_cfg = &cfg.statistics.accepted;
@@ -1135,6 +1155,23 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             String::new(),
         ),
     ];
+    // Only when a row passed through or waits for an answer: the line is
+    // absent from every other summary.
+    if held.rows > 0 {
+        checks.push(check(
+            HELD_PASS_CHECK,
+            held.rows,
+            "money from outside that went on to an account held for someone else; neither earned nor spent"
+                .to_string(),
+        ));
+    }
+    if held.ask > 0 {
+        checks.push(check(
+            HELD_ASK_CHECK,
+            held.ask,
+            "rows moved to such an account: no deposit, two possible deposits, a deposit that is smaller, or one more than 14 days earlier; nothing is netted until one answer is given".to_string(),
+        ));
+    }
     // Only when an accepted key matches nothing, so a quiet month adds no line.
     if !stale.is_empty() {
         checks.push(check(
@@ -1617,6 +1654,229 @@ fn mark_pass_through(txns: &[Txn], classes: &BTreeMap<String, Class>, kinds: &mu
         }
     }
     paired
+}
+
+/// A deposit this many days before a move out (at most) may be what it passes on.
+const HELD_PASS_DAYS: i64 = 14;
+
+/// What `mark_held_pass_through` decided.
+#[derive(Default)]
+struct HeldPass {
+    /// Rows that passed through (a part-passed deposit counts once).
+    rows: usize,
+    /// Moves out to a held account that nothing explains: asked once.
+    ask: usize,
+    /// A deposit that only partly passed: row index to the cents it kept.
+    kept: HashMap<usize, i64>,
+}
+
+/// Money from outside that goes on to an account the owner holds for someone
+/// else (`[moneywiz.pass_through]`) is neither earned nor spent. A deposit
+/// and a move out to the held account, at most `HELD_PASS_DAYS` apart, pass
+/// through when they are equal, when two deposits make the one move, or when
+/// one deposit makes two moves. A smaller move leaves a kept part: a gift
+/// received. Own moves in between stay transfers. Two possible partners, a
+/// larger move (the extra part) or a move with no deposit decide nothing: the
+/// rows stay as they are and the owner is asked once.
+fn mark_held_pass_through(
+    txns: &[Txn],
+    classes: &BTreeMap<String, Class>,
+    kinds: &mut [Kind],
+    held: &[String],
+) -> HeldPass {
+    let mut done = HeldPass::default();
+    if held.is_empty() {
+        return done;
+    }
+    let outs: Vec<usize> = (0..txns.len())
+        .filter(|&i| {
+            txns[i].cents < 0
+                && held.contains(&txns[i].transfer)
+                && matches!(
+                    kinds[i],
+                    Kind::Invested | Kind::UnknownTransfer | Kind::Internal { .. }
+                )
+        })
+        .collect();
+    let ins: Vec<usize> = (0..txns.len())
+        .filter(|&i| {
+            let t = &txns[i];
+            let from_outside = match &kinds[i] {
+                Kind::UncategorizedIn => true,
+                Kind::Income { kind, .. } => kind != SALARY_OTHER,
+                _ => false,
+            };
+            from_outside
+                && t.cents > 0
+                && t.transfer.is_empty()
+                && classes.get(t.account.as_str()) != Some(&Class::Excluded)
+        })
+        .collect();
+    let mut used = vec![false; txns.len()];
+    let mut asked = vec![false; txns.len()];
+    // Unused deposits within the window before a move out, same currency.
+    let near_ins = |o: usize, used: &[bool]| -> Vec<usize> {
+        ins.iter()
+            .copied()
+            .filter(|&d| {
+                let gap = (txns[o].date - txns[d].date).num_days();
+                !used[d]
+                    && (0..=HELD_PASS_DAYS).contains(&gap)
+                    && txns[d].currency == txns[o].currency
+            })
+            .collect()
+    };
+    let near_outs = |d: usize, used: &[bool]| -> Vec<usize> {
+        outs.iter()
+            .copied()
+            .filter(|&o| {
+                let gap = (txns[o].date - txns[d].date).num_days();
+                !used[o]
+                    && (0..=HELD_PASS_DAYS).contains(&gap)
+                    && txns[d].currency == txns[o].currency
+            })
+            .collect()
+    };
+    fn pass(rows: &[usize], used: &mut [bool], kinds: &mut [Kind], done: &mut HeldPass) {
+        for &r in rows {
+            used[r] = true;
+            kinds[r] = Kind::Internal { counterpart: None };
+        }
+        done.rows += rows.len();
+    }
+    // 1. Equal: exactly one deposit of the move's amount, and no other move of
+    //    that amount wants it.
+    for &o in &outs {
+        if used[o] {
+            continue;
+        }
+        let exact: Vec<usize> = near_ins(o, &used)
+            .into_iter()
+            .filter(|&d| txns[d].cents == -txns[o].cents)
+            .collect();
+        match exact.as_slice() {
+            [] => {}
+            [d] => {
+                let rivals = near_outs(*d, &used)
+                    .into_iter()
+                    .filter(|&p| txns[p].cents == txns[o].cents)
+                    .count();
+                if rivals == 1 {
+                    pass(&[*d, o], &mut used, kinds, &mut done);
+                } else {
+                    asked[o] = true;
+                }
+            }
+            _ => asked[o] = true,
+        }
+    }
+    // Steps 2 to 4 guess how a sum was split, so they act only on gifts: a
+    // sale or a refund that happens to fit would be hidden as passed through.
+    let gift = |d: usize, kinds: &[Kind]| matches!(&kinds[d], Kind::Income { kind, .. } if kind == "gift");
+    // 2. Two gifts make one move: exactly one such pair, and no other move
+    //    fits either of them. Two possible answers decide nothing, for both.
+    let mut found: Vec<(usize, Vec<(usize, usize)>)> = Vec::new();
+    for &o in &outs {
+        if used[o] || asked[o] {
+            continue;
+        }
+        let near: Vec<usize> = near_ins(o, &used)
+            .into_iter()
+            .filter(|&d| gift(d, kinds))
+            .collect();
+        let mut pairs = Vec::new();
+        for (a, &x) in near.iter().enumerate() {
+            for &y in &near[a + 1..] {
+                if txns[x].cents + txns[y].cents == -txns[o].cents {
+                    pairs.push((x, y));
+                }
+            }
+        }
+        if !pairs.is_empty() {
+            found.push((o, pairs));
+        }
+    }
+    for (o, pairs) in &found {
+        let rivals = found.iter().any(|(p, ps)| {
+            p != o
+                && ps
+                    .iter()
+                    .any(|(a, b)| pairs.iter().any(|(x, y)| [a, b].contains(&x) || [a, b].contains(&y)))
+        });
+        match pairs.as_slice() {
+            [(x, y)] if !rivals => pass(&[*x, *y, *o], &mut used, kinds, &mut done),
+            _ => asked[*o] = true,
+        }
+    }
+    // 3. One gift makes two moves: exactly one such pair, and no other gift
+    //    fits either of them.
+    let mut found: Vec<(usize, Vec<(usize, usize)>)> = Vec::new();
+    for &d in &ins {
+        if used[d] || !gift(d, kinds) {
+            continue;
+        }
+        let near: Vec<usize> = near_outs(d, &used)
+            .into_iter()
+            .filter(|&o| !asked[o])
+            .collect();
+        let mut pairs = Vec::new();
+        for (a, &x) in near.iter().enumerate() {
+            for &y in &near[a + 1..] {
+                if -(txns[x].cents + txns[y].cents) == txns[d].cents {
+                    pairs.push((x, y));
+                }
+            }
+        }
+        if !pairs.is_empty() {
+            found.push((d, pairs));
+        }
+    }
+    for (d, pairs) in &found {
+        let rivals = found.iter().any(|(e, es)| {
+            e != d
+                && es
+                    .iter()
+                    .any(|(a, b)| pairs.iter().any(|(x, y)| [a, b].contains(&x) || [a, b].contains(&y)))
+        });
+        match pairs.as_slice() {
+            [(x, y)] if !rivals => pass(&[*d, *x, *y], &mut used, kinds, &mut done),
+            _ => {
+                for &(x, y) in pairs {
+                    asked[x] = true;
+                    asked[y] = true;
+                }
+            }
+        }
+    }
+    // 4. A larger gift than the move: the move passes, the rest stays a gift
+    //    received. Only when this is the only deposit and the only move.
+    for &o in &outs {
+        if used[o] || asked[o] {
+            continue;
+        }
+        let bigger: Vec<usize> = near_ins(o, &used)
+            .into_iter()
+            .filter(|&d| txns[d].cents > -txns[o].cents)
+            .collect();
+        if let [d] = bigger.as_slice()
+            && gift(*d, kinds)
+            && near_outs(*d, &used).len() == 1
+            && near_ins(o, &used).len() == 1
+        {
+            let kept = txns[*d].cents + txns[o].cents;
+            pass(&[o], &mut used, kinds, &mut done);
+            used[*d] = true;
+            kinds[*d] = Kind::Income {
+                kind: "gift".into(),
+                source: "Gift received (the part that stayed)".into(),
+            };
+            done.kept.insert(*d, kept);
+            // The deposit passed in part: count it once with its move.
+            done.rows += 1;
+        }
+    }
+    done.ask = outs.iter().filter(|&&o| !used[o]).count();
+    done
 }
 
 fn lookup_role(ctx: &Ctx, t: &Txn) -> Option<Rule> {

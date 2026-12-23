@@ -469,7 +469,7 @@ fn five_day_check(user: &UserHome, policy: &Value, today: NaiveDate) -> Check {
 }
 
 /// The data check items that are information, not a decision.
-const INFORMATION: [&str; 8] = [
+const INFORMATION: [&str; 9] = [
     "rows dropped as duplicates of another file",
     "future-dated rows skipped",
     "rows before the window",
@@ -477,6 +477,7 @@ const INFORMATION: [&str; 8] = [
     "split-transaction candidates",
     "accounts with a guessed class",
     "rows passed through an other account",
+    crate::summarize::HELD_PASS_CHECK,
     "own-account transfers that lost a fee or exchange spread",
 ];
 
@@ -667,6 +668,26 @@ fn duplicate_item(count: i64, detail: &str) -> Value {
     })
 }
 
+/// Moves to an account held for someone else that no single deposit explains.
+/// Counts only: never the account's name.
+fn held_ask_item(name: &str, count: i64) -> Value {
+    json!({
+        "id": name,
+        "kind": "check",
+        "title": "Money moved to an account you hold for someone else",
+        "name": name,
+        "count": count,
+        "rows": count,
+        "months": [],
+        "gap": Value::Null,
+        "reasons": ["No single deposit explains the move: there is none, there are two possible ones, or the move is larger than the deposit."],
+        "detail": "",
+        "ask": "Did this money come from someone else and pass through to them? If yes, tell the agent which deposit it was. If it is yours, say so.",
+        "link": Value::Null,
+        "next": {"text": "Say whether this money came from someone else.", "who": "you"},
+    })
+}
+
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -693,6 +714,9 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
                 } else if name.starts_with(DUPLICATES_CHECK) {
                     dupes += 1;
                     items.push(duplicate_item(*count, detail));
+                } else if name.starts_with(crate::summarize::HELD_ASK_CHECK) {
+                    other += 1;
+                    items.push(held_ask_item(name, *count));
                 } else {
                     other += 1;
                     items.push(json!({
@@ -716,6 +740,17 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
                 }
             }
             let n = items.len() as i64;
+            let passed: i64 = read
+                .checks
+                .iter()
+                .filter(|(name, _, _)| name.starts_with(crate::summarize::HELD_PASS_CHECK))
+                .map(|(_, c, _)| *c)
+                .sum();
+            let passed_line = if passed > 0 {
+                format!("Passed through, not yours: {} rows.", passed)
+            } else {
+                String::new()
+            };
             let c = Check::new(
                 id,
                 group,
@@ -725,7 +760,7 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
             .value(n.to_string(), "0")
             .on(today);
             if n == 0 {
-                return c;
+                return if passed_line.is_empty() { c } else { c.why(passed_line) };
             }
             let mut parts = Vec::new();
             if pairs > 0 {
@@ -744,7 +779,7 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
             };
             let verb = if n == 1 { "needs" } else { "need" };
             let asks_you = items.iter().any(|i| i["next"]["who"] == "you");
-            let mut c = c.why(format!("{list} {verb} a look.")).next(
+            let mut c = c.why(format!("{list} {verb} a look. {passed_line}").trim_end().to_string()).next(
                 if asks_you {
                     "Open each item and decide it in Fix categories."
                 } else {
@@ -774,6 +809,9 @@ fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
     let data: Value = std::fs::read_to_string(user.data().join("site-balances.json"))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())?;
+    let labels = crate::labels::Labels::load(
+        &std::fs::read_to_string(user.profile()).unwrap_or_default(),
+    );
     let mut bad: Vec<String> = Vec::new();
     let mut seen = false;
     for (_, entry) in data.as_object()? {
@@ -784,7 +822,7 @@ fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
         for c in list {
             bad.push(format!(
                 "{}: {}",
-                c["id"].as_str().unwrap_or("a card"),
+                c["id"].as_str().map_or("a card".to_string(), |i| labels.label(i)),
                 c["why"].as_str().unwrap_or("not verified")
             ));
         }
