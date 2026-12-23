@@ -1335,3 +1335,111 @@ fn an_unsigned_card_with_no_file_is_refused_even_on_its_own_page_service() {
         Ok((4000, true))
     );
 }
+
+/// TD's account summary gives a size with no sign (`signed: false`): the download
+/// says owed or credit. A size no file holds stays refused.
+#[test]
+fn an_unsigned_td_card_takes_the_files_sign_owed_or_credit() {
+    let card = SiteBalance {
+        key: "4321".into(),
+        kind: "card".into(),
+        amount: 7510,
+        signed: false,
+    };
+    for (file, owed) in [(-7510, 7510), (7510, -7510)] {
+        let ledger: BTreeMap<String, i64> = [("4321".to_string(), file)].into();
+        assert_eq!(check_balance("td", &card, &ledger, 1), Ok((owed, false)));
+    }
+    let ledger: BTreeMap<String, i64> = [("4321".to_string(), 7511)].into();
+    assert_eq!(
+        check_balance("td", &card, &ledger, 1),
+        Err(Refusal::Mismatch)
+    );
+}
+
+/// Runs `td` with one linked card and the given unlinked bank digits, against a
+/// profile with `ids` chequing accounts. Returns the report and the link file.
+fn unlinked_run(digits: &[&str], ids: &[&str]) -> (String, String) {
+    let env = Env::new();
+    // The harness turns the event log off; this case checks what goes in it.
+    set("CASHCAST_LOG", "on");
+    let (u, dir) = setup(&env, "td");
+    let mut rows = Vec::new();
+    let mut balances = Vec::new();
+    for d in digits {
+        rows.push(("STMTRS", format!("1234-567{d}"), "2000.00"));
+        balances.push(format!(r#"{{"key":"{d}","kind":"bank","amount":200000}}"#));
+    }
+    let rows: Vec<(&str, &str, &str)> = rows.iter().map(|(a, b, c)| (*a, b.as_str(), *c)).collect();
+    std::fs::write(dir.join("file.qfx"), qfx(&rows)).unwrap();
+    std::fs::write(
+        dir.join("balances.json"),
+        format!("[{}]", balances.join(",")),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("line.json"),
+        OK_LINE.replace(":3}", &format!(":{}}}", digits.len())),
+    )
+    .unwrap();
+    let mut profile = String::from("\n[[banking.accounts]]\nid = \"cibc-smart-tier1\"\n");
+    for id in ids {
+        profile.push_str(&format!("\n[[banking.accounts]]\nid = \"{id}\"\n"));
+    }
+    std::fs::write(u.profile(), profile).unwrap();
+    app::append(
+        &u.config(),
+        "\n[fetch.td.accounts]\n\"4321\" = \"td-cash-back-visa\"\n",
+    );
+    let (code, out, err) = run(&["td"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let file = u.out().join("link-accounts-td.md");
+    let link = read(&file);
+    assert_eq!(app::mode(&file), 0o600);
+    // The digits are in that file only: not in what an agent reads, nor in a log.
+    let logged = std::fs::read_to_string(u.logs().join("events.jsonl")).unwrap_or_default();
+    assert!(!logged.is_empty(), "no event log to check");
+    for d in digits {
+        for seen in [&out, &err, &logged] {
+            assert!(!seen.contains(d), "{d} leaked: {seen}");
+        }
+    }
+    assert!(out.contains("link-accounts-td.md"), "{out}");
+    set("CASHCAST_LOG", "off");
+    unset("CASHCAST_FETCHER");
+    (out, link)
+}
+
+#[test]
+fn one_unlinked_account_with_one_left_over_gets_the_ready_line() {
+    let (_, link) = unlinked_run(&["5555"], &["td-unlimited"]);
+    assert!(link.contains("[fetch.td.accounts]"), "{link}");
+    assert!(link.contains("\"5555\" = \"td-unlimited\""), "{link}");
+}
+
+#[test]
+fn two_unlinked_accounts_show_both_digits_and_no_guess() {
+    for ids in [&["td-unlimited"][..], &["td-unlimited", "td-every-day"][..]] {
+        let (_, link) = unlinked_run(&["5555", "6666"], ids);
+        for d in ["5555", "6666"] {
+            assert!(
+                link.contains(&format!("\"{d}\" = \"PROFILE-ID\"")),
+                "{link}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_linked_run_removes_the_old_link_file() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td");
+    std::fs::create_dir_all(u.out()).unwrap();
+    let file = u.out().join("link-accounts-td.md");
+    std::fs::write(&file, "old").unwrap();
+    std::fs::write(dir.join("balances.json"), "[]").unwrap();
+    std::fs::write(dir.join("line.json"), OK_LINE.replace(":3}", ":0}")).unwrap();
+    let (_, out, _) = run(&["td"]);
+    assert!(!file.exists(), "{out}");
+    unset("CASHCAST_FETCHER");
+}

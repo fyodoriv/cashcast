@@ -539,6 +539,8 @@ pub struct Outcome {
     pub complete: bool,
     /// The kind of each checked balance with no profile account ("bank account", "credit card").
     pub unmapped_kinds: Vec<String>,
+    /// The local file that holds the digits of the unlinked accounts (see `write_link_file`).
+    pub link_file: Option<String>,
 }
 
 /// True when `name` is a key, or starts the prefix of a key ending in `*`.
@@ -952,6 +954,83 @@ fn launch(
         .collect())
 }
 
+/// The one place the last 4 digits of an unlinked account are written: an owner-only
+/// file in `out/`, which agents may not read and no run publishes or logs. The
+/// report names the file, never the digits. When one unlinked account and one
+/// profile account of that kind and service are left, it names that id; else the
+/// person picks. Returns the file's path when there is something to link; an
+/// older file is removed when there is not.
+fn write_link_file(
+    user: &UserHome,
+    service: &str,
+    unlinked: &[(String, String)],
+    cfg: &ServiceConfig,
+) -> Result<Option<String>, AppError> {
+    let dir = user.out();
+    let path = dir.join(format!("link-accounts-{service}.md"));
+    if unlinked.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        return Ok(None);
+    }
+    let profile: toml::Table = std::fs::read_to_string(user.profile())
+        .unwrap_or_default()
+        .parse()
+        .unwrap_or_default();
+    // Profile ids start with the bank's word (`td-…`), as `transfers` reads them.
+    let word = if service == "scotiabank" {
+        "scotia"
+    } else {
+        service
+    };
+    let mut text = format!(
+        "# Accounts to link: {service}\n\nAdd under `[fetch.{service}.accounts]` in cashcast.toml:\n\n[fetch.{service}.accounts]\n"
+    );
+    let mut notes = String::new();
+    for (kind, table, key, name) in [
+        ("bank", "banking", "accounts", "bank account"),
+        ("card", "wallet", "cards", "credit card"),
+    ] {
+        let tails: Vec<&str> = unlinked
+            .iter()
+            .filter(|(_, k)| k == kind)
+            .map(|(tail, _)| tail.as_str())
+            .collect();
+        if tails.is_empty() {
+            continue;
+        }
+        let left: Vec<&str> = profile
+            .get(table)
+            .and_then(|t| t.get(key))
+            .and_then(|l| l.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.get("id").and_then(|id| id.as_str()))
+            .filter(|id| id.split('-').next() == Some(word))
+            .filter(|id| !cfg.accounts.values().any(|linked| linked == id))
+            .collect();
+        match (tails.as_slice(), left.as_slice()) {
+            ([tail], [id]) => text.push_str(&format!("\"{tail}\" = \"{id}\"\n")),
+            _ => {
+                for tail in &tails {
+                    text.push_str(&format!("\"{tail}\" = \"PROFILE-ID\"\n"));
+                }
+                let ids = if left.is_empty() {
+                    "none: add the account to profile.toml first".to_string()
+                } else {
+                    left.join(", ")
+                };
+                notes.push_str(&format!(
+                    "\n{name} ids in profile.toml that are not linked yet: {ids}. Pick the right one for each PROFILE-ID.\n"
+                ));
+            }
+        }
+    }
+    text.push_str(&notes);
+    std::fs::create_dir_all(&dir).map_err(AppError::io)?;
+    crate::write_private(&path, &text).map_err(|e| AppError::new("oserror", e))?;
+    Ok(Some(paths::rel(&path)))
+}
+
 /// Uses one finished run: cross-checks bank and card balances against the
 /// downloaded files, saves those that pass, and records investment and crypto
 /// totals with `api record`'s store.
@@ -1003,7 +1082,11 @@ fn settle(
     let mut keep = Vec::new();
     let mut money = Vec::new();
     let mut crypto = Vec::new();
+    let mut unlinked = Vec::new();
     for b in &site {
+        if matches!(b.kind.as_str(), "bank" | "card") && !cfg.accounts.contains_key(&b.key) {
+            unlinked.push((b.key.clone(), b.kind.clone()));
+        }
         match b.kind.as_str() {
             "bank" | "card" => match check_balance(
                 &line.service,
@@ -1053,6 +1136,14 @@ fn settle(
         }
     }
     save_verified(user, &line.service, day, &keep, &out.cards_unverified)?;
+    // The file is extra: a write error must not stop the run.
+    match write_link_file(user, &line.service, &unlinked, cfg) {
+        Ok(file) => out.link_file = file,
+        Err(_) => eprintln!(
+            "cashcast-fetch: {}: could not save the accounts to link",
+            line.service
+        ),
+    }
     if !money.is_empty() {
         out.totals += crate::tasks::balances::record(user, &line.service, &money.join(","), "CAD")?;
     }
@@ -1168,6 +1259,11 @@ fn push_balance_notes(s: &mut String, o: &Outcome) {
             plural(o.unmapped, "checked balance"),
             o.unmapped_kinds.join(", "),
             o.service
+        ));
+    }
+    if let Some(file) = &o.link_file {
+        s.push_str(&format!(
+            "  - Which digits, and the line to add: open {file} yourself (the digits are only there).\n"
         ));
     }
 }

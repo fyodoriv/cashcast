@@ -16,12 +16,23 @@ for (const summary of [false, true]) {
       : [`td-all-accounts-${D}.qfx`]);
     assert.deepEqual(await balances(r.balances), [
       { key: "8901", kind: "bank", amount: 200000 },
-      // My Accounts prints debt as a negative, so its summary card is signed; the overview table
-      // gives a size only, and the download's sign decides.
-      summary ? { key: "4321", kind: "card", amount: 7510 } : { key: "4321", kind: "card", amount: 7510, signed: false },
+      // Neither layout says owed or credit in a way we can trust: a size only, and the
+      // download's sign decides.
+      { key: "4321", kind: "card", amount: 7510, signed: false },
     ]);
   });
 }
+
+test("td: a summary card gives its size only, whatever sign the page prints", async () => {
+  // A live run (2026-12-23) read a card in credit with the sign that meant debt.
+  for (const printed of ["-$75.10", "$75.10"]) {
+    const files = td(true);
+    const path = "easyweb.td.com/index.html";
+    files[path] = String(files[path]).replaceAll("-$75.10", printed);
+    const r = await run(SITES.td, files);
+    assert.deepEqual((await balances(r.balances))[1], { key: "4321", kind: "card", amount: 7510, signed: false });
+  }
+});
 
 test("td: a signed-out page with a My Accounts heading stays at sign in", async () => {
   const files = td();
