@@ -319,7 +319,14 @@ licensed financial advice.
   "Method check" suggests a switch only when monthly error falls at the
   displayed precision and cumulative error does not rise at full precision.
   Ties and unavailable scores cannot justify a switch. The command leaves
-  your settings unchanged. "Net cash flow WAPE if one line were
+  your settings unchanged. Or set `method = "auto"`: the forecast then saves
+  every method's prediction each run, scores them when the months pass, and
+  switches by itself only behind a gate (8 past forecasts, at least 1 point
+  better, still better without its best forecast, 60 days apart). It goes back
+  if the new method loses. A named method always wins. In auto mode `bin/cashcast backtest`
+  shows the champion, why it stayed, the honest "loop vs never switch"
+  line and the 80 % range hit rate ([decision 0023](docs/decisions/0023-forecast-learns-with-a-gate.md),
+  public eval in [docs/evals](docs/evals/net-worth-forecast.md)). "Net cash flow WAPE if one line were
   exact" shows where accuracy is lost: the line or category whose number falls
   most is the one to fix.
 - **Money that passes through:** in an `other` account (a wallet such as Wise),
