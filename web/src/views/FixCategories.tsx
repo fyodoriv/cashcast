@@ -559,7 +559,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [cardLinks, setCardLinks] = useState<Record<string, CardLink>>({});
   const [cardRefused, setCardRefused] = useState<Record<string, string>>({});
   const stagedBefore = useRef(0);
-  const restored = useRef(false);
+  /** The person whose picks were restored: picks are saved only for that person. */
+  const restoredFor = useRef("");
   const [keptNote, setKeptNote] = useState("");
   const box = useRef<HTMLFieldSetElement>(null);
 
@@ -568,10 +569,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       .load(user)
       .then((d) => {
         setData(d);
-        if (!restored.current && !d.error) {
-          restored.current = true;
+        if (restoredFor.current !== user && !d.error) {
+          restoredFor.current = user;
           const kept = restorePicks(user, d.rows);
-          if (kept.restored > 0) setDecisions(kept.decisions);
+          setDecisions(kept.decisions);
           const many = (n: number) => `${n} ${n === 1 ? "pick" : "picks"}`;
           setKeptNote(
             [
@@ -604,7 +605,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   useEffect(() => load(), [load]);
   // Keep the picks on this computer, so a reload does not lose them.
   useEffect(() => {
-    if (restored.current && data && !data.error) savePicks(user, data.rows, decisions);
+    if (restoredFor.current === user && data && !data.error) savePicks(user, data.rows, decisions);
   }, [user, data, decisions]);
   const readTransfers = useCallback(
     () =>
@@ -1168,7 +1169,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       )}
 
       {suggestible.length > 0 && !acceptOpen && (
-        <Btn onClick={openAccept}>{`Accept all ${suggestible.length} suggestions`}</Btn>
+        <Btn
+          onClick={openAccept}
+        >{`Accept all ${suggestible.length} ${suggestible.length === 1 ? "suggestion" : "suggestions"}`}</Btn>
       )}
       {acceptOpen && (
         <fieldset className="panel cat-panel" aria-label="accept preview">
@@ -1194,7 +1197,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           </ul>
           <div className="cat-buttons">
             <Btn onClick={useAccepted} disabled={ticked.length === 0}>
-              {`Use the ${ticked.length} suggestions`}
+              {`Use the ${ticked.length} ${ticked.length === 1 ? "suggestion" : "suggestions"}`}
             </Btn>
             <Btn onClick={() => setAcceptOpen(false)}>Cancel</Btn>
           </div>
@@ -1341,7 +1344,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           {review && (
             <>
               <output className="muted" aria-label="review position">
-                {`${(row ? shown.indexOf(row) : 0) + 1} of ${shown.length}`}
+                {`${(row ? shown.indexOf(row) : 0) + 1} of ${shown.length}${row && shown.indexOf(row) === shown.length - 1 ? " · Last row" : ""}`}
               </output>
               <Btn onClick={back} disabled={!row || shown.indexOf(row) === 0}>
                 Back

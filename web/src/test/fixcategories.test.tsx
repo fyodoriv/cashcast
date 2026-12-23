@@ -1349,23 +1349,23 @@ describe("Review one by one", () => {
   it("Enter takes the suggestion and moves on; skip and back walk without deciding", async () => {
     await start();
     fireEvent.keyDown(keys(), { key: "s" });
-    expect(where()).toBe("2 of 2");
+    expect(where()).toBe("2 of 2 · Last row");
     expect(counter()).toMatch(/0 done/);
     fireEvent.keyDown(keys(), { key: "s" });
-    expect(where()).toBe("2 of 2");
+    expect(where()).toBe("2 of 2 · Last row");
     fireEvent.keyDown(keys(), { key: "b" });
     expect(where()).toBe("1 of 2");
     fireEvent.keyDown(keys(), { key: "b" });
     expect(where()).toBe("1 of 2");
     fireEvent.keyDown(keys(), { key: "Enter" });
     expect(counter()).toMatch(/1 done/);
-    expect(where()).toBe("2 of 2");
+    expect(where()).toBe("2 of 2 · Last row");
   });
 
   it("has Skip and Back buttons that do the same", async () => {
     await start();
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
-    expect(where()).toBe("2 of 2");
+    expect(where()).toBe("2 of 2 · Last row");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(where()).toBe("1 of 2");
   });
@@ -1434,5 +1434,44 @@ describe("picks kept across a reload", () => {
     fireEvent.click(within(screen.getByRole("group", { name: "confirm apply" })).getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Back up and apply" }));
     await waitFor(() => expect(localStorage.getItem(KEEP)).toBeNull());
+  });
+});
+
+describe("picks stay with the person who made them", () => {
+  it("never writes one person's picks under another when the person changes in place", async () => {
+    const api: FixCategoriesApi = {
+      load: async () => data,
+      categories: async () => cats,
+      transfers: async () => ({ pairs: [] }),
+      stage: async () => ({ edits: 0, remembered: 0 }),
+      run: async () => ({ action: "moneywiz", argv: [], exit: 0, output: "ok" }),
+    };
+    const { rerender } = render(<FixCategories user="alex" api={api} />);
+    await table();
+    fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
+    await waitFor(() => expect(localStorage.getItem("cashcast-fix-picks:alex")).not.toBeNull());
+    rerender(<FixCategories user="sam" api={api} />);
+    await table();
+    await waitFor(() => expect(counter()).toMatch(/0 done/));
+    expect(localStorage.getItem("cashcast-fix-picks:sam")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("cashcast-fix-picks:alex") ?? "[]")).toHaveLength(1);
+  });
+});
+
+describe("small review details", () => {
+  it("says 'Use the 1 suggestion' in the singular", async () => {
+    setup({ load: async () => ({ ...data, rows: [row(21, { suggested: "A/B" }), row(23)] }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Accept all 1 suggestion" }));
+    expect(screen.getByRole("button", { name: "Use the 1 suggestion" })).toBeTruthy();
+  });
+
+  it("says 'Last row' when a skip cannot go further", async () => {
+    setup();
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: "Review one by one" }));
+    const keys = screen.getByRole("group", { name: "Fix rows" });
+    fireEvent.keyDown(keys, { key: "s" });
+    fireEvent.keyDown(keys, { key: "s" });
+    expect(screen.getByRole("status", { name: "review position" }).textContent).toMatch(/2 of 2 · Last row/);
   });
 });
