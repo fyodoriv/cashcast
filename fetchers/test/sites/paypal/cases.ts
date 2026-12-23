@@ -35,3 +35,9 @@ test("paypal: with no second report for the same day, today's own six-month repo
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), [`paypal-activity-${D}.csv`]);
 });
+
+test("paypal: today's report of an older period is never taken for the last six months", async () => {
+  const r = await run(SITES.paypal, paypal(undefined, true, "Jan 1, 2026 - Jun 30, 2026"), { stepMs: 4000, waitMs: 12_000 });
+  assert.equal(r.result.reason, "drift", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), []);
+});

@@ -123,8 +123,10 @@ export const etrade: Site = {
         const shown = await button.waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 5000) }).then(() => true, () => false);
         // The page's empty state (outlined 2026-12-23): an icon, a line and a hint after
         // "Apply", and no table. Told by its shape: its wording is not known to us.
+        // The same shape with the words of a failure is not an empty year.
         const after = p.getByRole("button", { name: /^apply$/i }).first();
-        const notice = after.locator("xpath=following::div[i and not(*[2])]/following-sibling::div[p and div]").locator("visible=true");
+        const notice = after.locator("xpath=following::div[i and not(*[2])]/following-sibling::div[p and div]").locator("visible=true")
+          .filter({ hasNotText: /wrong|error|again|retry|unable|unavailable|sorry|later/i });
         const table = after.locator("xpath=following::*[self::table or @role='table' or @role='grid']").locator("visible=true");
         if (!shown && (await notice.count()) > 0 && (await table.count()) === 0) {
           said++;

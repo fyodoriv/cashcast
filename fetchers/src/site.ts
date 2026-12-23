@@ -717,8 +717,14 @@ async function inView(l: Locator): Promise<boolean> {
 
 async function watchPopups(s: Session) {
   const { page, site } = s;
+  // A step waits for every check that is still running before it says how it went.
+  const watch = (look: () => Promise<void>) => () => {
+    const one = look().catch(() => {});
+    s.looking = Promise.all([s.looking, one]).then(() => {});
+    return one;
+  };
   for (const p of site.popups) {
-    await page.addLocatorHandler(p.find(page), async () => {
+    await page.addLocatorHandler(p.find(page), watch(async () => {
       // A known pop-up whose close button moved is an unknown pop-up now:
       // stop the run, and never let the click fail after the browser closed.
       // A panel parked off screen or fully faded covers nothing: leave it alone.
@@ -738,7 +744,7 @@ async function watchPopups(s: Session) {
         if (gone) return;
       }
       s.unknownPopup = true;
-    }, { noWaitAfter: true });
+    }), { noWaitAfter: true });
   }
   // Any other dialog that shows over the flow is a pop-up nobody listed:
   // stop instead of guessing which button to press.
@@ -747,7 +753,7 @@ async function watchPopups(s: Session) {
   await page.addLocatorHandler(
     // The first one only triggers: two open dialogs must not break the watcher.
     dialogs.first(),
-    () => (s.looking = (async () => {
+    watch(async () => {
       // The run can end, and the browser close, while this looks at a dialog
       // that has just drawn: that is not a failure of the run.
       const list = await dialogs.all().catch(() => []);
@@ -756,7 +762,7 @@ async function watchPopups(s: Session) {
         const name = (await d.getAttribute("aria-label").catch(() => null)) ?? (await d.innerText().catch(() => ""));
         if (known.some((k) => k.test(name))) continue;
         for (const p of site.popups) {
-          if (await p.find(page).first().isVisible().catch(() => false)) return;
+          if (await inView(p.find(page).first())) return;
         }
         // A page can show its hidden panels for a moment, before its styles load
         // (Sun Life, 2026-12-23). Only one that stays is a pop-up.
@@ -768,7 +774,7 @@ async function watchPopups(s: Session) {
           return;
         }
       }
-    })().catch(() => {})),
+    }),
     { noWaitAfter: true },
   );
 }

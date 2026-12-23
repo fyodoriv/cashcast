@@ -5,7 +5,7 @@ import { html, PDF, XLSX, zip, type Files } from "../../helpers.ts";
  * opens tabs, one shared Download menu, a custom Tax Year list with Apply, and a
  * Documents page with a timeframe list and a select-all checkbox. Names and
  * amounts are invented. */
-export function etrade(opts: { sellLinks?: boolean; years?: string[]; emptyYears?: string[]; silentYears?: string[]; lateYears?: string[]; missingYears?: string[]; noticeYears?: string[]; noticeTable?: boolean } = {}): Files {
+export function etrade(opts: { sellLinks?: boolean; years?: string[]; emptyYears?: string[]; silentYears?: string[]; lateYears?: string[]; missingYears?: string[]; noticeYears?: string[]; noticeTable?: boolean; noticeText?: string } = {}): Files {
   const h = "us.etrade.com";
   const years = opts.years ?? ["2026", "2025", "2024"];
   const money = opts.sellLinks
@@ -28,7 +28,7 @@ export function etrade(opts: { sellLinks?: boolean; years?: string[]; emptyYears
       <div><button role="combobox" type="button" id="ty" onclick="document.getElementById('lb').hidden=false"><span id="tyv">${years[0]}</span><i>arrow_drop_down</i></button>
       <ul role="listbox" id="lb" hidden>${years.map((y, i) => `<li role="presentation"><div role="option" onclick="choose('${y}')"><span>${y}</span><i class="ck">${i === 0 ? "check" : ""}</i></div></li>`).join("")}<li role="presentation"><div role="option" onclick="choose('Custom')"><span>Custom</span></div></li></ul></div>
       <button type="button" onclick="applyYear()">Apply</button>
-      <div id="notice" hidden><div><i>info</i></div><div><p>CANARY-PAGE wording we do not know</p><div>Change the filters</div></div>${opts.noticeTable ? "<table><tr><td>row</td></tr></table>" : ""}</div>
+      <div id="notice" hidden><div><i>info</i></div><div><p>${opts.noticeText ?? "CANARY-PAGE wording we do not know"}</p><div>Change the filters</div></div>${opts.noticeTable ? "<table><tr><td>row</td></tr></table>" : ""}</div>
       <p id="none" hidden>No gains or losses for this tax year</p>
     </div>
     <div id="dl" hidden><button type="button" id="dlb" onclick="document.getElementById('menu').hidden=false">Download</button>

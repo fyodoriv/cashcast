@@ -104,4 +104,6 @@ test("etrade: a year with the page's empty notice in unknown words is not a gap;
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   const t = await run(SITES.etrade, etrade({ noticeYears: ["2024"], noticeTable: true }), { stepMs: 8000 });
   assert.equal(t.result.step, "gains and losses 3", JSON.stringify(t.result));
+  const w = await run(SITES.etrade, etrade({ noticeYears: ["2024"], noticeText: "Something went wrong" }), { stepMs: 8000 });
+  assert.equal(w.result.step, "gains and losses 3", JSON.stringify(w.result));
 });

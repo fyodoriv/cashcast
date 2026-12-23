@@ -50,7 +50,7 @@ export const paypal: Site = {
       // Older reports load after the form: let them arrive before reading the first one.
       await p.waitForLoadState("networkidle", { timeout: s.opts.stepMs }).catch(() => {});
       await top().waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 10_000) }).catch(() => {});
-      return { top: (await top().isVisible()) ? await top().innerText() : "", count: await download.count() };
+      return { top: (await top().isVisible()) ? await top().innerText() : "", count: await download.count(), rows: await p.getByRole("row").count() };
     });
     // The page's default is "Since last download": a short report that would look
     // complete. Ask for six months and read the box back (seen 2026-12-21).
@@ -75,15 +75,18 @@ export const paypal: Site = {
       const end = Date.now() + Math.min(s.opts.waitMs, 600_000);
       const poll = Math.min(10_000, s.opts.stepMs);
       // PayPal can give no second report for the same day and range (seen 2026-12-23):
-      // after a minute, today's finished six-month report is the answer.
+      // after a minute with no new row, today's finished six-month report is the answer.
+      // A new row without a button is still being built: wait for it to the end.
       const patient = Date.now() + Math.min(60_000, s.opts.waitMs / 4);
       for (;;) {
         await p.waitForTimeout(Math.min(2000, poll));
         const now = (await top().isVisible()) ? await top().innerText() : "";
         // Ours only: a row added or changed, asked for today, covering 90 days or more.
         const [asked, from, to] = dates(now);
+        const building = (await p.getByRole("row").count()) > before.rows;
+        const settled = Date.now() >= (building ? end : patient);
         const fresh = now !== before.top || (await download.count()) > before.count;
-        if ((fresh || Date.now() >= patient) && asked === s.opts.today && from && to && days(from, to) >= 90) break;
+        if ((fresh || settled) && asked === s.opts.today && from && to && days(from, to) >= 90 && days(to, s.opts.today) <= 1) break;
         if (Date.now() >= end) throw new Stop("drift", "download report");
         if (await refresh().isVisible()) {
           await s.click(refresh());

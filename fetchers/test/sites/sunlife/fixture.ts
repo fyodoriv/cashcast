@@ -3,7 +3,7 @@ import { html, PDF, type Files } from "../../helpers.ts";
 /** The member site as seen 2026-12-22: a home page with "Workplace investments",
  * a "Manage plan" menu, the plan page with tabs, a card whose heading opens the
  * transaction history, and a documents list. Structure and control names only. */
-export function sunlife(opts: { total?: boolean; rowLink?: boolean; fr?: boolean; prefs?: boolean; parked?: boolean; flash?: boolean; slowClose?: boolean; plainTable?: boolean; error?: "once" | "always"; idle?: boolean } = {}): Files {
+export function sunlife(opts: { total?: boolean; rowLink?: boolean; fr?: boolean; prefs?: boolean; parked?: boolean; unknown?: boolean; flash?: boolean; slowClose?: boolean; plainTable?: boolean; error?: "once" | "always"; idle?: boolean } = {}): Files {
   const h = "www.sunnet.sunlife.com";
   const row = (d: string, fund: string) =>
     `<tr><td>${d}</td><td>Group RRSP</td><td><strong>Contribution</strong><div>${fund}</div><div>1.5 units at $10.00</div></td><td>$15.00</td></tr>`;
@@ -36,6 +36,7 @@ export function sunlife(opts: { total?: boolean; rowLink?: boolean; fr?: boolean
       <h1>View transaction history</h1><a href="#d">Summary</a><a href="#d">Details</a>
       ${opts.flash ? `<div role="dialog" aria-label="Session" id="fl"><h2>Session</h2><button type="button">Stay</button></div><script>setTimeout(() => (document.getElementById("fl").style.display = "none"), 1500)</script>` : ""}
       ${opts.slowClose ? `<div role="dialog" aria-label="Manage preferences" id="sc"><h2>Manage preferences</h2><button type="button" aria-label="Close" id="scb">x</button></div><script>setTimeout(() => (document.getElementById("scb").onclick = () => (document.getElementById("sc").hidden = true)), 1500)</script>` : ""}
+      ${opts.unknown ? `<div role="dialog" aria-label="New terms"><h2>New terms</h2><button type="button">Agree</button></div>` : ""}
       ${opts.parked ? `<div role="dialog" aria-label="Manage preferences" style="position:fixed;top:-3000px;left:0"><h2>Manage preferences</h2><button type="button" aria-label="Close">x</button></div>` : ""}
       <table ${opts.plainTable ? "" : 'class="transHistActivityDetail" '}id="d"><tr><th>Date</th><th>Plan</th><th>Activity/Description</th><th>Amount</th></tr>
       ${row("02 Nov 2026", "CANARY-PAYEE Balanced Fund")}${row("01 Oct 2026", "Index Fund")}</table>`,

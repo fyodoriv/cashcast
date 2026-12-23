@@ -74,6 +74,11 @@ test("sunlife: a closed preferences panel parked outside the view does not stop 
   assert.deepEqual(await ls(r.inbox), [`sunlife-history-${D}.csv`]);
 });
 
+test("sunlife: an unknown dialog stops the run also when a closed panel is parked outside the view", async () => {
+  const r = await run(SITES.sunlife, sunlife({ total: true, parked: true, unknown: true }), { stepMs: 8000 });
+  assert.equal(r.result.reason, "unknown-popup", JSON.stringify(r.result));
+});
+
 test("sunlife: a history table without its class name is found by its headers", async () => {
   const r = await run(SITES.sunlife, sunlife({ total: true, plainTable: true }));
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
