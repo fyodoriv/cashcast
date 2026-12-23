@@ -1,0 +1,96 @@
+import type { FixRow } from "../types";
+import type { Decision } from "./FixCategories";
+
+/** Picks the owner made but has not applied yet, kept in this browser only and per person. */
+const storeKey = (user: string) => `cashcast-fix-picks:${user}`;
+
+interface Saved {
+  /** The row's id and a short fingerprint of its day, amount and account: a changed row does not match. */
+  gid: string;
+  fp: string;
+  d: Decision;
+  /** The linked row's id, for a transfer pick. */
+  pairGid?: string;
+}
+
+/** A fingerprint, not the row text: enough to see that a row changed, nothing a reader can use. */
+function fingerprint(r: FixRow): string {
+  const text = `${r.day}|${r.cents}|${r.currency}|${r.account}|${r.text}`;
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+export function savePicks(user: string, rows: FixRow[], decisions: Record<string, Decision>): void {
+  const byPk = new Map(rows.map((r) => [String(r.pk), r]));
+  const saved: Saved[] = [];
+  for (const [pk, d] of Object.entries(decisions)) {
+    const row = byPk.get(pk);
+    if (!row?.gid) continue;
+    // The pick a link replaced is not kept: only what the owner sees now.
+    const clean: Decision = d.kind === "transfer" ? { ...d, was: undefined } : d;
+    const pair = d.kind === "transfer" && d.pair !== undefined ? byPk.get(String(d.pair)) : undefined;
+    saved.push({
+      gid: row.gid,
+      fp: fingerprint(row),
+      d: JSON.parse(JSON.stringify(clean)),
+      ...(pair ? { pairGid: pair.gid } : {}),
+    });
+  }
+  try {
+    if (saved.length === 0) localStorage.removeItem(storeKey(user));
+    else localStorage.setItem(storeKey(user), JSON.stringify(saved));
+  } catch {
+    // A full or blocked store only means picks are not kept; the page still works.
+  }
+}
+
+export function forgetPicks(user: string): void {
+  try {
+    localStorage.removeItem(storeKey(user));
+  } catch {
+    // Nothing to forget.
+  }
+}
+
+export function restorePicks(
+  user: string,
+  rows: FixRow[],
+): { decisions: Record<string, Decision>; restored: number; dropped: number } {
+  let saved: Saved[] = [];
+  try {
+    const raw = localStorage.getItem(storeKey(user));
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) saved = parsed as Saved[];
+  } catch {
+    return { decisions: {}, restored: 0, dropped: 0 };
+  }
+  const byGid = new Map(rows.filter((r) => r.gid).map((r) => [r.gid, r]));
+  const same = (s: Saved) => {
+    const row = byGid.get(s.gid);
+    return row && fingerprint(row) === s.fp ? row : undefined;
+  };
+  const decisions: Record<string, Decision> = {};
+  let dropped = 0;
+  for (const s of saved) {
+    const row = same(s);
+    if (!row || !s.d || typeof s.d !== "object") {
+      dropped++;
+      continue;
+    }
+    if (s.d.kind === "transfer" && s.pairGid) {
+      const mate = byGid.get(s.pairGid);
+      const mateSaved = saved.find((x) => x.gid === s.pairGid);
+      if (!mate || !mateSaved || !same(mateSaved)) {
+        dropped++;
+        continue;
+      }
+      decisions[String(row.pk)] = { ...s.d, pair: mate.pk };
+    } else if (s.d.kind === "transfer" && s.d.pair !== undefined) {
+      dropped++;
+    } else {
+      decisions[String(row.pk)] = s.d;
+    }
+  }
+  return { decisions, restored: Object.keys(decisions).length, dropped };
+}

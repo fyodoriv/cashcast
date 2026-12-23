@@ -66,7 +66,7 @@ export const VIEWS: View[] = [
     id: "fixcategories",
     label: "Fix categories",
     group: "Reference",
-    render: (plan) => <FixCategories user={plan.user.name} />,
+    render: (plan) => <FixCategories key={plan.user.name} user={plan.user.name} />,
   },
   { id: "citizenship", label: "Citizenship test", group: "Reference", render: () => <CitizenshipTest /> },
   { id: "holdings", label: "Holdings", group: "Reference", render: (plan) => <HoldingsView plan={plan} /> },
