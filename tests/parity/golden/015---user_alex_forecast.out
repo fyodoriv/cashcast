@@ -2194,7 +2194,8 @@ deposit groups and recurring payments apart. It stays in private/ and the app ne
       "count": 1,
       "detail": ""
     }
-  ]
+  ],
+  "transfer_pairs": []
 }
 == users/alex/out/Cashcast.xlsx
 Inputs!A1 "Setting"

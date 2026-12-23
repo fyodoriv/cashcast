@@ -1289,6 +1289,17 @@ pub struct FixRow {
     pub story: FixStory,
 }
 
+/// A row the owner decided, as the page lists it back (facts only).
+#[derive(Clone, Debug)]
+pub struct DecidedRow {
+    pub gid: String,
+    pub day: NaiveDate,
+    pub account: String,
+    pub text: String,
+    pub cents: i64,
+    pub currency: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct CheckResult {
     pub since: NaiveDate,
@@ -1301,6 +1312,12 @@ pub struct CheckResult {
     /// account), one entry per row, newest first, at most `FIX_ROWS_CAP`.
     pub rows: Vec<FixRow>,
     pub rows_total: usize,
+    /// Rows the owner decided (`[moneywiz.accepted_rows]`) that this read
+    /// still sees: gid, day, account, text, cents, currency. They are in no
+    /// group, so the page lists them from here. Private: only the rows JSON.
+    pub decided_rows: Vec<DecidedRow>,
+    /// Decisions whose row GID is no longer in the database.
+    pub decided_missing: usize,
     /// Accounts left out of net worth that hold counted rows, by account
     /// kind: (kind, accounts, rows, needs a decision). Kinds, never names.
     pub off_kinds: Vec<(String, usize, usize, bool)>,
@@ -1781,6 +1798,7 @@ pub fn check_with_cap(
     }
     let mut owner_decided: HashSet<i64> = HashSet::new();
     let mut decided = Tally::default();
+    let mut decided_rows: Vec<DecidedRow> = Vec::new();
     for it in &items {
         if matches!(it.class, Class::Left(Left::Loan)) {
             loans.add(it.t.date);
@@ -1797,6 +1815,16 @@ pub fn check_with_cap(
         }
         if decided_row(ctx, &it.t.gid) && owner_decided.insert(it.t.pk) {
             decided.add(it.t.date);
+            decided_rows.push(DecidedRow {
+                gid: it.t.gid.clone(),
+                day: it.t.date,
+                account: store
+                    .account(it.t.account)
+                    .map_or(String::new(), |a| a.name.clone()),
+                text: it.t.text.clone(),
+                cents: it.t.cents,
+                currency: it.cur.clone(),
+            });
         }
         if let Some(a) = store.account(it.t.account)
             && !a.net_worth
@@ -2128,6 +2156,14 @@ pub fn check_with_cap(
         decisions: decision_pks.len(),
         rows,
         rows_total,
+        decided_rows,
+        decided_missing: {
+            let known: HashSet<&str> = store.txns.iter().map(|t| t.gid.as_str()).collect();
+            ctx.accepted_rows
+                .iter()
+                .filter(|g| !known.contains(g.as_str()))
+                .count()
+        },
         off_kinds: kinds
             .into_iter()
             .map(|(k, (a, n, d))| (k, a.len(), n, d))
@@ -2291,6 +2327,17 @@ pub fn check_json(r: &CheckResult, with_rows: bool) -> serde_json::Value {
                 serde_json::json!({"account": name, "kind": kind, "rows": rows, "needs_decision": d, "reason": reason})
             })
             .collect();
+        v["decided_rows"] = r
+            .decided_rows
+            .iter()
+            .map(|d| {
+                serde_json::json!({
+                    "gid": d.gid, "day": d.day.to_string(), "account": d.account,
+                    "text": d.text, "cents": d.cents, "currency": d.currency,
+                })
+            })
+            .collect();
+        v["decided_missing"] = serde_json::json!(r.decided_missing);
         v["rows"] = r
             .rows
             .iter()
