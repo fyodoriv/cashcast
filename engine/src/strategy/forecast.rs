@@ -36,6 +36,9 @@ pub struct ForecastData {
     /// Set when the first month counts only what is still ahead: the as-of day, the days of
     /// spending left and the days in the month.
     pub part_month: Option<(NaiveDate, i64, i64)>,
+    /// What the forecast assumes for spending, pay and extra income, and the spending
+    /// scenario. For the net worth assumptions.
+    pub spending: Option<crate::forecast::spending_check::SpendingFacts>,
 }
 
 pub fn f(d: Decimal) -> f64 {
@@ -72,13 +75,11 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     let hist = model::load_history(summary).map_err(fail)?;
     let rows = model::run(&inputs, &hist).map_err(fail)?;
     // The journal scores this against a whole month, so it uses the whole first month.
-    let whole_first = match inputs.part_month() {
-        Some(_) => model::run(&inputs.whole_month(), &hist)
-            .map_err(fail)?
-            .into_iter()
-            .next(),
-        None => rows.first().cloned(),
+    let whole_rows = match inputs.part_month() {
+        Some(_) => model::run(&inputs.whole_month(), &hist).map_err(fail)?,
+        None => rows.clone(),
     };
+    let whole_first = whole_rows.first().cloned();
     let Some(low) = rows.iter().fold(None, |m: Option<&model::Row>, r| match m {
         Some(b) if b.month_end <= r.month_end => Some(b),
         _ => Some(r),
@@ -195,6 +196,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
             let (left, dim) = inputs.days_left();
             (d, left, dim)
         }),
+        spending: crate::forecast::spending_check::check(&inputs, &hist, &whole_rows),
     });
     Ok(sec)
 }

@@ -52,6 +52,18 @@ central growth 0 %, because there is no evidence for a number. New sourced
 facts for volatility and correlation. Inflation gives net worth in today's
 dollars. A "do nothing" line keeps new money as cash.
 
+The forecast's own inputs are rows too: spending a month in the forecast (its
+source is "your setting" or the method's name; the high end is your 12-month
+average), the 12-month average, the average without one-time costs, pay per
+cheque, cheques a year and extra income a year. A one-time cost is a category
+month at least 8 times the category's usual month (16 times for travel and
+tax) and at least $500. The costs left out are listed by label and month in
+the private output only (`spendingLeftOut`, not saved in the snapshot). When
+the spending setting is more than 10 % away from the 12-month average, the
+plan warns, and `ifSpendingAsLastYear` gives net worth in the last month if
+spending equalled that average (a full run with a flat baseline set to it).
+The default setting does not change: the owner chooses.
+
 ## The range
 
 Seeded Monte Carlo (fixed seed, 10,000 paths, no clock, no global state): cash

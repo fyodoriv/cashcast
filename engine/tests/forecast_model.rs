@@ -46,6 +46,7 @@ fn inputs() -> Inputs {
         invest_unknown: None,
         as_of: None,
         rent_day: None,
+        balance_day: None,
     }
 }
 
@@ -919,7 +920,7 @@ fn defaults_used_says_what_the_part_month_counts() {
         i.assumptions
             .iter()
             .any(|a| a
-                == "This month counts only what is still ahead: 1 cheques, 8 days of spending."),
+                == "This month counts only what is still ahead: 1 cheque, 8 days of spending."),
         "{:?}",
         i.assumptions
     );
@@ -1093,4 +1094,216 @@ fn mid_month_median_miss_falls_by_at_least_30_percent() {
             "day {day}: whole month {old}, only what is ahead {new}"
         );
     }
+}
+
+#[test]
+fn a_balance_older_than_today_counts_the_pay_in_between() {
+    let hist = flat_year();
+    let mut i = december(Some(d(2026, 12, 23)), n(1000));
+    i.anchor = Some(d(2026, 11, 24)); // paydays 8 and 22 Dec
+    // Today alone: the 22nd is behind us, so no cheque counts.
+    assert_eq!(run(&i, &hist).unwrap()[0].paycheques, 0);
+    // The balance is from the 21st: the cheque of the 22nd is not in it, so it counts.
+    i.count_from(d(2026, 12, 21));
+    assert_eq!(i.as_of, Some(d(2026, 12, 21)));
+    assert_eq!(run(&i, &hist).unwrap()[0].paycheques, 1);
+    assert!(
+        i.assumptions
+            .iter()
+            .any(|a| a.starts_with("Your cash balances are from Dec 21")),
+        "{:?}",
+        i.assumptions
+    );
+    assert!(
+        i.assumptions
+            .iter()
+            .any(|a| a.contains("still ahead: 1 cheque, 10 days of spending."))
+    );
+    // A balance from today or later changes nothing.
+    let mut same = december(Some(d(2026, 12, 23)), n(1000));
+    same.count_from(d(2026, 12, 23));
+    assert_eq!((same.as_of, same.balance_day), (Some(d(2026, 12, 23)), None));
+}
+
+#[test]
+fn a_balance_from_an_earlier_month_counts_the_whole_month() {
+    let hist = flat_year();
+    let mut i = december(Some(d(2026, 12, 23)), n(1000));
+    i.count_from(d(2026, 11, 29));
+    let whole = run(&december(None, n(1000)), &hist).unwrap();
+    let counted = run(&i, &hist).unwrap();
+    assert_eq!(counted[0].month_end, whole[0].month_end);
+    assert!(
+        i.assumptions
+            .iter()
+            .any(|a| a.contains("Nov 29, before this month, so the whole month counts"))
+    );
+    assert!(
+        !i.assumptions
+            .iter()
+            .any(|a| a.starts_with("This month counts only"))
+    );
+}
+
+#[test]
+fn one_day_and_one_cheque_are_not_plural() {
+    let mut i = december(Some(d(2026, 12, 30)), n(1000));
+    i.note_part_month();
+    assert!(
+        i.assumptions
+            .iter()
+            .any(|a| a.ends_with(": 1 cheque, 1 day of spending.")),
+        "{:?}",
+        i.assumptions
+    );
+}
+
+// ---- the spending assumption (net worth) ----
+
+/// A year of history with a rent and a food line: 1310 a month, or with a one-time cost.
+fn year_with(food: &[i64]) -> History {
+    let mut h = flat_year();
+    h.spending[1].1 = food.iter().map(|x| n(*x)).collect();
+    h
+}
+
+fn setting(baseline: i64) -> Inputs {
+    let mut i = december(None, n(1000));
+    i.horizon = 12;
+    i.method = "flat baseline".into();
+    i.baseline = n(baseline);
+    i
+}
+
+#[test]
+fn the_spending_scenario_is_a_full_run_with_the_baseline_changed() {
+    use cashcast_engine::forecast::spending_check::check;
+    let hist = flat_year();
+    let i = setting(2000);
+    let rows = run(&i, &hist).unwrap();
+    let facts = check(&i, &hist, &rows).unwrap();
+    assert_eq!((facts.used, facts.last12), (n(2000), n(1310)));
+    assert_eq!(facts.source, "your setting");
+    // The same run with the baseline at the 12-month average.
+    let mut same = i.clone();
+    same.baseline = n(1310);
+    let expected = run(&same, &hist).unwrap();
+    let got = facts.as_last_year.expect("2000 is far from 1310");
+    assert_eq!(got.len(), expected.len());
+    for (a, b) in got.iter().zip(&expected) {
+        assert_eq!((a.month, a.expenses, a.month_end), (b.month, b.expenses, b.month_end));
+    }
+    // Spending less leaves more cash at the end.
+    assert!(got.last().unwrap().month_end > rows.last().unwrap().month_end);
+    // A method other than the flat baseline gets the same scenario and names itself.
+    let mut avg = i.clone();
+    avg.method = "trailing-12 average".into();
+    avg.baseline = n(3000);
+    let rows = run(&avg, &hist).unwrap();
+    let f = check(&avg, &hist, &rows).unwrap();
+    assert_eq!(f.source, "trailing-12 average");
+}
+
+#[test]
+fn no_scenario_when_the_setting_is_close_to_the_last_12_months() {
+    use cashcast_engine::forecast::spending_check::{check, differs};
+    let hist = flat_year();
+    let i = setting(1400); // 6.9 % above 1310
+    let rows = run(&i, &hist).unwrap();
+    let facts = check(&i, &hist, &rows).unwrap();
+    assert!(facts.as_last_year.is_none());
+    // The edge: exactly 10 % is close, a cent more is not.
+    assert!(!differs(n(1000), n(1100)));
+    assert!(!differs(n(1000), n(900)));
+    assert!(differs(Decimal::new(100000, 2), Decimal::new(110001, 2)));
+}
+
+#[test]
+fn pay_cheques_and_extra_income_come_from_the_forecast_run() {
+    use cashcast_engine::forecast::spending_check::check;
+    let hist = flat_year();
+    let mut i = setting(1310);
+    i.net_h1 = n(150);
+    i.net_h2 = n(150);
+    i.extra_income = vec![ExtraItem {
+        name: "Bonus".into(),
+        months: vec![3],
+        amount: n(600),
+        ..Default::default()
+    }];
+    let rows = run(&i, &hist).unwrap();
+    let f = check(&i, &hist, &rows).unwrap();
+    assert_eq!(f.pay_per_cheque, n(150));
+    assert!(f.cheques_year >= n(26) && f.cheques_year <= n(27), "{}", f.cheques_year);
+    assert_eq!(f.extra_income_year, n(600));
+}
+
+#[test]
+fn one_time_costs_are_named_and_left_out_of_the_typical_month() {
+    use cashcast_engine::forecast::spending_check::check;
+    let mut food = vec![300; 12];
+    food[5] = 4000; // May 2026
+    let hist = year_with(&food);
+    let i = setting(1310);
+    let rows = run(&i, &hist).unwrap();
+    let f = check(&i, &hist, &rows).unwrap();
+    assert_eq!(f.left_out, vec![("Food".to_string(), d(2026, 5, 1))]);
+    let all = (n(1000) * n(12) + n(300) * n(11) + n(4000)) / n(12);
+    assert_eq!(f.last12, all.round_dp(2));
+    assert_eq!(f.typical, (all - n(4000) / n(12)).round_dp(2));
+    // Usual months and the rent are never one-time costs.
+    let steady = check(&setting(1310), &flat_year(), &run(&setting(1310), &flat_year()).unwrap()).unwrap();
+    assert!(steady.left_out.is_empty());
+    assert_eq!(steady.typical, steady.last12);
+}
+
+// ---- which balance day sets the start (count_from_balances) ----
+
+fn counted_from(lines: &[(i64, Option<NaiveDate>)]) -> Inputs {
+    let mut i = december(Some(d(2026, 12, 23)), n(1000));
+    let lines: Vec<(Decimal, Option<NaiveDate>)> = lines.iter().map(|(v, x)| (n(*v), *x)).collect();
+    i.count_from_balances(&lines);
+    i
+}
+
+#[test]
+fn a_small_old_balance_does_not_set_the_day() {
+    // 95 % of the cash is from the 21st; one small account is from three years ago.
+    let i = counted_from(&[(950, Some(d(2026, 12, 21))), (50, Some(d(2023, 10, 12)))]);
+    assert_eq!(i.as_of, Some(d(2026, 12, 21)));
+    assert!(
+        i.assumptions
+            .iter()
+            .any(|a| a.contains("1 of your cash (5 %) has an older balance (the oldest is from 2023-10-12)")),
+        "{:?}",
+        i.assumptions
+    );
+}
+
+#[test]
+fn two_big_accounts_set_the_day_that_covers_80_percent() {
+    // Days 20 and 22, half each: the 22nd covers only 50 %, so the 20th sets the day.
+    let i = counted_from(&[(500, Some(d(2026, 12, 22))), (500, Some(d(2026, 12, 20)))]);
+    assert_eq!(i.as_of, Some(d(2026, 12, 20)));
+    // 80 % from the 22nd is enough.
+    let j = counted_from(&[(800, Some(d(2026, 12, 22))), (200, Some(d(2026, 12, 20)))]);
+    assert_eq!(j.as_of, Some(d(2026, 12, 22)));
+}
+
+#[test]
+fn balances_all_from_last_month_count_the_whole_month_with_a_note() {
+    let hist = flat_year();
+    let i = counted_from(&[(600, Some(d(2026, 11, 29))), (400, Some(d(2026, 11, 30)))]);
+    assert_eq!(i.as_of, Some(d(2026, 12, 1)));
+    assert_eq!(
+        run(&i, &hist).unwrap()[0].month_end,
+        run(&december(None, n(1000)), &hist).unwrap()[0].month_end
+    );
+    assert!(i.assumptions.iter().any(|a| a.contains("before this month, so the whole month counts")));
+    // An unknown date is the oldest: it never sets the day while dated cash covers 80 %.
+    let k = counted_from(&[(900, Some(d(2026, 12, 21))), (100, None)]);
+    assert_eq!(k.as_of, Some(d(2026, 12, 21)));
+    // No dated cash covers the share: nothing changes.
+    let none = counted_from(&[(500, None), (500, Some(d(2026, 12, 21)))]);
+    assert_eq!(none.as_of, Some(d(2026, 12, 23)));
 }

@@ -19,6 +19,7 @@ pub mod formula;
 pub mod model;
 pub mod net_worth;
 pub mod net_worth_run;
+pub mod spending_check;
 pub mod verify;
 
 use crate::core::pyjson::{self, Json};

@@ -343,7 +343,10 @@ licensed financial advice.
   the other spending and untracked spending times days left over days in the
   month. Extra income and taxes count only when their `day` is still ahead; with
   no day set they count as already received (extra income takes `day = N`,
-  taxes have no day). "Defaults used" says what the first month counts. On the
+  taxes have no day). "Defaults used" says what the first month counts. When
+  your cash balances are older than today, the month counts from the day of
+  the oldest one (pay or spending between that day and today is not in the
+  cash yet), and "Defaults used" says that day. On the
   1st the whole month counts, and a backtest always starts on the 1st, so its
   numbers do not change. A saved forecast still keeps the whole first month, so
   it scores against the whole imported month. "First month, mid-month" at the

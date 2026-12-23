@@ -179,7 +179,7 @@ Live prices and fundamentals: run `bin/cashcast strategy --market` after the own
 ## Investment moves: ranked, with evidence
 
 - **Can invest today: $63,157.28**, the cash above your floor plus your margin.
-- **Forecast to invest by Dec 2027: $120,829.86**, only if the forecast income arrives. It keeps $10,290.00 in cash (the floor plus your margin).
+- **Forecast to invest by Dec 2027: $122,565.34**, only if the forecast income arrives. It keeps $10,290.00 in cash (the floor plus your margin).
 
 **Answer: do move 1.** Move $63,157 above your reserve to a higher-rate safe account you can withdraw in time (first do the steps in move 1). Gain until you need it: $60 to $119 a year. *Not personal advice: you decide.*
 
@@ -251,9 +251,9 @@ task invest-cash-drag | Move $63,157 above your reserve to a higher-rate safe ac
 === forecast
 ## Balance forecast
 
-- 15 months from Oct 2026: income $93,000.00, expenses $35,327.42.
+- 15 months from Oct 2026: income $96,000.00, expenses $36,591.94.
 - **Can invest today: $63,157.28**, the cash above your floor plus your margin.
-- **Forecast to invest by Dec 2027: $120,829.86**, only if the forecast income arrives. It keeps $10,290.00 in cash (the floor plus your margin).
+- **Forecast to invest by Dec 2027: $122,565.34**, only if the forecast income arrives. It keeps $10,290.00 in cash (the floor plus your margin).
 - Lowest month-end cash: $10,290.00 in Oct 2026.
 - Full table and editable workbook: `bin/cashcast forecast`.
 
