@@ -200,6 +200,10 @@ pub const HELD_PASS_CHECK: &str = "rows passed through, not yours";
 /// in part, or in two ways): nothing is netted, and the owner is asked once.
 pub const HELD_ASK_CHECK: &str = "pass-through moves with no single matching deposit";
 
+/// A held account in `[moneywiz.pass_through]` that has no row in the data: the
+/// rule cannot match anything, so one plain line says so (no account name).
+pub const HELD_NOFILE_CHECK: &str = "no file for the account you hold for someone else";
+
 /// The name of the check that counts the open duplicate groups.
 pub const DUPLICATE_CHECK: &str = "possible duplicate groups inside one file";
 
@@ -878,7 +882,10 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         .map(|(i, t)| t.transfer.is_empty() && !matches!(kinds_of[i], Kind::Internal { .. }))
         .collect();
     let no_aliases = BTreeMap::new();
-    let aliases = cfg.moneywiz.as_ref().map_or(&no_aliases, |m| &m.export_aliases);
+    let aliases = cfg
+        .moneywiz
+        .as_ref()
+        .map_or(&no_aliases, |m| &m.export_aliases);
     let names = cfg.moneywiz.as_ref().map_or(&no_aliases, |m| &m.accounts);
     for (key, rows) in pair_rows.iter_mut() {
         rows.sort_by_key(|r| (r.1, r.2));
@@ -988,10 +995,17 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let mut pair_items: Vec<statistics::PairItem> = Vec::new();
     for (k, v) in pair_net.iter().filter(|(_, v)| **v != 0) {
         let gap = v.abs();
-        let (rows, month_list, reason, reasons) = left_over.get(k).map_or(
-            (0, Vec::new(), String::new(), Vec::new()),
-            |l| (l.rows, l.months.clone(), l.reason.clone(), l.reasons.clone()),
-        );
+        let (rows, month_list, reason, reasons) =
+            left_over
+                .get(k)
+                .map_or((0, Vec::new(), String::new(), Vec::new()), |l| {
+                    (
+                        l.rows,
+                        l.months.clone(),
+                        l.reason.clone(),
+                        l.reasons.clone(),
+                    )
+                });
         if let Some(l) = left_over.get(k) {
             left_rows.push((k.clone(), l.idx.clone()));
         }
@@ -1164,6 +1178,13 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             held.rows,
             "money from outside that went on to an account held for someone else; neither earned nor spent"
                 .to_string(),
+        ));
+    }
+    if held.nofile > 0 {
+        checks.push(check(
+            HELD_NOFILE_CHECK,
+            held.nofile,
+            "pass-through is set for an account, but no row of its own bank file was read; add its file to the inbox".to_string(),
         ));
     }
     if held.ask > 0 {
@@ -1669,7 +1690,13 @@ struct HeldPass {
     ask: usize,
     /// A deposit that only partly passed: row index to the cents it kept.
     kept: HashMap<usize, i64>,
+    /// Held accounts (in the config) that have no row in the data.
+    nofile: usize,
 }
+
+/// A withdrawal and a deposit in the held account's own file this many days
+/// apart (at most) are the two sides of one move to the held account.
+const HELD_BANK_DAYS: i64 = 3;
 
 /// Money from outside that goes on to an account the owner holds for someone
 /// else (`[moneywiz.pass_through]`) is neither earned nor spent. A deposit
@@ -1689,14 +1716,60 @@ fn mark_held_pass_through(
     if held.is_empty() {
         return done;
     }
+    done.nofile = held
+        .iter()
+        .filter(|h| !txns.iter().any(|t| &t.account == *h))
+        .count();
+    // Bank evidence: a withdrawal with no transfer partner and an equal deposit
+    // in the held account's own file, same currency, a few days apart, with
+    // exactly one candidate on each side, is a move to the held account.
+    let withdrawal = |w: usize, kinds: &[Kind]| {
+        let t = &txns[w];
+        let plain = match &kinds[w] {
+            Kind::Invested | Kind::UnknownTransfer => true,
+            Kind::Spend(c) => c == UNCATEGORIZED,
+            _ => false,
+        };
+        plain
+            && t.cents < 0
+            && t.transfer.is_empty()
+            && !held.contains(&t.account)
+            && classes.get(t.account.as_str()) != Some(&Class::Excluded)
+    };
+    let near_bank = |a: usize, b: usize| {
+        txns[a].currency == txns[b].currency
+            && (txns[a].date - txns[b].date).num_days().abs() <= HELD_BANK_DAYS
+    };
+    let mut bank_out = vec![false; txns.len()];
+    for d in (0..txns.len()).filter(|&d| txns[d].cents > 0 && held.contains(&txns[d].account)) {
+        let ws: Vec<usize> = (0..txns.len())
+            .filter(|&w| withdrawal(w, kinds) && txns[w].cents == -txns[d].cents && near_bank(w, d))
+            .collect();
+        if ws.is_empty() {
+            continue;
+        }
+        let ds = (0..txns.len())
+            .filter(|&e| {
+                txns[e].cents == txns[d].cents
+                    && held.contains(&txns[e].account)
+                    && near_bank(ws[0], e)
+            })
+            .count();
+        if ws.len() == 1 && ds == 1 {
+            bank_out[ws[0]] = true;
+        } else {
+            done.ask += 1;
+        }
+    }
     let outs: Vec<usize> = (0..txns.len())
         .filter(|&i| {
-            txns[i].cents < 0
-                && held.contains(&txns[i].transfer)
-                && matches!(
-                    kinds[i],
-                    Kind::Invested | Kind::UnknownTransfer | Kind::Internal { .. }
-                )
+            bank_out[i]
+                || (txns[i].cents < 0
+                    && held.contains(&txns[i].transfer)
+                    && matches!(
+                        kinds[i],
+                        Kind::Invested | Kind::UnknownTransfer | Kind::Internal { .. }
+                    ))
         })
         .collect();
     let ins: Vec<usize> = (0..txns.len())
@@ -1773,7 +1846,8 @@ fn mark_held_pass_through(
     }
     // Steps 2 to 4 guess how a sum was split, so they act only on gifts: a
     // sale or a refund that happens to fit would be hidden as passed through.
-    let gift = |d: usize, kinds: &[Kind]| matches!(&kinds[d], Kind::Income { kind, .. } if kind == "gift");
+    let gift =
+        |d: usize, kinds: &[Kind]| matches!(&kinds[d], Kind::Income { kind, .. } if kind == "gift");
     // 2. Two gifts make one move: exactly one such pair, and no other move
     //    fits either of them. Two possible answers decide nothing, for both.
     let mut found: Vec<(usize, Vec<(usize, usize)>)> = Vec::new();
@@ -1800,9 +1874,11 @@ fn mark_held_pass_through(
     for (o, pairs) in &found {
         let rivals = found.iter().any(|(p, ps)| {
             p != o
-                && ps
-                    .iter()
-                    .any(|(a, b)| pairs.iter().any(|(x, y)| [a, b].contains(&x) || [a, b].contains(&y)))
+                && ps.iter().any(|(a, b)| {
+                    pairs
+                        .iter()
+                        .any(|(x, y)| [a, b].contains(&x) || [a, b].contains(&y))
+                })
         });
         match pairs.as_slice() {
             [(x, y)] if !rivals => pass(&[*x, *y, *o], &mut used, kinds, &mut done),
@@ -1835,9 +1911,11 @@ fn mark_held_pass_through(
     for (d, pairs) in &found {
         let rivals = found.iter().any(|(e, es)| {
             e != d
-                && es
-                    .iter()
-                    .any(|(a, b)| pairs.iter().any(|(x, y)| [a, b].contains(&x) || [a, b].contains(&y)))
+                && es.iter().any(|(a, b)| {
+                    pairs
+                        .iter()
+                        .any(|(x, y)| [a, b].contains(&x) || [a, b].contains(&y))
+                })
         });
         match pairs.as_slice() {
             [(x, y)] if !rivals => pass(&[*d, *x, *y], &mut used, kinds, &mut done),
@@ -1876,7 +1954,7 @@ fn mark_held_pass_through(
             done.rows += 1;
         }
     }
-    done.ask = outs.iter().filter(|&&o| !used[o]).count();
+    done.ask += outs.iter().filter(|&&o| !used[o]).count();
     done
 }
 

@@ -1259,7 +1259,10 @@ fn the_statistics_check_lists_each_open_pair_as_data_and_says_the_rest_in_one_se
         "{c}"
     );
     let items = c["items"].as_array().unwrap();
-    let pair = items.iter().find(|i| i["title"] == "Bank A / Card B").unwrap();
+    let pair = items
+        .iter()
+        .find(|i| i["title"] == "Bank A / Card B")
+        .unwrap();
     assert_eq!(pair["kind"], "transfer-pair");
     assert_eq!(pair["rows"], 2);
     assert_eq!(pair["months"][0], "2026-03");
@@ -1275,7 +1278,10 @@ fn the_statistics_check_lists_each_open_pair_as_data_and_says_the_rest_in_one_se
         "/#/fixcategories?group=transfers-to-check&pair=Bank%20A%20%2F%20Card%20B"
     );
     assert!(items.iter().all(|i| i["title"] != "Bank A / Done"));
-    let dupes = items.iter().find(|i| i["kind"] == "duplicate-group").unwrap();
+    let dupes = items
+        .iter()
+        .find(|i| i["kind"] == "duplicate-group")
+        .unwrap();
     assert_eq!(dupes["months"][0], "2026-04");
     assert_eq!(dupes["accounts"][0], "Bank C");
     let text = status::cli_text(&s);
@@ -1317,7 +1323,10 @@ fn passed_through_rows_inform_and_a_move_nothing_explains_asks_once() {
     .unwrap();
     let s = status::build(&u, today());
     let c = find(&s, "data-check-items");
-    assert_eq!(c["value"], "1", "the passed-through rows are information: {c}");
+    assert_eq!(
+        c["value"], "1",
+        "the passed-through rows are information: {c}"
+    );
     let item = &c["items"][0];
     assert_eq!(item["kind"], "check", "{item}");
     assert_eq!(item["count"], 2, "{item}");
@@ -1329,4 +1338,26 @@ fn passed_through_rows_inform_and_a_move_nothing_explains_asks_once() {
     assert!(!item.to_string().contains("CANARY"), "{item}");
     let text = status::cli_text(&s);
     assert!(text.contains("Passed through, not yours: 4 rows"), "{text}");
+}
+
+#[test]
+fn a_held_account_with_no_file_shows_one_plain_line_and_is_not_an_open_item() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("summary.json"),
+        r#"{"checks":[
+        {"name":"no file for the account you hold for someone else","count":1,"detail":"CANARY detail"}]}"#,
+    )
+    .unwrap();
+    let s = status::build(&u, today());
+    let c = find(&s, "data-check-items");
+    assert_eq!(c["value"], "0", "the line informs, it is not an item: {c}");
+    let text = status::cli_text(&s);
+    assert!(
+        text.contains("No file for the account you hold for someone else."),
+        "{text}"
+    );
+    assert!(!text.contains("CANARY"), "{text}");
 }

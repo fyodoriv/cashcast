@@ -469,7 +469,7 @@ fn five_day_check(user: &UserHome, policy: &Value, today: NaiveDate) -> Check {
 }
 
 /// The data check items that are information, not a decision.
-const INFORMATION: [&str; 9] = [
+const INFORMATION: [&str; 10] = [
     "rows dropped as duplicates of another file",
     "future-dated rows skipped",
     "rows before the window",
@@ -478,6 +478,7 @@ const INFORMATION: [&str; 9] = [
     "accounts with a guessed class",
     "rows passed through an other account",
     crate::summarize::HELD_PASS_CHECK,
+    crate::summarize::HELD_NOFILE_CHECK,
     "own-account transfers that lost a fee or exchange spread",
 ];
 
@@ -612,11 +613,7 @@ fn pair_item(p: &Value) -> Value {
     let rows = p["rows"].as_i64().unwrap_or(0);
     let reasons: Vec<String> = p["reasons"]
         .as_array()
-        .map(|r| {
-            r.iter()
-                .filter_map(|x| x.as_str().map(sentence))
-                .collect()
-        })
+        .map(|r| r.iter().filter_map(|x| x.as_str().map(sentence)).collect())
         .unwrap_or_default();
     let gap = p["gap_cents"]
         .as_i64()
@@ -746,11 +743,21 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
                 .filter(|(name, _, _)| name.starts_with(crate::summarize::HELD_PASS_CHECK))
                 .map(|(_, c, _)| *c)
                 .sum();
-            let passed_line = if passed > 0 {
-                format!("Passed through, not yours: {} rows.", passed)
-            } else {
-                String::new()
-            };
+            let nofile = read.checks.iter().any(|(name, c, _)| {
+                *c > 0 && name.starts_with(crate::summarize::HELD_NOFILE_CHECK)
+            });
+            let mut notes = Vec::new();
+            if passed > 0 {
+                notes.push(format!("Passed through, not yours: {} rows.", passed));
+            }
+            if nofile {
+                // One plain line, never the account's name or id.
+                notes.push(format!(
+                    "{} Add its bank file to the inbox.",
+                    sentence(crate::summarize::HELD_NOFILE_CHECK)
+                ));
+            }
+            let passed_line = notes.join(" ");
             let c = Check::new(
                 id,
                 group,
@@ -760,7 +767,11 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
             .value(n.to_string(), "0")
             .on(today);
             if n == 0 {
-                return if passed_line.is_empty() { c } else { c.why(passed_line) };
+                return if passed_line.is_empty() {
+                    c
+                } else {
+                    c.why(passed_line)
+                };
             }
             let mut parts = Vec::new();
             if pairs > 0 {
@@ -779,14 +790,20 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
             };
             let verb = if n == 1 { "needs" } else { "need" };
             let asks_you = items.iter().any(|i| i["next"]["who"] == "you");
-            let mut c = c.why(format!("{list} {verb} a look. {passed_line}").trim_end().to_string()).next(
-                if asks_you {
-                    "Open each item and decide it in Fix categories."
-                } else {
-                    "Read the data check list (bin/cashcast status) and decide each item."
-                },
-                if asks_you { "you" } else { "agent" },
-            );
+            let mut c = c
+                .why(
+                    format!("{list} {verb} a look. {passed_line}")
+                        .trim_end()
+                        .to_string(),
+                )
+                .next(
+                    if asks_you {
+                        "Open each item and decide it in Fix categories."
+                    } else {
+                        "Read the data check list (bin/cashcast status) and decide each item."
+                    },
+                    if asks_you { "you" } else { "agent" },
+                );
             if asks_you {
                 c = c.link("/#/fixcategories");
             }
@@ -1709,19 +1726,40 @@ pub fn cli_text(status: &Value) -> String {
             }
             let months = i["months"]
                 .as_array()
-                .map(|m| m.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", "))
+                .map(|m| {
+                    m.iter()
+                        .filter_map(|x| x.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
                 .unwrap_or_default();
             let reasons = i["reasons"]
                 .as_array()
-                .map(|m| m.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(" "))
+                .map(|m| {
+                    m.iter()
+                        .filter_map(|x| x.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
                 .unwrap_or_default();
             out += &format!(
                 "    - {}: {} row(s){}{}{}\n",
                 i["title"].as_str().unwrap_or(""),
                 i["rows"],
-                if months.is_empty() { String::new() } else { format!(" in {months}") },
-                i["gap"].as_str().map(|g| format!(", gap {g}")).unwrap_or_default(),
-                if reasons.is_empty() { String::new() } else { format!(". {reasons}") },
+                if months.is_empty() {
+                    String::new()
+                } else {
+                    format!(" in {months}")
+                },
+                i["gap"]
+                    .as_str()
+                    .map(|g| format!(", gap {g}"))
+                    .unwrap_or_default(),
+                if reasons.is_empty() {
+                    String::new()
+                } else {
+                    format!(". {reasons}")
+                },
             );
         }
     }
