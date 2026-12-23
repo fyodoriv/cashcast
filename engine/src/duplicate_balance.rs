@@ -27,7 +27,12 @@ use crate::moneywiz::{self, AccountPlan, Plan, Store};
 use crate::summarize::{self, OpenDuplicate, Summary};
 
 pub const M_NO_ACCOUNT: &str = "the bank account has no MoneyWiz account";
-pub const M_NOT_MATCHED: &str = "not every row of the group is matched one to one in MoneyWiz";
+/// The group's rows are not matched one to one in MoneyWiz, in three causes
+/// (counts only): the export read holds another number of rows than the
+/// summary, some rows have no MoneyWiz pair, or some rows are in a conflict.
+pub const M_READ_COUNT: &str = "the export read has";
+pub const M_NO_PAIR: &str = "no MoneyWiz pair";
+pub const M_CONFLICT: &str = "in a conflict";
 pub const M_OTHER_ROWS: &str = "the account has other unmatched or missing rows";
 pub const M_NO_BALANCE: &str = "no stated bank balance on or after the group's day";
 pub const M_OFF: &str = "the account balance is not the stated bank balance";
@@ -68,7 +73,7 @@ pub fn apply(
     cfg: Option<&MoneyWiz>,
 ) {
     let mut open: Vec<OpenDuplicate> = Vec::new();
-    let mut missing: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut missing: BTreeMap<String, usize> = BTreeMap::new();
     let mut closed = 0usize;
     for g in std::mem::take(&mut summary.open_duplicates) {
         match missing_proof(store, exports, plan, cfg, &g) {
@@ -89,7 +94,10 @@ pub fn apply(
             .iter()
             .map(|g| g.date.format("%Y-%m").to_string())
             .collect();
-        let accounts: BTreeSet<String> = open.iter().map(|g| g.account.clone()).collect();
+        let accounts: BTreeSet<String> = open
+            .iter()
+            .map(|g| account_label(&g.account, store, Some(plan), cfg))
+            .collect();
         let mut detail = summarize::duplicate_detail(&months, &accounts);
         for (why, n) in &missing {
             detail.push_str(&format!("; balance proof missing ({n}): {why}"));
@@ -115,13 +123,13 @@ pub fn missing_proof(
     plan: &Plan,
     cfg: Option<&MoneyWiz>,
     g: &OpenDuplicate,
-) -> Option<&'static str> {
+) -> Option<String> {
     // The group's export name may be an alias of the account the sync links
     // (`[moneywiz.export_aliases]`); `[moneywiz.accounts]` names the MoneyWiz
     // account of that target, as the plan's links do.
     let account = export_account(&g.account, cfg);
     let Some(ap) = plan.accounts.iter().find(|a| a.export_account == account) else {
-        return Some(M_NO_ACCOUNT);
+        return Some(M_NO_ACCOUNT.into());
     };
     let rows: Vec<usize> = exports
         .txns
@@ -136,12 +144,30 @@ pub fn missing_proof(
         .map(|(i, _)| i)
         .collect();
     let in_conflict = |i: &usize| ap.conflicts.iter().any(|c| c.rows.contains(i));
-    if rows.len() != g.rows
-        || !rows
-            .iter()
-            .all(|i| ap.pairs.iter().any(|(_, j)| j == i) && !in_conflict(i))
-    {
-        return Some(M_NOT_MATCHED);
+    if rows.len() != g.rows {
+        return Some(format!(
+            "{M_READ_COUNT} {} {} where the summary has {}",
+            rows.len(),
+            if rows.len() == 1 { "row" } else { "rows" },
+            g.rows
+        ));
+    }
+    let conflicted = rows.iter().filter(|i| in_conflict(i)).count();
+    let unpaired = rows
+        .iter()
+        .filter(|i| !in_conflict(i) && !ap.pairs.iter().any(|(_, j)| j == *i))
+        .count();
+    if unpaired > 0 {
+        return Some(format!(
+            "{unpaired} {} {M_NO_PAIR}",
+            if unpaired == 1 { "row has" } else { "rows have" }
+        ));
+    }
+    if conflicted > 0 {
+        return Some(format!(
+            "{conflicted} {} {M_CONFLICT}",
+            if conflicted == 1 { "row is" } else { "rows are" }
+        ));
     }
     if !ap.add.is_empty()
         || !ap.fix.is_empty()
@@ -155,7 +181,7 @@ pub fn missing_proof(
         || !ap.trades.is_empty()
         || ap.note.is_some()
     {
-        return Some(M_OTHER_ROWS);
+        return Some(M_OTHER_ROWS.into());
     }
     let amounts = moneywiz::corrected(store);
     let stated = stated_balances(exports, cfg, store, ap);
@@ -168,11 +194,11 @@ pub fn missing_proof(
     };
     let after: Vec<&(i64, NaiveDate)> = stated.iter().filter(|(_, d)| *d >= g.date).collect();
     if after.is_empty() {
-        return Some(M_NO_BALANCE);
+        return Some(M_NO_BALANCE.into());
     }
     let day_hit = after.iter().find(|(c, d)| matches(*c, *d));
     let Some(&&(_, proof_day)) = day_hit else {
-        return Some(M_OFF);
+        return Some(M_OFF.into());
     };
     // Not circular: a hand-fitted opening balance or correction hides a false copy.
     let account = store.account(ap.mw);
@@ -182,7 +208,7 @@ pub fn missing_proof(
             .iter()
             .any(|t| t.account == ap.mw && t.is_correction() && t.date <= proof_day);
     if fitted && !stated.iter().any(|(c, d)| *d < g.date && matches(*c, *d)) {
-        return Some(M_FITTED);
+        return Some(M_FITTED.into());
     }
     None
 }
@@ -208,4 +234,43 @@ fn stated_balances(
         out.push(b);
     }
     out
+}
+
+/// What to call the group's account on a page: its MoneyWiz account name
+/// (through the alias and the plan's link), else a plain description of the
+/// saved file. Never the file's id.
+pub fn account_label(name: &str, store: &Store, plan: Option<&Plan>, cfg: Option<&MoneyWiz>) -> String {
+    let target = export_account(name, cfg);
+    if let Some(ap) = plan.and_then(|p| p.accounts.iter().find(|a| a.export_account == target))
+        && let Some(a) = store.account(ap.mw)
+    {
+        return a.name.clone();
+    }
+    if target != name || !name.contains(|c: char| c.is_ascii_digit() || c == '-') {
+        return target;
+    }
+    file_words(name)
+}
+
+/// "td-credit-accountactivity5" -> "a saved TD Credit file with no account name".
+fn file_words(id: &str) -> String {
+    let words: Vec<String> = id
+        .split(['-', '_', ' '])
+        .take_while(|w| !w.is_empty() && !w.chars().any(|c| c.is_ascii_digit()))
+        .map(|w| {
+            if w.len() <= 2 {
+                w.to_uppercase()
+            } else {
+                let mut c = w.chars();
+                c.next()
+                    .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                    .unwrap_or_default()
+            }
+        })
+        .collect();
+    if words.is_empty() {
+        "a saved file with no account name".into()
+    } else {
+        format!("a saved {} file with no account name", words.join(" "))
+    }
 }

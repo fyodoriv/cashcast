@@ -1,25 +1,65 @@
-import { field, html, PDF, XLSX, zip, type Files } from "../../helpers.ts";
+import { html, PDF, XLSX, zip, type Files } from "../../helpers.ts";
 
-export function etrade(): Files {
+/** Synthetic copy of the layout seen live: a "Log Off" link, a stock plan page
+ * with an Overview tile whose tooltip button names it, a "My Account" link that
+ * opens tabs, one shared Download menu, a custom Tax Year list with Apply, and a
+ * Documents page with a timeframe list and a select-all checkbox. Names and
+ * amounts are invented. */
+export function etrade(opts: { sellLinks?: boolean; years?: string[]; emptyYears?: string[]; silentYears?: string[] } = {}): Files {
   const h = "us.etrade.com";
+  const years = opts.years ?? ["2026", "2025", "2024"];
+  const money = opts.sellLinks
+    ? `<a href="/etx/sp/sell/start">Sell shares</a><a href="/etx/sp/exercise">Exercise options</a><a href="/etx/sp/orders">Open items</a>`
+    : "";
+  const stockPlan = html(
+    `<nav><a href="#">Log Off</a><a href="#" onclick="return false">Overview</a><a href="#" id="ma" onclick="document.getElementById('tabs').hidden=false;return false">My Account</a></nav>
+    ${money}
+    <section>
+      <div><div><div>Total account value <button type="button" aria-label="open tooltip for total account value">i</button></div></div><div><div><span>$99,999.99</span></div></div></div>
+      <div><div><div>Current account value <button type="button" aria-label="open tooltip for current account value">i</button></div></div><div><div><span>$1,234.56</span></div></div></div>
+    </section>
+    <ul role="tablist" id="tabs" hidden>
+      <li role="presentation"><button role="tab" type="button" onclick="pick('bh')">Benefit History</button></li>
+      <li role="presentation"><button role="tab" type="button" onclick="pick('gl')">Gains &amp; Losses</button></li>
+    </ul>
+    <div id="bh" hidden><h3>Benefit History</h3></div>
+    <div id="gl" hidden><h3>Gains &amp; Losses</h3>
+      <label>Tax Year</label>
+      <div><button role="combobox" type="button" id="ty" onclick="document.getElementById('lb').hidden=false"><span id="tyv">${years[0]}</span><i>arrow_drop_down</i></button>
+      <ul role="listbox" id="lb" hidden>${years.map((y, i) => `<li role="presentation"><div role="option" onclick="choose('${y}')"><span>${y}</span><i class="ck">${i === 0 ? "check" : ""}</i></div></li>`).join("")}<li role="presentation"><div role="option" onclick="choose('Custom')"><span>Custom</span></div></li></ul></div>
+      <button type="button" onclick="applyYear()">Apply</button>
+      <p id="none" hidden>No gains or losses for this tax year</p>
+    </div>
+    <div id="dl" hidden><button type="button" id="dlb" onclick="document.getElementById('menu').hidden=false">Download</button>
+      <ul role="menu" id="menu" hidden><li role="none"><button role="menuitem" type="button">Download Collapsed</button></li>
+      <li role="none"><button role="menuitem" type="button" onclick="expanded()">Download Expanded</button></li></ul></div>`,
+    `var tab='bh', applied='${years[0]}', empty=${JSON.stringify(opts.emptyYears ?? [])}, silent=${JSON.stringify(opts.silentYears ?? [])};
+    function cur(){return document.getElementById('tyv').textContent;}
+    function applyYear(){applied=cur();document.getElementById('none').hidden=empty.indexOf(applied)<0;document.getElementById('dlb').disabled=silent.indexOf(applied)>=0;}
+    function pick(t){tab=t;document.getElementById('bh').hidden=t!=='bh';document.getElementById('gl').hidden=t!=='gl';document.getElementById('dl').hidden=false;}
+    function choose(y){document.getElementById('tyv').textContent=y;document.getElementById('lb').hidden=true;var o=document.querySelectorAll('#lb .ck');for(var i=0;i<o.length;i++){o[i].textContent=o[i].parentNode.firstChild.textContent===y?'check':'';}}
+    function expanded(){ if(tab==='bh') location.href='/bh.xlsx'; else if(applied===cur() && empty.indexOf(applied)<0) location.href='/gl-'+applied+'.xlsx'; }`,
+  );
+  const docs = html(
+    `<h1>Documents</h1>
+    <button type="button" aria-haspopup="listbox" onclick="document.getElementById('tf').hidden=false">Timeframe, <span id="cur">Last 90 Days</span></button>
+    <ul role="listbox" id="tf" hidden><li><div role="option" onclick="pickTf('Last 90 Days')">Last 90 Days</div></li><li><div role="option" onclick="pickTf('Last 12 Months')">Last 12 Months</div></li></ul>
+    <button type="submit" onclick="applied=document.getElementById('cur').textContent">Apply</button>
+    <label><input type="checkbox" aria-label="Select statement one">one</label><label><input type="checkbox" aria-label="Select statement two">two</label>
+    <button type="button" onclick="document.getElementById('m').hidden=false">Download</button>
+    <div role="menu" id="m" hidden><button role="menuitem" type="button">Download multiple files</button>
+    <button role="menuitem" type="button" onclick="if(document.querySelectorAll('input:checked').length===2 && applied==='Last 12 Months') location.href='/st.zip'">Download selections as one file</button></div>`,
+    `var applied='';function pickTf(t){document.getElementById('cur').textContent=t;document.getElementById('tf').hidden=true;}`,
+  );
   return {
-    [`${h}/home.html`]: html(`<h1>Stock plan</h1><a href="/account.html">My account</a>`),
-    [`${h}/account.html`]: html(`<a href="/bh.html">Benefit History</a>`),
-    [`${h}/bh.html`]: html(
-      `<button type="button" onclick="location.href='/bh.xlsx'">Download expanded</button><a href="/gl.html">Gains &amp; Losses</a>`,
-    ),
-    [`${h}/gl.html`]: html(
-      `${field("Tax year", `<select><option>2025</option><option>2026</option></select>`, "y")}
-      <button type="button" onclick="if (document.getElementById('y').value === '2026') location.href='/gl.xlsx'">Download</button>`,
-    ),
+    [`${h}/home.html`]: html(`<nav><a href="#">Log Off</a></nav><a href="/etx/sp/stockplan">Stock Plan</a>`),
+    [`${h}/etx/sp/stockplan.html`]: stockPlan,
+    [`${h}/etx/pxy/accountdocs.html`]: docs,
+    [`${h}/etx/sp/sell/start.html`]: html("<h1>CANARY-PAGE</h1>"),
+    [`${h}/etx/sp/exercise.html`]: html("<h1>CANARY-PAGE</h1>"),
+    [`${h}/etx/sp/orders.html`]: html("<h1>CANARY-PAGE</h1>"),
     [`${h}/bh.xlsx`]: XLSX,
-    [`${h}/gl.xlsx`]: XLSX,
-    [`${h}/etx/pxy/accountdocs.html`]: html(
-      `<div role="tablist"><button role="tab">Tax documents</button><button role="tab">Statements</button></div>
-      ${field("Timeframe", `<select><option>Last 90 Days</option><option>Last 12 Months</option></select>`, "tf")}
-      <button type="button">Apply</button>${field("Select all", `<input type="checkbox">`, "all")}
-      <button type="button" onclick="if (document.getElementById('all').checked) location.href='/st.zip'">Download</button>`,
-    ),
+    ...Object.fromEntries(years.map((y) => [`${h}/gl-${y}.xlsx`, XLSX])),
     [`${h}/st.zip`]: zip({ "ClientStatements/Stmt Oct.pdf": PDF, "ClientStatements/Stmt Nov.pdf": PDF }),
   };
 }

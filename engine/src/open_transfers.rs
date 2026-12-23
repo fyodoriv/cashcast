@@ -418,6 +418,7 @@ mod tests {
             rows,
             months: months.iter().map(|m| m.to_string()).collect(),
             reason: String::new(),
+            reasons: Vec::new(),
             open: true,
         }
     }

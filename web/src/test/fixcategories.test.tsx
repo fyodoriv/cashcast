@@ -1,10 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ActionResult,
   FixMatch,
   FixRow,
   FixRows,
+  FixSettled,
   FixStageRequest,
   MoneyWizCategories,
   OpenTransfers,
@@ -22,6 +23,8 @@ import {
 } from "../views/FixCategories";
 import fixture from "./fixture.json";
 
+// Picks are kept in this browser: each test starts with none.
+beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 const CANARY = "CANARY";
@@ -331,6 +334,41 @@ describe("group-level decisions", () => {
       load: async () => ({ ...data, rows: [row(21, { suggested: "A/B" }), row(22, { suggested: "C" }), row(23)] }),
     });
     fireEvent.click(await screen.findByRole("button", { name: "Accept all 2 suggestions" }));
+    // Nothing is decided before the final button.
+    expect(counter()).toMatch(/0 done/);
+    const preview = screen.getByRole("group", { name: "accept preview" });
+    expect(preview.textContent).toMatch(/1 row → A\/B/);
+    expect(preview.textContent).toMatch(/1 row → C/);
+    fireEvent.click(within(preview).getByRole("button", { name: "Use the 2 suggestions" }));
+    expect(counter()).toMatch(/2 done/);
+    expect(screen.queryByRole("group", { name: "accept preview" })).toBeNull();
+  });
+
+  it("leaves a row out of accept-all when its box is unticked, and cancel changes nothing", async () => {
+    setup({
+      load: async () => ({
+        ...data,
+        groups: [{ ...data.groups[1], word: "uncategorized", count: 3 }],
+        rows: [
+          row(21, { group: "uncategorized", suggested: "A/B" }),
+          row(22, { group: "uncategorized", suggested: "A/B" }),
+          row(23, { group: "uncategorized", suggested: "C" }),
+        ],
+      }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Accept all 3 suggestions" }));
+    const preview = screen.getByRole("group", { name: "accept preview" });
+    expect(preview.textContent).toMatch(/2 rows → A\/B/);
+    fireEvent.click(within(preview).getByRole("checkbox", { name: /→ C/ }));
+    expect(preview.textContent).toMatch(/2 rows → A\/B/);
+    expect(preview.textContent).not.toMatch(/row → C/);
+    fireEvent.click(within(preview).getByRole("button", { name: "Cancel" }));
+    expect(counter()).toMatch(/0 done/);
+    fireEvent.click(screen.getByRole("button", { name: "Accept all 3 suggestions" }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "accept preview" })).getByRole("checkbox", { name: /→ C/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Use the 2 suggestions" }));
     expect(counter()).toMatch(/2 done/);
   });
 
@@ -523,6 +561,19 @@ describe("Transfers to check", () => {
     expect(text).toContain(`MOVE ${CANARY}77`);
     expect(text).toMatch(/MoneyWiz: MoneyWiz links it to a row with another amount\./);
     expect(text).toMatch(/linked to Card .*Mar 3, 2026.*US\$190\.00.*PAY CANARY88/);
+  });
+
+  it("opens the transfers group and marks the pair a status link names", async () => {
+    window.location.hash = "#/fixcategories?group=transfers-to-check&pair=X%20%2F%20Y";
+    try {
+      server([pair(), pair({ key: "X / Y", a: "X", b: "Y", lines: [] })]);
+      const cards = await screen.findByRole("list", { name: "Transfers to check" });
+      const marked = cards.querySelectorAll('.transfer-card[aria-current="true"]');
+      expect(marked).toHaveLength(1);
+      expect(marked[0].textContent).toContain("X");
+    } finally {
+      window.location.hash = "";
+    }
   });
 
   it("has no group when no pair is open or left", async () => {
@@ -1286,5 +1337,397 @@ describe("the category picker order", () => {
     const input = (await screen.findByRole("combobox", { name: "Category" })) as HTMLInputElement;
     fireEvent.change(input, { target: { value: "groc" } });
     expect(options()).toEqual(["Food/Groceries"]);
+  });
+});
+
+describe("Review one by one", () => {
+  const start = async () => {
+    const calls = setup();
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: "Review one by one" }));
+    return calls;
+  };
+  const keys = () => screen.getByRole("group", { name: "Fix rows" });
+  const where = () => screen.getByRole("status", { name: "review position" }).textContent;
+  const shownRows = () => within(screen.getByRole("table", { name: "Rows to fix" })).getAllByRole("row").length - 1;
+
+  it("shows one row at a time with a counter, and the whole list again on demand", async () => {
+    await start();
+    expect(shownRows()).toBe(1);
+    expect(where()).toBe("1 of 2");
+    fireEvent.click(screen.getByRole("button", { name: "See all rows" }));
+    expect(shownRows()).toBe(2);
+    expect(screen.queryByRole("status", { name: "review position" })).toBeNull();
+  });
+
+  it("Enter takes the suggestion and moves on; skip and back walk without deciding", async () => {
+    await start();
+    fireEvent.keyDown(keys(), { key: "s" });
+    expect(where()).toBe("2 of 2 · Last row");
+    expect(counter()).toMatch(/0 done/);
+    fireEvent.keyDown(keys(), { key: "s" });
+    expect(where()).toBe("2 of 2 · Last row");
+    fireEvent.keyDown(keys(), { key: "b" });
+    expect(where()).toBe("1 of 2");
+    fireEvent.keyDown(keys(), { key: "b" });
+    expect(where()).toBe("1 of 2");
+    fireEvent.keyDown(keys(), { key: "Enter" });
+    expect(counter()).toMatch(/1 done/);
+    expect(where()).toBe("2 of 2 · Last row");
+  });
+
+  it("has Skip and Back buttons that do the same", async () => {
+    await start();
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(where()).toBe("2 of 2 · Last row");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(where()).toBe("1 of 2");
+  });
+
+  it("says when every row of the group has an answer", async () => {
+    await start();
+    fireEvent.keyDown(keys(), { key: "Enter" });
+    fireEvent.keyDown(keys(), { key: "l" });
+    expect((await screen.findByRole("status", { name: "review done" })).textContent).toMatch(
+      /Every row here has an answer/,
+    );
+    expect(counter()).toMatch(/2 done/);
+  });
+});
+
+describe("picks kept across a reload", () => {
+  const KEEP = "cashcast-fix-picks:alex";
+  beforeEach(() => localStorage.clear());
+
+  it("saves a pick on this computer as soon as it is made", async () => {
+    setup();
+    await table();
+    fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(KEEP) ?? "[]")).toHaveLength(1));
+    expect(localStorage.getItem(KEEP)).not.toContain(CANARY);
+  });
+
+  it("brings the picks back after a reload and says how many", async () => {
+    const first = setup();
+    await table();
+    fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
+    await waitFor(() => expect(localStorage.getItem(KEEP)).not.toBeNull());
+    cleanup();
+    void first;
+    setup();
+    await table();
+    expect(counter()).toMatch(/1 done/);
+    expect(screen.getByRole("status", { name: "kept picks" }).textContent).toMatch(
+      /Restored 1 pick from your last visit/,
+    );
+  });
+
+  it("drops a pick whose row changed and says so", async () => {
+    setup();
+    await table();
+    fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
+    await waitFor(() => expect(localStorage.getItem(KEEP)).not.toBeNull());
+    cleanup();
+    setup({
+      load: async () => ({ ...data, rows: rows.map((r) => (r.pk === 1 ? { ...r, cents: 99999 } : r)) }),
+    });
+    await table();
+    expect(counter()).toMatch(/0 done/);
+    expect(screen.getByRole("status", { name: "kept picks" }).textContent).toMatch(
+      /1 pick dropped because the row changed or left the list/,
+    );
+  });
+
+  it("forgets the picks once they are applied", async () => {
+    setup();
+    await table();
+    fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    await screen.findByLabelText("preview");
+    fireEvent.click(screen.getByRole("button", { name: "Apply to MoneyWiz" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "confirm apply" })).getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Back up and apply" }));
+    await waitFor(() => expect(localStorage.getItem(KEEP)).toBeNull());
+  });
+});
+
+describe("picks stay with the person who made them", () => {
+  it("never writes one person's picks under another when the person changes in place", async () => {
+    const api: FixCategoriesApi = {
+      load: async () => data,
+      categories: async () => cats,
+      transfers: async () => ({ pairs: [] }),
+      stage: async () => ({ edits: 0, remembered: 0 }),
+      run: async () => ({ action: "moneywiz", argv: [], exit: 0, output: "ok" }),
+    };
+    const { rerender } = render(<FixCategories user="alex" api={api} />);
+    await table();
+    fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
+    await waitFor(() => expect(localStorage.getItem("cashcast-fix-picks:alex")).not.toBeNull());
+    rerender(<FixCategories user="sam" api={api} />);
+    await table();
+    await waitFor(() => expect(counter()).toMatch(/0 done/));
+    expect(localStorage.getItem("cashcast-fix-picks:sam")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("cashcast-fix-picks:alex") ?? "[]")).toHaveLength(1);
+  });
+});
+
+describe("small review details", () => {
+  it("says 'Use the 1 suggestion' in the singular", async () => {
+    setup({ load: async () => ({ ...data, rows: [row(21, { suggested: "A/B" }), row(23)] }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Accept all 1 suggestion" }));
+    expect(screen.getByRole("button", { name: "Use the 1 suggestion" })).toBeTruthy();
+  });
+
+  it("says 'Last row' when a skip cannot go further", async () => {
+    setup();
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: "Review one by one" }));
+    const keys = screen.getByRole("group", { name: "Fix rows" });
+    fireEvent.keyDown(keys, { key: "s" });
+    fireEvent.keyDown(keys, { key: "s" });
+    expect(screen.getByRole("status", { name: "review position" }).textContent).toMatch(/2 of 2 · Last row/);
+  });
+});
+
+const saved = (over: Partial<FixSettled> = {}): FixSettled => ({
+  gid: "gS1",
+  day: "2026-02-01",
+  account: `Acct ${CANARY}`,
+  text: `Old ${CANARY}`,
+  cents: -5000,
+  currency: "CAD",
+  group: "outlier-row",
+  decided: "2026-10-01",
+  reason: "this is real",
+  ...over,
+});
+
+describe("Your decisions", () => {
+  it("lists each saved decision with its reason, in plain words and without any id", async () => {
+    setup({
+      load: async () => ({
+        ...data,
+        settled: [saved(), saved({ gid: "gS2", text: `Other ${CANARY}`, reason: "leave as is" })],
+      }),
+    });
+    await table();
+    const panel = screen.getByRole("group", { name: "Your decisions" });
+    expect(panel.textContent).toMatch(/Your decisions \(2\)/);
+    expect(panel.textContent).toContain(`Old ${CANARY}`);
+    expect(panel.textContent).toMatch(/this is real/);
+    expect(panel.textContent).toMatch(/leave as is/);
+    expect(panel.textContent).not.toMatch(/gS1|gS2/);
+  });
+
+  it("shows no panel when nothing is saved", async () => {
+    setup();
+    await table();
+    expect(screen.queryByRole("group", { name: "Your decisions" })).toBeNull();
+  });
+
+  it("asks first, then forgets the decision, reloads, and shows a loading state on the button", async () => {
+    let reads = 0;
+    const staged: FixStageRequest[] = [];
+    let release: () => void = () => {};
+    setup({
+      load: async () => {
+        reads += 1;
+        return { ...data, settled: reads === 1 ? [saved()] : [] };
+      },
+      stage: async (_u, req) => {
+        staged.push(req);
+        await new Promise<void>((r) => {
+          release = r;
+        });
+        return { edits: 0, remembered: 0, reopened: 1 };
+      },
+    });
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: `Forget decision: Old ${CANARY}` }));
+    expect(staged).toHaveLength(0);
+    const ask = screen.getByRole("group", { name: "confirm forget" });
+    expect(ask.textContent).toMatch(/will ask about this row again/);
+    fireEvent.click(within(ask).getByRole("button", { name: "Forget it" }));
+    await waitFor(() => expect(staged).toHaveLength(1));
+    expect(staged[0]).toMatchObject({ edits: [], accepted: [], reopen: ["gS1"] });
+    expect(within(ask).getByRole("button", { name: "Forget it" }).getAttribute("aria-busy")).toBe("true");
+    release();
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Your decisions" })).toBeNull());
+    expect(reads).toBe(2);
+  });
+
+  it("cancel keeps the decision, and a failed forget says why and keeps it", async () => {
+    setup({
+      load: async () => ({ ...data, settled: [saved()] }),
+      stage: async () => {
+        throw new Error("cashcast.toml is not writable");
+      },
+    });
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: `Forget decision: Old ${CANARY}` }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "confirm forget" })).getByRole("button", { name: "Cancel" }),
+    );
+    expect(screen.queryByRole("group", { name: "confirm forget" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: `Forget decision: Old ${CANARY}` }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "confirm forget" })).getByRole("button", { name: "Forget it" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toMatch(/cashcast\.toml is not writable/);
+    expect(screen.getByRole("group", { name: "Your decisions" })).toBeTruthy();
+  });
+});
+
+describe("Your decisions at real size", () => {
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      saved({
+        gid: `gM${i}`,
+        text: `Row ${i} ${CANARY}`,
+        decided: `2026-10-${String((i % 28) + 1).padStart(2, "0")}`,
+      }),
+    );
+
+  it("starts closed, counts all decisions in its title, shows newest first and 20 at a time", async () => {
+    setup({ load: async () => ({ ...data, settled: many(45) }) });
+    await table();
+    const panel = screen.getByRole("group", { name: "Your decisions" });
+    expect(panel.querySelector("details")?.hasAttribute("open")).toBe(false);
+    expect(panel.textContent).toMatch(/Your decisions \(45\)/);
+    expect(panel.querySelectorAll("li")).toHaveLength(20);
+    // newest decision first: day 28 of the month is the newest
+    expect(panel.querySelector("li")?.textContent).toMatch(/decided .*28/);
+    fireEvent.click(within(panel).getByRole("button", { name: /Show more \(25 left\)/ }));
+    expect(panel.querySelectorAll("li")).toHaveLength(40);
+    fireEvent.click(within(panel).getByRole("button", { name: /Show more \(5 left\)/ }));
+    expect(panel.querySelectorAll("li")).toHaveLength(45);
+    expect(within(panel).queryByRole("button", { name: /Show more/ })).toBeNull();
+  });
+
+  it("one search box narrows the list and says when nothing matches", async () => {
+    setup({ load: async () => ({ ...data, settled: many(30) }) });
+    await table();
+    const panel = screen.getByRole("group", { name: "Your decisions" });
+    const box = within(panel).getByLabelText(/Search your decisions/);
+    fireEvent.change(box, { target: { value: "row 7 " } });
+    expect(panel.querySelectorAll("li")).toHaveLength(1);
+    fireEvent.change(box, { target: { value: "no such thing" } });
+    expect(panel.textContent).toMatch(/No decision matches that search/);
+    expect(panel.querySelectorAll("li")).toHaveLength(0);
+  });
+
+  it("says how many decisions are for rows that no longer exist, even when nothing else is listed", async () => {
+    setup({ load: async () => ({ ...data, settled: [], decided_missing: 3 }) });
+    await table();
+    const panel = screen.getByRole("group", { name: "Your decisions" });
+    expect(panel.textContent).toMatch(/3 decisions are for rows that no longer exist/);
+  });
+
+  it("lists decided accounts with the same Forget, which takes the account decision back", async () => {
+    const staged: FixStageRequest[] = [];
+    setup({
+      load: async () => ({
+        ...data,
+        settled: [],
+        decided_accounts: [
+          {
+            account: `Old card ${CANARY}`,
+            how: "removed from totals",
+            decided: "2026-10-03",
+            reason: "remove from totals",
+          },
+        ],
+      }),
+      stage: async (_u, req) => {
+        staged.push(req);
+        return { edits: 0, remembered: 0, reopened: 1 };
+      },
+    });
+    await table();
+    const panel = screen.getByRole("group", { name: "Your decisions" });
+    expect(panel.textContent).toMatch(/Your decisions \(1\)/);
+    expect(panel.textContent).toMatch(/removed from totals/);
+    fireEvent.click(within(panel).getByRole("button", { name: `Forget decision: Old card ${CANARY}` }));
+    const ask = screen.getByRole("group", { name: "confirm forget" });
+    expect(ask.textContent).toMatch(/its rows count again/);
+    fireEvent.click(within(ask).getByRole("button", { name: "Forget it" }));
+    await waitFor(() => expect(staged).toHaveLength(1));
+    expect(staged[0]).toMatchObject({ reopen_accounts: [`Old card ${CANARY}`] });
+  });
+});
+
+describe("Settled by the rules", () => {
+  it("shows one short line per explained group with its count and reason", async () => {
+    setup({
+      load: async () => ({
+        ...data,
+        groups: [
+          ...data.groups,
+          {
+            word: "own-move",
+            title: "Moves between your accounts",
+            count: 12,
+            status: "explained",
+            note: "The bank files show both halves.",
+          },
+        ],
+      }),
+    });
+    await table();
+    const box = screen.getByRole("group", { name: "Settled by the rules" });
+    expect(box.textContent).toMatch(/Moves between your accounts: 12 rows\. The bank files show both halves\./);
+    expect(screen.queryByText(/Undo/, { selector: "summary" })).toBeNull();
+  });
+});
+
+describe("Remove from totals", () => {
+  const withAccounts = { ...wide };
+  const open = () => fireEvent.click(screen.getByRole("button", { name: /Accounts/ }));
+
+  it("asks first with the number of rows that leave, and saves it as its own decision", async () => {
+    const calls = setup({
+      load: async () => withAccounts,
+      stage: async (_u, req) => {
+        calls.stage.push(req);
+        return { edits: 0, remembered: req.not_tracked?.length ?? 0 };
+      },
+    });
+    await screen.findByRole("status", { name: "progress" });
+    open();
+    const t = await screen.findByRole("table", { name: "Accounts left out of net worth" });
+    fireEvent.click(within(t).getByRole("button", { name: /Remove from totals \(3 rows\)/ }));
+    const ask = screen.getByRole("group", { name: "confirm remove" });
+    expect(ask.textContent).toMatch(/Bank CANARY/);
+    expect(ask.textContent).toMatch(/3 rows stop counting in earned and spent/);
+    fireEvent.click(within(ask).getByRole("button", { name: "Yes, remove it" }));
+    expect(within(t).getByText(/Removed from totals \(3 rows\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save decisions" }));
+    await waitFor(() => expect(calls.stage.length).toBeGreaterThan(0));
+    const last = calls.stage.at(-1) as FixStageRequest;
+    expect(last.not_tracked).toEqual([{ account: "Bank CANARY", reason: "remove from totals" }]);
+    expect(last.accepted_accounts ?? []).toEqual([]);
+  });
+
+  it("keeps 'Stop asking, keep its rows' as a different choice and never calls it leaving the account out", async () => {
+    setup({ load: async () => withAccounts });
+    await screen.findByRole("status", { name: "progress" });
+    open();
+    const t = await screen.findByRole("table", { name: "Accounts left out of net worth" });
+    expect(within(t).getAllByRole("button", { name: /Stop asking, keep its rows/ }).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/leave it out/i);
+  });
+
+  it("cancel changes nothing", async () => {
+    setup({ load: async () => withAccounts });
+    await screen.findByRole("status", { name: "progress" });
+    open();
+    const t = await screen.findByRole("table", { name: "Accounts left out of net worth" });
+    fireEvent.click(within(t).getAllByRole("button", { name: /Remove from totals/ })[0]);
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "confirm remove" })).getByRole("button", { name: "Cancel" }),
+    );
+    expect(counter()).toMatch(/0 done/);
   });
 });

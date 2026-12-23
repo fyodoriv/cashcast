@@ -1,9 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { TableWrap } from "../TableWrap";
-import { fetchWeekly, fetchWeeklyStatus } from "../api";
-import { dayLabel, friendlyDates, money, monthLabel, pct } from "../format";
-import type { AccountRow, BudgetsBlock, SyncStatus, TransferRow, Weekly as WeeklyData } from "../types";
-import { Block, Calendar, FiveDayTable, Lines, ReportButton, SectionNav } from "./reportParts";
+import { fetchWeekly, fetchWeeklyKept, fetchWeeklyStatus, fetchWeeklyText } from "../api";
+import { dayLabel, friendlyDates } from "../format";
+import type { SyncStatus, Weekly as WeeklyData, WeeklyKept, WeeklyText } from "../types";
+import { Block, Lines, ReportButton, SectionNav } from "./reportParts";
+import {
+  BudgetsSection,
+  CardsSection,
+  CheckedSection,
+  ForecastSection,
+  InvestingSection,
+  MoneyWizSection,
+  OpenItemsSection,
+  TransfersSection,
+} from "./weekly/data";
+import { KeptAt } from "./weekly/data/parts";
 import { ActionsList, ShortList, withoutActions } from "./weekly/top/ActionsList";
 import { StatusTop, usePrintOpen } from "./weekly/top/StatusTop";
 
@@ -11,17 +22,63 @@ export interface WeeklyApi {
   load: (user: string, week?: string, refresh?: boolean) => Promise<WeeklyData>;
   /** The live status table alone, to paint before the full report arrives. */
   status?: (user: string) => Promise<SyncStatus>;
+  /** The last good report, shown at once while the fresh one is read (null: none kept). */
+  kept?: (user: string, week?: string) => Promise<WeeklyKept | null>;
+  /** The profile's text parts, which need no slow read. */
+  text?: (user: string, week?: string) => Promise<WeeklyText>;
 }
 
-const realApi: WeeklyApi = { load: fetchWeekly, status: fetchWeeklyStatus };
+const realApi: WeeklyApi = {
+  load: fetchWeekly,
+  status: fetchWeeklyStatus,
+  kept: fetchWeeklyKept,
+  text: fetchWeeklyText,
+};
+
+/**
+ * "14:02" in the reader's zone, from an ISO time. A read from another day also
+ * shows the date ("20 Dec, 14:02"), and the year when it is not this year.
+ */
+export function clock(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "an unknown time";
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return time;
+  const day = d.toLocaleDateString([], {
+    day: "numeric",
+    month: "short",
+    ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
+  return `${day}, ${time}`;
+}
+
+/** Where the report on screen came from. It keeps its place on the page: only its words change. */
+function ReadLine({ kept, readAt, busy }: { kept: WeeklyKept["kept"] | null; readAt: string | null; busy: boolean }) {
+  let text = "";
+  if (kept) {
+    const when = clock(kept.readAt);
+    const lead = kept.older ? `Older data, read at ${when}.` : `Read at ${when}.`;
+    if (!busy) text = `${lead} The refresh did not finish: this is the last good report.`;
+    else text = kept.older ? `${lead} Refreshing…` : `Read at ${when}, refreshing…`;
+  } else if (readAt) {
+    text = busy ? `Read at ${clock(readAt)}, refreshing…` : `Read at ${clock(readAt)}.`;
+  }
+  return (
+    <p className={`muted read-line${kept?.older ? " read-older" : ""}`} aria-live="polite">
+      {text}
+    </p>
+  );
+}
 
 const SECTIONS = [
   { id: "status", label: "Sync status" },
   { id: "today", label: "Today" },
+  { id: "transfers", label: "Transfers" },
   { id: "rest", label: "This week" },
   { id: "changed", label: "Changes" },
   { id: "improvements", label: "Improvements" },
   { id: "moneywiz", label: "MoneyWiz" },
+  { id: "budgets", label: "Budgets" },
   { id: "cards", label: "Cards" },
   { id: "forecast", label: "Forecast" },
   { id: "invest", label: "Investing" },
@@ -39,56 +96,22 @@ const EMPTY = {
 };
 
 /** The first block: the glance header, the open checks as cards, then the passed checks by group. */
-export function StatusBlock({ status, readOn, today }: { status: SyncStatus; readOn?: string; today?: string }) {
-  return <StatusTop status={status} readOn={readOn} today={today} />;
-}
-
-/** The budgets check as a table, its count line and the fixes it names. */
-function BudgetsTable({ block }: { block: BudgetsBlock }) {
-  if (block.error) return <p className="banner">Budgets not read: {friendlyDates(block.error)}</p>;
-  const rows = block.rows ?? [];
-  if (rows.length === 0) return <p className="muted">{block.empty ?? "MoneyWiz holds no budget."}</p>;
-  return (
-    <>
-      {block.summary && <p>{block.summary}</p>}
-      <TableWrap>
-        <table aria-label="Budgets check">
-          <thead>
-            <tr>
-              {(block.headers ?? []).map((h) => (
-                <th key={h} scope="col">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r[0]}>
-                {r.map((c, i) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: the columns have a fixed order
-                  <td key={i}>{friendlyDates(c)}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableWrap>
-      {(block.notes ?? []).length > 0 && (
-        <ul className="report-list">
-          {(block.notes ?? []).map((n) => (
-            <li key={n}>{n}</li>
-          ))}
-        </ul>
-      )}
-    </>
-  );
+export function StatusBlock({
+  status,
+  readOn,
+  today,
+  keptAt,
+}: { status: SyncStatus; readOn?: string; today?: string; keptAt?: string }) {
+  return <StatusTop status={status} readOn={readOn} today={today} keptNote={keptAt ? clock(keptAt) : undefined} />;
 }
 
 /** The weekly report: what the Sunday page showed, rendered from the engine's data. */
 export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi }) {
   const [data, setData] = useState<WeeklyData | null>(null);
   const [early, setEarly] = useState<SyncStatus | null>(null);
+  const [kept, setKept] = useState<WeeklyKept["kept"] | null>(null);
+  const [readAt, setReadAt] = useState<string | null>(null);
+  const [text, setText] = useState<WeeklyText | null>(null);
   const [week, setWeek] = useState<string | undefined>(undefined);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -102,6 +125,25 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
     setBusy(true);
     const fresh = force.current;
     force.current = false;
+    let arrived = false;
+    // The last good report and the profile's text need no slow read: show them
+    // at once, labelled, and let the fresh read replace them in place.
+    if (!fresh && api.kept) {
+      api
+        .kept(user, week)
+        .then((k) => {
+          if (!live || arrived || !k) return;
+          setData(k.report);
+          setKept(k.kept);
+        })
+        .catch(() => {});
+    }
+    if (!fresh && api.text) {
+      api
+        .text(user, week)
+        .then((t) => live && !arrived && setText(t))
+        .catch(() => {});
+    }
     // The status table alone is ready sooner: show it while the report loads.
     if (!week && api.status) {
       api
@@ -113,7 +155,10 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
       .load(user, week, fresh || undefined)
       .then((d) => {
         if (!live) return;
+        arrived = true;
         setData(d);
+        setKept(null);
+        setReadAt(new Date().toISOString());
         setError("");
       })
       .catch((e: Error) => live && setError(e.message))
@@ -160,99 +205,11 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
         </p>
       )}
       {!data && !error && <p className="muted">Reading this week's report…</p>}
+      {(data || readAt) && <ReadLine kept={kept} readAt={readAt} busy={busy} />}
       {!data && early && <StatusBlock status={early} />}
-      {data && <Body data={data} />}
+      {!data && text && <TextParts text={text} />}
+      {data && <Body data={data} keptAt={kept?.readAt} />}
     </section>
-  );
-}
-
-/** The count of rows that need a category decision, the same number as the status check. */
-function CategoryLine({ status }: { status: SyncStatus }) {
-  const c = status.checks.find((x) => x.id === "category-decisions");
-  if (!c) return null;
-  const n = Number.parseInt(c.value, 10);
-  if (c.state === "unknown" || Number.isNaN(n))
-    return <p className="muted">The category count was not read. {c.why && friendlyDates(c.why)}</p>;
-  if (n === 0) return <p>No item needs a category decision.</p>;
-  return (
-    <p>
-      <a href={c.link ?? "/#/fixcategories"}>
-        {n} {n === 1 ? "item needs" : "items need"} a decision
-      </a>{" "}
-      in Fix categories.
-    </p>
-  );
-}
-
-function AccountsTable({ rows }: { rows: AccountRow[] }) {
-  if (rows.length === 0) return <p className="muted">No MoneyWiz account was read.</p>;
-  return (
-    <TableWrap>
-      <table aria-label="MoneyWiz accounts against the bank">
-        <thead>
-          <tr>
-            <th scope="col">Account</th>
-            <th scope="col" className="num">
-              MoneyWiz
-            </th>
-            <th scope="col" className="num">
-              Bank
-            </th>
-            <th scope="col" className="num">
-              Difference
-            </th>
-            <th scope="col">Last export day</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.account} className={r.off ? "row-open" : undefined}>
-              <td>{r.account}</td>
-              <td className="num">{r.moneywiz ?? "—"}</td>
-              <td className="num">{r.bank ?? "—"}</td>
-              <td className="num">{r.difference == null ? "—" : r.off ? <b>{r.difference}</b> : r.difference}</td>
-              <td>{r.lastDay ? dayLabel(r.lastDay) : "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableWrap>
-  );
-}
-
-function TransfersTable({ block }: { block: WeeklyData["transfers"] }) {
-  if (block.notRead) return <p className="muted">{block.notRead}</p>;
-  if (block.error) return <p className="banner">Transfer plan not read: {friendlyDates(block.error)}</p>;
-  if (block.rows.length === 0) return <p className="muted">No transfer is needed today.</p>;
-  return (
-    <TableWrap>
-      <table aria-label="Transfer plan">
-        <thead>
-          <tr>
-            <th scope="col">From</th>
-            <th scope="col">To</th>
-            <th scope="col" className="num">
-              Amount
-            </th>
-            <th scope="col">By</th>
-            <th scope="col">Why</th>
-          </tr>
-        </thead>
-        <tbody>
-          {block.rows.map((r: TransferRow) => (
-            <tr key={`${r.kind}-${r.from}-${r.to}-${r.by}`}>
-              <td>{r.from}</td>
-              <td>{r.to}</td>
-              <td className="num">
-                <b>{r.amount}</b>
-              </td>
-              <td>{dayLabel(r.by)}</td>
-              <td>{r.why}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableWrap>
   );
 }
 
@@ -315,20 +272,43 @@ function PastBody({ data }: { data: WeeklyData }) {
 const isToday = (when: string) => /today/i.test(when);
 const notToday = (when: string) => !isToday(when);
 
-function Body({ data }: { data: WeeklyData }) {
-  if (!data.live || !data.status) return <PastBody data={data} />;
-  const n = data.notes;
-  const f = data.forecast;
+/** The profile's text parts alone, before any slow read: what the page can say at once. */
+function TextParts({ text }: { text: WeeklyText }) {
+  const n = text.notes;
   return (
     <>
+      <Block id="today" title="Today">
+        <Lines items={withoutActions(n.today, text.actions, isToday)} empty={EMPTY.today} />
+        <ActionsList block={text.actions} only={isToday} />
+      </Block>
+      <Block id="rest" title="Rest of this week">
+        <Lines items={withoutActions(n.restOfWeek, text.actions, notToday)} empty={EMPTY.rest} />
+        <ActionsList block={{ ...text.actions, stale: false }} only={notToday} />
+      </Block>
+      <div className="wt-pair">
+        <Block id="changed" title="What changed since last week">
+          <ShortList items={n.changed} empty={EMPTY.changed} />
+        </Block>
+        <Block id="improvements" title="Improvements made this week">
+          <ShortList items={n.improvements} empty={EMPTY.improvements} />
+        </Block>
+      </div>
+    </>
+  );
+}
+
+function Body({ data, keptAt }: { data: WeeklyData; keptAt?: string }) {
+  if (!data.live || !data.status) return <PastBody data={data} />;
+  const n = data.notes;
+  return (
+    <KeptAt.Provider value={keptAt ? clock(keptAt) : null}>
       <SectionNav items={SECTIONS} />
-      <StatusBlock status={data.status} readOn={data.numbersAsOf} today={data.today} />
+      <StatusBlock status={data.status} readOn={data.numbersAsOf} today={data.today} keptAt={keptAt} />
       <Block id="today" title="Today">
         <Lines items={withoutActions(n.today, data.actions, isToday)} empty={EMPTY.today} />
         <ActionsList block={data.actions} only={isToday} />
-        <h4>Transfer plan</h4>
-        <TransfersTable block={data.transfers} />
       </Block>
+      <TransfersSection data={data} />
       <Block id="rest" title="Rest of this week">
         <Lines items={withoutActions(n.restOfWeek, data.actions, notToday)} empty={EMPTY.rest} />
         <ActionsList block={{ ...data.actions, stale: false }} only={notToday} />
@@ -341,161 +321,13 @@ function Body({ data }: { data: WeeklyData }) {
           <ShortList items={n.improvements} empty={EMPTY.improvements} />
         </Block>
       </div>
-      <Block id="moneywiz" title="MoneyWiz">
-        {data.moneywiz.error ? (
-          <p className="banner">Bank sync not read: {friendlyDates(data.moneywiz.error)}</p>
-        ) : (
-          <p>
-            {data.moneywiz.toAdd} rows to add across {data.moneywiz.accounts} accounts
-            {data.moneywiz.coverage
-              ? `; ${data.moneywiz.coverage.percent} % of MoneyWiz rows since ${dayLabel(data.moneywiz.coverage.since)} have a bank row`
-              : ""}
-            .
-          </p>
-        )}
-        <h4>Accounts against the bank</h4>
-        <AccountsTable rows={data.moneywiz.rows ?? []} />
-        <h4>Category review</h4>
-        <CategoryLine status={data.status} />
-        <h4>Budgets</h4>
-        <BudgetsTable block={data.budgets} />
-      </Block>
-      <Block id="cards" title="Cards">
-        {data.cards ? (
-          <TableWrap>
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Category</th>
-                  <th scope="col">Card</th>
-                  <th scope="col" className="num">
-                    A year
-                  </th>
-                  <th scope="col" className="num">
-                    Rate
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.cards.routes.map((r) => (
-                  <tr key={`${r.category}-${r.card}`}>
-                    <td>{r.category}</td>
-                    <td>{r.card}</td>
-                    <td className="num">{money(r.amount)}</td>
-                    <td className="num">{pct(r.rate, 1)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableWrap>
-        ) : (
-          <p className="muted">No card plan yet.</p>
-        )}
-      </Block>
-      <Block id="forecast" title="Forecast">
-        {f.low ? (
-          <p>
-            Lowest month end: <b>{money(f.low.end)}</b> in {monthLabel(f.low.month)}
-            {f.floor != null && f.low.end < f.floor ? " (under your floor plus margin)" : ""}.
-          </p>
-        ) : (
-          <p className="muted">No forecast yet.</p>
-        )}
-        {f.by && (
-          <p>
-            Can invest today: <b>{f.investToday == null ? "unknown" : money(f.investToday)}</b>. Forecast to invest by{" "}
-            {monthLabel(f.by)}: <b>{f.total == null ? "unknown" : money(f.total)}</b>, if the income arrives.
-          </p>
-        )}
-        {f.rows.length > 0 && (
-          <TableWrap>
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Month</th>
-                  <th scope="col" className="num">
-                    Net
-                  </th>
-                  <th scope="col" className="num">
-                    Forecast to invest
-                  </th>
-                  <th scope="col" className="num">
-                    Month end
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {f.rows.map((r) => (
-                  <tr key={r.month}>
-                    <td>{monthLabel(r.month)}</td>
-                    <td className="num">{money(r.net)}</td>
-                    <td className="num">{money(r.toInvest)}</td>
-                    <td className="num">
-                      <b>{money(r.end)}</b>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableWrap>
-        )}
-        <p>
-          <a href="#/forecast">Open the full forecast</a>
-        </p>
-      </Block>
-      <Block id="invest" title="Investments and RRSP">
-        <h4>Five-day check</h4>
-        <FiveDayTable rows={data.fiveDay.rows} />
-        {data.holds.map((h) => (
-          <p key={`${h.title}-${h.text}`} className="banner" role="note">
-            {h.title && <b>{h.title}. </b>}
-            {h.text}
-          </p>
-        ))}
-        <h4>Dated steps</h4>
-        <Calendar steps={data.calendar} />
-        <p>
-          <a href="#/strategy">Open the strategy report</a>
-        </p>
-      </Block>
-      <Block id="open" title="Open items with steps">
-        {n.asks.length === 0 && data.tasks.length === 0 && <p className="muted">No open item.</p>}
-        {n.asks.map((a) => (
-          <div key={a.title} className="ask">
-            <h4>{a.title}</h4>
-            <ol>
-              {a.steps.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ol>
-          </div>
-        ))}
-        {data.tasks.length > 0 && (
-          <TableWrap>
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Due</th>
-                  <th scope="col">Task</th>
-                  <th scope="col">Kind</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.tasks.slice(0, 12).map((t) => (
-                  <tr key={t.id}>
-                    <td>{t.due ? dayLabel(t.due) : "—"}</td>
-                    <td>{t.title}</td>
-                    <td>{t.risk}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableWrap>
-        )}
-      </Block>
-      <Block id="checked" title="How the review was checked">
-        <Lines items={n.checked} empty={EMPTY.checked} />
-      </Block>
-    </>
+      <MoneyWizSection data={data} />
+      <BudgetsSection data={data} />
+      <CardsSection data={data} />
+      <ForecastSection data={data} />
+      <InvestingSection data={data} />
+      <OpenItemsSection data={data} />
+      <CheckedSection data={data} />
+    </KeptAt.Provider>
   );
 }

@@ -16,7 +16,9 @@ for (const summary of [false, true]) {
       : [`td-all-accounts-${D}.qfx`]);
     assert.deepEqual(await balances(r.balances), [
       { key: "8901", kind: "bank", amount: 200000 },
-      { key: "4321", kind: "card", amount: 7510 },
+      // My Accounts prints debt as a negative, so its summary card is signed; the overview table
+      // gives a size only, and the download's sign decides.
+      summary ? { key: "4321", kind: "card", amount: 7510 } : { key: "4321", kind: "card", amount: 7510, signed: false },
     ]);
   });
 }

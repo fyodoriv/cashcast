@@ -723,7 +723,9 @@ fn the_sent_list_is_durable_keyed_and_private() {
     sent.mark_saved(&[]);
     sent.write(&data).unwrap();
     // The web view counts them the way the sync does: gone, not to send.
-    let v = cashcast_engine::moneywiz_view::view(&db, &exports, &cfg, &home, &[], day(3)).unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let v =
+        cashcast_engine::moneywiz_view::view(&store, &exports, &cfg, &home, &[], day(3)).unwrap();
     assert_eq!(
         (v["links"]["toSend"].as_u64(), v["links"]["gone"].as_u64()),
         (Some(0), Some(5))
@@ -6987,6 +6989,110 @@ fn a_bank_row_more_than_three_days_from_its_row_is_no_proof() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+// --- Auto-settle rule 2: two plain rows that are one move ---
+
+/// A plain withdrawal in Chequing and a plain deposit in Visa `gap` days
+/// later, each with its own bank row.
+fn plain_pair_world(name: &str, gap: u32, match_days: i64) -> (PathBuf, PathBuf, config::Config) {
+    let (home, db, _) = setup(name);
+    for e in std::fs::read_dir(home.join("inbox")).unwrap() {
+        std::fs::remove_file(e.unwrap().path()).unwrap();
+    }
+    let late = format!("2026-09-{:02}", 5 + gap);
+    std::fs::write(
+        home.join("inbox").join("bank.csv"),
+        format!(
+            "Date,Account,Description,Amount,Transfer,Currency\n\
+             2026-09-05,Chequing,ZQ CANARYOUT,-90.00,Visa,CAD\n\
+             {late},Visa,ZQ CANARYIN,90.00,,CAD\n"
+        ),
+    )
+    .unwrap();
+    let cfg = config::parse(&format!(
+        "[window]\nfirst_month = \"2026-01\"\nlast_month = \"2026-12\"\n[moneywiz]\ndb = \"{}\"\nmatch_days = {match_days}\n",
+        db.display()
+    ))
+    .unwrap();
+    plain_row(&db, 800, 1, -90.0, "2026-09-05", "ZQ CANARYOUT");
+    plain_row(&db, 810, 2, 90.0, &late, "ZQ CANARYIN");
+    (home, db, cfg)
+}
+
+fn joined_pairs(db: &Path, home: &Path, cfg: &config::Config) -> usize {
+    let store = moneywiz::open(db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
+        &store,
+        &exports.txns,
+        &plan,
+        &[],
+        Default::default(),
+    );
+    let pe = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(
+        &exports.txns,
+        &plan,
+        &store,
+        cfg.moneywiz.as_ref(),
+        &Default::default(),
+    );
+    cashcast_engine::moneywiz_auto_pairs::pairs(&store, &ev, &pe, &moneywiz::transfer_links(db, &store).unwrap_or_default()).joins.len()
+}
+
+#[test]
+fn a_joined_plain_pair_keeps_each_side_and_the_next_sync_adds_nothing() {
+    for (gap, match_days) in [(0, 0), (1, 0), (3, 0), (3, 4), (2, 1)] {
+        let (home, db, cfg) = plain_pair_world(&format!("auto-pair-{gap}-{match_days}"), gap, match_days);
+        assert_eq!(joined_pairs(&db, &home, &cfg), 1, "gap {gap}, match_days {match_days}");
+        // What the writer leaves: the withdrawal rebuilt as a transfer
+        // withdrawal and the deposit as a transfer deposit, each on its own day.
+        let c = Connection::open(&db).unwrap();
+        c.execute_batch(
+            "UPDATE ZSYNCOBJECT SET Z_ENT = 46, ZSENDERACCOUNT = 1, ZRECIPIENTACCOUNT1 = 2 WHERE Z_PK = 800;
+             UPDATE ZSYNCOBJECT SET Z_ENT = 45, ZSENDERACCOUNT = 1, ZRECIPIENTACCOUNT1 = 2 WHERE Z_PK = 810;",
+        )
+        .unwrap();
+        drop(c);
+        let store = moneywiz::open(&db).unwrap();
+        let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+        let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+        for ap in &plan.accounts {
+            let own = ap.add.iter().filter(|&&i| exports.txns[i].cents.abs() == 9000).count();
+            assert_eq!(own, 0, "{} adds a row again: gap {gap}, match_days {match_days}", ap.export_account);
+        }
+        let out = store.txns.iter().find(|t| t.pk == 800).unwrap();
+        assert_eq!(out.date.to_string(), "2026-09-05");
+        assert!(out.text.contains("CANARYOUT"));
+        assert_eq!(joined_pairs(&db, &home, &cfg), 0);
+        let _ = std::fs::remove_dir_all(home);
+    }
+}
+
+#[test]
+fn the_pair_evidence_bars_gift_untracked_pension_and_plan_accounts_for_rule_and_page() {
+    let (home, db, _) = setup("pair-barred");
+    let cfg = config::parse(&format!(
+        "[moneywiz]\ndb = \"{}\"\n[moneywiz.not_tracked]\n\"Cash\" = \"x\"\n[moneywiz.gift_accounts]\n\"Visa\" = \"People/Gifts\"\n",
+        db.display()
+    ))
+    .unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let pe = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(
+        &exports.txns,
+        &plan,
+        &store,
+        cfg.moneywiz.as_ref(),
+        &[1].into(), // an employer plan account the page's context knows
+    );
+    // Cash (3) untracked, Visa (2) gift, Chequing (1) the extra one.
+    let mut got: Vec<i64> = pe.barred.iter().copied().collect();
+    got.sort();
+    assert_eq!(got, [1, 2, 3]);
+    let _ = std::fs::remove_dir_all(home);
+}
+
 /// The trace of one left-over bank row of a synthetic world.
 fn join_trace(
     name: &str,
@@ -7054,5 +7160,70 @@ fn no_link_is_offered_for_none_or_for_several_candidates() {
     let _ = std::fs::remove_dir_all(home);
     let (far, nf, home) = join_trace("left-join-far", &[(710, 2, 310.0, "2026-11-20")]);
     assert!(far.is_none() && nf == 0, "more than 4 days apart");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+/// A synthetic store with MoneyWiz's own cross-currency transfer layout
+/// guessed by the test (the probe must report it, whatever it is), plus a
+/// one-currency pair. Canary strings sit in every private field.
+fn fx_probe_world(name: &str) -> (PathBuf, PathBuf) {
+    let (home, db, _) = setup(name);
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch(
+        "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZRECIPIENTTRANSACTION INTEGER;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZSENDERTRANSACTION INTEGER;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZORIGINALAMOUNT1 FLOAT;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZORIGINALEXCHANGERATE FLOAT;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZORIGINALCURRENCY VARCHAR;
+         UPDATE ZSYNCOBJECT SET ZCURRENCYNAME='USD', ZNAME='Visa CANARYACCT' WHERE Z_PK=2;
+         UPDATE ZSYNCOBJECT SET ZNAME='Chequing CANARYACCT' WHERE Z_PK=1;",
+    )
+    .unwrap();
+    // 100.00 CAD out, 72.50 USD in: the deposit holds the CAD amount and the rate.
+    let leg = |pk: i64, ent: i64, account: i64, amount: f64, orig: Option<f64>, rate: Option<f64>, cur: Option<&str>, link: i64, col: &str| {
+        c.execute(
+            &format!("INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2,ZORIGINALAMOUNT1,ZORIGINALEXCHANGERATE,ZORIGINALCURRENCY,{col}) VALUES (?1,?2,?3,?4,?5,?6,'PAYEE CANARYFX',?7,?8,?9,?10)"),
+            rusqlite::params![pk, ent, format!("g{pk}"), account, amount, ts("2026-09-04"), orig, rate, cur, link],
+        )
+        .unwrap();
+    };
+    leg(300, 46, 1, -100.0, None, None, None, 301, "ZRECIPIENTTRANSACTION");
+    leg(301, 45, 2, 72.5, Some(100.0), Some(0.725), Some("CAD"), 300, "ZSENDERTRANSACTION");
+    // A second pair in one currency (Chequing to Cash, both CAD).
+    leg(310, 46, 1, -20.0, None, None, None, 311, "ZRECIPIENTTRANSACTION");
+    leg(311, 45, 3, 20.0, None, None, None, 310, "ZSENDERTRANSACTION");
+    (home, db)
+}
+
+#[test]
+fn the_fx_probe_reports_the_layout_of_two_currency_transfers_and_no_private_value() {
+    let (home, db) = fx_probe_world("fx-probe");
+    let store = moneywiz::open(&db).unwrap();
+    let links = moneywiz::transfer_links(&db, &store).unwrap();
+    let out = cashcast_engine::moneywiz_fx_probe::report(&db, &store, &links).unwrap();
+    // The layout, as patterns and counts.
+    assert!(out.contains("linked both ways: 2; in two currencies: 1; in one currency: 1"), "{out}");
+    assert!(out.contains("CAD->USD"), "{out}");
+    assert!(out.contains("ZORIGINALAMOUNT1 present + =other"), "{out}");
+    assert!(out.contains("ZORIGINALEXCHANGERATE present + =this/other"), "{out}");
+    assert!(out.contains("ZORIGINALCURRENCY present =other currency"), "{out}");
+    assert!(out.contains("ZAMOUNT1 present - =this"), "{out}");
+    assert!(out.contains("ZORIGINALAMOUNT1 empty"), "{out}");
+    // The one-currency pair is the comparison.
+    assert!(out.contains("One currency, for comparison: 1 pairs"), "{out}");
+    // No amount, date, payee or account name.
+    for private in ["CANARY", "100", "72", "0.725", "2026", "-20", "Visa", "Chequing"] {
+        assert!(!out.contains(private), "the report holds {private:?}:\n{out}");
+    }
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn the_fx_probe_says_so_when_there_is_no_two_currency_transfer() {
+    let (home, db, _) = setup("fx-probe-none");
+    let store = moneywiz::open(&db).unwrap();
+    let out = cashcast_engine::moneywiz_fx_probe::report(&db, &store, &Default::default()).unwrap();
+    assert!(out.contains("in two currencies: 0"), "{out}");
+    assert!(!out.contains("CANARY"));
     let _ = std::fs::remove_dir_all(home);
 }

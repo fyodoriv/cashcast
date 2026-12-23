@@ -17,6 +17,8 @@ pub mod book;
 pub mod build;
 pub mod formula;
 pub mod model;
+pub mod net_worth;
+pub mod net_worth_run;
 pub mod verify;
 
 use crate::core::pyjson::{self, Json};
@@ -30,6 +32,8 @@ use std::path::{Path, PathBuf};
 struct Out {
     text: String,
     code: i32,
+    /// `--json-net-worth`: print only the net worth object.
+    json_nw: bool,
 }
 
 macro_rules! say {
@@ -41,11 +45,13 @@ pub fn main(args: &[String]) -> i32 {
     let mut cmd = None;
     let mut home = None;
     let mut today = None;
+    let mut json_nw = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--home" => home = it.next().cloned(),
             "--today" => today = it.next().cloned(),
+            "--json-net-worth" => json_nw = true,
             c if cmd.is_none()
                 && ["status", "forecast", "backtest", "verify-numbers"].contains(&c) =>
             {
@@ -77,6 +83,7 @@ pub fn main(args: &[String]) -> i32 {
     let mut o = Out {
         text: String::new(),
         code: 0,
+        json_nw,
     };
     let result = match cmd.as_str() {
         "status" => cmd_status(&home, today, &mut o),
@@ -524,7 +531,10 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
             hi.low_month
         );
     }
+    let nw = net_worth_for_cli(home, today);
+    say!(o, "\n{}", nw.render());
     let snap = backtest::save_snapshot(home, &inputs, &base.rows, today)?;
+    net_worth_run::attach_to_snapshot(&snap, &nw);
     let rel = |p: &Path| p.strip_prefix(home).unwrap_or(p).display().to_string();
     say!(o, "\nWorkbook: {}. Formula check: {check}.", rel(&xlsx));
     say!(
@@ -536,7 +546,24 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
         say!(o, "{d}");
     }
     o.code = if diffs.is_empty() { 0 } else { 1 };
+    if o.json_nw {
+        o.text = pyjson::dumps(&nw.to_json(), Some(1), false) + "\n";
+    }
     Ok(())
+}
+
+/// The net worth report: one plan run, the same function the web plan uses.
+/// The cash forecast needs no profile and the plan does, so a plan that cannot
+/// run gives a report with the reason, never a failed forecast.
+fn net_worth_for_cli(home: &Path, today: NaiveDate) -> net_worth::Report {
+    let name = home
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().to_string());
+    let user = crate::core::paths::UserHome::new(&name, home.to_path_buf());
+    match crate::strategy::plan::run(&user, today) {
+        Ok((ctx, _)) => net_worth_run::from_ctx(home, &ctx),
+        Err(e) => net_worth::Report::unavailable(today, &e.0),
+    }
 }
 
 fn pct(v: Option<Decimal>) -> String {

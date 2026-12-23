@@ -93,6 +93,7 @@ fn ctx() -> Context {
     Context {
         home: "CAD".into(),
         bank_backed: Some(HashSet::new()),
+        bank_proof: Default::default(),
         rates: rates(),
         ..Default::default()
     }
@@ -515,7 +516,7 @@ fn check_lists_wrong_kind_uncategorized_and_refund_groups() {
         // A refund filed under an income category, with a purchase to match.
         with_text(
             txn(6, 1, "2026-03-09", 2_500, &["Return"], 2),
-            "REFUND GADGETSHOP CANARYB",
+            "REFUND GADGETSHOP CANARYA",
         ),
         with_text(
             txn(7, 1, "2026-03-01", -2_500, &["Gadgets"], 1),
@@ -543,7 +544,7 @@ fn check_lists_wrong_kind_uncategorized_and_refund_groups() {
         !json.contains("CANARY") && !json.contains("\"rows\":["),
         "{json}"
     );
-    assert!(check_json(&r, true).to_string().contains("CANARYB"));
+    assert!(check_json(&r, true).to_string().contains("CANARYA"));
 }
 
 #[test]
@@ -681,7 +682,7 @@ fn rows_the_owner_decided_leave_the_groups_and_the_count_and_show_as_explained()
         txn(5, 1, "2026-03-08", -1_000, &[], 0),
         with_text(
             txn(6, 1, "2026-03-09", 2_500, &["Return"], 2),
-            "REFUND GADGETSHOP CANARYB",
+            "REFUND GADGETSHOP CANARYA",
         ),
         with_text(
             txn(7, 1, "2026-03-01", -2_500, &["Gadgets"], 1),
@@ -811,8 +812,8 @@ fn a_pair_row_names_the_row_it_was_matched_with() {
 fn a_refund_row_names_the_purchase_it_undoes_and_a_plain_row_names_none() {
     let rows = vec![
         with_text(
-            txn(6, 1, "2026-03-09", 2_500, &["Return"], 2),
-            "REFUND GADGETSHOP CANARYB",
+            txn(6, 2, "2026-03-09", 2_500, &["Return"], 2),
+            "REFUND GADGETSHOP CANARYA",
         ),
         with_text(
             txn(7, 2, "2026-03-01", -2_500, &["Gadgets"], 1),
@@ -1056,4 +1057,28 @@ fn an_account_outside_the_totals_is_never_offered_as_the_other_side() {
         story_row(&r, 1).story.others.is_empty(),
         "an untracked, gift or left-out account is not offered: a transfer there is spending"
     );
+}
+
+#[test]
+fn a_new_read_lists_the_rows_the_owner_decided_and_counts_the_gone_ones() {
+    let rows = vec![
+        txn(5, 1, "2026-03-08", -1_000, &[], 0),
+        txn(6, 1, "2026-03-09", -2_000, &[], 0),
+    ];
+    let o = opts("2026-01-01", By::Year);
+    // g5 is decided and still in the database; g404 is decided and gone.
+    let r = check(&store(rows.clone()), &decided(&["g5", "g404"], &[]), &o);
+    let json = cashcast_engine::moneywiz_history::check_json(&r, true);
+    let list = json["decided_rows"].as_array().unwrap();
+    assert_eq!(list.len(), 1, "{json}");
+    assert_eq!(list[0]["gid"], "g5");
+    assert_eq!(list[0]["cents"], -1_000);
+    assert_eq!(json["decided_missing"], 1);
+    // The decided row is in no group: it does not ask.
+    assert!(json["rows"].as_array().unwrap().iter().all(|x| x["gid"] != "g5"));
+    // Forget: a new read without the decision asks about the row again.
+    let again = check(&store(rows), &ctx(), &o);
+    let json = cashcast_engine::moneywiz_history::check_json(&again, true);
+    assert!(json["decided_rows"].as_array().unwrap().is_empty());
+    assert!(json["rows"].as_array().unwrap().iter().any(|x| x["gid"] == "g5"));
 }
