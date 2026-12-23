@@ -205,6 +205,10 @@ pub struct AccountFlags<'a> {
     pub budgets: bool,
     /// `edit --payroll`: plan the payroll rows as transfers.
     pub payroll: bool,
+    /// `edit --copy-only`: write the plan, test it on a copy of the database
+    /// and stop. The live database, its backup and its checksum gate are
+    /// never reached.
+    pub copy_only: bool,
 }
 
 /// `moneywiz edit`: resolve the edits, then (not a dry run) write them.
@@ -257,7 +261,7 @@ fn edit_run(
     if code != 0 || dry_run || out.contains("Nothing to change.") {
         return Ok((code, false));
     }
-    let code = write_plan(user, engine, "moneywiz_edit", &[], today)?.0;
+    let code = write_plan(user, engine, "moneywiz_edit", &[], today, flags.copy_only)?.0;
     Ok((code, out.contains(TRANSFER_LINE)))
 }
 
@@ -335,7 +339,7 @@ pub fn categories(
             ("migration", Json::Str(migration)),
             ("rollback", Json::Bool(rollback)),
         ];
-        let (code, saved) = write_plan(user, engine, "moneywiz_migrate", &fields, today)?;
+        let (code, saved) = write_plan(user, engine, "moneywiz_migrate", &fields, today, false)?;
         let Some(saved) = saved.filter(|_| code == 0) else {
             return Ok(if code == 0 { 1 } else { code });
         };
@@ -486,12 +490,14 @@ impl Drop for TempDir {
 
 /// Applies data/moneywiz-plan.json: on a copy, then live. Returns the exit
 /// code and the backup folder (relative to the repo) after a live write.
+/// `copy_only` stops after the test on a copy: nothing live is touched.
 fn write_plan(
     user: &UserHome,
     engine: Engine,
     event: &str,
     fields: &[(&str, Json)],
     today: NaiveDate,
+    copy_only: bool,
 ) -> Result<(i32, Option<String>), AppError> {
     let log = |result: &str, changed: i64| {
         let mut f = vec![
@@ -565,6 +571,15 @@ fn write_plan(
     if code != 0 {
         log("failed", 0);
         return Ok((code, None));
+    }
+    if copy_only {
+        say(
+            user,
+            "Copy only: the test on a copy passed. The live database was not changed. Run `moneywiz edit` without --copy-only to save.",
+            today,
+        )?;
+        log("copy_only", 0);
+        return Ok((0, None));
     }
     if setting(&cfg, "writer_checksum") != Some(checksum.as_str()) {
         say(
