@@ -52,17 +52,28 @@ central growth 0 %, because there is no evidence for a number. New sourced
 facts for volatility and correlation. Inflation gives net worth in today's
 dollars. A "do nothing" line keeps new money as cash.
 
-The forecast's own inputs are rows too: spending a month in the forecast (its
-source is "your setting" or the method's name; the high end is your 12-month
-average), the 12-month average, the average without one-time costs, pay per
-cheque, cheques a year and extra income a year. A one-time cost is a category
-month at least 8 times the category's usual month (16 times for travel and
-tax) and at least $500. The costs left out are listed by label and month in
-the private output only (`spendingLeftOut`, not saved in the snapshot). When
-the spending setting is more than 10 % away from the 12-month average, the
-plan warns, and `ifSpendingAsLastYear` gives net worth in the last month if
-spending equalled that average (a full run with a flat baseline set to it).
-The default setting does not change: the owner chooses.
+The forecast's own inputs are rows too: spending a month in the forecast, the
+12-month average, your usual month without unusual costs, the unusual costs a
+month, pay per cheque, cheques a year and extra income a year. The spending
+row says what decides it: "your setting" when the baseline fills the month up
+(always with the flat baseline method), the method's name when the method
+gives more than the baseline, and both when it varies by month. Its range runs
+from the lower to the higher of the setting and the 12-month average.
+
+An unusual cost is a category month at least 8 times the category's usual
+month (16 times for travel and tax) and at least $500. "Your usual month" is
+not a plan: unusual costs can come back almost every month under other names.
+The plan says in how many of the 12 months they came up and what they
+averaged a month, and when that is 4 or more months it says "Plan for them."
+The costs left out are listed by label and month in the private output only
+(`spendingLeftOut`, not saved in the snapshot).
+
+When the spending setting is more than 10 % away from the 12-month average,
+the plan warns, and `ifSpendingAsLastYear` gives net worth in the last month
+if spending equalled that average (a full run with a flat baseline set to it).
+The default setting does not change: the owner chooses. The spending
+sensitivity in `bin/cashcast forecast` scales the baseline part too, so it is
+not zero when the baseline decides.
 
 ## The range
 

@@ -255,13 +255,24 @@ impl Inputs {
             .collect();
         if !older.is_empty() {
             let share: Decimal = older.iter().map(|(v, _)| *v).sum::<Decimal>() * Decimal::from(100) / total;
+            let share = if share.round() < Decimal::ONE {
+                "less than 1 %".to_string()
+            } else {
+                format!("{} %", share.round())
+            };
             let oldest = older.iter().filter_map(|(_, d)| *d).min();
-            self.assumptions.push(format!(
-                "{} of your cash ({} %) has an older balance{}; it does not set the day.",
-                older.len(),
-                share.round(),
-                oldest.map_or(String::new(), |d| format!(" (the oldest is from {d})"))
-            ));
+            self.assumptions.push(if older.len() == 1 {
+                format!(
+                    "1 of your cash accounts ({share} of your cash) has an older balance{}. It does not set the day.",
+                    oldest.map_or(" with no date".into(), |d| format!(", from {d}"))
+                )
+            } else {
+                format!(
+                    "{} of your cash accounts ({share} of your cash) have older balances{}. They do not set the day.",
+                    older.len(),
+                    oldest.map_or(String::new(), |d| format!(", the oldest from {d}"))
+                )
+            });
         }
         self.count_from(day);
     }
@@ -283,8 +294,9 @@ impl Inputs {
 
     /// Adds the one-line "Defaults used" note for a part month (and drops an old one).
     pub fn note_part_month(&mut self) {
-        self.assumptions
-            .retain(|n| !n.starts_with(PART_MONTH) && !n.starts_with(BALANCE_DAY));
+        self.assumptions.retain(|n| {
+            !n.starts_with(PART_MONTH) && !n.starts_with(BALANCE_DAY) && !n.starts_with(LOOSE_DAY)
+        });
         if let Some(b) = self.balance_day {
             let day = b.format("%b %-d");
             self.assumptions.push(if self.part_month().is_some() {
@@ -310,9 +322,9 @@ impl Inputs {
             .any(|x| x.day.is_none() && extra_in_month(self, x, self.start))
             || !self.tax(&self.start.format("%Y-%m").to_string()).is_zero();
         if loose {
-            self.assumptions.push(
-                "Extra income and taxes with no day set count as already received this month (set `day` on an extra income line to count it).".into(),
-            );
+            self.assumptions.push(format!(
+                "{LOOSE_DAY} count as already received this month (set `day` on an extra income line to count it)."
+            ));
         }
     }
 
@@ -932,6 +944,7 @@ fn rent_seen_paid(inputs: &Inputs, hist: &History) -> bool {
 }
 
 const BALANCE_DAY: &str = "Your cash balances are from";
+const LOOSE_DAY: &str = "Extra income and taxes with no day set";
 pub const PART_MONTH: &str = "This month counts only what is still ahead";
 
 /// The month rules of an extra-income line: its months, `from`, `until` and `known`.

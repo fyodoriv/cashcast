@@ -1198,10 +1198,11 @@ fn the_spending_scenario_is_a_full_run_with_the_baseline_changed() {
     // A method other than the flat baseline gets the same scenario and names itself.
     let mut avg = i.clone();
     avg.method = "trailing-12 average".into();
-    avg.baseline = n(3000);
+    avg.baseline = n(100);
     let rows = run(&avg, &hist).unwrap();
     let f = check(&avg, &hist, &rows).unwrap();
     assert_eq!(f.source, "trailing-12 average");
+    assert!(f.as_last_year.is_none(), "the method gives 1310, the 12-month average");
 }
 
 #[test]
@@ -1274,7 +1275,7 @@ fn a_small_old_balance_does_not_set_the_day() {
     assert!(
         i.assumptions
             .iter()
-            .any(|a| a.contains("1 of your cash (5 %) has an older balance (the oldest is from 2023-10-12)")),
+            .any(|a| a.contains("has an older balance, from 2023-10-12")),
         "{:?}",
         i.assumptions
     );
@@ -1306,4 +1307,94 @@ fn balances_all_from_last_month_count_the_whole_month_with_a_note() {
     // No dated cash covers the share: nothing changes.
     let none = counted_from(&[(500, None), (500, Some(d(2026, 12, 21)))]);
     assert_eq!(none.as_of, Some(d(2026, 12, 23)));
+}
+
+// ---- review points on the spending assumption ----
+
+#[test]
+fn the_loose_extra_income_line_shows_once_after_the_balance_day_is_set() {
+    let mut i = december(Some(d(2026, 12, 23)), n(1000));
+    i.taxes = vec![("2026-12".into(), n(300))];
+    i.note_part_month();
+    i.count_from_balances(&[(n(1000), Some(d(2026, 12, 21)))]);
+    let loose = i
+        .assumptions
+        .iter()
+        .filter(|a| a.starts_with("Extra income and taxes with no day set"))
+        .count();
+    assert_eq!(loose, 1, "{:?}", i.assumptions);
+}
+
+#[test]
+fn the_older_balance_note_is_a_sentence() {
+    let one = counted_from(&[(950, Some(d(2026, 12, 21))), (50, Some(d(2023, 10, 12)))]);
+    assert!(
+        one.assumptions.iter().any(|a| a
+            == "1 of your cash accounts (5 % of your cash) has an older balance, from 2023-10-12. It does not set the day."),
+        "{:?}",
+        one.assumptions
+    );
+    let two = counted_from(&[
+        (930, Some(d(2026, 12, 21))),
+        (40, Some(d(2023, 10, 12))),
+        (30, Some(d(2025, 1, 5))),
+    ]);
+    assert!(
+        two.assumptions.iter().any(|a| a
+            == "2 of your cash accounts (7 % of your cash) have older balances, the oldest from 2023-10-12. They do not set the day."),
+        "{:?}",
+        two.assumptions
+    );
+}
+
+#[test]
+fn the_source_names_what_decides_the_spending() {
+    use cashcast_engine::forecast::spending_check::{Decider, check};
+    let hist = flat_year();
+    // The method gives 1310 a month and the baseline is lower: the method decides.
+    let mut i = setting(1310);
+    i.method = "trailing-12 median".into();
+    i.baseline = n(1000);
+    let f = check(&i, &hist, &run(&i, &hist).unwrap()).unwrap();
+    assert_eq!((f.decider, f.source.as_str()), (Decider::Method, "trailing-12 median"));
+    // The baseline is above what the method gives: the setting decides, not the method.
+    i.baseline = n(2000);
+    let f = check(&i, &hist, &run(&i, &hist).unwrap()).unwrap();
+    assert_eq!((f.decider, f.source.as_str()), (Decider::Setting, "your setting"));
+    // A flat baseline is always the setting.
+    let j = setting(1500);
+    let f = check(&j, &hist, &run(&j, &hist).unwrap()).unwrap();
+    assert_eq!(f.decider, Decider::Setting);
+}
+
+#[test]
+fn unusual_costs_say_how_often_and_how_much() {
+    use cashcast_engine::forecast::spending_check::check;
+    let mut food = vec![300; 12];
+    food[5] = 4000;
+    food[8] = 3600;
+    let hist = year_with(&food);
+    let i = setting(1310);
+    let f = check(&i, &hist, &run(&i, &hist).unwrap()).unwrap();
+    assert_eq!(f.unusual_months, 2);
+    assert_eq!(f.unusual_per_month, ((n(4000) + n(3600)) / n(12)).round_dp(2));
+}
+
+#[test]
+fn spending_sensitivity_moves_when_the_baseline_decides() {
+    // The baseline fills the month up to 2000, so scaling only the history changes nothing.
+    // The sensitivity must scale the baseline part too.
+    let hist = flat_year();
+    let mut i = setting(2000);
+    i.method = "trailing-12 average".into();
+    let base = run(&i, &hist).unwrap();
+    let (up_inputs, up_hist) =
+        cashcast_engine::forecast::spending_scaled(&i, &hist, Decimal::new(11, 1));
+    let up = run(&up_inputs, &up_hist).unwrap();
+    let up_expenses: Decimal = up.iter().map(|r| r.expenses).sum();
+    let base_expenses: Decimal = base.iter().map(|r| r.expenses).sum();
+    assert!(
+        up_expenses > base_expenses,
+        "{up_expenses} is not above {base_expenses}"
+    );
 }

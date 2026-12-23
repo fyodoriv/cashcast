@@ -374,17 +374,18 @@ impl Assumptions {
             change_where: w.into(),
         };
         let (used, avg, typical) = (num(f.used), num(f.last12), num(f.typical));
-        let setting = if f.source == "your setting" {
-            "Your cashcast.toml, forecast section: the monthly spending baseline (with the method \"flat baseline\")"
-        } else {
-            "Your cashcast.toml, forecast section: the spending method, or a monthly spending baseline with the method \"flat baseline\""
+        use super::spending_check::Decider;
+        let setting = match f.decider {
+            Decider::Setting => "Your cashcast.toml, forecast section: the monthly spending baseline",
+            Decider::Method => "Your cashcast.toml, forecast section: the spending method",
+            Decider::Mixed => "Your cashcast.toml, forecast section: the spending method and the monthly spending baseline",
         };
         self.rows.push(row(
             "spending-month",
-            "Spending a month in the forecast (the high end is your 12-month average)",
+            "Spending a month in the forecast (the range runs to your 12-month average)",
             used,
             used.min(avg),
-            avg,
+            used.max(avg),
             "per_month",
             f.source.clone(),
             setting,
@@ -401,12 +402,22 @@ impl Assumptions {
         ));
         self.rows.push(row(
             "spending-typical",
-            "Your spending a month without one-time costs (listed below the assumptions)",
+            "Your usual month, without unusual costs (not a plan: unusual costs come back)",
             typical,
             typical,
             typical,
             "per_month",
-            "your imported spending, minus months 8 times a category's usual month".into(),
+            "your imported spending, without months far above a category's usual month".into(),
+            "Your imported exports: run `bin/cashcast import`",
+        ));
+        self.rows.push(row(
+            "spending-unusual",
+            &format!("Unusual costs a month (they came up in {} of 12 months)", f.unusual_months),
+            num(f.unusual_per_month),
+            num(f.unusual_per_month),
+            num(f.unusual_per_month),
+            "per_month",
+            "your imported spending, the months left out of the usual month".into(),
             "Your imported exports: run `bin/cashcast import`",
         ));
         self.rows.push(row(
@@ -439,6 +450,13 @@ impl Assumptions {
             "your extra income lines".into(),
             "Your cashcast.toml, extra income section",
         ));
+        if f.unusual_months >= 4 {
+            self.warnings.push(format!(
+                "Unusual costs came up in {} of 12 months, about {} a month. Plan for them.",
+                f.unusual_months,
+                crate::net_total::dollars(num(f.unusual_per_month))
+            ));
+        }
         if differs(f.used, f.last12) {
             self.warnings.push(format!(
                 "The forecast uses {} a month for spending; your last 12 months averaged {}.",
@@ -733,7 +751,7 @@ pub struct Report {
     /// With spending at the 12-month average: that average a month, and the net worth in
     /// the last forecast month. Set only when the setting is more than 10 % away from it.
     pub if_spending_as_last_year: Option<(Decimal, Decimal)>,
-    /// One-time costs left out of the typical month: category label and month.
+    /// Unusual costs left out of your usual month: category label and month.
     /// Private output only: the snapshot on disk does not keep it.
     pub spending_left_out: Vec<(String, NaiveDate)>,
 }
@@ -835,7 +853,7 @@ impl Report {
         }
     }
 
-    /// Adds the spending scenario and the one-time costs, from one forecast run.
+    /// Adds the spending scenario and the unusual costs, from one forecast run.
     pub fn with_spending(
         mut self,
         scenario: Option<&Report>,
@@ -1047,7 +1065,7 @@ impl Report {
                 .iter()
                 .map(|(label, month)| format!("{label} ({})", super::model::month_label(*month)))
                 .collect();
-            let _ = writeln!(o, "- One-time costs left out of the typical month: {}.", list.join(", "));
+            let _ = writeln!(o, "- Unusual costs left out of your usual month: {}.", list.join(", "));
         }
         o
     }
@@ -1270,9 +1288,12 @@ mod tests {
         super::super::spending_check::SpendingFacts {
             used: d(used),
             source: "your setting".into(),
+            decider: super::super::spending_check::Decider::Setting,
             last12: d(last12),
             typical: d(last12 - 100),
             left_out: vec![("Trips".into(), NaiveDate::from_ymd_opt(2029, 7, 1).unwrap())],
+            unusual_months: 1,
+            unusual_per_month: d(100),
             pay_per_cheque: d(2000),
             cheques_year: d(26),
             extra_income_year: d(500),
@@ -1290,7 +1311,28 @@ mod tests {
             assert!(ids.contains(&id), "{id}");
         }
         let row = far.rows.iter().find(|r| r.id == "spending-month").unwrap();
-        assert_eq!((row.value, row.high, row.source.as_str()), (2000.0, 1310.0, "your setting"));
+        // The range holds both numbers, whichever is higher.
+        assert_eq!((row.value, row.low, row.high, row.source.as_str()), (2000.0, 1310.0, 2000.0, "your setting"));
+        let mut below = assume(None);
+        below.add_spending(&facts(1000, 1310), day);
+        let r = below.rows.iter().find(|r| r.id == "spending-month").unwrap();
+        assert_eq!((r.value, r.low, r.high), (1000.0, 1000.0, 1310.0));
+        let usual = far.rows.iter().find(|r| r.id == "spending-typical").unwrap();
+        assert!(usual.label.starts_with("Your usual month, without unusual costs"), "{}", usual.label);
+        let unusual = far.rows.iter().find(|r| r.id == "spending-unusual").unwrap();
+        assert!(unusual.label.contains("came up in 1 of 12 months"), "{}", unusual.label);
+        // Unusual costs in fewer than 4 months give no warning; 4 or more do.
+        assert!(!far.warnings.iter().any(|w| w.contains("Unusual costs came up")));
+        let mut often = facts(2000, 1310);
+        often.unusual_months = 10;
+        often.unusual_per_month = d(1200);
+        let mut o = assume(None);
+        o.add_spending(&often, day);
+        assert!(
+            o.warnings.contains(&"Unusual costs came up in 10 of 12 months, about $1,200 a month. Plan for them.".to_string()),
+            "{:?}",
+            o.warnings
+        );
         assert!(row.change_where.starts_with("Your cashcast.toml"), "{}", row.change_where);
         assert_eq!(
             far.warnings,
@@ -1319,7 +1361,7 @@ mod tests {
         let json = with.to_json();
         assert_eq!(json.get("ifSpendingAsLastYear").map(|j| j.py_str()), Some(alt_nw.to_string()));
         assert!(with.render().contains("If spending matched your last 12 months (1,310.00 a month)"));
-        // The one-time costs are in the private output, with their labels and months.
+        // The unusual costs are in the private output, with their labels and months.
         assert!(with.render().contains("Trips (Jul 2029)"));
         assert!(json.get("spendingLeftOut").is_some());
         // Close to the setting: no scenario, no key, no line.

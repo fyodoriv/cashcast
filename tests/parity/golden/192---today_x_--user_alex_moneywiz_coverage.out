@@ -433,11 +433,11 @@ exit 1
    },
    {
     "asOf": "2026-10-18",
-    "changeWhere": "Your cashcast.toml, forecast section: the spending method, or a monthly spending baseline with the method \"flat baseline\"",
+    "changeWhere": "Your cashcast.toml, forecast section: the spending method",
     "confidence": "estimate",
     "high": 2450.0,
     "id": "spending-month",
-    "label": "Spending a month in the forecast (the high end is your 12-month average)",
+    "label": "Spending a month in the forecast (the range runs to your 12-month average)",
     "low": 2450.0,
     "source": "trailing-12 average",
     "unit": "per_month",
@@ -461,11 +461,23 @@ exit 1
     "confidence": "estimate",
     "high": 2450.0,
     "id": "spending-typical",
-    "label": "Your spending a month without one-time costs (listed below the assumptions)",
+    "label": "Your usual month, without unusual costs (not a plan: unusual costs come back)",
     "low": 2450.0,
-    "source": "your imported spending, minus months 8 times a category's usual month",
+    "source": "your imported spending, without months far above a category's usual month",
     "unit": "per_month",
     "value": 2450.0
+   },
+   {
+    "asOf": "2026-10-18",
+    "changeWhere": "Your imported exports: run `bin/cashcast import`",
+    "confidence": "estimate",
+    "high": 0.0,
+    "id": "spending-unusual",
+    "label": "Unusual costs a month (they came up in 0 of 12 months)",
+    "low": 0.0,
+    "source": "your imported spending, the months left out of the usual month",
+    "unit": "per_month",
+    "value": 0.0
    },
    {
     "asOf": "2026-10-18",
@@ -3895,9 +3907,10 @@ Investing moves money from cash to investments; it adds nothing to net worth by 
 - Prices rise a year (for today's dollars): 2.10 % (range 0.1 % to 4.1 %); verified; https://www.fpcanada.ca/newsdetail/fp-canada--and-the-institute-of-financial-planning-jointly-publish-the-2026-projection-assumption-guidelines-for-financial-planners, 2026-04-16. Change it in: Your own facts file (knowledge/invest_evidence.toml), entry "Prices rise".
 - The US dollar rate is held flat (no currency change is projected): 0.00 %; heuristic; no source. Change it in: Not changeable yet.
 - Payroll contributions a month (not counted, so the forecast may be low): $0; heuristic; no source. Change it in: Your cashcast.toml, forecast section: monthly payroll contributions.
-- Spending a month in the forecast (the high end is your 12-month average): $2450; estimate; trailing-12 average, 2026-10-18. Change it in: Your cashcast.toml, forecast section: the spending method, or a monthly spending baseline with the method "flat baseline".
+- Spending a month in the forecast (the range runs to your 12-month average): $2450; estimate; trailing-12 average, 2026-10-18. Change it in: Your cashcast.toml, forecast section: the spending method.
 - Your spending a month, the average of the last 12 months: $2450; estimate; your imported spending, 2026-10-18. Change it in: Your imported exports: run `bin/cashcast import`.
-- Your spending a month without one-time costs (listed below the assumptions): $2450; estimate; your imported spending, minus months 8 times a category's usual month, 2026-10-18. Change it in: Your imported exports: run `bin/cashcast import`.
+- Your usual month, without unusual costs (not a plan: unusual costs come back): $2450; estimate; your imported spending, without months far above a category's usual month, 2026-10-18. Change it in: Your imported exports: run `bin/cashcast import`.
+- Unusual costs a month (they came up in 0 of 12 months): $0; estimate; your imported spending, the months left out of the usual month, 2026-10-18. Change it in: Your imported exports: run `bin/cashcast import`.
 - Pay per cheque, after tax: $3000; estimate; your pay setting, 2026-10-18. Change it in: Your cashcast.toml, pay section: net pay per cheque.
 - Cheques a year: 26.0; estimate; your pay schedule, 2026-10-18. Change it in: Your cashcast.toml, pay section: the schedule and the first payday.
 - Extra income a year (bonuses, refunds and the like): $0; estimate; your extra income lines, 2026-10-18. Change it in: Your cashcast.toml, extra income section.

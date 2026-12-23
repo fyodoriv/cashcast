@@ -13,18 +13,35 @@ use rust_decimal::prelude::ToPrimitive;
 /// The setting and the last 12 months are "close" within this share of the setting.
 const CLOSE_PERCENT: i64 = 10;
 
+/// What sets the monthly spending in the forecast.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Decider {
+    /// The spending method gives more than the baseline in every month.
+    Method,
+    /// The baseline fills the month up (always, with the flat baseline method).
+    Setting,
+    /// The baseline fills up some months only.
+    Mixed,
+}
+
 #[derive(Clone, Debug)]
 pub struct SpendingFacts {
     /// What the forecast spends a month (the average of its first 12 whole months).
     pub used: Decimal,
-    /// Where `used` comes from: "your setting" or the method's name.
+    /// Where `used` comes from: "your setting" when the baseline decides, the method's name
+    /// when the method decides.
     pub source: String,
+    pub decider: Decider,
     /// The average month of the last 12 months.
     pub last12: Decimal,
-    /// The same average without the one-time costs.
+    /// The same average without the unusual costs.
     pub typical: Decimal,
-    /// The one-time costs left out of `typical`: category label and month.
+    /// The unusual costs left out of `typical`: category label and month.
     pub left_out: Vec<(String, NaiveDate)>,
+    /// In how many of the 12 months an unusual cost came up.
+    pub unusual_months: usize,
+    /// What unusual costs averaged a month over the year.
+    pub unusual_per_month: Decimal,
     pub pay_per_cheque: Decimal,
     pub cheques_year: Decimal,
     pub extra_income_year: Decimal,
@@ -42,7 +59,7 @@ fn cents(d: Decimal) -> i64 {
     (d * Decimal::from(100)).round().to_i64().unwrap_or(0)
 }
 
-/// Category months of the last 12 that are one-time costs: a month at least 8 times the
+/// Category months of the last 12 that are unusual costs: a month at least 8 times the
 /// category's median month (16 times for travel and tax), and at least $500.
 fn one_time(inputs: &Inputs, hist: &History) -> Vec<(String, NaiveDate, Decimal)> {
     let idx = hist.last12(inputs.start);
@@ -80,11 +97,24 @@ pub fn check(inputs: &Inputs, hist: &History, whole: &[Row]) -> Option<SpendingF
     let left = one_time(inputs, hist);
     let left_total: Decimal = left.iter().map(|(_, _, v)| *v).sum();
     let typical = (last12 - left_total / year).round_dp(2);
-    let source = if inputs.method == "flat baseline" {
-        "your setting".to_string()
+    // The baseline fills a month up when the method gives less (model::run, untracked).
+    let filled = rows.iter().filter(|r| r.untracked > Decimal::ZERO).count();
+    let (decider, source) = if inputs.method == "flat baseline" || filled * 2 > rows.len() {
+        (Decider::Setting, "your setting".to_string())
+    } else if filled == 0 {
+        (Decider::Method, inputs.method.clone())
     } else {
-        inputs.method.clone()
+        (
+            Decider::Mixed,
+            format!(
+                "{}, filled up to your setting in {filled} of {} months",
+                inputs.method,
+                rows.len()
+            ),
+        )
     };
+    let mut months: Vec<NaiveDate> = left.iter().map(|(_, m, _)| *m).collect();
+    months.dedup();
     // The same run with the baseline set to the 12-month average.
     let as_last_year = if differs(used, last12) && last12 > Decimal::ZERO {
         let mut alt = inputs.clone();
@@ -97,9 +127,12 @@ pub fn check(inputs: &Inputs, hist: &History, whole: &[Row]) -> Option<SpendingF
     Some(SpendingFacts {
         used,
         source,
+        decider,
         last12,
         typical,
         left_out: left.into_iter().map(|(c, m, _)| (c, m)).collect(),
+        unusual_months: months.len(),
+        unusual_per_month: (left_total / year).round_dp(2),
         pay_per_cheque: if cheques.is_zero() {
             Decimal::ZERO
         } else {
