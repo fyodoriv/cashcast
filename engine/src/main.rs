@@ -910,7 +910,8 @@ fn run() -> Result<(), String> {
                     } else {
                         None
                     };
-                    let mut resolved = moneywiz_edit::resolve(&store, &file, fixes);
+                    let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
+                    let mut resolved = moneywiz_edit::resolve_with(&store, &file, fixes, &blocked);
                     if args.iter().any(|a| a == "--fixes") {
                         if let (Ok(h), Some(m)) =
                             (ledger::load_dir(&inbox_dir, &cfg), cfg.moneywiz.as_ref())

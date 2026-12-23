@@ -32,7 +32,26 @@ pub struct EditPick {
     pub day: String,
     pub cents: i64,
     pub text: String,
+    /// Empty when the pick is a link (`transfer_with`).
+    #[serde(default)]
     pub category: String,
+    /// The other account of a real transfer: `moneywiz edit` joins this row
+    /// with its equal and opposite row there, or refuses and leaves it open.
+    #[serde(default)]
+    pub transfer_with: Option<String>,
+    /// The exact other row's id: the edit uses it or is refused.
+    #[serde(default)]
+    pub other_gid: Option<String>,
+}
+
+/// A staged pick to take back out of the edits file (a refused link).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Forget {
+    account: String,
+    day: String,
+    cents: i64,
+    text: String,
 }
 
 /// One row the owner decided to leave as it is.
@@ -72,6 +91,9 @@ struct Stage {
     accounts: Vec<AccountPick>,
     #[serde(default)]
     accepted_accounts: Vec<RememberAccount>,
+    /// Staged picks to remove: links the writer refused stay open.
+    #[serde(default)]
+    forget: Vec<Forget>,
 }
 
 /// The edits file text: one `[[row]]` per pick.
@@ -84,7 +106,13 @@ pub fn edits_toml(picks: &[EditPick]) -> String {
             t.insert("date".into(), p.day.clone().into());
             t.insert("amount".into(), (p.cents as f64 / 100.0).into());
             t.insert("text".into(), p.text.clone().into());
-            t.insert("set_category".into(), p.category.trim().to_string().into());
+            match &p.transfer_with {
+                Some(other) => t.insert("transfer_with".into(), other.trim().to_string().into()),
+                None => t.insert("set_category".into(), p.category.trim().to_string().into()),
+            };
+            if let Some(g) = p.other_gid.as_ref().filter(|_| p.transfer_with.is_some()) {
+                t.insert("other_gid".into(), g.clone().into());
+            }
             toml::Value::Table(t)
         })
         .collect();
@@ -264,8 +292,11 @@ fn earlier_picks(path: &std::path::Path) -> Vec<EditPick> {
                 day: str_of(r, "date")?,
                 cents: (r.get("amount")?.as_float()? * 100.0).round() as i64,
                 text: str_of(r, "text")?,
-                category: str_of(r, "set_category")?,
+                category: str_of(r, "set_category").unwrap_or_default(),
+                transfer_with: str_of(r, "transfer_with"),
+                other_gid: str_of(r, "other_gid"),
             })
+            .filter(|p| !p.category.is_empty() || p.transfer_with.is_some())
         })
         .collect()
 }
@@ -276,14 +307,34 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
     let req: Stage =
         serde_json::from_str(body).map_err(|_| "the request is not a valid batch".to_string())?;
     for p in &req.edits {
-        if p.category.trim().is_empty() {
-            return Err("every pick needs a category".into());
+        let link = p.transfer_with.as_deref().is_some_and(|a| !a.trim().is_empty());
+        if p.category.trim().is_empty() && !link {
+            return Err("every pick needs a category or an account to link with".into());
+        }
+        if link && p.other_gid.as_deref().is_none_or(|g| g.trim().is_empty()) {
+            return Err("a link must name the exact other row (other_gid)".into());
         }
         if NaiveDate::parse_from_str(&p.day, "%Y-%m-%d").is_err() {
             return Err("every pick needs a day as YYYY-MM-DD".into());
         }
     }
     let path = user.inbox().join(EDITS_FILE);
+    if !req.forget.is_empty() && path.exists() && writable(&path) {
+        let gone: BTreeSet<_> = req
+            .forget
+            .iter()
+            .map(|f| (f.account.clone(), f.day.clone(), f.cents, f.text.clone()))
+            .collect();
+        let kept: Vec<EditPick> = earlier_picks(&path)
+            .into_iter()
+            .filter(|p| !gone.contains(&(p.account.clone(), p.day.clone(), p.cents, p.text.clone())))
+            .collect();
+        if kept.is_empty() {
+            let _ = std::fs::remove_file(&path);
+        } else {
+            crate::write_private(&path, &edits_toml(&kept))?;
+        }
+    }
     let accounts_path = user.inbox().join(ACCOUNTS_FILE);
     if !req.edits.is_empty() && !writable(&path) {
         return Err(format!(
