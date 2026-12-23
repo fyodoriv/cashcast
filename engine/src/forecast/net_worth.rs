@@ -802,7 +802,7 @@ mod tests {
 
     #[test]
     fn other_parts_stay_out_of_net_worth_with_a_warning() {
-        let mut st = start();
+        let st = start();
         let with_other = Start { other: d(250_000), ..st.clone() };
         let day = NaiveDate::from_ymd_opt(2030, 1, 15).unwrap();
         let a = assume(None);
@@ -812,7 +812,6 @@ mod tests {
         assert_eq!(with_other.net_worth(), st.net_worth());
         assert!(r.warnings.iter().any(|w| w
             == "Not in this forecast: other things you own or owe, worth $250,000 today."));
-        st.other = d(0);
         assert!(!base.warnings.iter().any(|w| w.starts_with("Not in this forecast")));
     }
 
