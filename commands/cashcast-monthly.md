@@ -28,7 +28,7 @@ and every money move (cashcast never moves money).
    cash on its site and compare it with MoneyWiz.
 5. **Stop rule.** When two or more accounts stay off after a fresh download and a resync, stop
    resending. Read "Gap by month" and "Statement chain", find the cause, and fix it in code (a
-   failing test first) or file a `TASKS.md` task with the cause.
+   failing test first) or file a GitHub issue with the cause, using public-safe details.
 6. **One results page** for the month: everything the weekly page holds, plus a "Month closed"
    table (each account, last day off, statement chain, units, live balance against MoneyWiz).
    Save it in `~/.local/state/cashcast/reports/` (private, never published), send it to the

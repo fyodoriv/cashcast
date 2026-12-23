@@ -88,7 +88,7 @@ jobs:
       # keeps answering. It prints memory, process count and disk after each part. The freezes seen
       # so far came from a `kill` call that ended every process of the runner (see
       # tests/repo/no-group-kill.sh), not from memory: the limit is a guard.
-      - name: "Gate 1/6: quick (docs, readiness, secrets, tasks)"
+      - name: "Gate 1/6: quick (docs, readiness, secrets, task backend)"
         run: scripts/ci-part.sh quick
       - name: "Gate 2/6: web (lint, types, tests, build)"
         run: scripts/ci-part.sh web

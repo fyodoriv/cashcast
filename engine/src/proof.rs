@@ -470,7 +470,7 @@ pub fn field_rows(data: &Value) -> Vec<[String; 5]> {
         .iter()
         .filter_map(|f| f["cashback_ratio"].as_f64())
         .collect();
-    let later = format!("not measured yet: task `{TASK}` in `TASKS.md`");
+    let later = format!("not measured yet: task [`{TASK}`](https://github.com/fyodoriv/cashcast/issues?q=is%3Aissue+{TASK})");
     let s = String::from;
     vec![
         [

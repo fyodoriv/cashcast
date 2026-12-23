@@ -11,6 +11,9 @@ ci=.github/workflows/ci.yml
 # A dry run lists the steps a run would take; no step runs and nothing queues.
 steps() { env -u BASH_ENV CHECK_DRY=1 CHECK_NO_FETCHERS="${NOFETCH:-0}" bash scripts/check.sh "$@" | sed -n 's/^check.sh: step \([^:]*\):.*/\1/p'; }
 
+quick="$(steps part quick)"
+grep -qx 'task-backend' <<< "$quick" || fail "quick gate must check the task backend"
+
 parts="$(bash scripts/check.sh parts)"
 [ -n "$parts" ] || fail "check.sh lists no parts"
 
@@ -56,3 +59,21 @@ grep -q 'MemoryMax=' scripts/ci-part.sh && grep -q 'MemorySwapMax=0' scripts/ci-
   || fail "scripts/ci-part.sh must run the part under a memory limit with no swap"
 grep -q 'CI_PART_MINUTES' scripts/ci-part.sh || fail "scripts/ci-part.sh must have a time limit"
 echo "ok ci-part.sh limits memory and time"
+
+# The quick gate can validate the declaration on a clean checkout without gh.
+fixture="$(mktemp -d)"
+trap 'rm -rf "$fixture"' EXIT
+mkdir "$fixture/scripts"
+cp Agentfile.yaml TASKS.md "$fixture/"
+cp scripts/check-task-backend.sh "$fixture/scripts/"
+bash "$fixture/scripts/check-task-backend.sh"
+printf '\n- [ ] Old queue entry\n' >> "$fixture/TASKS.md"
+if bash "$fixture/scripts/check-task-backend.sh" 2>/dev/null; then
+  fail "task backend check accepted a legacy queue"
+fi
+cp TASKS.md "$fixture/"
+printf 'task_backend: tasks-md\n' > "$fixture/Agentfile.yaml"
+if bash "$fixture/scripts/check-task-backend.sh" 2>/dev/null; then
+  fail "task backend check accepted the old declaration"
+fi
+echo "ok task backend check accepts GitHub Issues and rejects the old queue"

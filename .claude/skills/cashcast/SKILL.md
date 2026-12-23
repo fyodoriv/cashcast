@@ -381,7 +381,7 @@ While each site is open in step 1, collect statement and payment evidence
    run `bin/cashcast sync all` once more (task `sync-restart-hung-app`).
 4b. Learn from forecast vs reality, every session (owner rule, 2026-12-06):
    `bin/cashcast backtest`. While task `forecast-spending-double-count`
-   is open in `TASKS.md`, call the forecast unreliable and do not trust its
+   is open in [GitHub Issues](https://github.com/fyodoriv/cashcast/issues), call the forecast unreliable and do not trust its
    "no new money" verdict. When the miss grew since last week, name its cause
    on the results page and fix it (see "Every gap is a bug" in step 6). When
    the import report's months end before last month, the history is stale:
@@ -439,14 +439,14 @@ While each site is open in step 1, collect statement and payment evidence
    the label on a row, such as Housing > Rent, that its reports group by"),
    why it needs the owner, each choice and what it changes, and where to do it.
 6. Repair failed collection steps immediately as in 0b. After the page is sent: improvements unrelated to collection (code and logic fixes, PRs, new
-   `TASKS.md` tasks). On the owner's yes to the direction, and not before:
+   GitHub issues). On the owner's yes to the direction, and not before:
    `bin/cashcast sync all` (in Terminal if the sandbox blocks it).
    Every gap is a bug to fix in this session (owner rule, 2026-12-06): an
    account off its live balance, a stale download, a forecast that disagrees
    with its workbook, a value marked "unknown". Fix each one as soon as
    possible: data gaps by a fresh download and sync, code gaps by a failing
    test, the fix and a merged PR, then rerun the step and rewrite the page.
-   File a `TASKS.md` task only for a gap that needs the owner, and name it.
+   File a GitHub issue only for a gap that needs the owner. Keep private details in the local review.
    Owner rules of 2026-12-20 (the same list is in `commands/cashcast-weekly.md`):
    reuse tabs that are already open and signed in, and never make the owner sign in
    again; keep all cashcast tabs in one Chrome tab group named "Cashcast" (every tab group

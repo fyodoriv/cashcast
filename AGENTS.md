@@ -68,8 +68,10 @@ Use the [routing table](docs/agent-reference.md#where-to-change-what) to find th
 13. Agentfile: `Agentfile.yaml` declares this repo's agent needs. Preview with
     `agentbrew sync --dry-run`, apply with `agentbrew sync`. Generated
     per-agent files are outputs. Edit skill sources, never installed mirrors.
-14. Tasks live in `TASKS.md` (tasks.md format, pre-registered Hypothesis,
-    Measurement, Success, Pivot, Anchor). Remove a block when it is done.
+14. Track work in [GitHub Issues](https://github.com/fyodoriv/cashcast/issues). Keep a stable ID and the
+    pre-registered Hypothesis, Measurement, Success, Pivot and Anchor. Add a
+    P0–P3 priority label, link blocking issues and close issues when done.
+    Check all text for private data before posting.
 15. **A UI with more than one view is built in TypeScript** (`web/`); Rust keeps the logic
     and serve JSON. No Notion integration (decision 0005).
 16. **Public repo.** The code is public; data never is. `scripts/public-readiness.sh`
@@ -103,8 +105,8 @@ a goal needs them (a real export, the MoneyWiz app, a consent grant), do not wai
 or keep asking:
 
 1. Push the work to the session branch.
-2. Write each unfinished item as a task in `TASKS.md` on `main`, with its steps
-   on the Mac and the pre-registered fields.
+2. File each unfinished item in GitHub Issues, with its steps on the Mac and
+   the pre-registered fields. Keep all private data out of the issue.
 3. Stop with one short message: what is done, and which task ids are left.
 
 ## Delivery

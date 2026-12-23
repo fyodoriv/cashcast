@@ -118,7 +118,7 @@ Every gap is a bug to fix in this session (owner rule, 2026-12-06): an account o
 balance, a stale download, a forecast that disagrees with its workbook, a check that reads
 "unknown". After the page, fix each one as soon as possible: data gaps by a fresh download and
 sync, code gaps by a failing test, the fix and a merged PR, then rerun the step and rewrite the
-page. File a `TASKS.md` task only for a gap that needs the owner, and say which step waits on
+page. File a GitHub issue only for a gap that needs the owner. Keep private details in the local review. Say which step waits on
 them.
 
 Owner rules of 2026-12-20 for the weekly:
