@@ -1323,6 +1323,23 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     or one row takes over 5 seconds.
   - **Anchor**: Kapoor and Narayanan 2023, leakage in machine-learning evaluation (keep a held-out part).
 
+- [ ] The category score covers the paths it skips, and a row change runs it
+  - **ID**: categorize-eval-coverage
+  - **Tags**: evals, moneywiz, categories, tests
+  - **Details**: Found in review of the first scored set. The made-up rows never reach three paths:
+    a new pick for a row cashcast categorized before, the category column of a bank file, and the
+    account fallback with more than one account. `scripts/changed-tests.sh` does not map
+    `evals/categorize/rows.csv` to its test.
+  - **Files**: `evals/categorize/rows.csv`, `engine/tests/categorize_eval.rs`, `scripts/changed-tests.sh`
+  - **Hypothesis**: covering the three paths and mapping the rows catches a break that passes today.
+  - **Measurement**: `scripts/changed-tests.sh` for a change to the rows, and a deliberate break in
+    each of the three paths, then the `categorize_eval` test.
+  - **Success**: the rows map to `engine:categorize_eval`, and each of the three breaks changes the
+    printed score or fails the test.
+  - **Pivot**: if a path cannot be reached from a MoneyWiz database and a bank file, cover it with a
+    unit test instead.
+  - **Anchor**: Kapoor and Narayanan 2023, leakage in machine-learning evaluation (keep a held-out part).
+
 - [ ] The forecast's spending test moves when spending is a fixed plan
   - **ID**: forecast-spending-sensitivity-zero
   - **Tags**: engine, forecast, tests

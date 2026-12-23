@@ -65,7 +65,8 @@ changes no product behaviour, so it may run beside floor work.
 - **Number**: share of made-up, held-out bank rows sorted into the right
   category (with the share sorted wrong beside it).
 - **Baseline**: rules alone, 63 % right and 32 % wrong on 44 held-out rows
-  (2026-12-22). An agent wrote the rows and no person has checked them yet.
+  (2026-12-22). An agent wrote the rows and no person has checked them yet. For 3 of the 44 rows
+  (moves between accounts, 5 more in `dev`) no pick counts as right.
 - **Target**: by 2027-03-31, at least 15 points above the rules alone, with
   wrong answers up by at most 10 points, on this computer at no cost per run.
 - **Stop**: a gain under 5 points, model answers right less than 60 % of the

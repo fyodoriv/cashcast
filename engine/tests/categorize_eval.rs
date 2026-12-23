@@ -118,6 +118,15 @@ struct Score {
 #[test]
 fn categorize_eval_scores_the_rules_on_made_up_rows() {
     let rows = rows();
+    // A deleted or misnamed row must not pass as a smaller set.
+    let mut parts: BTreeMap<&str, usize> = BTreeMap::new();
+    for r in &rows {
+        *parts.entry(r.part).or_default() += 1;
+    }
+    assert_eq!(
+        parts,
+        BTreeMap::from([("dev", 64), ("heldout", 44), ("history", 82)])
+    );
     let home = std::env::temp_dir().join(format!("cashcast-cateval-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("inbox")).unwrap();

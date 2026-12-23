@@ -73,6 +73,9 @@ First run, 2026-12-22, rules alone:
 | dev | 42 of 64 (65 %) | 19 | 3 |
 | heldout | 28 of 44 (63 %) | 14 | 2 |
 
+A row labelled `none` is a move between accounts, so "no pick" counts as right
+for it. That is 5 `dev` rows and 3 `heldout` rows.
+
 On heldout, a payee seen before was right 17 of 17 times. The last-resort
 "best guess" was right 2 of 16 times.
 
@@ -81,7 +84,11 @@ How much to trust it:
 - An agent wrote the rows and no person has checked them yet.
 - The rows and a predicted score (55 % to 75 % on heldout) were committed before
   the first run. The author had read the rule code and its merchant word list.
+  The squash merge removes that order;
+  [pull request 158](https://github.com/fyodoriv/cashcast/pull/158) keeps the
+  commits.
 - The mix of easy and hard rows is a choice, so the number compares versions of
   the rules. It is not the accuracy on anyone's own rows.
 - Change the rules using `dev` misses only. `heldout` prints totals only, and is
-  never tuned on.
+  never tuned on. The rows are readable in this public repository, so that is a
+  convention, not a lock.
