@@ -22,14 +22,14 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::export::Txn;
-use crate::moneywiz::{ADDED_MEMO, LinkState, MOVE_DAYS, MwTxn, Plan, Store};
+use crate::moneywiz::{LinkState, MOVE_DAYS, MwTxn, Plan, Store, category_from_import};
 use crate::moneywiz_edit::{ToTransfer, WriterPlan, dollars};
 
 /// A top-level category that says "money came back", not a choice of the owner.
 const GENERIC: [&str; 4] = ["return", "returns", "refund", "refunds"];
 
 /// What the rules need to know about the bank and the config.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Evidence {
     /// MoneyWiz row pk -> the category the bank file gave its equal bank row
     /// (empty when the file gave none). A row is here only when it matches
@@ -101,10 +101,6 @@ pub struct Settled<'a> {
     pub joins: Vec<Join<'a>>,
     /// Why a leg waits for the owner, and how many.
     pub held: BTreeMap<&'static str, usize>,
-}
-
-fn same_category(a: &[String], b: &[String]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.eq_ignore_ascii_case(y))
 }
 
 /// Rule 1: card payments and other one-sided legs with one proven partner.
@@ -198,11 +194,7 @@ pub fn card_payments<'a>(
         } else {
             let dropped = !p.category.is_empty();
             if dropped {
-                let from_bank = ev
-                    .backed
-                    .get(&p.pk)
-                    .is_some_and(|c| same_category(c, &p.category));
-                let ours = p.memo.starts_with(ADDED_MEMO) && from_bank;
+                let ours = category_from_import(p, ev.backed.get(&p.pk).map(Vec::as_slice));
                 // Only a top-level Return or Refund: "Tax > Refund" is a choice.
                 let generic = matches!(p.category.as_slice(), [c] if GENERIC.contains(&c.to_lowercase().as_str()));
                 if !(ours || generic) {
@@ -239,6 +231,7 @@ pub fn apply(store: &Store, settled: &Settled, plan: &mut WriterPlan) -> Vec<Str
             from_gid: Some(j.leg.gid.clone()),
             from_expect_amount: Some(dollars(j.leg.cents)),
             from_expect_date: Some(j.leg.date.to_string()),
+            fx: None,
         });
     }
     report(settled)
@@ -263,6 +256,7 @@ pub fn report(settled: &Settled) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::moneywiz::ADDED_MEMO;
     use chrono::NaiveDate;
 
     fn day(d: u32) -> NaiveDate {

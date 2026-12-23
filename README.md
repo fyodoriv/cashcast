@@ -196,7 +196,7 @@ Full detail: [docs/privacy.md](docs/privacy.md).
 | `bin/cashcast moneywiz coverage` | The share of your MoneyWiz rows (not cash) that the exports in the inbox would add (buy and sell rows count when a broker trade pairs with them; a transfer from an account with no export counts when its other side matches a bank row), per account, with what to download or link for each gap; with `[moneywiz] since`, the share from that day on and each account's gap (days to download, rows to add); counts only |
 | `bin/cashcast moneywiz edit [--dry-run] [--fixes] [--account NAME --archived yes\|no --net-worth yes\|no] [--accounts-file FILE]` | Changes existing MoneyWiz rows (amount, category, payee, memo), opening balances, archived accounts, each account's "Include in Net Worth" flag (many at once with `--accounts-file`) and categories in place through MoneyWiz's Core Data model; tested on a copy first, with a backup ([playbook](connectors/playbooks/moneywiz.md#edit-in-place)) |
 | `bin/cashcast moneywiz categories [list\|suggest\|new\|migrate\|rollback] [--dry-run] [--yes] [--ops JSON]` | Your MoneyWiz category tree with types and row counts; suggested changes as a migration file you review; applied in order and undone with `rollback`, each tested on a copy with a backup. A live `migrate` or `rollback` needs `--yes`; the web app's Categories view does the same with a confirm ([playbook](connectors/playbooks/moneywiz.md#manage-categories)) |
-| `bin/cashcast moneywiz probe [--ui]` | Which ways in this MoneyWiz offers for editing rows and categories; reads the app, never the ledger |
+| `bin/cashcast moneywiz probe [--ui]` | Which ways in this MoneyWiz offers for editing rows and categories; reads the app, never the ledger. `--transfers` instead reads how MoneyWiz stores the transfers it holds in two currencies: counts and column patterns only, no amount, date, payee or account name |
 | `bin/cashcast holdings` | Investments and crypto: positions, adjusted cost base, gains by year. Coins sent outside the files count as held; set `[ledger] sent_out_is_gone = true` when you hold crypto only where the files show it; `[ledger.held] BTC = 1.0` ends a holding at the number read on the site (its cost scales with it) |
 | `bin/cashcast rrsp` | Compare payroll and other RRSP contributions with your CRA limit. [Overlapping Sun Life histories](connectors/playbooks/sunlife.md#check-rrsp-contributions) count once when the same fund purchases have updated payroll labels. The report shows room left, the $2,000 buffer, and when your payroll pace reaches the limit. Set `[room] rrsp` and `rrsp_limit_year` from CRA My Account; a reminder asks you to lower the payroll rate before you go over |
 | `bin/cashcast reminders preview` / `sync` | Dated tasks → your own Apple Reminders list |
@@ -334,6 +334,22 @@ licensed financial advice.
   baseline changes nothing.
 - **Start month:** the forecast starts this month, unless `[forecast]
   start_month` pins another month. Remove `start_month` to follow the calendar.
+- **A month already under way:** your opening cash is as of today, so on the
+  23rd it already holds most of the month's pay and spending. The first month
+  then counts only what is still ahead of today: the paydays after today
+  (every schedule; semimonthly pays on the 15th and the last day, monthly on
+  the `[pay] anchor` day), rent only if its day is still ahead (`[rent] day`;
+  with no day, rent counts unless the history shows it paid this month), and
+  the other spending and untracked spending times days left over days in the
+  month. Extra income and taxes count only when their `day` is still ahead; with
+  no day set they count as already received (extra income takes `day = N`,
+  taxes have no day). "Defaults used" says what the first month counts. On the
+  1st the whole month counts, and a backtest always starts on the 1st, so its
+  numbers do not change. A saved forecast still keeps the whole first month, so
+  it scores against the whole imported month. "First month, mid-month" at the
+  end of `bin/cashcast backtest` pretends today is the 8th, 15th and 23rd of
+  each past month and prints how far month-end cash was off, counting the whole
+  month and counting only what is ahead, as counts and percentages only.
 - **To invest:** each month, cash above the floor that no later month needs.
   The forecast first runs with no investing. A month then invests only up to
   the lowest later month-end above the floor, so "to invest" never pushes a

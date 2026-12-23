@@ -23,7 +23,7 @@ use chrono::NaiveDate;
 
 use crate::core::paths::{self, AppError, UserHome};
 use crate::core::pyjson::{self, Json};
-use crate::core::{events, settings};
+use crate::core::{events, procgroup, settings};
 
 /// Every service with a script, in the order a run visits them.
 pub const SERVICES: [&str; 8] = [
@@ -84,6 +84,8 @@ pub struct Line {
     pub balances: i64,
     /// Why the script's own line was refused (fixed words from `parse_line`).
     pub refused_line: Option<String>,
+    /// Every step ran to the end; the run only skipped the named steps.
+    pub complete: bool,
 }
 
 fn file_name_ok(service: &str, name: &str) -> bool {
@@ -170,7 +172,9 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
     };
     let mut keys: Vec<&str> = items.iter().map(|(k, _)| k.as_str()).collect();
     keys.sort_unstable();
-    let allowed = ["balances", "files", "gaps", "reason", "service", "status", "step"];
+    let allowed = [
+        "balances", "complete", "files", "gaps", "reason", "service", "status", "step",
+    ];
     if keys.iter().any(|k| !allowed.contains(k)) || keys.len() < 5 {
         return Err("the status line has unexpected keys".into());
     }
@@ -233,6 +237,7 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
         }
         _ => return Err("files is not a list".into()),
     }
+    let complete = matches!(v.get("complete"), Some(Json::Bool(true)));
     let balances = match v.get("balances") {
         Some(Json::Int(n)) if *n >= 0 && *n < 1000 => *n,
         _ => return Err("balances is not a count".into()),
@@ -263,6 +268,7 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
         files,
         balances,
         refused_line: None,
+        complete,
     })
 }
 
@@ -271,8 +277,12 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
 pub struct SiteBalance {
     pub key: String,
     pub kind: String,
-    /// Cents (satoshis for crypto). A card's value is what it owes.
+    /// Cents (satoshis for crypto). A card's value is what it owes: positive
+    /// owed, negative in credit (its QFX prints it the other way round).
     pub amount: i64,
+    /// False for a card whose page shows only a size, with no sign or word
+    /// that tells owed from credit. The file then gives the sign.
+    pub signed: bool,
 }
 
 /// Reads the balances file a script wrote. A key must be the last 4 digits
@@ -287,6 +297,11 @@ pub fn read_balances(text: &str) -> Result<Vec<SiteBalance>, String> {
             (b.get("key"), b.get("kind"), b.get("amount"))
         else {
             return Err("a balance is not {key, kind, amount}".into());
+        };
+        let signed = match b.get("signed") {
+            None => true,
+            Some(Json::Bool(v)) if kind == "card" || *v => *v,
+            Some(_) => return Err("only a card can have signed: false".into()),
         };
         let digits4 = key.len() == 4 && key.chars().all(|c| c.is_ascii_digit());
         let plain = !key.is_empty()
@@ -308,6 +323,7 @@ pub fn read_balances(text: &str) -> Result<Vec<SiteBalance>, String> {
             key: key.clone(),
             kind: kind.clone(),
             amount: *amount,
+            signed,
         });
     }
     Ok(out)
@@ -349,12 +365,20 @@ pub enum Refusal {
     Mismatch,
     /// Larger than any believable balance.
     Range,
+    /// A card: the page and the download give the same size and opposite
+    /// signs (one says owed, the other says credit).
+    Sign,
+    /// An unsigned card with no file: nothing says owed or credit.
+    NoSign,
 }
 
 /// The cross-check: a bank or card balance from a page counts only when it
 /// equals the closing balance of the file the same run downloaded for that
-/// account. A card's page shows what it owes; its file may print that as a
-/// negative number, so cards compare without the sign.
+/// account. A card's value is what it owes, and its QFX prints owed as
+/// negative (OFX), so the file must equal minus the page. The signs are
+/// compared: the same size with the opposite sign is `Sign`, never a match.
+/// A page with no sign (`signed` false) gives the size only; the file's sign
+/// then decides, so an owed card is never guessed.
 pub fn cross_check(site: &SiteBalance, ledger: &BTreeMap<String, i64>) -> Result<i64, Refusal> {
     if site.amount.abs() > SANE_CENTS {
         return Err(Refusal::Range);
@@ -362,14 +386,43 @@ pub fn cross_check(site: &SiteBalance, ledger: &BTreeMap<String, i64>) -> Result
     let Some(file) = ledger.get(&site.key) else {
         return Err(Refusal::NoFile);
     };
-    let same = match site.kind.as_str() {
-        "card" => file.abs() == site.amount.abs(),
-        _ => *file == site.amount,
-    };
-    if same {
+    if site.kind == "card" {
+        if file.abs() != site.amount.abs() {
+            return Err(Refusal::Mismatch);
+        }
+        return match (site.signed, -*file == site.amount) {
+            (false, _) => Ok(-*file),
+            (true, true) => Ok(site.amount),
+            (true, false) => Err(Refusal::Sign),
+        };
+    }
+    if *file == site.amount {
         Ok(site.amount)
     } else {
         Err(Refusal::Mismatch)
+    }
+}
+
+/// Services whose script reads the last digits and the balance from the account's own
+/// page, and whose downloads hold no closing balance (Wealthsimple's activity CSV).
+const OWN_PAGE: &[&str] = &["wealthsimple"];
+
+/// `cross_check`, plus one case: a listed service whose site gave exactly one account of
+/// this kind, and no file covers it. The page balance stands, flagged `true` (read on
+/// the site, no file to compare). A file that disagrees still refuses it.
+pub fn check_balance(
+    service: &str,
+    site: &SiteBalance,
+    ledger: &BTreeMap<String, i64>,
+    same_kind: usize,
+) -> Result<(i64, bool), Refusal> {
+    match cross_check(site, ledger) {
+        Ok(cents) => Ok((cents, false)),
+        Err(Refusal::NoFile) if site.kind == "card" && !site.signed => Err(Refusal::NoSign),
+        Err(Refusal::NoFile) if OWN_PAGE.contains(&service) && same_kind == 1 => {
+            Ok((site.amount, true))
+        }
+        Err(r) => Err(r),
     }
 }
 
@@ -452,11 +505,53 @@ pub struct Outcome {
     pub files: Vec<(String, String)>,
     pub verified: usize,
     pub unmapped: usize,
+    /// Balances kept because the site gave them and no file could be compared.
+    pub site_only: usize,
     /// The profile id of each refused balance (None when not linked);
     /// never its account digits, which stay off agent output.
     pub refused: Vec<(Option<String>, Refusal)>,
+    /// The profile id of each card whose balance was not used ("a card" when
+    /// not linked): its sign is not verified, so the plan cannot rest on it.
+    pub cards_unverified: Vec<(String, &'static str)>,
     pub totals: usize,
     pub refused_line: Option<String>,
+    /// Saved files whose account the import cannot tell (see `unknown_account_files`).
+    pub unknown_files: usize,
+    /// The script reached its end and skipped only the named steps.
+    pub complete: bool,
+    /// The kind of each checked balance with no profile account ("bank account", "credit card").
+    pub unmapped_kinds: Vec<String>,
+}
+
+/// True when `name` is a key, or starts the prefix of a key ending in `*`.
+fn key_listed<'a>(mut keys: impl Iterator<Item = &'a String>, name: &str) -> bool {
+    keys.any(|k| match k.strip_suffix('*') {
+        Some(prefix) => name.starts_with(prefix),
+        None => k == name,
+    })
+}
+
+/// Saved CSV files that the import would put in an account it does not know: the file
+/// name (the account) is in no `[accounts]` key (a key ending in `*` covers a prefix), no
+/// `[moneywiz.export_aliases]` key, no `[files."name"] account`, and says nothing about its
+/// class (`detect::guess_class`). Their rows would stay out of every total.
+pub fn unknown_account_files(cfg: &crate::config::Config, files: &[(String, String)]) -> usize {
+    files
+        .iter()
+        .filter(|(_, kind)| kind == "csv")
+        .filter(|(name, _)| {
+            let stem = name.strip_suffix(".csv").unwrap_or(name);
+            let set_in_files = cfg.files.get(name).is_some_and(|f| f.account.is_some());
+            let aliased = cfg
+                .moneywiz
+                .as_ref()
+                .is_some_and(|m| key_listed(m.export_aliases.keys(), stem));
+            !set_in_files
+                && !aliased
+                && !key_listed(cfg.accounts.keys(), stem)
+                && crate::detect::guess_class(stem, None, "", "").1 == crate::detect::UNKNOWN_REASON
+        })
+        .count()
 }
 
 fn site_balances_path(user: &UserHome) -> PathBuf {
@@ -469,6 +564,7 @@ fn save_verified(
     service: &str,
     day: NaiveDate,
     rows: &[(String, String, i64, Option<String>)],
+    cards_unverified: &[(String, &'static str)],
 ) -> Result<(), AppError> {
     let path = site_balances_path(user);
     let mut data = match std::fs::read_to_string(&path)
@@ -495,6 +591,20 @@ fn save_verified(
     let entry = Json::Obj(vec![
         ("fetched_on".into(), Json::Str(day.to_string())),
         ("accounts".into(), Json::List(accounts)),
+        (
+            "cards_unverified".into(),
+            Json::List(
+                cards_unverified
+                    .iter()
+                    .map(|(id, why)| {
+                        Json::Obj(vec![
+                            ("id".into(), Json::Str(id.clone())),
+                            ("why".into(), Json::Str((*why).into())),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
     ]);
     match data.iter_mut().find(|(k, _)| k == service) {
         Some(slot) => slot.1 = entry,
@@ -598,7 +708,7 @@ fn launch(
             std::fs::remove_file(path).map_err(AppError::io)?;
         }
         // A failed retry must not leave an earlier balance available for transfers.
-        save_verified(user, id, day, &[])?;
+        save_verified(user, id, day, &[], &[])?;
     }
     let balances = if batch {
         fetch_dir
@@ -784,21 +894,14 @@ fn launch(
             // child left alive would hold the pipes open. TERM first, so the
             // script can close the tabs it opened, then KILL. The reader threads
             // are not joined, so a stray holder cannot hang this run.
-            let group = format!("-{}", child.id());
-            let signal = |name: &str| {
-                let _ = Command::new("kill")
-                    // `--`: without it Linux's kill does not take a negative
-                    // group id.
-                    .args(["-s", name, "--", group.as_str()])
-                    .stderr(Stdio::null())
-                    .status();
-            };
-            signal("TERM");
+            // The `kill` program must not take the group: see `procgroup`.
+            let group = i64::from(child.id());
+            let _ = procgroup::stop_group(group, procgroup::Signal::Term);
             let asked = Instant::now();
             while asked.elapsed() < Duration::from_secs(5) && matches!(child.try_wait(), Ok(None)) {
                 std::thread::sleep(Duration::from_millis(100));
             }
-            signal("KILL");
+            let _ = procgroup::stop_group(group, procgroup::Signal::Kill);
             let _ = child.kill();
             let _ = child.wait();
             timeout = true;
@@ -824,6 +927,7 @@ fn launch(
                 files: Vec::new(),
                 balances: 0,
                 refused_line: refused.remove(id),
+                complete: false,
             })
         })
         .collect())
@@ -846,8 +950,14 @@ fn settle(
         reason: line.reason.clone(),
         files: line.files.clone(),
         refused_line: line.refused_line.clone(),
+        complete: line.complete,
         ..Outcome::default()
     };
+    let user_config = std::fs::read_to_string(user.config())
+        .ok()
+        .and_then(|text| crate::config::parse(&text).ok())
+        .unwrap_or_default();
+    out.unknown_files = unknown_account_files(&user_config, &line.files);
     let path = user
         .data()
         .join("fetch")
@@ -873,16 +983,42 @@ fn settle(
     let mut crypto = Vec::new();
     for b in &site {
         match b.kind.as_str() {
-            "bank" | "card" => match cross_check(b, &ledger) {
-                Ok(cents) => {
+            "bank" | "card" => match check_balance(
+                &line.service,
+                b,
+                &ledger,
+                site.iter().filter(|o| o.kind == b.kind).count(),
+            ) {
+                Ok((cents, page_only)) => {
+                    if page_only {
+                        out.site_only += 1;
+                    } else {
+                        out.verified += 1;
+                    }
                     let profile = cfg.accounts.get(&b.key).cloned();
                     if profile.is_none() {
                         out.unmapped += 1;
+                        out.unmapped_kinds.push(
+                            if b.kind == "card" {
+                                "credit card"
+                            } else {
+                                "bank account"
+                            }
+                            .into(),
+                        );
                     }
-                    out.verified += 1;
                     keep.push((b.key.clone(), b.kind.clone(), cents, profile));
                 }
-                Err(r) => out.refused.push((cfg.accounts.get(&b.key).cloned(), r)),
+                Err(r) => {
+                    let profile = cfg.accounts.get(&b.key).cloned();
+                    if b.kind == "card" {
+                        out.cards_unverified.push((
+                            profile.clone().unwrap_or_else(|| "a card".into()),
+                            why(&r),
+                        ));
+                    }
+                    out.refused.push((profile, r));
+                }
             },
             "crypto" => crypto.push(format!(
                 "{}={}.{:08}",
@@ -893,7 +1029,7 @@ fn settle(
             _ => money.push(format!("{}={}", b.key, dollars(b.amount))),
         }
     }
-    save_verified(user, &line.service, day, &keep)?;
+    save_verified(user, &line.service, day, &keep, &out.cards_unverified)?;
     if !money.is_empty() {
         out.totals += crate::tasks::balances::record(user, &line.service, &money.join(","), "CAD")?;
     }
@@ -972,14 +1108,23 @@ fn advice_for_step(o: &Outcome) -> String {
     }
 }
 
+/// A refusal in plain words (fixed text, no amount).
+fn why(r: &Refusal) -> &'static str {
+    match r {
+        Refusal::NoFile => "no download from this run holds its closing balance",
+        Refusal::Mismatch => "the page and the download disagree",
+        Refusal::Range => "the number is not believable",
+        Refusal::NoSign => "the page does not say owed or credit, and no file says it",
+        Refusal::Sign => {
+            "the page and the download give opposite signs: one says owed, the other credit"
+        }
+    }
+}
+
 /// Balances that were not used, and checked ones with no profile account.
 fn push_balance_notes(s: &mut String, o: &Outcome) {
     for (profile, r) in &o.refused {
-        let why = match r {
-            Refusal::NoFile => "no download from this run holds its closing balance",
-            Refusal::Mismatch => "the page and the download disagree",
-            Refusal::Range => "the number is not believable",
-        };
+        let why = why(r);
         let name = match profile {
             Some(id) => format!("account {id}"),
             None => "an account not linked to a profile".to_string(),
@@ -988,10 +1133,17 @@ fn push_balance_notes(s: &mut String, o: &Outcome) {
             "  - {name}: not used ({why}). The transfer plan needs it typed: `--balance ID=AMOUNT`.\n"
         ));
     }
+    if o.site_only > 0 {
+        s.push_str(&format!(
+            "  - {}: read on the site, no file to compare.\n",
+            plural(o.site_only, "bank or card balance")
+        ));
+    }
     if o.unmapped > 0 {
         s.push_str(&format!(
-            "  - {} not linked to a profile account: add `[fetch.{}.accounts]` \"LAST4\" = \"profile-id\" in cashcast.toml.\n",
+            "  - {} not linked to a profile account ({}): add `[fetch.{}.accounts]` \"LAST4\" = \"profile-id\" in cashcast.toml.\n",
             plural(o.unmapped, "checked balance"),
+            o.unmapped_kinds.join(", "),
             o.service
         ));
     }
@@ -1006,9 +1158,17 @@ pub fn render(outcomes: &[Outcome]) -> String {
         );
         return s;
     }
-    let history_only = |o: &Outcome| o.verified == 0 && o.refused.is_empty() && o.totals == 0;
+    let history_only =
+        |o: &Outcome| o.verified == 0 && o.refused.is_empty() && o.totals == 0 && o.site_only == 0;
     for o in outcomes {
-        if o.status == "ok" {
+        if o.status == "ok" && o.unknown_files > 0 {
+            s.push_str(&format!(
+                "- {}: saved, but the account is not known for {} ({} in the inbox). Their rows stay out of every total. Name each file's account under `[accounts]` in cashcast.toml (a key may end in `*`), or fix the script's file names.\n",
+                o.service,
+                plural(o.unknown_files, "file"),
+                plural(o.files.len(), "file"),
+            ));
+        } else if o.status == "ok" {
             let mut kinds: Vec<&str> = o.files.iter().map(|(_, k)| k.as_str()).collect();
             kinds.sort_unstable();
             kinds.dedup();
@@ -1041,7 +1201,12 @@ pub fn render(outcomes: &[Outcome]) -> String {
             }
             push_balance_notes(&mut s, o);
         } else {
-            s.push_str(&format!("- {}: {} — {}.", o.service, o.status, advice(o)));
+            let word = if o.complete && o.status == "stopped" && !o.files.is_empty() {
+                "ok with gaps"
+            } else {
+                &o.status
+            };
+            s.push_str(&format!("- {}: {word} — {}.", o.service, advice(o)));
             if !o.files.is_empty() {
                 s.push_str(&format!(" {} in the inbox.", plural(o.files.len(), "file")));
             }
@@ -1062,11 +1227,14 @@ pub fn render(outcomes: &[Outcome]) -> String {
             push_balance_notes(&mut s, o);
         }
     }
-    let done = outcomes.iter().filter(|o| o.status == "ok").count();
+    let done = outcomes
+        .iter()
+        .filter(|o| o.status == "ok" && o.unknown_files == 0)
+        .count();
     if done != outcomes.len()
         || outcomes
             .iter()
-            .any(|o| !o.refused.is_empty() || history_only(o) || o.unmapped > 0)
+            .any(|o| !o.refused.is_empty() || history_only(o) || o.unmapped > 0 || o.site_only > 0)
     {
         s.push_str(&format!(
             "\n{done} of {} done. Check missing and refused balances before planning transfers.\n",
@@ -1142,7 +1310,10 @@ pub fn run(user: &UserHome, opts: &Opts, day: NaiveDate) -> Result<(String, i32)
             outcomes.push(o);
         }
     }
-    let code = if outcomes.iter().all(|o| o.status == "ok") {
+    let code = if outcomes
+        .iter()
+        .all(|o| o.status == "ok" && o.unknown_files == 0)
+    {
         0
     } else {
         4
@@ -1161,7 +1332,9 @@ struct Kept {
 }
 
 fn kept_path(user: &UserHome, service: &str) -> PathBuf {
-    user.data().join("fetch").join(format!("{service}-last.txt"))
+    user.data()
+        .join("fetch")
+        .join(format!("{service}-last.txt"))
 }
 
 fn read_kept(user: &UserHome, service: &str) -> Kept {

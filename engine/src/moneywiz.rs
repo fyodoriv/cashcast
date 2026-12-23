@@ -33,6 +33,20 @@ use crate::text;
 const CORE_DATA_EPOCH: i64 = 978_307_200;
 /// The memo every transaction added by cashcast carries.
 pub const ADDED_MEMO: &str = "Added by cashcast";
+/// Two category paths are the same, ignoring case.
+pub fn same_category(a: &[String], b: &[String]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.eq_ignore_ascii_case(y))
+}
+
+/// The one test for "this category came only from the import": cashcast added
+/// the row and its category still equals what the bank file gave it. `bank` is
+/// the bank file's category for the row's one bank pair, None when there is no
+/// pair (the file is gone): then nothing is known, so the answer is false and
+/// the category is treated as the owner's.
+pub fn category_from_import(t: &MwTxn, bank: Option<&[String]>) -> bool {
+    t.memo.starts_with(ADDED_MEMO) && bank.is_some_and(|b| same_category(b, &t.category))
+}
+
 /// Memo prefix of a correction; the MoneyWiz key of the fixed row follows.
 pub const FIX_MEMO: &str = "cashcast fix #";
 /// Memo of a correction that makes the balance match the bank.
@@ -219,6 +233,21 @@ pub fn reads_like_transfer(t: &MwTxn) -> bool {
     crate::text::transfer_like(&t.text)
 }
 
+/// Whether the row's text reads like an e-transfer to or from a person.
+pub fn reads_like_person_transfer(t: &MwTxn) -> bool {
+    crate::text::people_transfer_like(&t.text)
+}
+
+/// Whether the row reads like income: a payroll deposit, tax refund, or
+/// cashback, interest or dividends (`text::derive`).
+pub fn reads_like_income(t: &MwTxn) -> bool {
+    use crate::text::Hint;
+    matches!(
+        crate::text::derive(&t.text, t.cents).hint,
+        Hint::Payroll | Hint::TaxRefund | Hint::Cashback
+    )
+}
+
 // --- Finding and reading the database ------------------------------------
 
 fn expand_home(path: &str) -> PathBuf {
@@ -361,7 +390,9 @@ fn nanos() -> u128 {
 
 /// Reads accounts, cash transactions and categories from a MoneyWiz database.
 pub fn open(db: &Path) -> Result<Store, String> {
-    open_in(db, &std::env::temp_dir())
+    crate::profile::timed("moneywiz open (copy + read)", || {
+        open_in(db, &std::env::temp_dir())
+    })
 }
 
 fn open_in(db: &Path, root: &Path) -> Result<Store, String> {
@@ -375,6 +406,17 @@ fn open_in(db: &Path, root: &Path) -> Result<Store, String> {
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
     Ok(store)
+}
+
+/// Runs `f` on a read-only copy of the database (never the live file).
+pub(crate) fn with_snapshot<T>(
+    db: &Path,
+    f: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let snapshot = snapshot(db)?;
+    Connection::open_with_flags(&snapshot.copy, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| format!("cannot open the MoneyWiz database: {e}"))
+        .and_then(|conn| f(&conn))
 }
 
 fn sql_err(e: rusqlite::Error) -> String {
@@ -1381,7 +1423,7 @@ fn broker_trades(store: &Store, cfg: &crate::config::Config, home: &Path) -> (Ve
 }
 
 /// What one sync would do for one linked account.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct AccountPlan {
     pub mw: i64,
     pub export_account: String,
@@ -1542,6 +1584,7 @@ fn export_old(
     !closed && to.is_none_or(old) && saved.is_none_or(old)
 }
 
+#[derive(Clone)]
 pub struct Plan {
     pub accounts: Vec<AccountPlan>,
     /// MoneyWiz accounts with no export (cash, for example): left alone.
@@ -1809,17 +1852,25 @@ fn drop_card_checks(store: &Store, amounts: &HashMap<i64, i64>, pks: &mut Vec<i6
 /// `edit --fixes` really proposes. `edit --fixes` reads `plan_unchecked`,
 /// drops the held accounts, then calls `drop_unsafe_pairs` itself.
 pub fn plan(store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) -> Result<Plan, String> {
-    let mut p = plan_unchecked(store, inbox, cfg)?;
+    crate::profile::timed("plan (match rows to bank)", || {
+        let mut p = crate::profile::timed("plan_unchecked", || plan_unchecked(store, inbox, cfg))?;
+        plan_checked(&mut p, store, inbox, cfg);
+        Ok(p)
+    })
+}
+
+fn plan_checked(p: &mut Plan, store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) {
     // `edit --fixes` leaves the held accounts out (`drop_held`), so a pair
     // with a side in one is no repair: nothing waits for it.
     if let Ok(mode) = mode(cfg) {
-        let mut probe = plan_unchecked(store, inbox, cfg)?;
+        // The same plan again, to drop the held accounts from: a copy of the first.
+        let mut probe = p.clone();
         let held: HashSet<String> = drop_held(&mut probe, store, inbox, mode)
             .into_iter()
             .map(|(account, _)| account)
             .collect();
         if !held.is_empty() {
-            for (a, b) in find_moves(store, &inbox.txns, &p, None).pairs {
+            for (a, b) in find_moves(store, &inbox.txns, p, None).pairs {
                 let (i, j) = (a.bank(), b.bank());
                 if held.contains(&inbox.txns[i].account) || held.contains(&inbox.txns[j].account) {
                     p.skip_repair.insert(i);
@@ -1828,8 +1879,7 @@ pub fn plan(store: &Store, inbox: &Inbox, cfg: Option<&MoneyWiz>) -> Result<Plan
             }
         }
     }
-    drop_unsafe_pairs(&mut p, store, inbox, cfg);
-    Ok(p)
+    drop_unsafe_pairs(p, store, inbox, cfg);
 }
 
 pub fn plan_unchecked(
@@ -3416,6 +3466,35 @@ pub struct RowTrace {
     /// The bucket in plain words.
     pub plain: &'static str,
     pub linked: Option<LinkedRow>,
+    /// The one link `moneywiz edit` can make for this row: it and the only
+    /// equal and opposite plain row in the pair's other account. None when
+    /// the row is not plain or there is no candidate or more than one.
+    pub join: Option<JoinOffer>,
+    /// How many equal and opposite plain rows the other account holds within
+    /// the link window (0, 1, or more).
+    pub candidates: usize,
+}
+
+/// A link the owner's page may offer for a left-over row. Row text and
+/// amounts: for the owner's web page only.
+#[derive(Clone, Debug)]
+pub struct JoinOffer {
+    /// This row's exact id and its category (a transfer has none, so the link drops it).
+    pub gid: String,
+    pub category: String,
+    /// This row's MoneyWiz account, day, amount and text: how `[[row]]` names it.
+    pub account: String,
+    pub day: String,
+    pub cents: i64,
+    pub text: String,
+    /// The other account and its row, named by its exact id.
+    pub with: String,
+    pub other_gid: String,
+    pub other_day: String,
+    pub other_cents: i64,
+    pub other_text: String,
+    /// The category the other row holds; a transfer has none, so the link drops it.
+    pub other_category: String,
 }
 
 /// The trace of each left-over row (`left`, as for `leftover_report`), by its
@@ -3434,8 +3513,11 @@ pub fn trace_left_rows(
     let cx = GateCx::new(store, exports, full, held, excluded);
     let map = RowMap::new(store, dir, exports, full);
     let mut out = HashMap::new();
-    for &i in left.iter().flat_map(|(_, rows)| rows) {
-        let (mw, bucket, _) = map.row(&cx, dir, links, i);
+    for ((x, y), rows) in left {
+        for &i in rows {
+            let (mw, bucket, _) = map.row(&cx, dir, links, i);
+            let other_name = if low(&dir[i].account) == low(x) { y } else { x };
+            let (candidates, join) = join_offer(store, full, mw, other_name);
         let linked = mw.and_then(|m| {
             let name = |pk: i64| store.account(pk).map(|a| a.name.clone());
             match links.get(&m.pk) {
@@ -3464,10 +3546,70 @@ pub fn trace_left_rows(
                 bucket: BUCKETS[bucket],
                 plain: PLAIN[bucket],
                 linked,
+                join,
+                candidates,
             },
         );
+        }
     }
     out
+}
+
+/// The equal and opposite plain rows of the pair's other account within the
+/// link window, and the offer when there is exactly one.
+fn join_offer(
+    store: &Store,
+    full: &Plan,
+    mw: Option<&MwTxn>,
+    other_name: &str,
+) -> (usize, Option<JoinOffer>) {
+    let plain = |t: &MwTxn| {
+        matches!(t.entity.as_str(), "DepositTransaction" | "WithdrawTransaction")
+            && !t.split
+            && !t.gid.is_empty()
+    };
+    let other_pk = full
+        .accounts
+        .iter()
+        .find(|ap| low(&ap.export_account) == low(other_name))
+        .map(|ap| ap.mw);
+    let (Some(m), Some(other)) = (mw, other_pk) else {
+        return (0, None);
+    };
+    let same_currency =
+        store.account(m.account).map(|a| &a.currency) == store.account(other).map(|a| &a.currency);
+    if !plain(m) || !same_currency {
+        return (0, None);
+    }
+    let found: Vec<&MwTxn> = store
+        .txns
+        .iter()
+        .filter(|o| {
+            o.account == other
+                && plain(o)
+                && o.cents == -m.cents
+                && (o.date - m.date).num_days().abs() <= crate::moneywiz_edit::LINK_DAYS
+        })
+        .collect();
+    let name = |pk: i64| store.account(pk).map(|a| a.name.clone()).unwrap_or_default();
+    let offer = match found.as_slice() {
+        [o] => Some(JoinOffer {
+            gid: m.gid.clone(),
+            category: m.category.join("/"),
+            account: name(m.account),
+            day: m.date.to_string(),
+            cents: m.cents,
+            text: m.text.clone(),
+            with: name(other),
+            other_gid: o.gid.clone(),
+            other_day: o.date.to_string(),
+            other_cents: o.cents,
+            other_text: o.text.clone(),
+            other_category: o.category.join("/"),
+        }),
+        _ => None,
+    };
+    (found.len(), offer)
 }
 
 impl GateCx<'_> {

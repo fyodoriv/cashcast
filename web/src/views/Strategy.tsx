@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { LoadLine, reading, useRead } from "../LoadStatus";
 import { fetchStrategy } from "../api";
 import { dayLabel } from "../format";
 import { Markdown } from "../markdown";
@@ -6,35 +6,16 @@ import type { StrategyReport } from "../types";
 import { ActionsTable, Block, Calendar, FiveDayTable, ReportButton, SectionNav } from "./reportParts";
 
 export interface StrategyApi {
-  load: (user: string) => Promise<StrategyReport>;
+  load: (user: string, signal?: AbortSignal) => Promise<StrategyReport>;
 }
 
 const realApi: StrategyApi = { load: fetchStrategy };
 
 /** The strategy report: the strategy sections and the saved investment plan, with every warning kept visible. */
 export function Strategy({ user, api = realApi }: { user: string; api?: StrategyApi }) {
-  const [data, setData] = useState<StrategyReport | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [tick, setTick] = useState(0);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tick re-runs the read on "Read again"
-  useEffect(() => {
-    let live = true;
-    setBusy(true);
-    api
-      .load(user)
-      .then((d) => {
-        if (!live) return;
-        setData(d);
-        setError("");
-      })
-      .catch((e: Error) => live && setError(e.message))
-      .finally(() => live && setBusy(false));
-    return () => {
-      live = false;
-    };
-  }, [user, api, tick]);
+  const read = useRead(`strategy|${user}`, (signal) => api.load(user, signal), { route: "/api/strategy" });
+  const data = read.data;
+  const busy = reading(read);
 
   const nav = [
     { id: "decide", label: "What to do" },
@@ -48,18 +29,18 @@ export function Strategy({ user, api = realApi }: { user: string; api?: Strategy
         <h2>Strategy report</h2>
         <p className="lead">The strategy sections and your saved investment plan. Nothing leaves this computer.</p>
         <div className="report-tools">
-          <ReportButton onClick={() => setTick(tick + 1)} busy={busy}>
+          <ReportButton onClick={read.reload} busy={busy}>
             {busy ? "Reading…" : "Read again"}
           </ReportButton>
           <ReportButton onClick={() => window.print()}>Print or save as PDF</ReportButton>
         </div>
       </div>
-      {error && (
-        <p className="banner" role="alert">
-          {error}
-        </p>
-      )}
-      {!data && !error && <p className="muted">Reading the strategy…</p>}
+      <LoadLine
+        read={read}
+        what="Reading the strategy report"
+        failed="Could not read the strategy report."
+        minHeight="16rem"
+      />
       {data && (
         <>
           <SectionNav items={nav} />

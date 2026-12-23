@@ -19,6 +19,8 @@ export interface ForecastRow {
   /** 80 % range for month-end cash, from past forecast misses (backtest). */
   low?: number;
   high?: number;
+  /** Set on the first month when it counts only what is still ahead of the as-of day. */
+  partMonth?: { asOf: string; daysLeft: number; daysInMonth: number };
 }
 
 /** Share of the past the forecast got right (1 - WAPE), from `bin/cashcast backtest`. */
@@ -436,6 +438,43 @@ export interface FixMatch {
   text: string;
   cents: number;
   currency: string;
+  /** The account this row is already a transfer with, when it is one. */
+  linked?: string | null;
+  /** The row's id: a link names its other row by it. */
+  gid?: string;
+  /** A plain, whole row the writer can join into a transfer. */
+  linkable?: boolean;
+  /** The category the row holds: a link drops it (a transfer has none). */
+  category?: string;
+}
+
+/** An earlier row with the same payee text. */
+export interface FixBefore {
+  day: string;
+  cents: number;
+  currency: string;
+  category: string;
+}
+
+/** For an outlier: what is usual for the category and the biggest rows of the period. */
+export interface FixUsual {
+  category: string;
+  /** YYYY-MM for a month, YYYY for a year. */
+  period: string;
+  total_cents: number;
+  usual_cents: number | null;
+  biggest: FixMatch[];
+}
+
+/** The story of a flagged row: only in the owner's rows JSON, never in the check text. */
+export interface FixStory {
+  what: string;
+  others: FixMatch[];
+  no_other: string | null;
+  before: FixBefore[];
+  before_counts: { category: string; count: number }[];
+  effects: { choice: "now" | "set" | "transfer" | "leave"; text: string }[];
+  usual: FixUsual | null;
 }
 
 export interface FixRow {
@@ -454,10 +493,43 @@ export interface FixRow {
   why: string | null;
   group: string;
   matched?: FixMatch | null;
+  story?: FixStory;
+}
+
+/** A row the owner already decided: what the page lists back under "Your decisions". No story, no ids to show. */
+export interface FixSettled {
+  gid: string;
+  day: string;
+  account: string;
+  text: string;
+  cents: number;
+  currency: string;
+  group: string;
+  /** The day the owner decided. */
+  decided: string;
+  /** The reason in plain words ("this is real", "leave as is"). */
+  reason: string;
+}
+
+/** An account the owner decided: left out of the questions, or removed from the totals. */
+export interface FixDecidedAccount {
+  account: string;
+  /** Plain words: "stop asking" or "removed from totals". */
+  how: string;
+  decided: string;
+  reason: string;
 }
 
 export interface FixRows {
   error?: string;
+  /** Rows the owner decided earlier; they no longer ask. */
+  settled?: FixSettled[];
+  /** Accounts the owner decided earlier. */
+  decided_accounts?: FixDecidedAccount[];
+  /** Decisions for rows that are no longer in MoneyWiz. */
+  decided_missing?: number;
+  /** The currency the totals are in. */
+  home?: string;
   decisions: number;
   rows_total?: number;
   groups: FixGroup[];
@@ -476,6 +548,28 @@ export interface TransferLine {
   /** Why the check still counts the row, from the MoneyWiz trace. Null when MoneyWiz is not read. */
   trace: string | null;
   linked: { account: string; day: string | null; cents: number | null; currency: string; text: string } | null;
+  /** How many equal and opposite plain rows in the pair's other account could join this one. */
+  candidates?: number;
+  /** The one link this row can make (a plain row, exactly one candidate); null when none. */
+  join?: TransferJoin | null;
+}
+
+/** One link a left-over pair row can make: the MoneyWiz row as `moneywiz edit` names it, and its exact partner. */
+export interface TransferJoin {
+  gid: string;
+  account: string;
+  day: string;
+  cents: number;
+  text: string;
+  /** The row's own category; a transfer has none, so the link drops it. */
+  category: string;
+  /** The other account and its exact row. */
+  with: string;
+  other_gid: string;
+  other_day: string;
+  other_cents: number;
+  other_text: string;
+  other_category: string;
 }
 
 /** One own-account pair the statistics check cannot settle. */
@@ -515,25 +609,64 @@ export interface FixEdit {
   day: string;
   cents: number;
   text: string;
+  /** Empty for a transfer pick. */
   category: string;
+  /** The other account: `moneywiz edit` joins the row with its equal and opposite row there. */
+  transfer_with?: string;
+  /** With `transfer_with`: the exact other row; the edit uses it or is refused. */
+  other_gid?: string;
 }
 export interface FixStageRequest {
   edits: FixEdit[];
+  /** Staged picks to take back out of the edits file (refused links). */
+  forget?: { account: string; day: string; cents: number; text: string }[];
   accepted: { gid: string; reason: string }[];
   /** Accounts to count (or not) in net worth: applied through `moneywiz edit --accounts-file`. */
   accounts?: { name: string; net_worth: boolean }[];
   /** Accounts the owner chose to leave out: remembered only. */
   accepted_accounts?: { account: string; reason: string }[];
+  /** Accounts the owner removes from earned, spent and net worth. */
+  not_tracked?: { account: string; reason: string }[];
+  /** Saved decisions to take back: the rows ask again. */
+  reopen?: string[];
+  /** Accounts whose saved decision (stop asking, or removed from totals) is taken back. */
+  reopen_accounts?: string[];
 }
 export interface FixStageResult {
   edits: number;
   remembered: number;
   accounts?: number;
   accounts_file?: string;
+  reopened?: number;
 }
 
 // GET /api/weekly and GET /api/strategy (engine/src/web_reports.rs): this week's report, from the engine.
 export type CheckState = "pass" | "open" | "blocked" | "unknown";
+
+/** One open item of a check, as data: the page draws it, never parses a sentence. */
+export interface SyncCheckItem {
+  id: string;
+  kind: "transfer-pair" | "duplicate-group" | "check";
+  /** A short title: the pair "A / B", or the check name. */
+  title: string;
+  /** Same as `title` (older field). */
+  name: string;
+  /** Same as `rows` (older field). */
+  count: number;
+  rows: number;
+  months: string[];
+  /** The gap of a pair, as text without a currency sign, or null. */
+  gap: string | null;
+  /** Plain reasons, one short sentence each. */
+  reasons: string[];
+  /** What the owner has to answer, one sentence. */
+  ask: string;
+  /** The page that settles it, or null. */
+  link: string | null;
+  /** Account names of a duplicate group. */
+  accounts?: string[];
+  next: { text: string; who: string };
+}
 
 export interface SyncCheck {
   id: string;
@@ -548,7 +681,7 @@ export interface SyncCheck {
   link: string | null;
   baseline: string | null;
   /** What the check counts, one entry each, when it counts items. */
-  items?: { name: string; count: number; next: { text: string; who: string } }[];
+  items?: SyncCheckItem[];
 }
 
 /** The status of the latest weekly sync; `weekly --status --json` prints the same object. */
@@ -669,6 +802,25 @@ export interface Weekly {
   transfers: { rows: TransferRow[]; text?: string; error?: string; notRead?: string };
   budgets: BudgetsBlock;
   fiveDay: { allVerified: boolean; rows: FiveDayRow[] };
+}
+
+/** `GET /api/weekly-kept`: the last good report of a week, with when it was read. Never counted as read now. */
+export interface WeeklyKept {
+  /** `readAt` is an ISO time with its zone offset; `older` is true when an input changed since. */
+  kept: { readAt: string; older: boolean };
+  report: Weekly;
+}
+
+/** `GET /api/weekly-text`: the parts that come from the profile alone, with no slow read. */
+export interface WeeklyText {
+  today: string;
+  week: string;
+  weeks: string[];
+  live: boolean;
+  notes: Weekly["notes"];
+  actions: Weekly["actions"];
+  holds: Weekly["holds"];
+  calendar: Weekly["calendar"];
 }
 
 export interface StrategyReport {

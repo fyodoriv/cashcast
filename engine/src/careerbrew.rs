@@ -5,6 +5,7 @@
 //! owns these facts and cashcast keeps no copy. Contract: careerbrew's
 //! `docs/cashcast.md`.
 
+use crate::core::procgroup;
 use crate::core::pyjson::{self, Json};
 use std::io::Read;
 use std::path::PathBuf;
@@ -79,10 +80,8 @@ pub fn market(program: Option<PathBuf>, limit: Duration) -> Result<Json, String>
         }
     };
     let (Ok(text), Some(status)) = (answer, status) else {
-        let _ = Command::new("kill")
-            .args(["-KILL", &format!("-{}", child.id())])
-            .stderr(Stdio::null())
-            .status();
+        // The whole group, never the `kill` program (see `procgroup`).
+        let _ = procgroup::stop_group(i64::from(child.id()), procgroup::Signal::Kill);
         let _ = child.kill();
         let _ = child.wait();
         return Err(fail(format!(

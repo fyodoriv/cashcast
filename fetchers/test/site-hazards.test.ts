@@ -101,8 +101,9 @@ test("every site stops and saves nothing when its headings and labels are rename
     await t.test(id, async () => {
       const r = await run(SITES[id], landmarksRenamed(BUILD[id]()), { waitMs: 1500 });
       assert.notEqual(r.result.status, "ok", `${id} ran with its landmarks renamed: ${JSON.stringify(r.result)}`);
-      // The signed-in heading is renamed too, so every site stops at sign in.
-      assert.equal(r.result.step, "sign in", JSON.stringify(r.result));
+      // The signed-in heading is renamed too, so every site stops at sign in. E*TRADE's
+      // landmark is its "Log Off" link, which this renaming leaves: it stops at its first label.
+      assert.equal(r.result.step, id === "etrade" ? "list tax years" : "sign in", JSON.stringify(r.result));
       assert.ok(["drift", "session", "unknown-popup"].includes(r.result.reason ?? ""), JSON.stringify(r.result));
       await nothingSaved(r);
     });

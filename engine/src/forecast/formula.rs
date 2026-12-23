@@ -527,6 +527,7 @@ impl<'a> Eval<'a> {
             }
             "YEAR" => Val::Num(date_of(self.n(&args[0], s)?).year() as f64),
             "MONTH" => Val::Num(date_of(self.n(&args[0], s)?).month() as f64),
+            "DAY" => Val::Num(date_of(self.n(&args[0], s)?).day() as f64),
             other => return Err(format!("unknown function {other}")),
         })
     }

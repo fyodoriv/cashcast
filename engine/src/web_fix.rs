@@ -18,6 +18,7 @@ use std::collections::BTreeSet;
 
 const ROWS: &str = "accepted_rows";
 const ACCOUNTS: &str = "accepted_accounts";
+const NOT_TRACKED: &str = "not_tracked";
 const ACCOUNTS_FILE: &str = "moneywiz-accounts-fix.toml";
 /// First line of a file this view wrote: only such a file may be replaced.
 const MARKER: &str = "# Written by the Fix categories view. Apply with `moneywiz edit`.";
@@ -32,7 +33,26 @@ pub struct EditPick {
     pub day: String,
     pub cents: i64,
     pub text: String,
+    /// Empty when the pick is a link (`transfer_with`).
+    #[serde(default)]
     pub category: String,
+    /// The other account of a real transfer: `moneywiz edit` joins this row
+    /// with its equal and opposite row there, or refuses and leaves it open.
+    #[serde(default)]
+    pub transfer_with: Option<String>,
+    /// The exact other row's id: the edit uses it or is refused.
+    #[serde(default)]
+    pub other_gid: Option<String>,
+}
+
+/// A staged pick to take back out of the edits file (a refused link).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Forget {
+    account: String,
+    day: String,
+    cents: i64,
+    text: String,
 }
 
 /// One row the owner decided to leave as it is.
@@ -72,6 +92,18 @@ struct Stage {
     accounts: Vec<AccountPick>,
     #[serde(default)]
     accepted_accounts: Vec<RememberAccount>,
+    /// Staged picks to remove: links the writer refused stay open.
+    #[serde(default)]
+    forget: Vec<Forget>,
+    /// Rows whose saved decision the owner takes back: they ask again.
+    #[serde(default)]
+    reopen: Vec<String>,
+    /// Accounts whose decision the owner takes back (either table).
+    #[serde(default)]
+    reopen_accounts: Vec<String>,
+    /// Accounts the owner removes from the totals (`[moneywiz.not_tracked]`).
+    #[serde(default)]
+    not_tracked: Vec<RememberAccount>,
 }
 
 /// The edits file text: one `[[row]]` per pick.
@@ -84,7 +116,13 @@ pub fn edits_toml(picks: &[EditPick]) -> String {
             t.insert("date".into(), p.day.clone().into());
             t.insert("amount".into(), (p.cents as f64 / 100.0).into());
             t.insert("text".into(), p.text.clone().into());
-            t.insert("set_category".into(), p.category.trim().to_string().into());
+            match &p.transfer_with {
+                Some(other) => t.insert("transfer_with".into(), other.trim().to_string().into()),
+                None => t.insert("set_category".into(), p.category.trim().to_string().into()),
+            };
+            if let Some(g) = p.other_gid.as_ref().filter(|_| p.transfer_with.is_some()) {
+                t.insert("other_gid".into(), g.clone().into());
+            }
             toml::Value::Table(t)
         })
         .collect();
@@ -134,8 +172,84 @@ pub fn visible(mut raw: Value, seen: &BTreeSet<String>) -> Value {
             raw[key] = json!((c - gone.len() as i64).max(0));
         }
     }
+    // What the owner already decided, as the page lists it back: facts only, no story.
+    let settled: Vec<Value> = gone
+        .iter()
+        .map(|r| {
+            json!({
+                "gid": r["gid"], "day": r["day"], "account": r["account"], "text": r["text"],
+                "cents": r["cents"], "currency": r["currency"], "group": r["group"],
+            })
+        })
+        .collect();
+    // The engine read also emits the rows decided earlier (they are in no group).
+    let mut settled = settled;
+    let have: BTreeSet<String> = settled
+        .iter()
+        .filter_map(|r| r["gid"].as_str().map(str::to_string))
+        .collect();
+    if let Some(list) = raw.get("decided_rows").and_then(Value::as_array) {
+        for r in list {
+            if r["gid"].as_str().is_some_and(|g| !have.contains(g)) {
+                let mut r = r.clone();
+                r["group"] = json!("");
+                settled.push(r);
+            }
+        }
+    }
+    if let Some(o) = raw.as_object_mut() {
+        o.remove("decided_rows");
+    }
+    raw["settled"] = Value::Array(settled);
     raw["rows"] = Value::Array(keep);
     raw
+}
+
+/// Removes the `key = ...` lines of `keys` under `[moneywiz.<table>]`, keeping
+/// every other line and comment. Returns how many lines went.
+fn forget_keys(user: &UserHome, table: &str, keys: &[String]) -> Result<usize, String> {
+    if keys.is_empty() {
+        return Ok(0);
+    }
+    let old = std::fs::read_to_string(user.config()).unwrap_or_default();
+    let header = format!("[moneywiz.{table}]");
+    let mut inside = false;
+    let mut removed = 0;
+    let mut out = String::new();
+    for l in old.split_inclusive('\n') {
+        let t = l.trim();
+        if t.starts_with('[') {
+            inside = t == header;
+        } else if inside {
+            let name = t
+                .split_once('=')
+                .map(|(k, _)| k.trim().trim_matches('"').to_string());
+            if name.is_some_and(|n| keys.iter().any(|k| *k == n)) {
+                removed += 1;
+                continue;
+            }
+        }
+        out += l;
+    }
+    if removed > 0 {
+        crate::write_private(&user.config(), &out)?;
+    }
+    Ok(removed)
+}
+
+/// The saved decision of each key as "day: reason" (the table's values).
+fn accepted_values(user: &UserHome, table: &str) -> std::collections::BTreeMap<String, String> {
+    std::fs::read_to_string(user.config())
+        .ok()
+        .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
+        .and_then(|t| {
+            t.get("moneywiz")?.get(table)?.as_table().map(|m| {
+                m.iter()
+                    .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())))
+                    .collect()
+            })
+        })
+        .unwrap_or_default()
 }
 
 /// A reason as one short plain line: no quotes, no control characters.
@@ -264,8 +378,11 @@ fn earlier_picks(path: &std::path::Path) -> Vec<EditPick> {
                 day: str_of(r, "date")?,
                 cents: (r.get("amount")?.as_float()? * 100.0).round() as i64,
                 text: str_of(r, "text")?,
-                category: str_of(r, "set_category")?,
+                category: str_of(r, "set_category").unwrap_or_default(),
+                transfer_with: str_of(r, "transfer_with"),
+                other_gid: str_of(r, "other_gid"),
             })
+            .filter(|p| !p.category.is_empty() || p.transfer_with.is_some())
         })
         .collect()
 }
@@ -276,14 +393,34 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
     let req: Stage =
         serde_json::from_str(body).map_err(|_| "the request is not a valid batch".to_string())?;
     for p in &req.edits {
-        if p.category.trim().is_empty() {
-            return Err("every pick needs a category".into());
+        let link = p.transfer_with.as_deref().is_some_and(|a| !a.trim().is_empty());
+        if p.category.trim().is_empty() && !link {
+            return Err("every pick needs a category or an account to link with".into());
+        }
+        if link && p.other_gid.as_deref().is_none_or(|g| g.trim().is_empty()) {
+            return Err("a link must name the exact other row (other_gid)".into());
         }
         if NaiveDate::parse_from_str(&p.day, "%Y-%m-%d").is_err() {
             return Err("every pick needs a day as YYYY-MM-DD".into());
         }
     }
     let path = user.inbox().join(EDITS_FILE);
+    if !req.forget.is_empty() && path.exists() && writable(&path) {
+        let gone: BTreeSet<_> = req
+            .forget
+            .iter()
+            .map(|f| (f.account.clone(), f.day.clone(), f.cents, f.text.clone()))
+            .collect();
+        let kept: Vec<EditPick> = earlier_picks(&path)
+            .into_iter()
+            .filter(|p| !gone.contains(&(p.account.clone(), p.day.clone(), p.cents, p.text.clone())))
+            .collect();
+        if kept.is_empty() {
+            let _ = std::fs::remove_file(&path);
+        } else {
+            crate::write_private(&path, &edits_toml(&kept))?;
+        }
+    }
     let accounts_path = user.inbox().join(ACCOUNTS_FILE);
     if !req.edits.is_empty() && !writable(&path) {
         return Err(format!(
@@ -305,7 +442,17 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
         .iter()
         .map(|r| (r.account.clone(), r.reason.clone()))
         .collect();
-    let remembered = remember(user, ROWS, &rows, today)? + remember(user, ACCOUNTS, &accts, today)?;
+    let removed: Vec<(String, String)> = req
+        .not_tracked
+        .iter()
+        .map(|r| (r.account.clone(), r.reason.clone()))
+        .collect();
+    let remembered = remember(user, ROWS, &rows, today)?
+        + remember(user, ACCOUNTS, &accts, today)?
+        + remember(user, NOT_TRACKED, &removed, today)?;
+    let reopened = forget_keys(user, ROWS, &req.reopen)?
+        + forget_keys(user, ACCOUNTS, &req.reopen_accounts)?
+        + forget_keys(user, NOT_TRACKED, &req.reopen_accounts)?;
     if !req.edits.is_empty() || !req.accounts.is_empty() {
         std::fs::create_dir_all(user.inbox()).map_err(|e| e.to_string())?;
     }
@@ -323,7 +470,7 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
         all = kept;
         crate::write_private(&path, &edits_toml(&all))?;
     }
-    let mut out = json!({ "edits": all.len(), "remembered": remembered });
+    let mut out = json!({ "edits": all.len(), "remembered": remembered, "reopened": reopened });
     if !req.accounts.is_empty() {
         crate::write_private(&accounts_path, &accounts_toml(&req.accounts))?;
         out["accounts"] = json!(req.accounts.len());
@@ -337,7 +484,7 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
 pub(crate) const KEPT_SECS: u64 = 3600;
 
 /// Modification time and size of a file as text, or `-` when it is missing.
-fn stamp(path: &std::path::Path) -> String {
+pub(crate) fn stamp(path: &std::path::Path) -> String {
     std::fs::metadata(path)
         .map(|m| format!("{}:{:?}", m.len(), m.modified().ok()))
         .unwrap_or_else(|_| "-".into())
@@ -377,6 +524,26 @@ pub(crate) fn read_key(user: &UserHome, today: NaiveDate) -> Option<String> {
     ))
 }
 
+/// What a kept weekly report was read from, as one key: everything in
+/// `read_key` (the person, engine build, day, MoneyWiz files, inbox files and
+/// config) and the profile. Without a MoneyWiz database it names the rest.
+pub(crate) fn weekly_inputs_key(user: &UserHome, today: NaiveDate) -> String {
+    let profile = stamp(&user.home.join("profile.toml"));
+    match read_key(user, today) {
+        Some(k) => format!("{k}|profile={profile}"),
+        None => {
+            let exe = std::env::current_exe()
+                .map(|e| stamp(&e))
+                .unwrap_or_default();
+            format!(
+                "nodb|{}|{today}|{exe}|{}|profile={profile}",
+                user.home.display(),
+                stamp(&user.config())
+            )
+        }
+    }
+}
+
 /// The engine's rows text from `run`, kept while MoneyWiz, the inbox and the
 /// config stay as they were (the first read takes seconds, a kept one none).
 /// A failure is never kept. Lifecycle scope: the process-scope read cache in
@@ -395,8 +562,33 @@ pub fn cached_read(
 /// The list as the view shows it: engine rows minus remembered ones.
 pub fn rows_payload(user: &UserHome, raw: &str) -> Option<Value> {
     let v: Value = serde_json::from_str(raw).ok()?;
-    let v = visible(v, &accepted_gids(user));
-    Some(visible_accounts(v, &accepted_keys(user, ACCOUNTS)))
+    let mut v = visible(v, &accepted_gids(user));
+    // The reason and the day come from the saved line "day: reason".
+    let saved = accepted_values(user, ROWS);
+    if let Some(list) = v.get_mut("settled").and_then(Value::as_array_mut) {
+        for r in list {
+            let line = r["gid"]
+                .as_str()
+                .and_then(|g| saved.get(g))
+                .cloned()
+                .unwrap_or_default();
+            let (day, reason) = line.split_once(": ").unwrap_or(("", line.as_str()));
+            r["decided"] = json!(day);
+            r["reason"] = json!(reason);
+        }
+    }
+    // Accounts the owner decided: "stop asking" or "remove from totals".
+    let mut accounts: Vec<Value> = Vec::new();
+    for (table, how) in [(ACCOUNTS, "stop asking"), (NOT_TRACKED, "removed from totals")] {
+        for (name, line) in accepted_values(user, table) {
+            let (day, reason) = line.split_once(": ").unwrap_or(("", line.as_str()));
+            accounts.push(json!({"account": name, "how": how, "decided": day, "reason": reason}));
+        }
+    }
+    v["decided_accounts"] = Value::Array(accounts);
+    let mut gone = accepted_keys(user, ACCOUNTS);
+    gone.extend(accepted_keys(user, NOT_TRACKED));
+    Some(visible_accounts(v, &gone))
 }
 
 /// The account list without the accounts the owner chose to leave out. Their

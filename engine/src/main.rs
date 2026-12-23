@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cashcast_engine::{
-    bills, cards, charges, config, inbox, inspect, invest_plan, knowledge, ledger, money, moneywiz,
+    bills, cards, charges, config, inbox, inspect, invest_plan, knowledge, ledger, money, moneywiz, duplicate_balance,
     moneywiz_categorize, moneywiz_coverage, moneywiz_diagnose, moneywiz_edit, moneywiz_ledger,
     net_total, summarize, transfers, write_private,
 };
@@ -160,7 +160,10 @@ fn run() -> Result<(), String> {
                 None => chrono::Local::now().date_naive(),
             };
             let inbox = inbox::load_dir(&inbox_dir, &cfg)?;
-            let summary = summarize::summarize(&inbox, &cfg, today)?;
+            let mut summary = summarize::summarize(&inbox, &cfg, today)?;
+            // A group the file's own balance column cannot close: the MoneyWiz
+            // balance may (a sync read; counts only).
+            duplicate_balance::close_from_moneywiz(&mut summary, &inbox_dir, &cfg);
             let data = home.join("data");
             std::fs::create_dir_all(&data)
                 .map_err(|e| format!("cannot create {}: {e}", data.display()))?;
@@ -241,10 +244,25 @@ fn run() -> Result<(), String> {
                     .ok_or_else(|| format!("--balance {id}: not an amount"))?;
                 balances.insert(id.to_string(), cents);
             }
+            // Accounts with no balance today: the recorded, dated balance the
+            // forecast uses (one cash definition), if it is at most 5 days old.
+            let typed = std::fs::read_to_string(home.join("cashcast.toml"))
+                .ok()
+                .and_then(|t| t.parse::<toml::Table>().ok())
+                .and_then(|t| t.get("balances").map(cashcast_engine::strategy::py::from_toml))
+                .unwrap_or(cashcast_engine::core::pyjson::Json::Obj(Vec::new()));
+            let summary = std::fs::read_to_string(home.join("data").join("summary.json"))
+                .ok()
+                .and_then(|t| cashcast_engine::core::pyjson::loads(&t));
+            let records = transfers::records_from(&profile, &typed, summary.as_ref(), today);
+            let (dated, record_notes) =
+                transfers::fill_from_records(&mut balances, &records, today);
             if balances.is_empty() {
                 return Err("give each balance you read: --balance ID=AMOUNT (ids: your profile's [[banking.accounts]] and [[wallet.cards]])".into());
             }
-            let plan = transfers::plan(&profile, &balances)?;
+            let mut plan = transfers::plan(&profile, &balances)?;
+            plan.dated = dated;
+            plan.record_notes = record_notes;
             print!("{}", transfers::render(&profile, &balances, &plan));
         }
         "net-total" => {
@@ -497,6 +515,15 @@ fn run() -> Result<(), String> {
                     print!(
                         "{}",
                         cashcast_engine::moneywiz_budgets::render(&store, &tops, today, cut)
+                    );
+                }
+                Some("fx-probe") => {
+                    // `moneywiz probe --transfers`: counts and patterns only.
+                    let store = moneywiz::open(&db)?;
+                    let links = moneywiz::transfer_links(&db, &store)?;
+                    print!(
+                        "{}",
+                        cashcast_engine::moneywiz_fx_probe::report(&db, &store, &links)?
                     );
                 }
                 Some("diagnose") => {
@@ -753,8 +780,9 @@ fn run() -> Result<(), String> {
                         PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../connectors"))
                     });
                     let connectors = moneywiz_coverage::load_connectors(&dir);
+                    let store = moneywiz::open(&db)?;
                     let v = cashcast_engine::moneywiz_view::view(
-                        &db,
+                        &store,
                         &exports,
                         &cfg,
                         &home,
@@ -827,6 +855,12 @@ fn run() -> Result<(), String> {
                     }
                     let exports;
                     let sync_plan;
+                    // The evidence rule 2 read, for the reasons the preview prints.
+                    let mut pair_state: Option<(
+                        cashcast_engine::moneywiz_auto_settle::Evidence,
+                        cashcast_engine::moneywiz_auto_pairs::PairEvidence,
+                        std::collections::HashMap<i64, moneywiz::LinkState>,
+                    )> = None;
                     let fixes = if args.iter().any(|a| a == "--fixes") {
                         exports = inbox::load_exports(&inbox_dir, &cfg)?;
                         let mut plan =
@@ -907,7 +941,13 @@ fn run() -> Result<(), String> {
                     } else {
                         None
                     };
-                    let mut resolved = moneywiz_edit::resolve(&store, &file, fixes);
+let blocked = moneywiz_edit::link_blocked(&store, cfg.moneywiz.as_ref());
+                    let no_evidence = cashcast_engine::moneywiz_refund_fix::no_evidence_accounts(
+                        &store,
+                        cfg.moneywiz.as_ref(),
+                    );
+                    let mut resolved =
+                        moneywiz_edit::resolve_full(&store, &file, fixes, &blocked, &no_evidence);
                     if args.iter().any(|a| a == "--fixes") {
                         if let (Ok(h), Some(m)) =
                             (ledger::load_dir(&inbox_dir, &cfg), cfg.moneywiz.as_ref())
@@ -1103,6 +1143,52 @@ fn run() -> Result<(), String> {
                                 println!("{line}");
                             }
                         }
+                        // Rule 2: two plain rows that are one move between the
+                        // owner's accounts (`moneywiz_auto_pairs`). A pension
+                        // account is the payroll rule's: it is left out here.
+                        if let Some((bank, sync)) = fixes {
+                            let barred: Vec<&str> = cfg
+                                .moneywiz
+                                .iter()
+                                .flat_map(|m| {
+                                    m.gift_accounts
+                                        .keys()
+                                        .chain(m.not_tracked.keys())
+                                        .chain(m.payroll_clearing.keys())
+                                })
+                                .map(String::as_str)
+                                .collect();
+                            let taken = resolved
+                                .plan
+                                .rows
+                                .iter()
+                                .map(|r| r.gid.clone())
+                                .chain(resolved.plan.to_transfers.iter().flat_map(|t| {
+                                    std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
+                                }))
+                                .collect();
+                            let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
+                                &store, bank, sync, &barred, taken,
+                            );
+                            let pe = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(
+                                bank,
+                                sync,
+                                &store,
+                                cfg.moneywiz.as_ref(),
+                                &Default::default(),
+                            );
+                            let links = moneywiz::transfer_links(&db, &store).unwrap_or_default();
+                            let paired =
+                                cashcast_engine::moneywiz_auto_pairs::pairs(&store, &ev, &pe, &links);
+                            for line in cashcast_engine::moneywiz_auto_pairs::apply(
+                                &store,
+                                &paired,
+                                &mut resolved.plan,
+                            ) {
+                                println!("{line}");
+                            }
+                            pair_state = Some((ev, pe, links));
+                        }
                     }
                     // `--payroll` (also part of `--fixes`): payroll rows become transfers.
                     if let Some(m) = cfg.moneywiz.as_ref()
@@ -1128,6 +1214,108 @@ fn run() -> Result<(), String> {
                                 "Payroll rows: {} to transfers, {} unsure (left as they are), {} employer (stay income).",
                                 n.converted, n.unsure, n.employer
                             );
+                        }
+                    }
+                    // `--fixes`: refund, wrong-kind and no-category rows that one answer settles.
+                    if args.iter().any(|a| a == "--fixes") {
+                        let dir = flag("--connectors").map(PathBuf::from).unwrap_or_else(|| {
+                            PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../connectors"))
+                        });
+                        match cashcast_engine::moneywiz_history::load_inputs(
+                            &home, &cfg, None, &dir, today,
+                        ) {
+                            Ok(i) => {
+                                // Every row, not the page's capped list.
+                                let r = cashcast_engine::moneywiz_history::check_with_cap(
+                                    &i.store,
+                                    &i.ctx,
+                                    &cashcast_engine::moneywiz_history::Options {
+                                        since: i.since,
+                                        today,
+                                        by: cashcast_engine::moneywiz_history::By::Year,
+                                        large_cents: None,
+                                    },
+                                    None,
+                                );
+                                let mut by_gid: std::collections::HashMap<String, usize> = resolved
+                                    .plan
+                                    .rows
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(j, e)| (e.gid.clone(), j))
+                                    .collect();
+                                let c = cashcast_engine::moneywiz_refund_fix::edits(
+                                    &store,
+                                    &i.ctx,
+                                    &r.rows,
+                                    &mut resolved.plan,
+                                    &mut by_gid,
+                                );
+                                print!("{}", cashcast_engine::moneywiz_refund_fix::render(&c));
+                                // Rule 2b: the same move in two currencies.
+                                // `fx_ev` is the evidence as rule 2b sees it: every row
+                                // another fix already changes is taken.
+                                let mut fx_ev = pair_state.as_ref().map(|(ev, _, _)| ev.clone());
+                                if let (Some((_, pe, links)), Some(fx_ev)) =
+                                    (pair_state.as_ref(), fx_ev.as_mut())
+                                {
+                                    fx_ev
+                                        .taken
+                                        .extend(resolved.plan.rows.iter().map(|r| r.gid.clone()));
+                                    fx_ev.taken.extend(resolved.plan.to_transfers.iter().flat_map(|t| {
+                                        std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
+                                    }));
+                                    let fx = cashcast_engine::moneywiz_auto_fx_pairs::fx_pairs(
+                                        &store,
+                                        &fx_ev.backed,
+                                        &fx_ev.taken,
+                                        &fx_ev.barred,
+                                        pe,
+                                        links,
+                                        &i.ctx.rates,
+                                    );
+                                    for line in cashcast_engine::moneywiz_auto_fx_pairs::apply(
+                                        &store,
+                                        &fx,
+                                        &mut resolved.plan,
+                                    ) {
+                                        println!("{line}");
+                                    }
+                                }
+                                // Why each own-move candidate pair and each outlier
+                                // row that reads like a move is not settled. Counts
+                                // and fixed sentences only.
+                                if let (Some((ev, pe, links)), Some(fx_ev)) =
+                                    (pair_state.as_ref(), fx_ev.as_ref())
+                                {
+                                    use cashcast_engine::moneywiz_pair_reasons as why;
+                                    let pairs = why::pair_reasons(
+                                        &store,
+                                        ev,
+                                        fx_ev,
+                                        pe,
+                                        links,
+                                        &i.ctx.rates,
+                                        &r.pair_candidates,
+                                    );
+                                    let outliers = why::outlier_reasons(
+                                        &store,
+                                        ev,
+                                        pe,
+                                        links,
+                                        &i.ctx.rates,
+                                        &r.move_outliers,
+                                    );
+                                    for line in
+                                        why::lines(r.pair_candidates.len(), &pairs, &outliers)
+                                    {
+                                        println!("{line}");
+                                    }
+                                }
+                            }
+                            Err(e) => println!(
+                                "Refund, wrong-kind and no-category rows: not checked ({e})"
+                            ),
                         }
                     }
                     // `--account NAME --archived yes|no`: archive the account,
@@ -1217,7 +1405,13 @@ fn run() -> Result<(), String> {
                     for line in &unlinked {
                         println!("{line}");
                     }
-                    let missing = missing + unlinked.len();
+                    let fx_bad = cashcast_engine::moneywiz_fx_verify::verify(
+                        &target, &after, &plan, &links,
+                    );
+                    for line in &fx_bad {
+                        println!("{line}");
+                    }
+                    let missing = missing + unlinked.len() + fx_bad.len();
                     let (budget_report, budget_missing) =
                         cashcast_engine::moneywiz_budgets::verify_fix(&target, &plan.budgets);
                     print!("{budget_report}");
@@ -1262,5 +1456,6 @@ fn web_get(args: &[String]) -> i32 {
         cashcast_engine::web::handle("GET", path, &headers, &token, 1, today, b"");
     println!("{status} {ctype}");
     println!("{}", String::from_utf8_lossy(&body));
+    eprint!("{}", cashcast_engine::profile::table());
     0
 }

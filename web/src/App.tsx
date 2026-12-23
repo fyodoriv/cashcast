@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { LoadLine, useRead } from "./LoadStatus";
 import { fetchPlan, fetchUsers } from "./api";
 import type { Plan, UserSummary } from "./types";
 import { Actions } from "./views/Actions";
@@ -65,7 +66,7 @@ export const VIEWS: View[] = [
     id: "fixcategories",
     label: "Fix categories",
     group: "Reference",
-    render: (plan) => <FixCategories user={plan.user.name} />,
+    render: (plan) => <FixCategories key={plan.user.name} user={plan.user.name} />,
   },
   { id: "citizenship", label: "Citizenship test", group: "Reference", render: () => <CitizenshipTest /> },
   { id: "holdings", label: "Holdings", group: "Reference", render: (plan) => <HoldingsView plan={plan} /> },
@@ -246,29 +247,19 @@ export function Shell({
 }
 
 export default function App() {
-  const [users, setUsers] = useState<UserSummary[]>([]);
   const [user, setUser] = useState<string>("");
-  const [plan, setPlan] = useState<Plan | null>(null);
   const [error, setError] = useState<string>("");
+  const usersRead = useRead("users", (signal) => fetchUsers(signal));
+  const users = usersRead.data ?? [];
+  // A new person drops the old plan, aborts its read and ignores a late answer.
+  const planRead = useRead(`plan|${user}`, (signal) => (user ? fetchPlan(user, signal) : Promise.resolve(undefined)));
 
   useEffect(() => {
-    fetchUsers()
-      .then((list) => {
-        setUsers(list);
-        const first = list.find((u) => u.ready);
-        if (first) setUser(first.name);
-        else setError("No person has a profile yet. Run: bin/cashcast users add NAME --province XX");
-      })
-      .catch((e: Error) => setError(e.message));
-  }, []);
-
-  useEffect(() => {
-    if (!user) return;
-    setPlan(null);
-    fetchPlan(user)
-      .then(setPlan)
-      .catch((e: Error) => setError(e.message));
-  }, [user]);
+    if (!usersRead.data || user) return;
+    const first = usersRead.data.find((u) => u.ready);
+    if (first) setUser(first.name);
+    else setError("No person has a profile yet. Run: bin/cashcast users add NAME --province XX");
+  }, [usersRead.data, user]);
 
   if (error)
     return (
@@ -276,6 +267,26 @@ export default function App() {
         {error}
       </p>
     );
-  if (!plan) return <p className="muted">Loading your plan…</p>;
-  return <Shell plan={plan} users={users} user={user} setUser={setUser} />;
+  const plan = planRead.data;
+  if (!plan) {
+    if (!user) {
+      return (
+        <LoadLine
+          read={usersRead}
+          what="Looking for the people with a profile"
+          failed="Could not list the people with a profile."
+          minHeight="24rem"
+        />
+      );
+    }
+    return <LoadLine read={planRead} what="Reading your plan" failed="Could not read your plan." minHeight="24rem" />;
+  }
+  return (
+    <>
+      {planRead.error || planRead.refreshing ? (
+        <LoadLine read={planRead} what="Reading your plan" failed="Could not refresh your plan." minHeight="0" />
+      ) : null}
+      <Shell plan={plan} users={users} user={user} setUser={setUser} />
+    </>
+  );
 }

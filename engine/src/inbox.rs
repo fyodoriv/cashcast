@@ -238,7 +238,7 @@ pub fn load_dir(dir: &Path, cfg: &Config) -> Result<Inbox, String> {
 
 /// The exports only, without MoneyWiz (what `moneywiz sync` compares).
 pub fn load_exports(dir: &Path, cfg: &Config) -> Result<Inbox, String> {
-    load(dir, cfg, false)
+    crate::profile::timed("load exports (inbox)", || load(dir, cfg, false))
 }
 
 fn load(dir: &Path, cfg: &Config, with_moneywiz: bool) -> Result<Inbox, String> {
@@ -387,6 +387,23 @@ pub fn flip_owed_positive(files: &mut [Export], accounts: &[String]) -> usize {
     flipped
 }
 
+/// The export account a name is part of (`[moneywiz.export_aliases]`; a key
+/// ending in `*` matches by prefix), or None when it is its own account. The
+/// one place the sync and the checks resolve an alias.
+pub fn alias_target(
+    aliases: &std::collections::BTreeMap<String, String>,
+    name: &str,
+) -> Option<String> {
+    aliases
+        .iter()
+        .find(|(k, _)| match k.strip_suffix('*') {
+            Some(prefix) => name.starts_with(prefix),
+            None => name == k.as_str(),
+        })
+        .map(|(_, v)| v.clone())
+        .filter(|v| v != name)
+}
+
 /// Renames alias export accounts to their target (`[moneywiz.export_aliases]`).
 /// Alias rows on days that the target's own files cover are dropped: those
 /// files already hold them. Alias balances never replace the target's own.
@@ -395,16 +412,7 @@ pub fn apply_aliases(
     aliases: &std::collections::BTreeMap<String, String>,
 ) -> Vec<SetAside> {
     let mut out = Vec::new();
-    let target_of = |name: &str| -> Option<String> {
-        aliases
-            .iter()
-            .find(|(k, _)| match k.strip_suffix('*') {
-                Some(prefix) => name.starts_with(prefix),
-                None => name == k.as_str(),
-            })
-            .map(|(_, v)| v.clone())
-            .filter(|v| v != name)
-    };
+    let target_of = |name: &str| alias_target(aliases, name);
     // Days each target's own files cover.
     let mut own: HashMap<String, (chrono::NaiveDate, chrono::NaiveDate)> = HashMap::new();
     for f in files.iter() {

@@ -94,6 +94,7 @@ owner stores. A person at a real terminal is asked once on the start screen
 | Strategy run time (p50) | < 2 s | > 10 s | `jq -s '[.[]|select(.event=="command" and .command=="strategy")|.ms]|sort|.[length/2|floor]' private/users/<name>/logs/events.jsonl` |
 | Gate time (`scripts/check.sh fast`) | < 60 s warm | > 120 s | `scripts/metrics.sh` |
 | Cost per run | $0 (no paid services) | any paid call | none: the app calls no paid API |
+| Held-out made-up bank rows sorted right ([VISION](VISION.md) AI quality track) | rules + local model ≥ rules + 15 points by 2027-03-31 | gain < 5 points | rules alone: 63 % (2026-12-22, rows not yet checked by a person). `cargo test --manifest-path engine/Cargo.toml --test categorize_eval -- --nocapture` |
 | Eval judge agrees with owner labels | ≥ 5 of 6 labelled cases | < 4 of 6 | `evals/run.sh --agreement` (local Ollama; labels in `evals/labels.yaml`) |
 
 ## Health check

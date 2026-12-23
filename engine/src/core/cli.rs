@@ -256,6 +256,8 @@ pub struct Mw {
     check: bool,
     fix: bool,
     payroll: bool,
+    copy_only: bool,
+    transfers: bool,
     list: bool,
     record_since: Option<String>,
     pair: Option<String>,
@@ -583,6 +585,8 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             check: ns.flag("check"),
             fix: ns.flag("fix"),
             payroll: ns.flag("payroll"),
+            copy_only: ns.flag("copy_only"),
+            transfers: ns.flag("transfers"),
             list: ns.flag("list"),
             record_since: s("record_since"),
             pair: s("pair"),
@@ -708,6 +712,9 @@ fn run_paperwork(front: &[String]) -> Option<i32> {
     })
 }
 
+/// `forecast --json-net-worth`, read where the forecast engine is called.
+static JSON_NET_WORTH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Runs `bin/cashcast ARGS…` as Python's `cli.main` did; returns the exit code.
 pub fn run(argv: &[String]) -> i32 {
     // `--user` and `--today` are accepted before or after the command.
@@ -736,6 +743,7 @@ pub fn run(argv: &[String]) -> i32 {
         return 2;
     }
     let command = ns.str("command").unwrap_or_else(|| "start".into());
+    JSON_NET_WORTH.store(ns.flag("json_net_worth"), std::sync::atomic::Ordering::Relaxed);
     let user_arg = ns.str("user");
     let today_arg = ns.str("today").filter(|d| !d.is_empty());
     // Engine subprocesses read only `%Y-%m-%d`; a bad value stays as given
@@ -1195,7 +1203,11 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
                 super::gate::emit(user, &out, "agent:aggregates", args[0], day)?;
                 return Ok(code);
             }
-            let (code, out) = forecast_run(user, name, &args[1..])?;
+            let mut extra: Vec<&str> = args[1..].to_vec();
+            if *name == "forecast" && JSON_NET_WORTH.load(std::sync::atomic::Ordering::Relaxed) {
+                extra.push("--json-net-worth");
+            }
+            let (code, out) = forecast_run(user, name, &extra)?;
             super::gate::emit(user, &out, "agent:aggregates", name, day)?;
             return Ok(code);
         }
@@ -2746,8 +2758,19 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
         extra.extend(["--today", d.as_str()]);
     }
     let run = |args: &[&str]| engine(user, args);
+    // `--copy-only` is the proof step of `edit`. Any other action would
+    // ignore it and could write live, so it is refused before anything runs.
+    if mw.copy_only && mw.action != "edit" {
+        return Err(AppError::new(
+            "usage",
+            format!(
+                "--copy-only works only with `moneywiz edit`; `moneywiz {}` would ignore it and could write live. Nothing was changed.",
+                mw.action
+            ),
+        ));
+    }
     match mw.action.as_str() {
-        "probe" => return Ok(app::probe_command(user, mw.ui)),
+        "probe" if !mw.transfers => return Ok(app::probe_command(user, mw.ui)),
         "edit" => {
             // The engine may run in another folder: pass the file's full path.
             let file = mw.accounts_file.as_deref().map(|f| {
@@ -2761,6 +2784,7 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
                 accounts_file: file.as_deref(),
                 budgets: false,
                 payroll: mw.payroll,
+                copy_only: mw.copy_only,
             };
             return app::edit(user, &run, mw.dry_run, mw.fixes, flags, day);
         }
@@ -2827,6 +2851,7 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
     let dir = dir.to_string_lossy().to_string();
     let args: Vec<&str> = match mw.action.as_str() {
         "status" => vec!["moneywiz", "status"],
+        "probe" => vec!["moneywiz", "fx-probe"],
         "diagnose" => vec!["moneywiz", "diagnose"],
         "income" => {
             let mut a = vec![

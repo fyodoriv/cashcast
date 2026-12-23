@@ -38,6 +38,42 @@ a household: each person has their own private folder.
   alternatives total), the review's time from `review_shown` to
   `reminders_sync` in `logs/events.jsonl`, and `scripts/check.sh`.
 
+## The floor, always first
+
+Correct money numbers come first: a wrong sum is worse than no AI. State on
+2026-12-22 (task ids are in [TASKS.md](../TASKS.md)):
+
+| Kind | Must hold | Check | State |
+|---|---|---|---|
+| blocks | Private data stays private and is not left behind on disk | `scripts/public-readiness.sh` and `scripts/e2e.sh us-06` | not met: `remove-leftover-temp-copies`. The public check passed today |
+| blocks | The gate on `main` is green | `gh run list --branch main --limit 1` | holds: last finished run passed (`dd287b92`) |
+| blocks | No money number a user sees today is known to be wrong | `bin/cashcast forecast`, `bin/cashcast moneywiz diagnose`, `bin/cashcast doctor` | not met: `forecast-spending-double-count`, `fixes-regress-investment-cash`, `tax-bpa-phase-down` |
+| watched | Every inbox file is read, or named as a gap with its cause | `bin/cashcast columns` | not met: `inbox-files-not-read` |
+| watched | The forecast follows a spending level that moved | `bin/cashcast forecast`, its accuracy line | not met: `forecast-level-shift` |
+
+The AI track waits only for the rows marked blocks; watched rows go first in the
+task queue but do not block it.
+
+## The AI quality track, next in line
+
+People can only trust AI output that is measured. cashcast proves one AI part:
+a local model sorting the bank rows that the category rules miss, compared with
+the rules alone on right answers, wrong answers, time and cost. When the blocking
+rows hold, this track comes before every other improvement. Measuring the rules
+changes no product behaviour, so it may run beside floor work.
+
+- **Number**: share of made-up, held-out bank rows sorted into the right
+  category (with the share sorted wrong beside it).
+- **Baseline**: rules alone, 63 % right and 32 % wrong on 44 held-out rows
+  (2026-12-22). An agent wrote the rows and no person has checked them yet. For 3 of the 44 rows
+  (moves between accounts, 5 more in `dev`) no pick counts as right.
+- **Target**: by 2027-03-31, at least 15 points above the rules alone, with
+  wrong answers up by at most 10 points, on this computer at no cost per run.
+- **Stop**: a gain under 5 points, model answers right less than 60 % of the
+  time, or over 5 seconds a row. Then the rules stay, and the result is written down.
+
+Work that serves neither the floor nor this track waits.
+
 ## Non-goals
 
 - No cloud storage, no hosted service, no bank-login aggregation.

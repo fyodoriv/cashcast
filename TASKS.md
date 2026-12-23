@@ -7,6 +7,129 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
 
 ## P1
 
+- [ ] Scotiabank "account 2" step can time out on a slow machine
+  - **ID**: scotiabank-account-step-slow-machine
+  - **Tags**: fetchers, scotiabank, flaky
+  - **Details**: Hosted check `fetchers` failed once on PR 137 in the test "a page that never goes
+    idle, and an empty account, cost seconds, not minutes" (`stopped`, step `account 2`, reason
+    `drift`, about 75 s with a 60 s step limit). Reproduced locally on 2026-12-22: 1 failure in 19
+    runs of that one test with 10 busy cores (same result line). Not yet pinpointed: the step has
+    four waits that can use the whole step limit (the account link click, the first `see`, the
+    menu item after the Download click, and the `got`/`none` race after the Quicken click). Next
+    step: log the elapsed time at each of the four waits (temporary, not committed) and run the
+    test 20 times in CI, not on the shared Mac. The likely fix is to retry a menu click that the
+    page swallowed while it was still starting, not to raise the limit.
+  - **Files**: `fetchers/src/sites/scotiabank.ts`, `fetchers/test/sites/scotiabank/cases.ts`
+  - **Acceptance**: 20 runs of the test in a row pass in a CI loop
+  - **Hypothesis**: a swallowed first click on the Download menu leaves the step waiting for the
+    whole limit; one retry after 5 s removes it
+  - **Measurement**: a CI job that loops the one test 20 times
+  - **Success**: 0 failures in 20 runs
+  - **Pivot**: if it still fails, the fault is the `got`/`none` race; start the heading wait after
+    the click returns
+  - **Anchor**: the run log of PR 137, the local loop of 19 runs
+- [ ] The Weekly page data sections give one line of answer, then at most five rows
+  - **ID**: weekly-data-sections
+  - **Tags**: web, weekly, ux
+  - **Details**: Found 2026-12-22 (owner: "this is difficult to navigate"). Lane W2 builds
+    MoneyWiz, Cards, Forecast, Investing, Transfers, Budgets, Open items and Checked as
+    components in `web/src/views/weekly/data/`. Each starts with a mark and one line of answer,
+    shows needs first, and folds the finished rows with their count. A problem, a hold, a stale
+    number or an open check never sits in a closed fold. Lane W1 wires them into `Weekly.tsx`.
+  - **Files**: `web/src/views/weekly/data/`, `web/src/styles.css`
+  - **Acceptance**: each section has an answer line and a mark; at most five fine rows show;
+    stale numbers say "old" with their age; phone rows are cards; axe is clean
+  - **Hypothesis**: one line of answer per section plus folded fine rows makes the page scannable
+  - **Measurement**: on a synthetic report of real size (32 checks, 30 passed), page height at
+    1440 px and words visible before any click, `fix/weekly-menu` against this branch
+  - **Success**: height at least 50 % lower, every open item visible without a click, axe clean
+  - **Pivot**: if the height falls under 25 %, change the order of the sections, not the spacing
+  - **Anchor**: Nielsen Norman Group, progressive disclosure
+
+
+- [ ] Settle refund, wrong-kind and no-category rows in `moneywiz edits --fixes`
+  - **ID**: moneywiz-auto-refunds
+  - **Tags**: moneywiz, fix-categories, engine, tests
+  - **Details**: Lane B of the "automate every fix" goal (2026-12-22). `moneywiz history --check`
+    already names a category for refund-in-income rows; nothing applies it. New rule file
+    `engine/src/moneywiz_refund_fix.rs`. Acts only when one answer fits: a refund moves to the
+    category of the one earlier purchase with the same payee, amount and account, or of all earlier
+    purchases of that payee when they share one category. A no-category row takes the category that
+    every other row with the same payee text has (same kind of money). A wrong-kind row follows the
+    same two rules. Everything else is held with a plain reason (card payment, cash back or
+    statement credit, no earlier purchase, several categories, refund larger than any purchase,
+    loan category). The reason goes into the rows JSON (`held`) and counts per reason print in
+    `history --check` and the `edits --fixes` preview.
+  - **Files**: `engine/src/moneywiz_refund_fix.rs`, `engine/tests/moneywiz_auto_refunds.rs`,
+    `engine/src/moneywiz_history.rs`, `engine/src/main.rs`, `docs/agent-reference.md`
+  - **Acceptance**: each rule has a test where it acts, one per hold reason, and a second run plans
+    nothing; a category set by hand (decided row, planned edit) is never replaced
+  - **Hypothesis**: the rules settle most of the 44 open refund, no-category and wrong-kind rows
+    without the owner
+  - **Measurement**: `moneywiz history --check` row count in those three groups, before and after one
+    `moneywiz edits --fixes` plus writer run (the owner runs it on real data)
+  - **Success**: at least 30 of the 44 rows leave the three groups; every row left has a named hold reason
+  - **Pivot**: if fewer than 15 rows settle, the payee text is too noisy: add the bank's text for
+    each row to the match, or stop and ask the owner for payee aliases
+  - **Anchor**: Fellegi and Sunter, "A theory for record linkage" (1969): act on a match only when
+    one candidate fits, else send the pair to review
+
+- [ ] The top of the Weekly page is scannable in one minute
+  - **ID**: weekly-top-scannable
+  - **Tags**: web, weekly, ux
+  - **Details**: Owner, 2026-12-22: "this is difficult to navigate", "group passes so that they become
+    easier to glance over". Lane W1 of two (W2 owns `web/src/views/weekly/data/`). Passed checks fold into
+    one line per group (Downloads: one line per bank); a glance header says finished or not, N of M, who
+    must act and when it was read; open checks are cards (one line, count, who, one button); Today and
+    This week are short lists with Why and Plan B folded. A problem, hold, stale number or open check is
+    never inside a closed fold.
+  - **Files**: `web/src/views/Weekly.tsx`, `web/src/views/weekly/top/`, `web/src/styles.css` (`wt-` block)
+  - **Acceptance**: every open check is visible without a click; each group line states its result
+    ("20 of 20 pass"); prints with folds open; axe clean; works at 360 px, dark and Reduce motion
+  - **Hypothesis**: grouping passes and giving each section one line of answer makes the page scannable
+  - **Measurement**: build `web/harness/weekly.html` (a synthetic report of real size: 32 checks, 30 passed)
+    for this branch and for `fix/weekly-menu`, open both at 1440 px in a headless browser, and read
+    `document.documentElement.scrollHeight`, the height above the MoneyWiz block, and the words in
+    `main` before any click
+  - **Success**: page height at least 50 % lower than `fix/weekly-menu`; every open item visible without a
+    click; axe reports 0 violations
+  - **Pivot**: if the height falls under 25 %, change the order of sections, not the spacing
+  - **Anchor**: Nielsen Norman Group, progressive disclosure
+
+- [ ] A scored set of made-up rows measures how often the categorizer is right
+  - **ID**: categorize-scored-test-set
+  - **Tags**: evals, moneywiz, categories
+  - **Details**: `evals/categorize/rows.csv` holds made-up rows in three parts: history (teaches),
+    dev (may guide changes) and heldout (score printed, never tuned on). An agent wrote the rows and
+    no person has checked them yet. `engine/tests/categorize_eval.rs` scores `picks_with` on them.
+  - **Blocked**: owner step, after the set is merged. 1. Check or rewrite the hard rows and decide
+    what counts as wrong. 2. Run `bin/cashcast moneywiz categorize --check` and note only the two
+    percentages.
+  - **Hypothesis**: a scored set shows where the rules fail. Prediction, written before the first
+    run: the rules alone give the right answer on 55 % to 75 % of the heldout rows.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test categorize_eval -- --nocapture`
+  - **Success**: every scored row reaches the categorizer, and the run prints right, wrong and no
+    answer for dev and for heldout.
+  - **Pivot**: if the rules score 85 % or more on heldout, the set is too easy: add harder rows
+    before any model work.
+  - **Anchor**: Kapoor and Narayanan 2023, leakage in machine-learning evaluation (keep a held-out part).
+  - **Observed**: 2026-12-22, first run: heldout 28 of 44 right (63 %), dev 42 of 64 (65 %).
+
+- [ ] Judge evals grade the skill's real output, not a hand-written answer
+  - **ID**: evals-live-skill-output
+  - **Tags**: evals, judge, purchase
+  - **Details**: Found 2026-11-29 by the llm-evaluation judge on the purchase cases (4/10).
+    `evals/run.sh` sends each case's hand-written `response` to the judge, so a broken
+    `SKILL.md` still passes. Add a `--live` mode that runs the skill on each `input`, saves the
+    output, and judges that file; keep `bad_response` as the control. Also add purchase cases
+    for "ask once whether they ordered" and "no Gore-Tex" held on a second search.
+  - **Hypothesis**: a deliberate break in `skills/purchase/SKILL.md` (rule 1 deleted) turns at
+    least 1 of 3 purchase cases red in live mode, against 0 of 3 today.
+  - **Measurement**: delete rule 1 in a scratch copy, then `evals/run.sh purchase --live`.
+  - **Success**: 1 or more of 3 cases FAIL with the break and 3 of 3 PASS without it.
+  - **Pivot**: if live runs cost over 5 minutes per case, run live mode weekly only.
+  - **Anchor**: Zheng et al. 2023, Judging LLM-as-a-Judge (MT-Bench).
+
 - [ ] `moneywiz edit --fixes` settles the card payments the bank proves
   - **ID**: auto-settle-card-payments
   - **Tags**: moneywiz, engine, tests, auto-settle
@@ -29,24 +152,108 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if one join is later found wrong on the bank site, hold all category joins and ask
   - **Anchor**: docs/agent-reference.md Gotchas 2026-12-22 (half-recorded transfers); decision 0007
 
-- [ ] `moneywiz edit --fixes` pairs two plain halves and relinks a wrong partner when the bank proves it
-  - **ID**: auto-settle-pairs-and-relink
+- [ ] `moneywiz edit --fixes` relinks a transfer leg to the right partner when the bank proves it
+  - **ID**: auto-settle-relink
   - **Tags**: moneywiz, engine, tests, auto-settle
-  - **Details**: Rules 2 and 3 after `auto-settle-card-payments`. Rule 2: join two plain rows when both are
-    bank-backed, equal and opposite, in two accounts of the owner, at most 3 days apart, each the
-    other's only candidate, neither account a gift or untracked account (reuse `Evidence`; the
-    sync must re-add the pair as one transfer, as `drop_unsafe_pairs` checks). Rule 3: a transfer leg
-    linked to the wrong account while the true other half is one plain bank-backed row in a third
-    account; relink only with one candidate. Rule 3 needs a writer op that relinks; if that is large,
-    split it into its own task. Same hold-reason counts in the preview as rule 1.
+  - **Details**: Rule 3 after `auto-settle-card-payments` and `auto-settle-own-moves`. A transfer leg is
+    linked to the wrong account while the true other half is one plain, bank-backed row in a third
+    account. Relink only with one candidate. Needs a writer op that changes a leg's link and
+    accounts; none exists today. Same hold-reason counts in the preview.
   - **Files**: `engine/src/moneywiz_auto_settle.rs`, `engine/moneywiz-writer/MoneyWizWriter.swift`
-  - **Acceptance**: each rule has a test where it acts, one per hold case, and a second run changes nothing
-  - **Hypothesis**: both rules settle the pairs the bank proves and leave the rest with a named reason
-  - **Measurement**: `bin/cashcast moneywiz edit --fixes --dry-run` counts under "Auto-settle"; the
-    `Left over` lines of `moneywiz transfers` before and after
-  - **Success**: every pair proven by the rule text settles; 0 pairs with two candidates settle
-  - **Pivot**: if the sync would not re-add a joined pair as one transfer, hold that pair
-  - **Anchor**: PR for `auto-settle-card-payments`; decision 0007
+  - **Acceptance**: a test where it acts, one per hold case, and a second run changes nothing
+  - **Hypothesis**: relinking the proven wrong partners lowers the `Relink proposal` rows to the unproven ones
+  - **Measurement**: `bin/cashcast moneywiz edit --fixes --dry-run` counts under "Auto-settle"
+  - **Success**: every proposal with one bank-backed candidate settles; 0 with two
+  - **Pivot**: if the writer cannot relink safely, keep it a proposal and name the row for the owner
+  - **Anchor**: PR for `auto-settle-own-moves`; decision 0007
+
+- [ ] The page offers a one-click transfer for two rows in two currencies, keeping both amounts
+  - **ID**: auto-settle-cross-currency
+  - **Tags**: moneywiz, engine, writer, tests, auto-settle
+  - **Details**: The page lists pairs of plain rows in two currencies (an exchange between the owner's
+    accounts). They stay unsettled: the writer refuses a transfer between accounts of two currencies
+    (`plainToTransfer`) and `to_transfers` carries one amount for both sides. Left out on purpose until
+    the writer is proven, because the Core Data layout of a cross-currency transfer is not in the repo
+    and the writer cannot run here. Steps on the Mac: (1) run `bin/cashcast moneywiz probe --transfers` (counts and column patterns, no private value) to see how MoneyWiz stores one existing
+    cross-currency transfer in a COPY of the database (which of `originalSenderAmount`,
+    `originalRecipientAmount`, `originalAmount`, `originalExchangeRate`, `originalCurrency`
+    each leg sets, their signs and the rate direction); (2) add `from_currency`, `to_currency` and the
+    second amount (`to_expect_amount`) to `ToTransfer`, the writer and `verify`: each leg keeps its own
+    amount in its own currency, nothing is converted or changed; (3) the page suggests a pair only when
+    the implied rate is within 3 % of the day's rate (`fx_rates`), there is one candidate, and the
+    guards of `strong_suggestion` hold; `why` names both amounts, the implied rate and the day's rate;
+    (4) prove it with `bin/cashcast moneywiz edit --copy-only` on real data before any live save.
+  - **Files**: `engine/src/moneywiz_edit.rs`, `engine/moneywiz-writer/MoneyWizWriter.swift`, `engine/src/moneywiz_auto_pairs.rs`, `engine/src/moneywiz_history.rs`
+  - **Acceptance**: a fake-join test with two currencies where each leg keeps its amount; a `--copy-only` run on the owner's data verifies both amounts; a second run changes nothing
+  - **Hypothesis**: offering the exchange pairs as one-click transfers lowers the rows the page asks about
+  - **Measurement**: `bin/cashcast moneywiz history --check`, row `own-move-candidate`
+  - **Success**: the exchange pairs (8 pairs on 2026-12-22) leave the count after the owner's picks; 0 amounts changed in the verify report
+  - **Pivot**: if no existing cross-currency transfer shows the layout, keep the pairs as a plain list and do not write
+  - **Anchor**: decision 0007; PR 142; owner rule 2026-12-22 (never convert or change an amount)
+
+- [ ] Fee pairs reach the page as a one-click suggestion with the fee
+  - **ID**: auto-settle-fee-pairs-on-page
+  - **Tags**: moneywiz, engine, ui, tests, auto-settle
+  - **Details**: `moneywiz_auto_pairs::pairs` finds a transfer that lost a small fee (the outgoing row is
+    larger by at most `FEE_CENTS`) and holds it with `Suggestion.fee_cents`. The page candidates
+    (`own_moves` in `moneywiz_history.rs`) pair only equal amounts, so a fee pair never gets a row and
+    `strong_suggestion` skips it. Make `own_moves` offer a fee-sized pair, and make the page text name
+    the fee and the choice (a transfer plus a fee expense). The writer cannot add the fee row yet, so
+    the pick needs a plan with a transfer and one new expense row, or stays a note. Counts only in
+    the preview.
+  - **Files**: `engine/src/moneywiz_history.rs`, `engine/src/moneywiz_auto_pairs.rs`, `engine/src/moneywiz_edit.rs`
+  - **Acceptance**: a page test where a fee pair gets `suggested = "transfer"` and a `why` naming the fee; a pair with a larger gap or a second candidate gets none
+  - **Hypothesis**: fee pairs on the page lower the owner's unexplained rows
+  - **Measurement**: `bin/cashcast moneywiz edit --fixes --dry-run`, count "held, transfer with a fee" (3 on 2026-12-22), and `moneywiz history --check`
+  - **Success**: every held fee pair has a page row with its fee; 0 for a gap above `FEE_CENTS`
+  - **Pivot**: if the fee row cannot be written safely, show the pair as a note with the fee and never as a click
+  - **Anchor**: PR 142; `docs/agent-reference.md` Gotchas 2026-12-22 (fee pairs)
+- [ ] Let the owner act from the Fix categories page
+  - **ID**: fix-page-actions
+  - **Tags**: web, engine, moneywiz, ux
+  - **Details**: Follow-up to `fix-row-story`. First the Link action on a pair card (the payload names the
+    one plain row a left-over row can join), then review one by one, accept all with a preview, picker
+    order by kind, named and forgettable "Leave" decisions, one confirm dialog, picks that survive a
+    reload, a "Settled for you" list with Undo, and the "Remove from totals" wording for accounts.
+    Done so far: the pair-card link and picker order (PR 144); review one by one, accept all with a preview
+    and picks kept across a reload (PR A). Next (PR B): "Your decisions" with Forget, "Settled by the rules"
+    lines, one shared confirm dialog, the "Remove from totals" wording.
+  - **Files**: `engine/src/open_transfers.rs`, `engine/src/moneywiz.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
+  - **Acceptance**: a pair card with one candidate links in one click and applies through the same preview;
+    several candidates offer no link; a refusal shows at the card line
+  - **Hypothesis**: with the link on the card, the 6 open transfer pairs close without opening MoneyWiz
+  - **Measurement**: web tests `Link on a pair card`; engine tests `join` in `moneywiz`; the owner's next
+    review: open pairs on the page
+  - **Success**: every pair with exactly one candidate links in one click; 0 links offered for 0 or 2+ candidates
+  - **Pivot**: if the writer refuses more than 1 of 6 offered links, offer links only for proven pairs
+  - **Anchor**: owner feedback 2026-12-22; page review `fix-page-review.md` (12 findings)
+
+- [ ] Show the story of each row in Fix categories
+  - **ID**: fix-row-story
+  - **Tags**: web, engine, moneywiz, ux
+  - **Details**: The owner opened Fix categories and could not decide: "it doesn't provide enough info".
+    Each row gets a story in the private rows JSON: what happened in one sentence, up to 3 possible
+    other sides (opposite sign, same amount, within 4 days, linked or not), up to 3 earlier rows with
+    the same payee and the count per category, what each pick does to the totals, a suggestion with its
+    reason (a move into a `[moneywiz.gift_accounts]` account suggests that category), the usual month
+    and the biggest rows for the two outlier groups, and the purchase a refund may undo. Short facts
+    stay visible; longer lists sit behind "Show more". The `--check` text stays counts only. Two fixes
+    on the page: "MoneyWiz stays as it is" must say what the pick really does (it only records the
+    row in `[moneywiz.accepted_rows]`; the row still counts as earned or spent), and the header shows
+    one clear pair of numbers (rows flagged in MoneyWiz, rows listed on this page).
+  - **Files**: `engine/src/moneywiz_history.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
+  - **Acceptance**: a synthetic row shows each fact; a leak test finds no canary in `--check` text;
+    keyboard shortcuts still work
+  - **Hypothesis**: with the story on the row, the owner decides a row without opening MoneyWiz or a
+    bank, so fewer rows end as "Leave as is" by default
+  - **Measurement**: `scripts/check.sh changed` engine tests `fix_row_story` and web tests
+    `FixCategories` story; the owner's next review: count of rows that end as "leave as is"
+  - **Success**: every flagged row in a synthetic set carries a story sentence; at most 3 items per
+    list; 0 canaries in `--check` output; owner settles 340 rows in one sitting
+  - **Pivot**: if the rows JSON grows more than 3x, load the story per row on demand
+  - **Anchor**: owner feedback 2026-12-22; Nielsen 1994, "visibility of system status" (show the
+    reason next to the choice)
+
 - [ ] Auto-settle outlier rows and old accounts outside net worth in `moneywiz history --check`
   - **ID**: auto-settle-outliers-and-off-net-worth
   - **Tags**: moneywiz, engine, history, fix-categories
@@ -325,39 +532,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if over half of the 92 are not refunds, make a new income category for them
     and retire the Return one
   - **Anchor**: owner rule 2026-12-20 (a refund lowers the spending it undoes)
-
-- [ ] Raise the sanitized investment proposal from 6/6/6 to 8 each with the open reviewer notes
-  - **ID**: invest-proposal-judge-notes
-  - **Tags**: invest, strategy, review
-  - **Details**: Found 2026-12-20. Three judge rounds scored the sanitized proposal 5/6/5,
-    6/6/6 and 6/6/6 of 10: a plateau, so there is no fourth round yet. The quick text fixes
-    are in the proposal. These notes are open:
-    L1 show that the bank-to-bank move cuts net cost, with the fee facts per bank;
-    L3 check pending debits and autopays at both banks before the move date;
-    L5 name the move date and its settlement before the card payment;
-    L8 settle whether TFSA assets count toward layer 3 and also in the investments total;
-    A1 write what happens if the owner says no to the crypto interim risk;
-    A2 show how layer 1 reaches 100% (pay is the only source) and by when, as a range;
-    A3 add the crypto share of total investments next to the share of priced holdings;
-    A4 say what happens if the unclassified share stays above half after the market-data run;
-    A5 add a full-portfolio downside, not only priced holdings;
-    T2 name the source and read date of the RRSP room (latest notice of assessment plus
-    this year's earned income);
-    T3 name the bracket threshold behind the 43/57 split and its knowledge fact id.
-  - **Files**: `~/.local/state/cashcast/reports/invest-proposal-1220-sanitized.md` (private
-    report folder), `private/profile.toml` (`[investment_strategy]`),
-    `skills/money-strategy/references/investment-plan.md`
-  - **Acceptance**: three independent reviewers each score the sanitized proposal 8 or more
-    of 10, with no amounts or names in it
-  - **Hypothesis**: closing the eleven open notes lifts each reviewer's score by 2 points
-    because each note names a gap a reader could not rebuild from the text alone
-  - **Measurement**: three reviewer scores of 10 on the sanitized proposal (the judge
-    prompt in `/tmp/claude/workers/judge-round3.md`); 6/6/6 on 2026-12-20
-  - **Success**: every score at 8 or more, or three scores averaging 8
-  - **Pivot**: if two rounds in a row stay under 7 each, stop adding text and cut the
-    proposal to the decision, the ladder and the dated calendar only
-  - **Anchor**: three judge rounds on 2026-12-20 (5/6/5, 6/6/6, 6/6/6); owner rule that each
-    dated decision carries an action, a reason and a Plan B (AGENTS.md "Investment review")
 
 - [ ] Download scripts read only the bank logins from 1Password
   - **ID**: fetch-scoped-1password
@@ -1049,9 +1223,9 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Tags**: evals, owner
   - **Details**: The judge cases run on the local Ollama model (`qwen3:14b`) since 2026-10-21: 7 of 7 judge cases
     passed in the first real run. Agreement with the owner is still unmeasured: every entry in `evals/labels.yaml`
-    says "owner: fill in". Since 2026-10-25 each case also has a deliberately bad answer (`<id>-bad`, 14 labels in
-    all), and the eval run fails a judge that passes one.
-  - **Blocked**: checked 2026-11-01: 17 entries still say "owner: fill in". Owner step first. Fill `pass` or
+    says "owner: fill in". Since 2026-10-25 each case also has a deliberately bad answer (`<id>-bad`, 70 labels in
+    all on 2026-12-22), and the eval run fails a judge that passes one.
+  - **Blocked**: checked 2026-12-22: all 70 entries still say "owner: fill in". Owner step first. Fill `pass` or
     `fail` per case in `evals/labels.yaml`, then run
     `evals/run.sh --agreement` in Terminal (the agent sandbox blocks local ports).
   - **Files**: `evals/labels.yaml`, `evals/cases/`, `evals/run.sh`
@@ -1116,34 +1290,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     0007), sync balance adjustments per account instead of single trades
   - **Anchor**: Basili, Caldiera, Rombach 1994 (GQM); decision 0007
 
-- [ ] Loyalty points and miles show in cashcast next to the money
-  - **ID**: points-awardwallet-connector
-  - **Tags**: points, connector, strategy
-  - **Details**: Owner choice 2026-11-22 ("plan it as a task"): travel points are money-like
-    value, but today they live only in a separate AwardWallet skill outside cashcast. Add an
-    AwardWallet connector: `connectors/awardwallet.toml` + `connectors/playbooks/awardwallet.md`,
-    a consent scope for the AwardWallet Business API (`engine/src/core/consent.rs`, exits table in
-    `docs/privacy.md`), an API client in `engine/src/api.rs` that saves the
-    `GET https://business.awardwallet.com/api/export/v1/connectedUser/<id>` reply unparsed into
-    the inbox (rule 7), a reader for it, and `bin/cashcast points` (program, kind, balance, elite
-    status, expiry, last update error), with a parity row, an e2e story and a web view row.
-    Key and user id go in the person's `.env` (`AWARDWALLET_API_KEY`, `AWARDWALLET_USER_ID`);
-    only the owner adds them. Without them the command names the missing key and the setup step.
-    Later: value points in dollars with a sourced cents-per-point fact in `knowledge/data/` and
-    let `cards now` count them.
-  - **Files**: `engine/src/api.rs`, a new `engine/src/points.rs`, `engine/src/core/commands.rs`,
-    `engine/src/core/cli.rs`, `connectors/`, `tests/e2e/`, `web/src/views/`
-  - **Acceptance**: a synthetic AwardWallet reply fixture with canary program names gives the
-    right table; a canary never reaches any other output; no key means one clear setup line.
-  - **Hypothesis**: questions about points answered from cashcast instead of a separate skill go
-    from 0 of N to N of N, and the owner sees points beside cash in one place.
-  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test points` and
-    `scripts/e2e.sh points`; in use, the `points` event count in `.metrics/events.jsonl`.
-  - **Success**: tests green, and at least one real `points` run a month after the owner adds the key.
-  - **Pivot**: if the Business API needs a paid plan the owner does not want, read the
-    AwardWallet CSV export into the inbox instead of the API.
-  - **Anchor**: Basili, Caldiera, Rombach 1994 (Goal Question Metric).
-
 - [ ] The owner's first real `fetch run` passes on each bank, card and broker site
   - **ID**: scripted-downloads-live
   - **Tags**: privacy, fetch, playwright, owner
@@ -1198,6 +1344,37 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Anchor**: ISA 500 (2009), audit evidence: completeness of the population read
 
 ## P2
+
+- [ ] A local model answers the rows the category rules skip or only guess
+  - **ID**: categorize-local-model-fallback
+  - **Tags**: evals, moneywiz, categories
+  - **Details**: Use the local route in `config/models.yaml`; pick the model by measurement. Rows
+    never leave the computer. Score it on the same made-up set, one more column.
+  - **Blocked**: after `categorize-scored-test-set` (a person checks the rows, and the owner's private
+    check says whether the rules already score 85 % or better with few rows unanswered).
+  - **Hypothesis**: rules plus a local model beat rules alone by 15 points or more on heldout rows.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test categorize_eval -- --nocapture`
+  - **Success**: at least +15 points right on heldout, with wrong rows up by at most 10 points.
+  - **Pivot**: stop if the gain is under 5 points, the model's picks are right under 60 % of the time,
+    or one row takes over 5 seconds.
+  - **Anchor**: Kapoor and Narayanan 2023, leakage in machine-learning evaluation (keep a held-out part).
+
+- [ ] The category score covers the paths it skips, and a row change runs it
+  - **ID**: categorize-eval-coverage
+  - **Tags**: evals, moneywiz, categories, tests
+  - **Details**: Found in review of the first scored set. The made-up rows never reach three paths:
+    a new pick for a row cashcast categorized before, the category column of a bank file, and the
+    account fallback with more than one account. `scripts/changed-tests.sh` does not map
+    `evals/categorize/rows.csv` to its test.
+  - **Files**: `evals/categorize/rows.csv`, `engine/tests/categorize_eval.rs`, `scripts/changed-tests.sh`
+  - **Hypothesis**: covering the three paths and mapping the rows catches a break that passes today.
+  - **Measurement**: `scripts/changed-tests.sh` for a change to the rows, and a deliberate break in
+    each of the three paths, then the `categorize_eval` test.
+  - **Success**: the rows map to `engine:categorize_eval`, and each of the three breaks changes the
+    printed score or fails the test.
+  - **Pivot**: if a path cannot be reached from a MoneyWiz database and a bank file, cover it with a
+    unit test instead.
+  - **Anchor**: Kapoor and Narayanan 2023, leakage in machine-learning evaluation (keep a held-out part).
 
 - [ ] The forecast's spending test moves when spending is a fixed plan
   - **ID**: forecast-spending-sensitivity-zero
@@ -1373,24 +1550,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     `cashcast.toml` with its date, and warn when it is over 90 days old
   - **Anchor**: owner answer 2026-12-06 (count the RUB account); decision 0015 (live facts)
 
-- [ ] Helper agents save the red and green test runs and the gate log they cite
-  - **ID**: helper-evidence-logs
-  - **Tags**: agents, evidence, skill
-  - **Details**: Found 2026-12-06 by the delivery-evidence and privacy goal judges. A helper
-    agent's PR said "each test failed before its fix" and "full check.sh passed", but saved no
-    log, so the goal report could cite only the helper's words. Add a step to the cashcast skill
-    (or `AGENTS.md` Delivery): save the failing run, the passing run and the `scripts/check.sh`
-    tail under the private reports folder, and cite the paths in the PR validation block.
-  - **Files**: `AGENTS.md` (Delivery), `.claude/skills/cashcast/SKILL.md`
-  - **Acceptance**: the rule is in the doc; the next helper-built PR cites 3 log paths
-  - **Hypothesis**: saved logs let a judge check red-before-green without trusting a summary
-  - **Measurement**: count of helper PRs in the next 2 weeks whose body cites the 3 logs
-  - **Success**: all of them
-  - **Pivot**: if helpers skip it, add a check to `scripts/check.sh` that writes the gate tail
-    to a fixed path on every full run
-  - **Anchor**: ISA 500 (2009), audit evidence: appropriateness and independence of sources;
-    judge findings, goal session 2026-12-06
-
 - [ ] The weekly re-reads live balances after the last MoneyWiz write
   - **ID**: results-page-headline-scope
   - **Tags**: skill, weekly, results-page
@@ -1439,18 +1598,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if figures still fail to trace, generate the page from a script that reads the saved files
   - **Anchor**: Few (2013), Information Dashboard Design: every figure from a declared source
 
-- [ ] Results page explains terms where they first appear
-  - **ID**: results-page-visible-glosses
-  - **Tags**: skill, weekly, results-page
-  - **Details**: Found by the goal judges on the 2026-12-06 results page. Terms such as "Net cash flow miss", "Trailing-12 median", `edit --fixes` and `fetch plan` were explained only in a closed glossary.
-  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
-  - **Acceptance**: the skill says to gloss each term in plain words on first use in the visible text, and keep the glossary as a backup.
-  - **Hypothesis**: visible glosses raise the plain-labels line to 8.
-  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
-  - **Success**: 0 plain-label findings
-  - **Pivot**: if pages grow too long, link each term to its glossary entry instead
-  - **Anchor**: Krug (2014), Don't Make Me Think: labels explain themselves
-
 - [ ] The sync summary shows each account's last data day
   - **ID**: results-page-data-through
   - **Tags**: skill, weekly, results-page
@@ -1462,26 +1609,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: 0 last-day-off over-read findings
   - **Pivot**: if the column is noisy, show only accounts with data older than 7 days
   - **Anchor**: ISA 500 (2009): state what a check covers
-
-- [ ] `cards bills`: one reminder per biller when its plans share one card on file
-  - **ID**: bill-cards-one-reminder-per-biller
-  - **Tags**: cards, reminders
-  - **Details**: Found 2026-11-30 (first real run). Two plans of one biller (an app store
-    with two subscriptions) gave two switch reminders with the same title, though the biller
-    keeps one card for every plan: one change moves both. The owner's titles were edited by
-    hand to tell them apart.
-  - **Files**: `engine/src/bills.rs` (`tasks_toml`), `knowledge/data/merchants.toml` (a
-    `one_card = true` key), `engine/tests/bills.rs`
-  - **Acceptance**: a failing synthetic test first: two plans of a `one_card` biller on the
-    same card give one `[[tasks]]` block whose notes name both amounts and the summed gain.
-  - **Hypothesis**: switch reminders per one-card biller fall from 2 (2026-11-30) to 1.
-  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test bills`, and the
-    count of `[[tasks]]` blocks per biller in `bin/cashcast cards bills`
-  - **Success**: 1 block per one-card biller, with every plan's gain in it
-  - **Pivot**: if billers with one card on file cannot be listed reliably, keep one block per
-    plan and add the plan amount to each title
-  - **Anchor**: Nielsen 1994, *Usability Engineering*, heuristic "match between system and the
-    real world"
 
 - [ ] The strategy's Chexy line compares a paid plan with the standard fee
   - **ID**: strategy-chexy-plan-vs-standard
@@ -1521,38 +1648,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     `[moneywiz.prices]` for those holdings instead.
   - **Anchor**: Kleppmann 2017, *Designing Data-Intensive Applications*, ch. 7 (detect lost
     updates).
-
-- [ ] The sync lists MoneyWiz scheduled entries, and `edit` can delete them
-  - **ID**: moneywiz-scheduled-entries
-  - **Tags**: moneywiz, edit
-  - **Details**: Found 2026-11-30. The owner asked to delete all MoneyWiz scheduled entries
-    (bills and paycheques MoneyWiz adds by itself). An agent deleted 12 by hand clicks, one
-    pop-up menu each. Scheduled entries add rows the bank exports also add, so they make
-    duplicates. Make `moneywiz sync --dry-run` count them, and add `moneywiz edit --scheduled
-    delete` in `engine/moneywiz-writer` (Core Data, a backup first).
-  - **Files**: `engine/src/moneywiz.rs`, `engine/src/moneywiz_edit.rs`, `engine/moneywiz-writer/`
-  - **Hypothesis**: the time to clear scheduled entries falls from about 15 minutes of clicks
-    to one command under 1 minute, with 0 left after it.
-  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test moneywiz_edit
-    scheduled` with a synthetic store, then a read-only count of scheduled entities.
-  - **Success**: the test passes, and the count reads 0 after one run.
-  - **Pivot**: if Core Data refuses to delete them outside the app, only count and warn.
-  - **Anchor**: Basili, Caldiera, Rombach 1994 (GQM).
-
-- [ ] Judge evals grade the skill's real output, not a hand-written answer
-  - **ID**: evals-live-skill-output
-  - **Tags**: evals, judge, purchase
-  - **Details**: Found 2026-11-29 by the llm-evaluation judge on the purchase cases (4/10).
-    `evals/run.sh` sends each case's hand-written `response` to the judge, so a broken
-    `SKILL.md` still passes. Add a `--live` mode that runs the skill on each `input`, saves the
-    output, and judges that file; keep `bad_response` as the control. Also add purchase cases
-    for "ask once whether they ordered" and "no Gore-Tex" held on a second search.
-  - **Hypothesis**: a deliberate break in `skills/purchase/SKILL.md` (rule 1 deleted) turns at
-    least 1 of 3 purchase cases red in live mode, against 0 of 3 today.
-  - **Measurement**: delete rule 1 in a scratch copy, then `evals/run.sh purchase --live`.
-  - **Success**: 1 or more of 3 cases FAIL with the break and 3 of 3 PASS without it.
-  - **Pivot**: if live runs cost over 5 minutes per case, run live mode weekly only.
-  - **Anchor**: Zheng et al. 2023, Judging LLM-as-a-Judge (MT-Bench).
 
 - [ ] `sync status` clears a failed Reminders run once `reminders sync` succeeds
   - **ID**: sync-status-after-reminders-sync
@@ -1626,23 +1721,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: 19 of 19 after one weekly `edit --fixes`
   - **Pivot**: if the gap is a cash leg the broker file lacks, report it as a hand entry and stop
   - **Anchor**: Fellegi & Sunter 1969, *JASA* 64(328) (record linkage with match weights)
-
-- [ ] Paperwork and the citizenship judge share one presence-day counter
-  - **ID**: paperwork-one-presence-counter
-  - **Tags**: paperwork, refactor
-  - **Details**: Found 2026-11-22 in the move from sidequest. `engine/src/paperwork/store.rs`
-    and `engine/src/paperwork/citizenship/answers.rs` each count days in Canada (1,095 needed,
-    half credit before PR capped at 365, the earliest sign day). Two copies can drift apart.
-  - **Files**: `engine/src/paperwork/store.rs`, `engine/src/paperwork/citizenship/answers.rs`
-  - **Acceptance**: one function, called by both; a synthetic test feeds the same trips to
-    `paperwork presence` and `citizenship answers` and gets the same count and sign day.
-  - **Hypothesis**: copies of the counter fall from 2 to 1, with 0 test changes in results.
-  - **Measurement**: `rg -c "1095|1_095" engine/src/paperwork` and
-    `cargo test --manifest-path engine/Cargo.toml --test paperwork --test citizenship`
-  - **Success**: one counter, all tests green
-  - **Pivot**: if the two rules really differ (sign day vs application day), keep both and
-    name the difference in each function
-  - **Anchor**: Hunt & Thomas 1999, *The Pragmatic Programmer* (DRY)
 
 - [ ] The weekly keeps the bank balances it reads until `weekly --balance` runs
   - **ID**: weekly-balances-survive-long-run
@@ -1804,40 +1882,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     `knowledge/data/merchants.toml` instead of switching the source
   - **Anchor**: Kimball & Ross 2013, *The Data Warehouse Toolkit*, ch. 1 (one conformed source per fact)
 
-- [ ] Review nits from the 2026-11-22 MoneyWiz sync fixes
-  - **ID**: moneywiz-sync-review-nits
-  - **Tags**: moneywiz, quality
-  - **Details**: Found 2026-11-22 in the review of the weekly sync fixes. (1) a sell trade with a
-    commission rarely pairs with its cash leg in `add_pending_trades`; (2) `file_named` also
-    matches PDF statements; (3) `rows_already` does not compare the payee.
-  - **Files**: `engine/src/moneywiz.rs`, `engine/tests/moneywiz.rs`
-  - **Acceptance**: one failing synthetic test per nit first, then the fix.
-  - **Hypothesis**: false holds and false "already done" counts in the dry run fall to 0 on the
-    three synthetic cases.
-  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test moneywiz`
-  - **Success**: three new tests pass and parity shows 0 mismatches
-  - **Pivot**: if a commission makes the pair ambiguous, keep the hold and name the trade in the report
-  - **Anchor**: Fellegi & Sunter 1969, *JASA* 64(328) (record linkage with match weights)
-
-- [ ] Review nits from the 2026-11-22 citizenship reader fixes
-  - **ID**: citizenship-reader-review-nits
-  - **Tags**: paperwork, citizenship, quality
-  - **Details**: Found 2026-11-22 in the fresh-context review of PR 22. (1) the PR card reader
-    misses a French-only month ("01 JUIN 21"): `card_day` reads the first three letters;
-    (2) `collect nomads` with one unreadable file next to a good one skips the bad file with
-    no note; (3) a partial `put` marks the whole section as the owner's, so a collector can no
-    longer refresh the other keys of that section, and `put` cannot remove one key of a section.
-  - **Files**: `engine/src/paperwork/citizenship/collect.rs`, `engine/src/paperwork/citizenship/judge.rs`,
-    `engine/tests/citizenship.rs`, `skills/citizenship-application/SKILL.md`
-  - **Acceptance**: one failing synthetic test per nit first, then the fix; for (3) sources are
-    kept per key, or the skill says how to hand a key back to the collectors.
-  - **Hypothesis**: the three inputs stop losing data silently: 3 new tests go from fail to pass.
-  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test citizenship`
-  - **Success**: three new tests pass and parity shows 0 mismatches
-  - **Pivot**: if per-key sources need a change to the sealed draft format, keep the section
-    rule and only document it in the skill
-  - **Anchor**: Beizer 1990, *Software Testing Techniques* (a regression test per defect)
-
 - [ ] The nomads collector keeps a transit gap as one absence and warns on border days
   - **ID**: citizenship-nomads-border-days
   - **Tags**: paperwork, citizenship, quality
@@ -1918,37 +1962,6 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if other profile keys accept text numbers on purpose, keep this and fix the wording
   - **Anchor**: Saltzer and Schroeder 1975 (fail-safe defaults)
 
-- [ ] `jobs compare` prints a table of break-even offers
-  - **ID**: jobs-breakeven
-  - **Tags**: jobs, engine
-  - **Details**: Found 2026-12-22. Pay with stock often has no source a person may read. Then the
-    useful answer is a table: for five pay levels in the home city, the pay that saves the same in
-    the other city. Today that needs a side script, which the `job-compare` skill forbids. Add
-    `jobs compare --offers 200000,300000,400000 --home-city toronto --city san-francisco`.
-  - **Files**: `engine/src/jobs.rs`, `engine/src/core/cli.rs`, `engine/tests/jobs.rs`,
-    `skills/job-compare/SKILL.md`
-  - **Acceptance**: each row gives home pay, home savings and the matching pay away; `--rent-away`,
-    `--fx` and `--filing` change it; it works without careerbrew
-  - **Hypothesis**: the table removes the last side script from a job comparison
-  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs break_even_table`
-  - **Success**: each row, put back through `--pay`, saves the same in both cities within 500 dollars;
-    the next written answer uses 0 side scripts
-  - **Pivot**: if the option makes the command hard to read, print the table in every market report
-  - **Anchor**: `docs/user-stories.md` US-43; Howard 1988 (decision analysis: value the threshold)
-
-- [ ] The job report shows the date of its exchange rate
-  - **ID**: jobs-rate-date
-  - **Tags**: jobs, engine
-  - **Details**: Found 2026-12-22. The report says `1.4426 CAD per USD` with no date. The saved rate
-    was three days old, and a newer one moved a result by about 1,000 dollars a year.
-  - **Files**: `engine/src/jobs.rs`, `engine/src/core/cli.rs`, `engine/tests/jobs.rs`
-  - **Acceptance**: the assumptions line gives the rate's date and source, or says `from --fx`
-  - **Hypothesis**: a dated rate stops a reader from comparing two reports made at different rates
-  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs rate_date`
-  - **Success**: the test fails before the change and passes after it
-  - **Pivot**: if the saved rate has no date in some paths, print `date unknown` and fix the store
-  - **Anchor**: Wang and Strong 1996 (timeliness as a part of data quality)
-
 - [ ] The job report says why careerbrew failed
   - **ID**: jobs-careerbrew-reason
   - **Tags**: jobs, engine
@@ -1965,39 +1978,40 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Pivot**: if the error stream can hold private text, print a fixed hint for each exit code
   - **Anchor**: Nielsen 1994, heuristic 9 (help users recognize, diagnose and recover from errors)
 
-- [ ] `jobs compare` shows the result at the planned budget and at the real spending
-  - **ID**: jobs-two-budgets
-  - **Tags**: jobs, engine
-  - **Details**: Found 2026-12-22. The report uses the planned budget alone. A different `--spending`
-    can change the result, and only a careful reader makes that second run.
-    When the ledger holds 12 months, add one block with the result and break-even at the monthly
-    average.
-  - **Files**: `engine/src/jobs.rs`, `engine/tests/jobs.rs`, `skills/job-compare/SKILL.md`
-  - **Acceptance**: the block names both budgets; with less than 12 months of data it says so
-  - **Hypothesis**: both budgets in one report stop an answer that holds only at the plan
-  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs two_budgets`
-  - **Success**: the test fails before the change and passes after it
-  - **Pivot**: if one-off costs distort the average, use the median month
-  - **Anchor**: Kahneman and Tversky 1979 (the planning fallacy)
-
-- [ ] Judge the next job comparison again, after the fixes from judge round 2
-  - **ID**: jobs-answer-rejudge
-  - **Tags**: jobs, docs
-  - **Details**: Found 2026-12-22. In the last judging round of the `job-compare` work, two of three
-    judges scored 7 and the bar is 8. Every fix they asked for is merged (#129, careerbrew #1291) and
-    each check they named passes, but no independent judge has read the fixed result. The rounds were
-    used up. On the next comparison, run both judges once: the money judge (tax, costs, ranges) and
-    the evidence judge (sources, samples, labels).
-  - **Files**: `skills/job-compare/SKILL.md`, `tests/repo/job-compare-rules.sh`
-  - **Acceptance**: both judges read one frozen answer; each finding is fixed in the skill or filed
-  - **Hypothesis**: the rules added after round 2 lift both judges to the bar without new edits
-  - **Measurement**: `bash tests/repo/job-compare-rules.sh`, then the `Score:` line of each judge
-  - **Success**: the rules test passes and both judges score 8 or more on the first read
-  - **Pivot**: if either scores under 8, add its finding as a rule and a pinned test, not as a one-off
-    edit of the answer
-  - **Anchor**: `skills/run-goal/references/goal-judges.md` in agentbrew ("When the rounds run out")
-
 ## P3
+
+- [ ] Raise the sanitized investment proposal from 6/6/6 to 8 each with the open reviewer notes
+  - **ID**: invest-proposal-judge-notes
+  - **Tags**: invest, strategy, review
+  - **Details**: Found 2026-12-20. Three judge rounds scored the sanitized proposal 5/6/5,
+    6/6/6 and 6/6/6 of 10: a plateau, so there is no fourth round yet. The quick text fixes
+    are in the proposal. These notes are open:
+    L1 show that the bank-to-bank move cuts net cost, with the fee facts per bank;
+    L3 check pending debits and autopays at both banks before the move date;
+    L5 name the move date and its settlement before the card payment;
+    L8 settle whether TFSA assets count toward layer 3 and also in the investments total;
+    A1 write what happens if the owner says no to the crypto interim risk;
+    A2 show how layer 1 reaches 100% (pay is the only source) and by when, as a range;
+    A3 add the crypto share of total investments next to the share of priced holdings;
+    A4 say what happens if the unclassified share stays above half after the market-data run;
+    A5 add a full-portfolio downside, not only priced holdings;
+    T2 name the source and read date of the RRSP room (latest notice of assessment plus
+    this year's earned income);
+    T3 name the bracket threshold behind the 43/57 split and its knowledge fact id.
+  - **Files**: `~/.local/state/cashcast/reports/invest-proposal-1220-sanitized.md` (private
+    report folder), `private/profile.toml` (`[investment_strategy]`),
+    `skills/money-strategy/references/investment-plan.md`
+  - **Acceptance**: three independent reviewers each score the sanitized proposal 8 or more
+    of 10, with no amounts or names in it
+  - **Hypothesis**: closing the eleven open notes lifts each reviewer's score by 2 points
+    because each note names a gap a reader could not rebuild from the text alone
+  - **Measurement**: three reviewer scores of 10 on the sanitized proposal (the judge
+    prompt in `/tmp/claude/workers/judge-round3.md`); 6/6/6 on 2026-12-20
+  - **Success**: every score at 8 or more, or three scores averaging 8
+  - **Pivot**: if two rounds in a row stay under 7 each, stop adding text and cut the
+    proposal to the decision, the ladder and the dated calendar only
+  - **Anchor**: three judge rounds on 2026-12-20 (5/6/5, 6/6/6, 6/6/6); owner rule that each
+    dated decision carries an action, a reason and a Plan B (AGENTS.md "Investment review")
 
 - [ ] Let the action catalog hold web-only actions, and retire 3 CLI verbs that only mirror web views
   - **ID**: cli-web-first-catalog
@@ -2048,3 +2062,224 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: under 2 min.
   - **Pivot**: pages still render late, so keep the sleep.
   - **Anchor**: Card, Moran, Newell 1983, keystroke-level model (task time).
+
+- [ ] Loyalty points and miles show in cashcast next to the money
+  - **ID**: points-awardwallet-connector
+  - **Tags**: points, connector, strategy
+  - **Details**: Owner choice 2026-11-22 ("plan it as a task"): travel points are money-like
+    value, but today they live only in a separate AwardWallet skill outside cashcast. Add an
+    AwardWallet connector: `connectors/awardwallet.toml` + `connectors/playbooks/awardwallet.md`,
+    a consent scope for the AwardWallet Business API (`engine/src/core/consent.rs`, exits table in
+    `docs/privacy.md`), an API client in `engine/src/api.rs` that saves the
+    `GET https://business.awardwallet.com/api/export/v1/connectedUser/<id>` reply unparsed into
+    the inbox (rule 7), a reader for it, and `bin/cashcast points` (program, kind, balance, elite
+    status, expiry, last update error), with a parity row, an e2e story and a web view row.
+    Key and user id go in the person's `.env` (`AWARDWALLET_API_KEY`, `AWARDWALLET_USER_ID`);
+    only the owner adds them. Without them the command names the missing key and the setup step.
+    Later: value points in dollars with a sourced cents-per-point fact in `knowledge/data/` and
+    let `cards now` count them.
+  - **Files**: `engine/src/api.rs`, a new `engine/src/points.rs`, `engine/src/core/commands.rs`,
+    `engine/src/core/cli.rs`, `connectors/`, `tests/e2e/`, `web/src/views/`
+  - **Acceptance**: a synthetic AwardWallet reply fixture with canary program names gives the
+    right table; a canary never reaches any other output; no key means one clear setup line.
+  - **Hypothesis**: questions about points answered from cashcast instead of a separate skill go
+    from 0 of N to N of N, and the owner sees points beside cash in one place.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test points` and
+    `scripts/e2e.sh points`; in use, the `points` event count in `.metrics/events.jsonl`.
+  - **Success**: tests green, and at least one real `points` run a month after the owner adds the key.
+  - **Pivot**: if the Business API needs a paid plan the owner does not want, read the
+    AwardWallet CSV export into the inbox instead of the API.
+  - **Anchor**: Basili, Caldiera, Rombach 1994 (Goal Question Metric).
+  - **Moved**: 2026-12-22 to P3: a new feature, not a money number users rely on today, so it serves neither the floor nor the AI quality track.
+
+- [ ] Helper agents save the red and green test runs and the gate log they cite
+  - **ID**: helper-evidence-logs
+  - **Tags**: agents, evidence, skill
+  - **Details**: Found 2026-12-06 by the delivery-evidence and privacy goal judges. A helper
+    agent's PR said "each test failed before its fix" and "full check.sh passed", but saved no
+    log, so the goal report could cite only the helper's words. Add a step to the cashcast skill
+    (or `AGENTS.md` Delivery): save the failing run, the passing run and the `scripts/check.sh`
+    tail under the private reports folder, and cite the paths in the PR validation block.
+  - **Files**: `AGENTS.md` (Delivery), `.claude/skills/cashcast/SKILL.md`
+  - **Acceptance**: the rule is in the doc; the next helper-built PR cites 3 log paths
+  - **Hypothesis**: saved logs let a judge check red-before-green without trusting a summary
+  - **Measurement**: count of helper PRs in the next 2 weeks whose body cites the 3 logs
+  - **Success**: all of them
+  - **Pivot**: if helpers skip it, add a check to `scripts/check.sh` that writes the gate tail
+    to a fixed path on every full run
+  - **Anchor**: ISA 500 (2009), audit evidence: appropriateness and independence of sources;
+    judge findings, goal session 2026-12-06
+  - **Moved**: 2026-12-22 to P3: it is about agent housekeeping, so it serves neither the floor nor the AI quality track.
+
+- [ ] Paperwork and the citizenship judge share one presence-day counter
+  - **ID**: paperwork-one-presence-counter
+  - **Tags**: paperwork, refactor
+  - **Details**: Found 2026-11-22 in the move from sidequest. `engine/src/paperwork/store.rs`
+    and `engine/src/paperwork/citizenship/answers.rs` each count days in Canada (1,095 needed,
+    half credit before PR capped at 365, the earliest sign day). Two copies can drift apart.
+  - **Files**: `engine/src/paperwork/store.rs`, `engine/src/paperwork/citizenship/answers.rs`
+  - **Acceptance**: one function, called by both; a synthetic test feeds the same trips to
+    `paperwork presence` and `citizenship answers` and gets the same count and sign day.
+  - **Hypothesis**: copies of the counter fall from 2 to 1, with 0 test changes in results.
+  - **Measurement**: `rg -c "1095|1_095" engine/src/paperwork` and
+    `cargo test --manifest-path engine/Cargo.toml --test paperwork --test citizenship`
+  - **Success**: one counter, all tests green
+  - **Pivot**: if the two rules really differ (sign day vs application day), keep both and
+    name the difference in each function
+  - **Anchor**: Hunt & Thomas 1999, *The Pragmatic Programmer* (DRY)
+  - **Moved**: 2026-12-22 to P3: it is a tidy-up with no change for users, so it serves neither the floor nor the AI quality track.
+
+- [ ] `cards bills`: one reminder per biller when its plans share one card on file
+  - **ID**: bill-cards-one-reminder-per-biller
+  - **Tags**: cards, reminders
+  - **Details**: Found 2026-11-30 (first real run). Two plans of one biller (an app store
+    with two subscriptions) gave two switch reminders with the same title, though the biller
+    keeps one card for every plan: one change moves both. The owner's titles were edited by
+    hand to tell them apart.
+  - **Files**: `engine/src/bills.rs` (`tasks_toml`), `knowledge/data/merchants.toml` (a
+    `one_card = true` key), `engine/tests/bills.rs`
+  - **Acceptance**: a failing synthetic test first: two plans of a `one_card` biller on the
+    same card give one `[[tasks]]` block whose notes name both amounts and the summed gain.
+  - **Hypothesis**: switch reminders per one-card biller fall from 2 (2026-11-30) to 1.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test bills`, and the
+    count of `[[tasks]]` blocks per biller in `bin/cashcast cards bills`
+  - **Success**: 1 block per one-card biller, with every plan's gain in it
+  - **Pivot**: if billers with one card on file cannot be listed reliably, keep one block per
+    plan and add the plan amount to each title
+  - **Anchor**: Nielsen 1994, *Usability Engineering*, heuristic "match between system and the
+    real world"
+  - **Moved**: 2026-12-22 to P3: it only reduces duplicate reminders, so it serves neither the floor nor the AI quality track.
+
+- [ ] Results page explains terms where they first appear
+  - **ID**: results-page-visible-glosses
+  - **Tags**: skill, weekly, results-page
+  - **Details**: Found by the goal judges on the 2026-12-06 results page. Terms such as "Net cash flow miss", "Trailing-12 median", `edit --fixes` and `fetch plan` were explained only in a closed glossary.
+  - **Files**: `.claude/skills/cashcast/SKILL.md` (results page rules), `commands/cashcast-weekly.md`
+  - **Acceptance**: the skill says to gloss each term in plain words on first use in the visible text, and keep the glossary as a backup.
+  - **Hypothesis**: visible glosses raise the plain-labels line to 8.
+  - **Measurement**: the next session's goal retro (`~/.cache/agentbrew/run-goal/<session>.retro.md`), judge findings by name
+  - **Success**: 0 plain-label findings
+  - **Pivot**: if pages grow too long, link each term to its glossary entry instead
+  - **Anchor**: Krug (2014), Don't Make Me Think: labels explain themselves
+  - **Moved**: 2026-12-22 to P3: it is wording on the results page, so it serves neither the floor nor the AI quality track.
+
+- [ ] The sync lists MoneyWiz scheduled entries, and `edit` can delete them
+  - **ID**: moneywiz-scheduled-entries
+  - **Tags**: moneywiz, edit
+  - **Details**: Found 2026-11-30. The owner asked to delete all MoneyWiz scheduled entries
+    (bills and paycheques MoneyWiz adds by itself). An agent deleted 12 by hand clicks, one
+    pop-up menu each. Scheduled entries add rows the bank exports also add, so they make
+    duplicates. Make `moneywiz sync --dry-run` count them, and add `moneywiz edit --scheduled
+    delete` in `engine/moneywiz-writer` (Core Data, a backup first).
+  - **Files**: `engine/src/moneywiz.rs`, `engine/src/moneywiz_edit.rs`, `engine/moneywiz-writer/`
+  - **Hypothesis**: the time to clear scheduled entries falls from about 15 minutes of clicks
+    to one command under 1 minute, with 0 left after it.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test moneywiz_edit
+    scheduled` with a synthetic store, then a read-only count of scheduled entities.
+  - **Success**: the test passes, and the count reads 0 after one run.
+  - **Pivot**: if Core Data refuses to delete them outside the app, only count and warn.
+  - **Anchor**: Basili, Caldiera, Rombach 1994 (GQM).
+  - **Moved**: 2026-12-22 to P3: it is a new feature, so it serves neither the floor nor the AI quality track.
+
+- [ ] Review nits from the 2026-11-22 citizenship reader fixes
+  - **ID**: citizenship-reader-review-nits
+  - **Tags**: paperwork, citizenship, quality
+  - **Details**: Found 2026-11-22 in the fresh-context review of PR 22. (1) the PR card reader
+    misses a French-only month ("01 JUIN 21"): `card_day` reads the first three letters;
+    (2) `collect nomads` with one unreadable file next to a good one skips the bad file with
+    no note; (3) a partial `put` marks the whole section as the owner's, so a collector can no
+    longer refresh the other keys of that section, and `put` cannot remove one key of a section.
+  - **Files**: `engine/src/paperwork/citizenship/collect.rs`, `engine/src/paperwork/citizenship/judge.rs`,
+    `engine/tests/citizenship.rs`, `skills/citizenship-application/SKILL.md`
+  - **Acceptance**: one failing synthetic test per nit first, then the fix; for (3) sources are
+    kept per key, or the skill says how to hand a key back to the collectors.
+  - **Hypothesis**: the three inputs stop losing data silently: 3 new tests go from fail to pass.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test citizenship`
+  - **Success**: three new tests pass and parity shows 0 mismatches
+  - **Pivot**: if per-key sources need a change to the sealed draft format, keep the section
+    rule and only document it in the skill
+  - **Anchor**: Beizer 1990, *Software Testing Techniques* (a regression test per defect)
+  - **Moved**: 2026-12-22 to P3: it holds small review notes, so it serves neither the floor nor the AI quality track.
+
+- [ ] Review nits from the 2026-11-22 MoneyWiz sync fixes
+  - **ID**: moneywiz-sync-review-nits
+  - **Tags**: moneywiz, quality
+  - **Details**: Found 2026-11-22 in the review of the weekly sync fixes. (1) a sell trade with a
+    commission rarely pairs with its cash leg in `add_pending_trades`; (2) `file_named` also
+    matches PDF statements; (3) `rows_already` does not compare the payee.
+  - **Files**: `engine/src/moneywiz.rs`, `engine/tests/moneywiz.rs`
+  - **Acceptance**: one failing synthetic test per nit first, then the fix.
+  - **Hypothesis**: false holds and false "already done" counts in the dry run fall to 0 on the
+    three synthetic cases.
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test moneywiz`
+  - **Success**: three new tests pass and parity shows 0 mismatches
+  - **Pivot**: if a commission makes the pair ambiguous, keep the hold and name the trade in the report
+  - **Anchor**: Fellegi & Sunter 1969, *JASA* 64(328) (record linkage with match weights)
+  - **Moved**: 2026-12-22 to P3: it holds small review notes, so it serves neither the floor nor the AI quality track.
+
+- [ ] `jobs compare` prints a table of break-even offers
+  - **ID**: jobs-breakeven
+  - **Tags**: jobs, engine
+  - **Details**: Found 2026-12-22. Pay with stock often has no source a person may read. Then the
+    useful answer is a table: for five pay levels in the home city, the pay that saves the same in
+    the other city. Today that needs a side script, which the `job-compare` skill forbids. Add
+    `jobs compare --offers 200000,300000,400000 --home-city toronto --city san-francisco`.
+  - **Files**: `engine/src/jobs.rs`, `engine/src/core/cli.rs`, `engine/tests/jobs.rs`,
+    `skills/job-compare/SKILL.md`
+  - **Acceptance**: each row gives home pay, home savings and the matching pay away; `--rent-away`,
+    `--fx` and `--filing` change it; it works without careerbrew
+  - **Hypothesis**: the table removes the last side script from a job comparison
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs break_even_table`
+  - **Success**: each row, put back through `--pay`, saves the same in both cities within 500 dollars;
+    the next written answer uses 0 side scripts
+  - **Pivot**: if the option makes the command hard to read, print the table in every market report
+  - **Anchor**: `docs/user-stories.md` US-43; Howard 1988 (decision analysis: value the threshold)
+  - **Moved**: 2026-12-22 to P3: it is an extra table, so it serves neither the floor nor the AI quality track.
+
+- [ ] `jobs compare` shows the result at the planned budget and at the real spending
+  - **ID**: jobs-two-budgets
+  - **Tags**: jobs, engine
+  - **Details**: Found 2026-12-22. The report uses the planned budget alone. A different `--spending`
+    can change the result, and only a careful reader makes that second run.
+    When the ledger holds 12 months, add one block with the result and break-even at the monthly
+    average.
+  - **Files**: `engine/src/jobs.rs`, `engine/tests/jobs.rs`, `skills/job-compare/SKILL.md`
+  - **Acceptance**: the block names both budgets; with less than 12 months of data it says so
+  - **Hypothesis**: both budgets in one report stop an answer that holds only at the plan
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs two_budgets`
+  - **Success**: the test fails before the change and passes after it
+  - **Pivot**: if one-off costs distort the average, use the median month
+  - **Anchor**: Kahneman and Tversky 1979 (the planning fallacy)
+  - **Moved**: 2026-12-22 to P3: it is an extra view, so it serves neither the floor nor the AI quality track.
+
+- [ ] Judge the next job comparison again, after the fixes from judge round 2
+  - **ID**: jobs-answer-rejudge
+  - **Tags**: jobs, docs
+  - **Details**: Found 2026-12-22. In the last judging round of the `job-compare` work, two of three
+    judges scored 7 and the bar is 8. Every fix they asked for is merged (#129, careerbrew #1291) and
+    each check they named passes, but no independent judge has read the fixed result. The rounds were
+    used up. On the next comparison, run both judges once: the money judge (tax, costs, ranges) and
+    the evidence judge (sources, samples, labels).
+  - **Files**: `skills/job-compare/SKILL.md`, `tests/repo/job-compare-rules.sh`
+  - **Acceptance**: both judges read one frozen answer; each finding is fixed in the skill or filed
+  - **Hypothesis**: the rules added after round 2 lift both judges to the bar without new edits
+  - **Measurement**: `bash tests/repo/job-compare-rules.sh`, then the `Score:` line of each judge
+  - **Success**: the rules test passes and both judges score 8 or more on the first read
+  - **Pivot**: if either scores under 8, add its finding as a rule and a pinned test, not as a one-off
+    edit of the answer
+  - **Anchor**: `skills/run-goal/references/goal-judges.md` in agentbrew ("When the rounds run out")
+  - **Moved**: 2026-12-22 to P3: it asks for another agent review round, so it serves neither the floor nor the AI quality track.
+
+- [ ] The job report shows the date of its exchange rate
+  - **ID**: jobs-rate-date
+  - **Tags**: jobs, engine
+  - **Details**: Found 2026-12-22. The report says `1.4426 CAD per USD` with no date. The saved rate
+    was three days old, and a newer one moved a result by about 1,000 dollars a year.
+  - **Files**: `engine/src/jobs.rs`, `engine/src/core/cli.rs`, `engine/tests/jobs.rs`
+  - **Acceptance**: the assumptions line gives the rate's date and source, or says `from --fx`
+  - **Hypothesis**: a dated rate stops a reader from comparing two reports made at different rates
+  - **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test jobs rate_date`
+  - **Success**: the test fails before the change and passes after it
+  - **Pivot**: if the saved rate has no date in some paths, print `date unknown` and fix the store
+  - **Anchor**: Wang and Strong 1996 (timeliness as a part of data quality)
+  - **Moved**: 2026-12-22 to P3: it is a label on one report, so it serves neither the floor nor the AI quality track.

@@ -1,54 +1,146 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { namesMoney } from "../../../src/money-guard.ts";
 import { SITES } from "../../../src/sites/index.ts";
 import { balances, ls, run, TODAY as D } from "../../helpers.ts";
 import { wealthsimple } from "./fixture.ts";
 
-test("wealthsimple: balances, investment totals and every account's CSV", async () => {
-  const r = await run(SITES.wealthsimple, wealthsimple());
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-  assert.deepEqual(await ls(r.inbox), [`wealthsimple-activity-1-${D}.csv`, `wealthsimple-activity-2-${D}.csv`]);
+const site = SITES.wealthsimple;
+const OK = { stepMs: 4000, waitMs: 8000 };
+const HOME = "https://my.wealthsimple.com/app/home";
+
+test("wealthsimple: signs in by address, reads each investment link, exports every account's CSV", async () => {
+  const r = await run(site, wealthsimple(), OK);
+  // Named for the account, whatever order the site gives them in (card first here).
+  assert.deepEqual(await ls(r.inbox), [`wealthsimple-chequing-activities-${D}.csv`, `wealthsimple-credit-card-activities-${D}.csv`]);
   assert.deepEqual(await balances(r.balances), [
-    { key: "5678", kind: "bank", amount: 30000 },
-    { key: "9012", kind: "card", amount: 4000 },
-    { key: "TFSA", kind: "investment", amount: 100100 },
-    { key: "Crypto", kind: "investment", amount: 200 },
+    { key: "TFSA", kind: "investment", amount: 100000 },
+    { key: "FHSA", kind: "investment", amount: 200 },
     { key: "Personal", kind: "investment", amount: 500 },
+    { key: "5678", kind: "bank", amount: 30000 },
+    { key: "9012", kind: "card", amount: 4000, signed: false },
   ]);
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
 });
 
-test("wealthsimple: dashboard with no account digits exports without guessing balances", async () => {
+test("wealthsimple: chequing and card balances come from each account's own page, never the savings group", async () => {
+  const r = await run(site, wealthsimple({ digits: ["1111", "2222"] }), OK);
+  const all = await balances(r.balances);
+  assert.deepEqual(all.filter((b) => b.kind !== "investment"), [{ key: "1111", kind: "bank", amount: 30000 }, { key: "2222", kind: "card", amount: 4000, signed: false }]);
+  assert.equal(all.length, 5, "the savings account is not read");
+});
+
+test("wealthsimple: an account page without digits is a named gap and the other files are kept", async () => {
   const files = wealthsimple();
-  files["my.wealthsimple.com/app/login.html"] = `<h1>Welcome CANARY-NAME</h1>
-    <button aria-label="Add account"></button>
-    <ul role="list"><li><span>Chequing</span><span>$8.00</span></li></ul>
-    <a role="menuitem" aria-label="Activity" href="/app/activity">Activity</a>`;
-  const r = await run(SITES.wealthsimple, files);
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  const page = "my.wealthsimple.com/app/account-details/id-0.html";
+  files[page] = String(files[page]).replace(/<button type="button" aria-label="View account details">.*?<\/button>/s, "");
+  const r = await run(site, files, { ...OK, stepMs: 2500 });
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "read bank and card balances"], JSON.stringify(r.result));
   assert.equal((await ls(r.inbox)).length, 2);
-  assert.deepEqual(await balances(r.balances), []);
 });
 
-test("wealthsimple: monthly adds the statement CSVs", async () => {
-  const r = await run(SITES.wealthsimple, wealthsimple(), { monthly: true });
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-  assert.ok((await ls(r.inbox)).includes(`wealthsimple-statement-1-${D}.csv`));
+test("wealthsimple: a signed-in address is declared (host and path seen live)", () => {
+  assert.deepEqual(site.signedInAddress, { host: "my.wealthsimple.com", path: "/app/home" });
+  assert.ok(site.moneyPages, "money pages are blocked");
 });
 
-test("wealthsimple: Download activities lists accounts without account in their names", async () => {
+test("wealthsimple: Home without a Home heading or the account landmark is signed in by its address", async () => {
   const files = wealthsimple();
-  const path = "my.wealthsimple.com/app/activity.html";
-  files[path] = String(files[path])
-    .replace('>Export</button>', '>Download activities</button>')
-    .replace('aria-label="Export activity"', '')
-    .replace('id="ex" hidden>', `id="ex" hidden>
-      <h2>Download activities</h2>
-      <label><input type="radio" checked>CSV</label>
-      <button onclick="this.hidden=true;document.getElementById('list').hidden=false">Next</button>
-      <section id="list" hidden>`)
-    .replace('Chequing account', 'Chequing').replace('TFSA account', 'TFSA')
-    .replace('Download CSV</button>', 'Download CSV</button></section>');
-  const r = await run(SITES.wealthsimple, files);
+  const home = "my.wealthsimple.com/app/home.html";
+  files[home] = String(files[home]).replace('<button type="button">Add account</button>', "");
+  // The start page signs in on its own, then lands on Home (the passkey was approved).
+  files["my.wealthsimple.com/app/login.html"] = `<!doctype html><h1>Welcome</h1><script>setTimeout(() => location.replace("/app/home"), 100)</script>`;
+  const r = await run(site, files, OK);
+  assert.equal((await ls(r.inbox)).length, 2, JSON.stringify(r.result));
+});
+
+test("wealthsimple: fewer files than account boxes keeps the files and names the gap", async () => {
+  const r = await run(site, wealthsimple({ dialogAccounts: ["A", "B", "C", "D", "E"], files: 3 }), OK);
+  assert.equal((await ls(r.inbox)).length, 3, JSON.stringify(r.result));
+  assert.ok(r.result.files.length === 3);
+});
+
+test("wealthsimple: a nicknamed non-registered account is never counted as Personal", async () => {
+  const groups = [{ label: "TFSA", accounts: [["TFSA", "$3.00"]] as [string, string][] }, { label: "Non-registered", accounts: [["Non-registered", "$4.00"], ["Non-registered kid", "$5.00"]] as [string, string][] }];
+  const r = await run(site, wealthsimple({ groups }), OK);
+  assert.deepEqual(await balances(r.balances), [{ key: "TFSA", kind: "investment", amount: 300 }, { key: "Personal", kind: "investment", amount: 400 }, { key: "5678", kind: "bank", amount: 30000 }, { key: "9012", kind: "card", amount: 4000, signed: false }]);
+  assert.equal((await ls(r.inbox)).length, 2, "files are kept");
+  // Leaving it out is expected every week, so the bank is done.
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-  assert.equal((await ls(r.inbox)).length, 2);
+});
+
+test("wealthsimple: two plain non-registered accounts are not summed into one balance", async () => {
+  const groups = [{ label: "TFSA", accounts: [["TFSA", "$3.00"]] as [string, string][] }, { label: "Non-registered", accounts: [["Non-registered", "$4.00"], ["Non-registered", "$5.00"]] as [string, string][] }];
+  const r = await run(site, wealthsimple({ groups }), OK);
+  assert.deepEqual((await balances(r.balances)).map((b) => b.key), ["TFSA", "5678", "9012"]);
+  assert.equal(r.result.step, "read other investment balances", JSON.stringify(r.result));
+  assert.equal((await ls(r.inbox)).length, 2, "files are kept");
+});
+
+test("wealthsimple: a stand-alone investment account is read by its own name", async () => {
+  const groups = [{ label: "", accounts: [["Crypto", "$2.00"]] as [string, string][] }];
+  const r = await run(site, wealthsimple({ groups }), OK);
+  assert.deepEqual((await balances(r.balances)).filter((b) => b.kind === "investment"), [{ key: "Crypto", kind: "investment", amount: 200 }]);
+});
+
+test("wealthsimple: monthly saves the newest month's CSV for each account, month read from the group header", async () => {
+  const r = await run(site, wealthsimple(), { ...OK, monthly: true });
+  assert.deepEqual((await ls(r.inbox)).filter((n) => n.includes("statement")), [1, 2].map((i) => `wealthsimple-statement-${i}-${D}.csv`));
+});
+
+test("wealthsimple: monthly finds the month inside each row too", async () => {
+  const r = await run(site, wealthsimple({ monthInRow: true }), { ...OK, monthly: true });
+  assert.equal((await ls(r.inbox)).filter((n) => n.includes("statement")).length, 2, JSON.stringify(r.result));
+});
+
+test("wealthsimple: a statement list with no readable month saves none and keeps the activity files", async () => {
+  const r = await run(site, wealthsimple({ statements: [{ header: "Latest", rows: ["A", "B"] }] }), { ...OK, monthly: true });
+  const names = await ls(r.inbox);
+  assert.equal(names.filter((n) => n.includes("statement")).length, 0, JSON.stringify(r.result));
+  assert.equal(names.filter((n) => n.includes("activities")).length, 2);
+});
+
+test("wealthsimple: no money page is opened and no money control is clicked", async () => {
+  const r = await run(site, wealthsimple(), { ...OK, monthly: true });
+  assert.ok(!(await ls(r.inbox)).some((n) => n.includes("money-page")), "the money page's own download never arrived");
+  for (const path of ["/app/transfer", "/app/transfers/new", "/app/trade/buy", "/app/orders", "/app/funding", "/app/send-money", "/app/pay-bills"]) {
+    assert.ok(site.moneyPages!.test(`https://my.wealthsimple.com${path}`), path);
+  }
+  for (const path of ["/app/home", "/app/activity", "/app/docs", "/app/account-details/abc"]) {
+    assert.ok(!site.moneyPages!.test(`https://my.wealthsimple.com${path}`), path);
+  }
+  // Control names seen on the live site, 2026-12-22.
+  for (const text of ["Transfer money", "Interac e-Transfer", "Send wire transfer", "Send international transfer"]) {
+    assert.ok(namesMoney({ text, label: "", href: "" }, site.moneyPages!, HOME), text);
+  }
+});
+
+const NAMES = (D: string) => [`wealthsimple-chequing-activities-${D}.csv`, `wealthsimple-credit-card-activities-${D}.csv`];
+
+test("wealthsimple: each file is named for its account whatever order the site gives them in", async () => {
+  for (const exports of [["card", "chequing"], ["chequing", "card"]] as const) {
+    const r = await run(site, wealthsimple({ exports: [...exports] }), OK);
+    assert.deepEqual(await ls(r.inbox), NAMES(D), exports.join());
+    assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  }
+});
+
+test("wealthsimple: a file whose account cannot be told is saved under a plain name and named as a gap", async () => {
+  const r = await run(site, wealthsimple({ dialogAccounts: ["Chequing", "Credit card", "Savings"], exports: ["chequing", "other", "card"] }), OK);
+  assert.deepEqual(await ls(r.inbox), [`wealthsimple-activity-2-${D}.csv`, ...NAMES(D)].sort());
+  assert.equal(r.result.step, "name activity files", JSON.stringify(r.result));
+});
+
+test("wealthsimple: two files for one account keep both, the second under a plain name, with the gap", async () => {
+  const r = await run(site, wealthsimple({ exports: ["chequing", "chequing"] }), OK);
+  assert.deepEqual(await ls(r.inbox), [`wealthsimple-activity-2-${D}.csv`, NAMES(D)[0]].sort());
+  assert.equal(r.result.step, "name activity files", JSON.stringify(r.result));
+});
+
+test("wealthsimple: no digits read for the chequing page means its file is not guessed", async () => {
+  const files = wealthsimple();
+  const page = "my.wealthsimple.com/app/account-details/id-0.html";
+  files[page] = String(files[page]).replace(/<button type="button" aria-label="View account details">.*?<\/button>/s, "");
+  const r = await run(site, files, { ...OK, stepMs: 2500 });
+  assert.ok(!(await ls(r.inbox)).some((n) => n.includes("chequing")), JSON.stringify(r.result));
 });
