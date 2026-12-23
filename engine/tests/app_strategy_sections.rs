@@ -519,6 +519,38 @@ fn forecast_section_summarizes_the_model() {
     );
 }
 
+/// The forecast section's months (expenses per month) for the config text given.
+fn forecast_expenses(u: &UserHome, toml: &str) -> Vec<String> {
+    std::fs::write(u.config(), toml).unwrap();
+    let ctx = run(u, today());
+    let Data::Forecast(f) = &ctx.result("forecast").unwrap().data else {
+        panic!("no forecast data: {}", md(&ctx, "forecast"))
+    };
+    f.rows
+        .iter()
+        .map(|r| format!("{} {}", r.month, r.expenses))
+        .collect()
+}
+
+#[test]
+fn auto_method_runs_the_strategy_forecast_with_the_registry_champion() {
+    // Decision 0023: `method = "auto"` must give the same months in `forecast` and the strategy.
+    let env = Env::new();
+    let u = person(&env);
+    let smly = forecast_expenses(&u, "[forecast]\nmethod = \"same month last year\"\n");
+    let avg = forecast_expenses(&u, "[forecast]\nmethod = \"trailing-12 average\"\n");
+    assert_ne!(smly, avg, "the fixture must tell the methods apart");
+    let registry = r#"{"mode":"auto","champion":"same month last year","since":null,"intervalScale":1.0,"lastDecision":null,"history":[]}"#;
+    let path = u.data().join("forecasts").join("model-registry.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, registry).unwrap();
+    let auto = forecast_expenses(&u, "[forecast]\nmethod = \"auto\"\n");
+    assert_eq!(auto, smly, "auto must follow the registry champion, not fall back to the average");
+    // No registry: the default champion.
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(forecast_expenses(&u, "[forecast]\nmethod = \"auto\"\n"), avg);
+}
+
 #[test]
 fn a_single_section_matches_the_full_plan() {
     // The Rust plan always builds every section; `--section` only filters the document.

@@ -1,6 +1,6 @@
 # 12. A forecast model change ships only when it lowers the backtest miss
 
-- **Status**: accepted
+- **Status**: accepted (the rule "never switch settings automatically" is replaced by [decision 0023](0023-forecast-learns-with-a-gate.md))
 - **Date**: 2026-11-01
 
 ## Context

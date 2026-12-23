@@ -501,6 +501,20 @@ pub fn save_snapshot(
     rows: &[Row],
     made: NaiveDate,
 ) -> Result<PathBuf, Failure> {
+    save_snapshot_ext(home, inputs, rows, made, &[])
+}
+
+/// `save_snapshot` plus the learning loop's additive key `shadow` (each
+/// challenger's prediction). The net worth by part is the net worth model's own
+/// top-level `net_worth` key (`net_worth_run::attach_to_snapshot`): one source.
+/// Old files without these keys still load.
+pub fn save_snapshot_ext(
+    home: &Path,
+    inputs: &Inputs,
+    rows: &[Row],
+    made: NaiveDate,
+    shadow: &[Json],
+) -> Result<PathBuf, Failure> {
     let folder = snapshot_dir(home);
     std::fs::create_dir_all(&folder).map_err(|e| Failure(e.to_string()))?;
     chmod(&folder, 0o700);
@@ -542,10 +556,20 @@ pub fn save_snapshot(
         ),
         ("months".into(), Json::List(months)),
     ]);
+    let data = match data {
+        Json::Obj(mut f) if !shadow.is_empty() => {
+            f.push(("shadow".into(), Json::List(shadow.to_vec())));
+            Json::Obj(f)
+        }
+        other => other,
+    };
     let path = folder.join(format!("{}.json", made.format("%Y-%m-%d")));
-    std::fs::write(&path, pyjson::dumps(&data, Some(1), true) + "\n")
+    // Through a temporary file and a rename: a crash never leaves half a snapshot.
+    let tmp = folder.join(format!("{}.json.tmp", made.format("%Y-%m-%d")));
+    std::fs::write(&tmp, pyjson::dumps(&data, Some(1), true) + "\n")
         .map_err(|e| Failure(e.to_string()))?;
-    chmod(&path, 0o600);
+    chmod(&tmp, 0o600);
+    std::fs::rename(&tmp, &path).map_err(|e| Failure(e.to_string()))?;
     Ok(path)
 }
 
@@ -571,6 +595,8 @@ pub fn latest_snapshot(
                 && !p
                     .file_name()
                     .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+                // The learning state lives here too: skip it by name, not by sort order.
+                && p.file_stem().is_some_and(|n| n != "model-registry")
         })
         .collect();
     paths.sort();

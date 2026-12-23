@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after } from "node:test";
 import { deflateRawSync } from "node:zlib";
-import { runSite, type Options, type Result, type Site } from "../src/site.ts";
+import { chromium, type Browser } from "playwright-core";
+import { runContext, type Options, type Result, type Site } from "../src/site.ts";
 
 export const TODAY = "2026-12-06";
 
@@ -57,13 +58,37 @@ export function options(work: string, fixtures: string, service: string, extra: 
   };
 }
 
+// One browser per test file, one fresh context per run: a run starts with no cookies, storage or
+// tabs, like a new profile, without paying for a Chrome start each time (2026-12-22: the browser
+// tests started about a hundred Chromes). Tests of profiles, shutdown or a crash start their own.
+let shared: Promise<Browser> | undefined;
+function sharedBrowser(opts: Options): Promise<Browser> {
+  shared ??= chromium.launch({
+    channel: opts.chrome ? undefined : "chrome",
+    executablePath: opts.chrome,
+    headless: true,
+    // Owner rule: Chrome started by code never touches the login keychain.
+    args: ["--use-mock-keychain", "--password-store=basic"],
+    timeout: 60_000,
+  });
+  return shared;
+}
+after(async () => {
+  if (shared) await (await shared).close().catch(() => {});
+});
+
+/** A fresh context in this file's one browser, for a test that drives `runContext` itself. */
+export async function freshContext(chrome = process.env.CASHCAST_FETCH_CHROME || undefined) {
+  return (await sharedBrowser({ chrome } as Options)).newContext({ acceptDownloads: true });
+}
+
 export async function run(site: Site, files: Files, extra: Partial<Options> = {}): Promise<Run> {
   const fixtures = await serve(files);
   runDirs.push(fixtures);
   const work = await mkdtemp(join(tmpdir(), "cashcast-run-"));
   runDirs.push(work);
   const opts = options(work, fixtures, site.id, extra);
-  const result = await runSite(site, opts);
+  const result = await runContext(site, opts, async () => (await sharedBrowser(opts)).newContext({ acceptDownloads: true }));
   return { result, work, inbox: opts.inbox, balances: opts.balances, shapes: opts.shapeDir! };
 }
 

@@ -24,3 +24,11 @@ zip = { version = "9.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Decimal and date arithmetic dominate the forecast backtest. Optimising only
+# these two small crates keeps the learning-loop eval under 30 s in the gate
+# (decision 0023) without slowing the engine's own compile.
+[profile.dev.package.rust_decimal]
+opt-level = 3
+[profile.dev.package.chrono]
+opt-level = 3

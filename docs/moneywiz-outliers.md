@@ -158,6 +158,14 @@ another when bank evidence proves one move. The code is
   the exact other row, and the writer then keeps both amounts. The 3 %, the
   one-candidate rule and the hand-category rule are never loosened: a click is
   your word, not a looser rule.
+- **With one bank row, the text test that held it is named.** A person or shop
+  is named, the deposit reads like income, or it reads like a refund. The
+  preview and the page use the same words. With no click, the page shows that
+  sentence under "Why cashcast did not settle it".
+- **Your own move held by that text: pick the row by hand.** The row's "link"
+  choice lists rows in another currency whose converted size fits within 3 %
+  (up to 3 rows in all, 4 days). The pick goes through `transfer_join` and the
+  copy test like any click.
 - **The writer keeps both amounts.** Each side keeps its own day, payee, notes
   and ids. The withdrawal holds a sent, the deposit holds b received, and both
   legs hold the rate b / a and both currencies, as your own transfers do.

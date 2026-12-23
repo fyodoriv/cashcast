@@ -673,6 +673,33 @@ fn a_pair_in_two_currencies_with_one_bank_row_is_a_one_click_suggestion_on_the_p
     let none = suggested(&ctx());
     assert_eq!(none.len(), 2);
     assert!(none.iter().all(|(_, s, _)| s.is_none()), "{none:?}");
+    // With no click, the page says which test held the pair.
+    assert!(
+        none.iter().all(|(_, _, w)| w.as_deref() == Some("no equal bank row on either row")),
+        "{none:?}"
+    );
+    // The row names a shop: one bank row, but no click, and the page says why.
+    let shop = vec![
+        txn(1, 1, "2026-05-03", -135_000, &["Fun"], 1),
+        txn(2, 3, "2026-05-05", 100_000, &["Misc"], 2),
+    ];
+    let mut named = ctx();
+    named.bank_proof.proven.insert(2, Vec::new());
+    named.bank_proof.text.insert(1, "UBER EATS 123".into());
+    let r = check(&store(shop), &named, &opts("2026-05-01", By::Year));
+    let held: Vec<_> = r.rows.iter().filter(|x| x.group == "own-move-candidate").collect();
+    assert_eq!(held.len(), 2);
+    assert!(held.iter().all(|x| x.suggested.is_none()), "{held:?}");
+    assert!(
+        held.iter().all(|x| x.why.as_deref().is_some_and(|w| w.contains("a person or shop is named"))),
+        "{held:?}"
+    );
+    // The owner can still pick the exact other row by hand: the row in the
+    // other currency is offered for a link.
+    for x in &held {
+        let other = x.story.others.first().expect("the other row");
+        assert!(other.linkable && !other.gid.is_empty(), "{other:?}");
+    }
     // The deposit has an equal bank row: both rows carry the click, and its
     // text says which side the bank file does not show.
     let mut one = ctx();
