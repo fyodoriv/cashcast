@@ -391,3 +391,12 @@ fn an_alias_group_stays_open_when_moneywiz_holds_one_row_for_two_bank_rows() {
     assert!(!detail.contains(duplicate_balance::M_READ_COUNT), "{detail}");
     assert!(!detail.contains("Chequing-9"), "{detail}");
 }
+
+#[test]
+fn a_test_never_finds_the_default_moneywiz_database_in_the_real_home() {
+    // A test config that sets `[moneywiz]` without `db` once searched the
+    // owner's own MoneyWiz folder. Under `cargo test` the default path is
+    // searched only in a home that is a temporary folder.
+    let err = cashcast_engine::moneywiz::find_db(None).expect_err("the real home is off limits");
+    assert!(err.contains("test"), "{err}");
+}
