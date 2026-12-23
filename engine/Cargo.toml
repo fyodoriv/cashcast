@@ -21,3 +21,11 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 toml = { version = "1.1.6", features = ["preserve_order"] }
 zip = { version = "9.0", default-features = false, features = ["deflate"] }
+
+# Decimal and date arithmetic dominate the forecast backtest. Optimising only
+# these two small crates keeps the learning-loop eval under 30 s in the gate
+# (decision 0023) without slowing the engine's own compile.
+[profile.dev.package.rust_decimal]
+opt-level = 3
+[profile.dev.package.chrono]
+opt-level = 3

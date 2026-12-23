@@ -40,7 +40,11 @@ wanted() { [ -z "$only" ] || [ "$only" = "$1" ]; }
 # run side by side by several agents froze the Mac on 2026-11-01. Inside
 # heavy-run HEAVY_RUN_SLOT is set, so the gate queues once. `fast` and `changed` stay unqueued.
 if [ "$mode" != fast ] && [ "$mode" != changed ] && [ -z "${HEAVY_RUN_SLOT:-}" ] && command -v heavy-run >/dev/null 2>&1; then
-  exec heavy-run "$PWD/scripts/check.sh" "$@"
+  # The full gate runs the browser tests (unless CHECK_NO_FETCHERS=1): queue it with --browser, so the
+  # one-browser-run-at-a-time limit counts it. A heavy-run without the option gets the plain queue.
+  queue=(heavy-run)
+  if [ "${CHECK_NO_FETCHERS:-0}" != 1 ] && heavy-run --help 2>&1 | grep -q -- '--browser'; then queue+=(--browser); fi
+  exec "${queue[@]}" "$PWD/scripts/check.sh" "$@"
 fi
 # npm (the tasks linter) needs a writable cache; agent sandboxes often block it: a root-owned or read-only ~/.npm breaks npx.
 [ -w "$HOME/.npm/_cacache" ] && [ -z "$(find "$HOME/.npm/_cacache" -maxdepth 1 -user 0 2>/dev/null | head -1)" ] \
@@ -128,7 +132,17 @@ if wanted fetchers && [ -f fetchers/package.json ] && command -v pnpm >/dev/null
   # The bank download scripts: types, then their tests on synthetic pages (needs Chrome).
   [ "${CHECK_DRY:-0}" = 1 ] || [ -d fetchers/node_modules ] || (cd fetchers && pnpm install --frozen-lockfile)
   step fetchers-types sh -c 'cd fetchers && pnpm -s typecheck'
-  step fetchers-test sh -c 'cd fetchers && pnpm -s test'
+  # Tests that start no browser always run. The browser ones run in the full gate, and in `fast`
+  # only when an input of theirs changed (scripts/browser-inputs.sh): a push with no fetchers
+  # change starts no Chrome (2026-12-22: ten pushes at once, load 396). They wait in the
+  # heavy-run queue, one browser run at a time (--browser where heavy-run has it).
+  step fetchers-test-plain scripts/fetchers-tests.sh plain
+  if [ "$mode" != fast ] || reason=$(scripts/browser-inputs.sh); then
+    [ "$mode" = fast ] && echo "check.sh: $reason"
+    step fetchers-test scripts/browser-queue.sh "$PWD/scripts/fetchers-tests.sh" browser
+  else
+    echo "check.sh: $reason"
+  fi
 fi
 if wanted engine && [ -f engine/Cargo.toml ]; then
   step engine cargo test --quiet --manifest-path engine/Cargo.toml

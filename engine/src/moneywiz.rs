@@ -265,6 +265,16 @@ pub fn app_owns(home: &Path, db: &Path) -> bool {
     CANDIDATES.iter().any(|c| home.join(c) == db)
 }
 
+/// A binary that `cargo test` built: its file name ends in "-" and the 16 hex
+/// digits of its hash. The engine itself (`cashcast-engine`) has no such tail.
+fn is_cargo_test_binary() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .and_then(|n| n.rsplit_once('-').map(|(_, h)| h.to_string()))
+        .is_some_and(|h| h.len() == 16 && h.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
 pub fn find_db(cfg: Option<&MoneyWiz>) -> Result<PathBuf, String> {
     if let Some(db) = cfg.and_then(|c| c.db.as_deref()) {
         let path = expand_home(db);
@@ -278,6 +288,15 @@ pub fn find_db(cfg: Option<&MoneyWiz>) -> Result<PathBuf, String> {
         };
     }
     let home = std::env::var("HOME").map_err(|_| "HOME is not set".to_string())?;
+    // A test must never find the owner's own MoneyWiz: under `cargo test` the
+    // default path is searched only in a home that is a temporary folder.
+    let in_test = cfg!(test) || is_cargo_test_binary();
+    if in_test && !Path::new(&home).starts_with(std::env::temp_dir()) {
+        return Err(
+            "a test never opens the default MoneyWiz database: set [moneywiz] db to a scratch file"
+                .to_string(),
+        );
+    }
     let mut found: Vec<(std::time::SystemTime, PathBuf)> = CANDIDATES
         .iter()
         .map(|c| Path::new(&home).join(c))
