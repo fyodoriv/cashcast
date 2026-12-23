@@ -534,15 +534,22 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
             hi.low_month
         );
     }
-    let snap = backtest::save_snapshot_ext(
-        home,
-        &inputs,
-        &base.rows,
-        today,
-        &learn::shadow(&inputs, &hist),
-        &learn::cash_parts(&base.rows),
-    )?;
-    if learn::configured_method(home).as_deref() == Some(model::AUTO) {
+    // The learning keys (`shadow`, `net_worth`) are written only in auto mode:
+    // the frozen parity output of a plain run must not change (decision 0023).
+    let auto = learn::configured_method(home).as_deref() == Some(model::AUTO);
+    let snap = if auto {
+        backtest::save_snapshot_ext(
+            home,
+            &inputs,
+            &base.rows,
+            today,
+            &learn::shadow(&inputs, &hist),
+            &learn::cash_parts(&base.rows),
+        )?
+    } else {
+        backtest::save_snapshot(home, &inputs, &base.rows, today)?
+    };
+    if auto {
         let l = learn::refresh(home, today, model::AUTO, &inputs, &hist)?;
         say!(o, "Learning: champion {}. {}", l.champion, l.last_decision.as_ref().map_or("", |d| d.why.as_str()));
     }
