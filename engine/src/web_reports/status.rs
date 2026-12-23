@@ -1591,7 +1591,7 @@ pub fn cli_text(status: &Value) -> String {
             row += &format!(", at week start {b}");
         }
         if !s("why").is_empty() {
-            row += &format!(". Why: {}", s("why"));
+            row += &format!(". Why: {}", s("why").trim_end_matches('.'));
         }
         if !s("state").eq("pass") && !c["next"]["text"].as_str().unwrap_or("").is_empty() {
             row += &format!(

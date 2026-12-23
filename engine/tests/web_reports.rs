@@ -1279,6 +1279,7 @@ fn the_statistics_check_lists_each_open_pair_as_data_and_says_the_rest_in_one_se
     assert_eq!(dupes["months"][0], "2026-04");
     assert_eq!(dupes["accounts"][0], "Bank C");
     let text = status::cli_text(&s);
+    assert!(!text.contains(".. "), "no doubled full stop: {text}");
     assert!(
         text.contains("    - Bank A / Card B: 2 row(s) in 2026-03, gap 50.00."),
         "{text}"
