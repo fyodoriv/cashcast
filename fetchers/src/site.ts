@@ -119,6 +119,9 @@ export interface Site {
    * host, path prefix) of a signed-in page seen on a real run. Counts only while no
    * password or code field shows, and only after it holds for `ADDRESS_HOLD_MS`. */
   signedInAddress?: { host: string; path: string };
+  /** Other pages of the same host the script itself opens: a stop there is a changed
+   * page, never a sign-out (PayPal's reports page, 2026-12-23). */
+  workPaths?: string[];
   /** The bank's own "there was an error" page. It gets one reload of the start
    * page; a second one stops the run at "bank error page". */
   errorPage?: (p: Page) => Locator;
@@ -315,6 +318,10 @@ export class Session {
   balances: Balance[] = [];
   stage: string;
   unknownPopup = false;
+  /** The pop-up check that is still looking at a dialog; a step waits for its answer. */
+  looking: Promise<void> = Promise.resolve();
+  /** Fixed sentences about pop-ups, for the outline only: never page text. */
+  notes: string[] = [];
   /** What lay over the last click that failed for it (masked). */
   covered = "";
   /** The page is the person's own tab (real Chrome path): never navigate it first. */
@@ -352,10 +359,12 @@ export class Session {
     if (this.opts.headed) say(this.site.id, `starting ${name}`, false);
     try {
       const out = await fn();
+      await this.looking;
       this.checkAddress();
       if (this.unknownPopup) throw new Stop("unknown-popup", name);
       return out;
     } catch (e) {
+      await this.looking;
       const stop = this.classify(e);
       if (this.opts.headed) {
         say(this.site.id, `stopped at ${name} (${stop.reason})`, false);
@@ -495,7 +504,7 @@ export class Session {
     } catch {
       // Not an address: say nothing about it.
     }
-    await writeFile(join(dir, `${this.site.id}-${this.opts.today}-${step.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.txt`), `step: ${step}\naddress: ${at}\n${this.covered ? `covered by: ${this.covered}\n` : ""}${shape}`, { mode: 0o600 });
+    await writeFile(join(dir, `${this.site.id}-${this.opts.today}-${step.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.txt`), `step: ${step}\naddress: ${at}\n${this.covered ? `covered by: ${this.covered}\n` : ""}${this.notes.map((n) => `note: ${n}\n`).join("")}${shape}`, { mode: 0o600 });
   }
 
   /** True when a step timed out with nothing read or saved yet, because the tab
@@ -503,6 +512,8 @@ export class Session {
   async signedOutAtStart(e: unknown): Promise<boolean> {
     if (!this.site.signedInAddress || this.files.length || this.balances.length || this.gaps.length) return false;
     if (this.classify(e).reason !== "drift" || onSignedInAddress(this.page, this.site)) return false;
+    const { signedInAddress: rule, workPaths = [] } = this.site;
+    if (workPaths.some((path) => onSignedInAddress(this.page, { ...this.site, signedInAddress: { ...rule, path } }))) return false;
     return !(await this.site.signedIn(this.page).first().isVisible().catch(() => false));
   }
 
@@ -689,16 +700,56 @@ export class Session {
   }
 }
 
+/** Closes a tab, but does not wait for one that never answers (PayPal, 2026-12-23):
+ * it would hold back the result of the whole run. */
+export async function closeSoon(tab: { close(): Promise<void> }, ms = 5000): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([tab.close().catch(() => {}), new Promise((r) => { timer = setTimeout(r, ms); })]);
+  clearTimeout(timer);
+}
+
+/** The person can see it: drawn, inside the window and not fully faded. Playwright's
+ * "visible" also counts a closed panel parked off screen (Sun Life, 2026-12-23). */
+async function inView(l: Locator): Promise<boolean> {
+  if (!(await l.isVisible().catch(() => false))) return false;
+  return l.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth) return false;
+    for (let n: Element | null = el; n; n = n.parentElement) if (Number(getComputedStyle(n).opacity) === 0) return false;
+    return true;
+  }, undefined, { timeout: 1000 }).catch(() => false);
+}
+
 async function watchPopups(s: Session) {
   const { page, site } = s;
+  // A step waits for every check that is still running before it says how it went.
+  const watch = (look: () => Promise<void>) => () => {
+    const one = look().catch(() => {});
+    s.looking = Promise.all([s.looking, one]).then(() => {});
+    return one;
+  };
   for (const p of site.popups) {
-    await page.addLocatorHandler(p.find(page), async () => {
+    await page.addLocatorHandler(p.find(page), watch(async () => {
       // A known pop-up whose close button moved is an unknown pop-up now:
       // stop the run, and never let the click fail after the browser closed.
-      await p.close(page).first().click({ timeout: s.opts.stepMs }).catch(() => {
-        s.unknownPopup = true;
-      });
-    });
+      // A panel parked off screen or fully faded covers nothing: leave it alone.
+      const box = p.find(page).first();
+      if (!(await inView(box))) return;
+      // It can draw before its buttons work, and it can fade out: press again before
+      // calling it stuck (Sun Life, 2026-12-23), and Escape as the last try.
+      const tries = 4;
+      for (let t = 1; t <= tries; t++) {
+        const pressed = t === tries
+          ? await page.keyboard.press("Escape").then(() => "Escape", () => "Escape failed")
+          : await p.close(page).first().click({ timeout: Math.min(s.opts.stepMs, 5000) }).then(() => "Close pressed",
+            (e) => (/intercepts pointer/.test(String(e)) ? "Close is covered" : /outside of the viewport/.test(String(e)) ? "Close is outside the view" : "no Close to press"));
+        for (let i = 0; i < 20 && (await inView(box)); i++) await page.waitForTimeout(100).catch(() => {});
+        const gone = !(await inView(box));
+        s.notes.push(`known pop-up, try ${t}: ${pressed}, ${gone ? "gone" : "still there"}`);
+        if (gone) return;
+      }
+      s.unknownPopup = true;
+    }), { noWaitAfter: true });
   }
   // Any other dialog that shows over the flow is a pop-up nobody listed:
   // stop instead of guessing which button to press.
@@ -707,20 +758,28 @@ async function watchPopups(s: Session) {
   await page.addLocatorHandler(
     // The first one only triggers: two open dialogs must not break the watcher.
     dialogs.first(),
-    async () => {
+    watch(async () => {
       // The run can end, and the browser close, while this looks at a dialog
       // that has just drawn: that is not a failure of the run.
       const list = await dialogs.all().catch(() => []);
       for (const d of list) {
-        if (!(await d.isVisible().catch(() => false))) continue;
+        if (!(await inView(d))) continue;
         const name = (await d.getAttribute("aria-label").catch(() => null)) ?? (await d.innerText().catch(() => ""));
         if (known.some((k) => k.test(name))) continue;
         for (const p of site.popups) {
-          if (await p.find(page).first().isVisible().catch(() => false)) return;
+          if (await inView(p.find(page).first())) return;
         }
-        s.unknownPopup = true;
+        // A page can show its hidden panels for a moment, before its styles load
+        // (Sun Life, 2026-12-23). Only one that stays is a pop-up.
+        for (let i = 0; i < 30 && (await inView(d)); i++) await page.waitForTimeout(100).catch(() => {});
+        const stays = await inView(d);
+        s.notes.push(`a dialog this script does not list: ${stays ? "stays in view" : "only flashed"}`);
+        if (stays) {
+          s.unknownPopup = true;
+          return;
+        }
       }
-    },
+    }),
     { noWaitAfter: true },
   );
 }
@@ -1027,7 +1086,10 @@ export async function runContext(
       if (!route.request().isNavigationRequest()) return route.fallback();
       if (session?.admit(route.request())) return route.fallback();
       say(site.id, "blocked a page that moves money", false);
-      if (session) session.moneyBlocked++;
+      if (session) {
+        session.moneyBlocked++;
+        session.notes.push(`${session.current}: a page that moves money was blocked`);
+      }
       // An empty 204 answer leaves the current page on screen.
       return route.fulfill({ status: 204 });
     };
@@ -1036,7 +1098,10 @@ export async function runContext(
       // Redirect hops never reach `route`. A tab we cannot guard is not used.
       await guardRedirects(page, money, () => {
         say(site.id, "blocked a page that moves money", false);
-        if (session) session.moneyBlocked++;
+        if (session) {
+        session.moneyBlocked++;
+        session.notes.push(`${session.current}: a page that moves money was blocked`);
+      }
       });
     }
     opts.tabs?.add(page);
@@ -1079,6 +1144,7 @@ export async function runContext(
     if (!manual) await watchPopups(s);
     try {
       await signIn(s);
+      say(site.id, "signed in", false);
       if (manual) await watchPopups(s);
       // A bank can show its signed-in address while it loads and only then ask
       // for a sign-in (TD, 2026-12-22): wait for the person again, do not stop.
@@ -1091,6 +1157,7 @@ export async function runContext(
           say(site.id, "the bank asked for a sign-in after all; waiting for it", false);
           opts.onWait?.();
           if (!(await waitSignedIn(page, site, opts.waitMs))) throw new Stop("session", "sign in", "waiting");
+          say(site.id, "signed in", false);
         }
       }
       s.checkAddress();
@@ -1143,7 +1210,7 @@ export async function runContext(
     for (const popup of popups) await popup.close().catch(() => {});
     if (existing) {
       // The window stays open; only this run's own tab is closed in owner mode.
-    } else if (scope === "tab") await tab?.close().catch(() => {});
+    } else if (scope === "tab" && tab) await closeSoon(tab);
     else await ctx?.close().catch(() => {});
     if (stage) {
       await rm(stage, { recursive: true, force: true });

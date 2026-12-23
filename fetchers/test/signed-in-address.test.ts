@@ -87,3 +87,21 @@ test("an accounts address whose text cannot be read still counts by its address"
   }, wait);
   assert.equal(r.result.reason, "no-files", JSON.stringify(r.result));
 });
+
+// Seen on PayPal 2026-12-23: a step failed on the reports page, which is not under
+// /myaccount/, and the run waited 18 minutes for a sign-in nobody had to do.
+test("a stop on a page the script itself opened is a changed page, not a sign-out", async () => {
+  const work: Site = {
+    ...site(`https://${H}/myaccount/summary`),
+    workPaths: ["/reports/"],
+    async run(s) {
+      await s.step("open report page", async () => { await s.page.goto(`https://${H}/reports/dlog`); });
+      await s.step("set date range", async () => { await s.see(s.page.getByText(/^not here$/i)); });
+    },
+  };
+  const r = await run(work, {
+    [`${H}/myaccount/summary.html`]: html(`<p>Hi there</p>`),
+    [`${H}/reports/dlog.html`]: html(`<p>Reports</p>`),
+  }, { ...wait, waitMs: 20_000, stepMs: 1500 });
+  assert.deepEqual([r.result.reason, r.result.step], ["drift", "set date range"], JSON.stringify(r.result));
+});

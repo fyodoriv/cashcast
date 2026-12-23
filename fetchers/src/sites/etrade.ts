@@ -32,13 +32,23 @@ async function openTab(s: Session, p: Page, name: RegExp) {
 /** "Download" opens a menu; "Download Expanded" starts the file. */
 function downloadExpanded(s: Session, p: Page) {
   return async () => {
-    await s.click(p.getByRole("button", { name: /^download$/i }));
-    await s.click(p.getByRole("menuitem", { name: /^download expanded$/i }));
+    const item = p.getByRole("menuitem", { name: /^download expanded$/i });
+    // A second try can find the menu still open: "Download" would close it.
+    if (!(await item.first().isVisible())) await s.click(p.getByRole("button", { name: /^download$/i }));
+    await s.click(item);
   };
 }
 
 const taxYearBox = (p: Page) =>
   p.locator("label").filter({ hasText: /^tax year$/i }).locator("xpath=following::button[@role='combobox'][1]");
+
+/** The words of a page that failed: never an empty year. */
+const BROKEN = /wrong|error|unable|unavailable|sorry|later|did\s?n.?t|load|temporar|problem|issue/i;
+const FAILURE = new RegExp(`${BROKEN.source}|again|retry|could\\s?n.?t|can.?t|cannot`, "i");
+/** The page's own words for an empty year (read as single words in the live run of
+ * 2026-12-23); its hint says "try again", which alone would look like a failure. Every other failure word still counts. */
+const NOTHING_SOLD = /\bnot\b[^.]*\bfind any (?:gains|losses)\b/i;
+const KNOWN_WORDS = ["wrong", "error", "again", "retry", "unable", "unavailable", "sorry", "later", "no", "not", "any", "find", "found", "data", "results", "gains", "losses", "sales", "sold", "year", "filter", "filters", "select", "adjust", "change", "try", "load"];
 
 export const etrade: Site = {
   id: "etrade",
@@ -76,7 +86,12 @@ export const etrade: Site = {
     });
     await s.soft("benefit history", async () => {
       await openTab(s, p, /^benefit history$/i);
-      await s.download("benefit-history", "xlsx", downloadExpanded(s, p));
+      // Once the menu opened and no file started (seen 2026-12-23): ask once more.
+      const get = () => s.download("benefit-history", "xlsx", downloadExpanded(s, p));
+      await get().catch(async (e) => {
+        if (!(e instanceof Error && e.name === "TimeoutError")) throw e;
+        await get();
+      });
     });
     // One file per tax year the page lists. The chosen option shows a check mark
     // in its text, so options are picked by position, and the year is read from the
@@ -114,12 +129,31 @@ export const etrade: Site = {
         // A year the page lists but holds nothing for can have no usable Download button.
         const button = p.getByRole("button", { name: /^download$/i }).first();
         const shown = await button.waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 5000) }).then(() => true, () => false);
-        if (!shown) {
-          silent++;
-          say("etrade", `tax year ${i + 1}: no Download button and no empty message`, false);
-          s.gaps.push(`gains and losses ${i + 1}`);
+        // The page's empty state (outlined 2026-12-23): an icon, a line and a hint after
+        // "Apply", and no table. Told by its shape: its wording is not known to us.
+        // The same shape with the words of a failure is not an empty year.
+        const after = p.getByRole("button", { name: /^apply$/i }).first();
+        const notice = after.locator("xpath=following::div[i and not(*[2])]/following-sibling::div[p and div]").locator("visible=true")
+          .filter({ hasNotText: FAILURE }).or(after.locator("xpath=following::div[p and div]").locator("visible=true").filter({ hasText: NOTHING_SOLD, hasNotText: BROKEN }));
+        const table = after.locator("xpath=following::*[self::table or @role='table' or @role='grid']").locator("visible=true");
+        if (!shown && (await notice.count()) > 0 && (await table.count()) === 0) {
+          said++;
+          say("etrade", `tax year ${i + 1}: nothing to download (the page shows an empty notice)`, false);
           return;
         }
+        if (!shown) {
+          silent++;
+          // Our own words only, so the next fix knows what kind of notice it was.
+          const text = await notice.first().or(after.locator("xpath=following::div[p and div]").first()).first().innerText({ timeout: 1000 }).catch(() => "");
+          s.notes.push(`gains and losses ${i + 1}: words of the notice we know: ${KNOWN_WORDS.filter((w) => new RegExp(`\\b${w}\\b`, "i").test(text)).join(", ") || "none"}`);
+          say("etrade", `tax year ${i + 1}: no Download button and no empty message`, false);
+          s.gaps.push(`gains and losses ${i + 1}`);
+          await s.outline(`gains and losses ${i + 1}`).catch(() => {});
+          return;
+        }
+        // The button can turn on a moment after it shows.
+        const until = Date.now() + Math.min(s.opts.stepMs / 2, 8000);
+        while (!(await button.isEnabled()) && Date.now() < until) await p.waitForTimeout(200);
         if (!(await button.isEnabled())) {
           off++;
           say("etrade", `tax year ${i + 1}: nothing to download (its button is off)`, false);
