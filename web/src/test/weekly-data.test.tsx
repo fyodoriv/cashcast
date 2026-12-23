@@ -46,7 +46,7 @@ describe("every data section opens with one line of answer and a mark", () => {
       const { container } = render(el);
       const a = answer(container);
       expect(a.textContent).toMatch(text);
-      expect(a.querySelector(".wd-mark")?.textContent).toMatch(/Fine|Look at this|Blocked/);
+      expect(a.querySelector(".wd-mark")?.textContent).toMatch(/Fine|To do|Look at this|Blocked/);
       // the answer comes straight after the heading
       expect(a.previousElementSibling?.tagName).toBe("H3");
     });
@@ -204,6 +204,23 @@ describe("other sections", () => {
   });
 });
 
+describe("marks and labels", () => {
+  it("marks moves that wait as To do, and no moves as Fine", () => {
+    const { container, unmount } = render(<TransfersSection data={bigReport()} />);
+    expect(answer(container).querySelector(".wd-mark")?.textContent).toMatch(/To do/);
+    unmount();
+    const none = render(<TransfersSection data={bigReport({ transfers: { rows: [] } } as Partial<WeeklyData>)} />);
+    expect(answer(none.container).querySelector(".wd-mark")?.textContent).toMatch(/Fine/);
+  });
+
+  it("shows the kind of a task in words, never its id", () => {
+    const { container } = render(<OpenItemsSection data={bigReport()} />);
+    const text = container.textContent ?? "";
+    expect(text).toContain("Changes a setting");
+    expect(text).not.toMatch(/\bsettings\b|\bread\b/);
+  });
+});
+
 describe("folds", () => {
   it("open for print and close again after", () => {
     const { container } = render(<CheckedSection data={bigReport()} />);
@@ -222,5 +239,15 @@ describe("folds", () => {
     fireEvent(window, new Event("beforeprint"));
     fireEvent(window, new Event("afterprint"));
     expect(d.open).toBe(true);
+  });
+});
+
+describe("the page", () => {
+  it("renders a report of real size with each transfer plan once", async () => {
+    const { Weekly } = await import("../views/Weekly");
+    render(<Weekly user="alex" api={{ load: async () => bigReport() }} />);
+    await screen.findByRole("heading", { name: "Transfer plan" });
+    expect(document.querySelectorAll('[aria-label="Transfer plan"]').length).toBe(1);
+    expect(document.querySelectorAll(".wd-answer").length).toBeGreaterThanOrEqual(8);
   });
 });

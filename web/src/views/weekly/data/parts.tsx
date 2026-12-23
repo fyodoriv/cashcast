@@ -3,10 +3,11 @@ import { TableWrap } from "../../../TableWrap";
 import { dayLabel } from "../../../format";
 
 /** The three marks of a section: a shape and a word, never colour alone. */
-export type MarkKind = "fine" | "look" | "blocked";
+export type MarkKind = "fine" | "todo" | "look" | "blocked";
 
 const MARKS: Record<MarkKind, [string, string]> = {
   fine: ["✓", "Fine"],
+  todo: ["●", "To do"],
   look: ["▲", "Look at this"],
   blocked: ["■", "Blocked"],
 };

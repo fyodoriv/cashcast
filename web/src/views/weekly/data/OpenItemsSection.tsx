@@ -3,6 +3,13 @@ import type { PlanTask, Weekly as WeeklyData } from "../../../types";
 import { Block } from "../../reportParts";
 import { Answer, type Col, DataTable } from "./parts";
 
+/** What a task does, in words: people read these, never the ids. */
+const KIND: Record<string, string> = {
+  read: "Look only",
+  settings: "Changes a setting",
+  money: "Moves money",
+};
+
 export function OpenItemsSection({ data }: { data: WeeklyData }) {
   const asks = data.notes.asks;
   const today = data.today;
@@ -11,7 +18,7 @@ export function OpenItemsSection({ data }: { data: WeeklyData }) {
   const cols: Col<PlanTask>[] = [
     { key: "due", label: "Due", text: (t) => (t.due ? dayLabel(t.due) : "—") },
     { key: "task", label: "Task", text: (t) => t.title, keep: true },
-    { key: "kind", label: "Kind", text: (t) => t.risk },
+    { key: "kind", label: "Kind", text: (t) => KIND[t.risk] ?? "Other" },
   ];
   return (
     <Block id="open" title="Open items with steps">

@@ -8,6 +8,7 @@ export function check(id: string, state: CheckState, extra: Partial<SyncCheck> =
     state,
     value: state === "pass" ? "ok" : "not yet",
     target: "ok",
+    why: state === "pass" ? "" : "Not done yet.",
     next: { text: "Run the sync", who: "agent" },
     ...extra,
   } as SyncCheck;

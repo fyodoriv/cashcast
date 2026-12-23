@@ -2774,3 +2774,7 @@ tr.fix-done {
 .wt-cards {
   align-items: start;
 }
+.wd-mark-todo {
+  color: var(--ink);
+  border-style: dashed;
+}

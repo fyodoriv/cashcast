@@ -26,7 +26,7 @@ export function TransfersSection({ data }: { data: WeeklyData }) {
   ];
   return wrap(
     <>
-      <Answer mark={due > 0 ? "look" : "fine"} asOf={data.numbersAsOf} today={today}>
+      <Answer mark="todo" asOf={data.numbersAsOf} today={today}>
         {rows.length} {rows.length === 1 ? "move" : "moves"} to make{due > 0 ? `, ${due} due now` : ""}.
       </Answer>
       <DataTable
