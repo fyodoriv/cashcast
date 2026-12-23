@@ -70,8 +70,24 @@ func model() -> NSManagedObjectModel {
     let part = entity("CategoryAssigment", [attribute("amount", .doubleAttributeType)])
     toOne(part, "transaction", row)
     toOne(part, "category", category)
+    let payee = entity("Payee", [attribute("name", .stringAttributeType)])
+    toOne(row, "payee", payee)
+    let tag = entity("Tag", [attribute("name", .stringAttributeType)])
+    let tags = NSRelationshipDescription()
+    let tagged = NSRelationshipDescription()
+    (tags.name, tagged.name) = ("tags", "transactions")
+    (tags.destinationEntity, tagged.destinationEntity) = (tag, row)
+    (tags.inverseRelationship, tagged.inverseRelationship) = (tagged, tags)
+    (tags.maxCount, tagged.maxCount) = (0, 0)
+    (tags.isOptional, tagged.isOptional) = (true, true)
+    row.properties.append(tags)
+    tag.properties.append(tagged)
+    let investment = entity("InvestmentAccount", [])
+    account.subentities = [investment]
+    let holding = entity("InvestmentHolding", [attribute("symbol", .stringAttributeType)])
+    toOne(row, "investmentHolding", holding)
     let m = NSManagedObjectModel()
-    m.entities = [account, row, deposit, withdraw, into, out, category, part]
+    m.entities = [account, investment, row, deposit, withdraw, into, out, category, part, payee, tag, holding]
     return m
 }
 
@@ -104,7 +120,15 @@ func fill(_ ctx: NSManagedObjectContext) throws {
     let a = new("Account", ["GID": "a", "name": "CANARYA", "currencyName": "CAD"])
     let b = new("Account", ["GID": "b", "name": "CANARYB", "currencyName": "CAD"])
     let c = new("Account", ["GID": "c", "name": "CANARYC", "currencyName": "CAD"])
-    _ = new("DepositTransaction", ["GID": "here", "amount": 456.0, "date": noon, "notes": "CANARYNOTE", "account": a])
+    let payee = new("Payee", ["name": "CANARYPAYEE"])
+    let tag = new("Tag", ["name": "CANARYTAG"])
+    let here = new("DepositTransaction", ["GID": "here", "amount": 456.0, "date": noon, "notes": "CANARYNOTE", "account": a, "payee": payee])
+    here.mutableSetValue(forKey: "tags").add(tag)
+    // An investment account, and a row that sits on a holding.
+    let v = new("InvestmentAccount", ["GID": "v", "name": "CANARYV", "currencyName": "CAD"])
+    let coin = new("InvestmentHolding", ["symbol": "CANARYCOIN"])
+    _ = new("DepositTransaction", ["GID": "invest", "amount": 456.0, "date": noon, "account": v])
+    _ = new("DepositTransaction", ["GID": "held", "amount": 456.0, "date": noon, "account": a, "investmentHolding": coin])
     let sent = new("TransferWithdrawTransaction", ["GID": "sent", "amount": -456.0, "date": noon, "account": b, "recipientAccount": c])
     let false_ = new("TransferDepositTransaction", ["GID": "false", "amount": 456.0, "date": noon, "account": c, "senderAccount": b, "originalSenderAmount": -456.0])
     false_.setValue(sent, forKey: "senderTransaction")
@@ -119,7 +143,11 @@ func dump(_ ctx: NSManagedObjectContext) throws -> [[String: Any]] {
             guard t.entity.relationshipsByName[key] != nil, let o = t.value(forKey: key) as? NSManagedObject else { return "" }
             return (o.value(forKey: field) as? String) ?? ""
         }
+        let tags = (t.value(forKey: "tags") as? Set<NSManagedObject>) ?? []
         return [
+            "payee": related("payee", "name"),
+            "tags": tags.compactMap { $0.value(forKey: "name") as? String }.sorted().joined(separator: ","),
+            "holding": related("investmentHolding", "symbol"),
             "gid": (t.value(forKey: "GID") as? String) ?? "",
             "entity": t.entity.name ?? "",
             "amount": (t.value(forKey: "amount") as? Double) ?? 0,

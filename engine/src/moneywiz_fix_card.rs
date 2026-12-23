@@ -262,7 +262,7 @@ impl Facts<'_> {
         self.choice("later", "Decide later".into(), effect)
     }
 
-    fn delete(&self) -> Choice {
+    fn delete(&self, kept: Option<&MwTxn>) -> Choice {
         let (m, a) = (month(self.t.date), &self.amount);
         let total = match self.now {
             Now::Income => format!("Your income for {m} goes down by {a}."),
@@ -272,7 +272,11 @@ impl Facts<'_> {
             Now::LeftOut => "Your totals do not change.".to_string(),
         };
         let effect = format!("{total} This row is removed from MoneyWiz.");
-        self.choice("delete", "Delete this second copy".into(), effect)
+        Choice {
+            // The row that stays: the edit is refused without it.
+            other_gid: kept.map(|k| k.gid.clone()),
+            ..self.choice("delete", "Delete this second copy".into(), effect)
+        }
     }
 
     /// `w` left account B into account C, where `d` is its far side. The bank
@@ -490,12 +494,22 @@ fn judge(f: &Facts, row: &FixRow, others: &[&MwTxn]) -> Verdict {
     }
 
     // 3. The other side is already linked to a third account (or to this one).
+    // Proof that the row is counted wrongly wins over a usual category, a big
+    // row and another open side; without it those answer first.
     let known = usual_payee(row);
     let payee_is_sure =
         row.suggested.is_some() || known.is_some_and(|(_, n, total)| strong(n, total));
-    if !payee_is_sure
-        && open.is_empty()
-        && let Some(o) = others.iter().find(|o| o.entity.starts_with("Transfer"))
+    let mine = f.backed(t.pk);
+    let linked = || others.iter().filter(|o| o.entity.starts_with("Transfer"));
+    let wrong = linked().find(|o| {
+        let theirs = f.partner(o).and_then(|p| f.backed(p.pk));
+        matches!(
+            (mine, theirs),
+            (Some(true), Some(false)) | (Some(false), Some(true))
+        )
+    });
+    let asked = (!payee_is_sure && open.is_empty()).then(|| linked().next());
+    if let Some(o) = wrong.or(asked.flatten())
         && let Some(far) = o.other_account
     {
         let verb = if o.cents < 0 { "left" } else { "came into" };
@@ -507,19 +521,16 @@ fn judge(f: &Facts, row: &FixRow, others: &[&MwTxn]) -> Verdict {
         let far_name = f.account_name(far);
         let here = f.account_name(t.account);
         let partner = f.partner(o);
-        let mine = f.backed(t.pk);
         let theirs = partner.and_then(|p| f.backed(p.pk));
         let in_month = month(t.date);
-        // A second copy is deleted only on proof from both sides, and only a
-        // plain row: deleting a transfer would leave its other side.
-        let second_copy = mine == Some(false)
-            && theirs == Some(true)
-            && !t.split
-            && !t.entity.starts_with("Transfer");
+        // The writer asks the same question again when the delete is applied.
+        let proof = f.ctx.edit_proof();
+        let kept = partner.filter(|p| crate::moneywiz_edit::is_second_copy(t, p, &proof));
+        let second_copy = kept.is_some();
         if far == t.account {
             let (pick, confidence, reason) = if second_copy {
                 (
-                    f.delete(),
+                    f.delete(kept),
                     Confidence::Likely,
                     format!("A bank file holds the linked transfer and no second row in {here}."),
                 )
@@ -576,7 +587,7 @@ fn judge(f: &Facts, row: &FixRow, others: &[&MwTxn]) -> Verdict {
                 if second_copy {
                     (
                         more,
-                        f.delete(),
+                        f.delete(kept),
                         Confidence::Likely,
                         "This row is a second copy of the linked money.".to_string(),
                     )

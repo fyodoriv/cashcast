@@ -166,6 +166,8 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
    set_amount = -45.00          # any of: set_amount, set_category, set_payee, set_memo
    set_category = "Food/Groceries"
    # delete = true               # instead of set_*: remove a row no bank row backs (never a transfer)
+   # copy_of = "…"               # with delete (the web page writes it): the gid of the row that stays.
+   #                             # The bank proof is computed again; no proof, no delete.
    # transfer_with = "Savings"   # instead of set_*: join this row with its equal and opposite plain row
    # other_gid = "…"             # with transfer_with: join exactly this row (not the closest one)
    # relink_from = "Savings"     # this row is the real other side of a transfer out of that account:

@@ -1546,3 +1546,26 @@ fn a_second_copy_of_a_linked_row_is_deleted_only_with_proof() {
     );
     assert!(!offered(&unknown).contains(&"delete"));
 }
+
+#[test]
+fn wrong_link_evidence_wins_over_a_usual_category_and_another_open_side() {
+    let shop = |pk: i64, date: &str, cat: &[&str]| {
+        with_text(txn(pk, 1, date, 45600, cat, 2), "CANARYUSUAL")
+    };
+    let mut rows = vec![shop(1, "2026-04-08", &[])];
+    rows.extend([
+        shop(11, "2026-01-05", &["Pay"]),
+        shop(12, "2026-02-05", &["Pay"]),
+        shop(13, "2026-03-05", &["Pay"]),
+    ]);
+    rows.extend(linked_elsewhere(2, 3, "2026-04-08", 45600));
+    let strong = check(&store(rows), &proof(&[1], &[3]), &recent("2026-01-01"));
+    let card = card_of(&strong, 1);
+    assert_eq!(card.choices[0].action, "relink", "{}", card.sentence);
+    // Another plain row that could be the other side does not hide it either.
+    let mut rows = vec![txn(1, 1, "2026-04-08", 45600, &[], 0)];
+    rows.extend(linked_elsewhere(2, 3, "2026-04-08", 45600));
+    rows.push(txn(4, 2, "2026-04-09", -45600, &[], 0));
+    let open = check(&store(rows), &proof(&[1], &[3]), &recent("2026-01-01"));
+    assert_eq!(card_of(&open, 1).choices[0].action, "relink");
+}

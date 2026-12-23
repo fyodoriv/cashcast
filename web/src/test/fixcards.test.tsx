@@ -1,11 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FixChoice, FixRows, FixStageRequest, MoneyWizCategories } from "../types";
 import { FixCategories, type FixCategoriesApi } from "../views/FixCategories";
 import { CANARY, cardData } from "./fixCardsFixture";
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
+
+let view: ReturnType<typeof render>;
 
 function setup(data: FixRows = cardData) {
   const staged: FixStageRequest[] = [];
@@ -25,7 +27,7 @@ function setup(data: FixRows = cardData) {
     },
     run: async () => ({ action: "moneywiz", argv: [], exit: 0, output: "preview text" }),
   };
-  render(<FixCategories user="alex" api={api} />);
+  view = render(<FixCategories user="alex" api={api} />);
   return staged;
 }
 
@@ -154,14 +156,88 @@ const later: FixChoice = {
   effect: "Nothing changes. It asks again next time.",
 };
 
+const secondCopy: FixChoice = {
+  action: "delete",
+  label: "Delete this second copy",
+  effect: "This row is removed from MoneyWiz.",
+  other_gid: "o1",
+};
+const batch = () => screen.getByRole("status", { name: "batch count" }).textContent;
+const preview = () => fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+
+describe("Fix categories, the edits file holds only what the page shows", () => {
+  it("clears a previewed delete on Undo, and the next preview has only the new pick", async () => {
+    const staged = setup();
+    await ready();
+    fireEvent.click(option(/Food > Groceries.*spending/));
+    preview();
+    await waitFor(() => expect(staged.length).toBe(1));
+    expect(staged[0]).toMatchObject({ replace: true });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(staged.length).toBe(2));
+    expect(staged[1]).toEqual({ edits: [], accepted: [], replace: true });
+  });
+
+  it("clears a previewed file when the page is opened again", async () => {
+    const first = setup();
+    await ready();
+    fireEvent.click(option(/Food > Groceries.*spending/));
+    preview();
+    await waitFor(() => expect(first.length).toBe(1));
+    view.unmount();
+    const again = setup();
+    await waitFor(() => expect(again).toEqual([{ edits: [], accepted: [], replace: true }]));
+  });
+
+  it("counts a transfer link on its own line, not as a category change", async () => {
+    setup();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    fireEvent.click(option(/It is a transfer from Bravo/));
+    const summary = screen.getByRole("list", { name: "batch summary" }).textContent;
+    expect(summary).toContain("1 transfer link joins two rows");
+    expect(summary).not.toContain("category");
+  });
+
+  it("never offers a delete row under Accept all in the table", async () => {
+    const data = oneCard(secondCopy, later);
+    setup({ ...data, rows: [{ ...data.rows[0], suggested: "Food/Groceries" }] });
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "See all rows" }));
+    expect(screen.queryByRole("button", { name: /Accept all/ })).toBeNull();
+  });
+});
+
+describe("Fix categories, a key held or pressed too soon", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("takes one card for one press: a repeat does nothing", async () => {
+    setup();
+    await ready();
+    fireEvent.keyDown(box(), { key: "Enter", repeat: true });
+    fireEvent.keyDown(box(), { key: "1", repeat: true });
+    expect(batch()).toBe("0 decided, 3 left");
+  });
+
+  it("never deletes on Enter in the first 400 ms of a card", async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    setup(oneCard(secondCopy, later));
+    await ready();
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(batch()).toBe("0 decided, 1 left");
+    // A focused button: the browser's own click is stopped too.
+    expect(fireEvent.keyDown(option(/Delete this second copy/), { key: "Enter" })).toBe(false);
+    now += 401;
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(batch()).toBe("1 decided, 0 left");
+  });
+});
+
 describe("Fix categories, a row counted wrongly", () => {
   it("shows a second copy as a delete and stages it as a delete", async () => {
-    const staged = setup(
-      oneCard(
-        { action: "delete", label: "Delete this second copy", effect: "This row is removed from MoneyWiz." },
-        later,
-      ),
-    );
+    const staged = setup(oneCard(secondCopy, later));
     await ready();
     expect(screen.queryByRole("button", { name: /Accept all/ })).toBeNull();
     fireEvent.click(option(/Delete this second copy/));
@@ -169,7 +245,7 @@ describe("Fix categories, a row counted wrongly", () => {
     expect(document.body.textContent).not.toContain("changes category");
     fireEvent.click(screen.getByRole("button", { name: "Preview and apply" }));
     await waitFor(() => expect(staged.length).toBe(1));
-    expect(staged[0].edits[0]).toMatchObject({ gid: "g1", delete: true, category: "" });
+    expect(staged[0].edits[0]).toMatchObject({ gid: "g1", delete: true, category: "", copy_of: "o1" });
   });
 
   it("moves a wrong link with all three rows named", async () => {

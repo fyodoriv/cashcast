@@ -12,9 +12,14 @@ use crate::export::Statement;
 use crate::inbox::Inbox;
 use crate::moneywiz::{MOVE_DAYS, Plan, Store};
 
+/// The most days between two statements that carry their balance over: a
+/// weekend or a holiday. A longer break is a month no file holds.
+const CARRY_DAYS: i64 = 3;
+
 /// The spans of days the files of one export account hold, merged. `rows`:
-/// (file, day). A file's span runs from its first to its last row; statements
-/// that carry their balance over join, so a weekend between two is no hole.
+/// (file, day). A file's span runs from its first to its last row. Two
+/// statements that carry their balance over join only across a short break:
+/// equal balances months apart prove nothing about the months between.
 fn covered_days(
     rows: impl Iterator<Item = (usize, NaiveDate)>,
     statements: &[&Statement],
@@ -26,10 +31,14 @@ fn covered_days(
     }
     let mut spans: Vec<(NaiveDate, NaiveDate)> = files.into_values().collect();
     spans.extend(statements.iter().map(|s| (s.start, s.end)));
+    let mut ordered = statements.to_vec();
+    ordered.sort_by_key(|s| (s.start, s.end));
     spans.extend(
-        statements
+        ordered
             .windows(2)
-            .filter(|w| w[1].opening == w[0].closing)
+            .filter(|w| {
+                w[1].opening == w[0].closing && (w[1].start - w[0].end).num_days() <= CARRY_DAYS
+            })
             .map(|w| (w[0].end, w[1].start)),
     );
     spans.sort();
@@ -61,6 +70,18 @@ fn absent(spans: &[(NaiveDate, NaiveDate)], bank: &[BankRow], pk: i64, date: Nai
 /// MoneyWiz rows that the bank files show to be missing from their account.
 pub fn absent_rows(store: &Store, inbox: &Inbox, plan: &Plan) -> HashSet<i64> {
     let mut out = HashSet::new();
+    // A row the sync matched is there, whatever its cents or day: another
+    // amount (`fix`), a later posting, or a statement standing in for a month.
+    let present: HashSet<i64> = plan
+        .accounts
+        .iter()
+        .flat_map(|ap| {
+            let paired = ap.pairs.iter().chain(&ap.fix).map(|&(pk, _)| pk);
+            paired
+                .chain(ap.matched_mw.iter().copied())
+                .chain(ap.stood_in.iter().copied())
+        })
+        .collect();
     for ap in &plan.accounts {
         if ap.note.as_deref().is_some_and(|n| n.starts_with("skipped")) {
             continue;
@@ -78,7 +99,12 @@ pub fn absent_rows(store: &Store, inbox: &Inbox, plan: &Plan) -> HashSet<i64> {
             &crate::moneywiz_diagnose::statements(inbox, account),
         );
         // Which MoneyWiz row each bank row went to.
-        let taken: HashMap<usize, i64> = ap.pairs.iter().map(|&(pk, i)| (i, pk)).collect();
+        let taken: HashMap<usize, i64> = ap
+            .pairs
+            .iter()
+            .chain(&ap.fix)
+            .map(|&(pk, i)| (i, pk))
+            .collect();
         let mut bank: HashMap<i64, Vec<BankRow>> = HashMap::new();
         for (i, b) in theirs() {
             bank.entry(b.cents)
@@ -89,7 +115,7 @@ pub fn absent_rows(store: &Store, inbox: &Inbox, plan: &Plan) -> HashSet<i64> {
             store
                 .txns
                 .iter()
-                .filter(|t| t.account == ap.mw)
+                .filter(|t| t.account == ap.mw && !present.contains(&t.pk))
                 .filter(|t| {
                     let same = bank.get(&t.cents).map_or(&[][..], Vec::as_slice);
                     absent(&spans, same, t.pk, t.date)
@@ -138,6 +164,15 @@ mod tests {
         assert!(!absent(&spans, &free, 1, day("2026-03-15")));
         assert!(!absent(&spans, &mine, 1, day("2026-03-15")));
         assert!(absent(&spans, &other, 1, day("2026-03-15")));
+    }
+
+    #[test]
+    fn equal_balances_months_apart_do_not_cover_the_months_between() {
+        let march = statement("2026-03-01", "2026-03-31", 500, 700);
+        let august = statement("2026-08-01", "2026-08-31", 700, 700);
+        let spans = covered_days(std::iter::empty(), &[&march, &august]);
+        assert_eq!(spans.len(), 2, "{spans:?}");
+        assert!(!absent(&spans, &[], 1, day("2026-05-15")));
     }
 
     #[test]

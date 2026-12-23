@@ -666,6 +666,8 @@ export interface FixEdit {
   other_gid?: string;
   /** Remove the row (a second copy). */
   delete?: boolean;
+  /** With `delete`: the row that stays. The engine checks the bank proof again, at preview and at apply. */
+  copy_of?: string;
   /** Move a wrong link to this row: the account the money left. */
   relink_from?: string;
   /** With `relink_from`: the row the link points at now, which goes. */
@@ -673,6 +675,8 @@ export interface FixEdit {
 }
 export interface FixStageRequest {
   edits: FixEdit[];
+  /** The edits and accounts files become exactly this batch: nothing staged earlier stays. */
+  replace?: boolean;
   /** Staged picks to take back out of the edits file (refused links). */
   forget?: { account: string; day: string; cents: number; text: string }[];
   accepted: { gid: string; reason: string }[];

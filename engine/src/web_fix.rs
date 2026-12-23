@@ -52,6 +52,9 @@ pub struct EditPick {
     pub relink_from: Option<String>,
     #[serde(default)]
     pub false_gid: Option<String>,
+    /// With `delete`: the row this one is a second copy of.
+    #[serde(default)]
+    pub copy_of: Option<String>,
 }
 
 /// A staged pick to take back out of the edits file (a refused link).
@@ -101,6 +104,9 @@ struct Stage {
     accounts: Vec<AccountPick>,
     #[serde(default)]
     accepted_accounts: Vec<RememberAccount>,
+    /// This batch is all the page holds: with no edits, the file goes.
+    #[serde(default)]
+    replace: bool,
     /// Staged picks to remove: links the writer refused stay open.
     #[serde(default)]
     forget: Vec<Forget>,
@@ -128,6 +134,9 @@ pub fn edits_toml(picks: &[EditPick]) -> String {
             if p.delete {
                 t.insert("delete".into(), true.into());
                 t.insert("gid".into(), p.gid.clone().into());
+                if let Some(g) = &p.copy_of {
+                    t.insert("copy_of".into(), g.clone().into());
+                }
             } else if let Some(from) = &p.relink_from {
                 t.insert("relink_from".into(), from.trim().to_string().into());
                 t.insert("gid".into(), p.gid.clone().into());
@@ -408,6 +417,7 @@ fn earlier_picks(path: &std::path::Path) -> Vec<EditPick> {
                 delete: r.get("delete").and_then(|v| v.as_bool()).unwrap_or(false),
                 relink_from: str_of(r, "relink_from"),
                 false_gid: str_of(r, "false_gid"),
+                copy_of: str_of(r, "copy_of"),
             })
             .filter(|p| {
                 !p.category.is_empty()
@@ -437,8 +447,8 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
         if link && !named(&p.other_gid) {
             return Err("a link must name the exact other row (other_gid)".into());
         }
-        if p.delete && p.gid.trim().is_empty() {
-            return Err("a delete must name the exact row (gid)".into());
+        if p.delete && (p.gid.trim().is_empty() || !named(&p.copy_of)) {
+            return Err("a delete must name the exact row (gid) and what it copies (copy_of)".into());
         }
         if moved && (p.gid.trim().is_empty() || !named(&p.other_gid) || !named(&p.false_gid)) {
             return Err("a moved link must name all three rows (gid, other_gid, false_gid)".into());
@@ -501,19 +511,16 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
     if !req.edits.is_empty() || !req.accounts.is_empty() {
         std::fs::create_dir_all(user.inbox()).map_err(|e| e.to_string())?;
     }
-    // Picks staged earlier and not applied yet stay, unless the same row is
-    // picked again (account, day, cents, text): the newest category wins.
-    let mut all = req.edits;
+    // The file holds exactly the picks the page shows: a pick the owner took
+    // back must never stay behind to be applied.
+    let all = req.edits;
     if !all.is_empty() {
-        let key = |p: &EditPick| (p.account.clone(), p.day.clone(), p.cents, p.text.clone());
-        let fresh: BTreeSet<_> = all.iter().map(key).collect();
-        let mut kept: Vec<EditPick> = earlier_picks(&path)
-            .into_iter()
-            .filter(|p| !fresh.contains(&key(p)))
-            .collect();
-        kept.append(&mut all);
-        all = kept;
         crate::write_private(&path, &edits_toml(&all))?;
+    } else if req.replace && path.exists() && writable(&path) {
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    if req.replace && req.accounts.is_empty() && accounts_path.exists() && writable(&accounts_path) {
+        std::fs::remove_file(&accounts_path).map_err(|e| e.to_string())?;
     }
     let mut out = json!({ "edits": all.len(), "remembered": remembered, "reopened": reopened });
     if !req.accounts.is_empty() {

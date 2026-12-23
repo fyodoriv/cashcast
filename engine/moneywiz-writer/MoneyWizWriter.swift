@@ -738,6 +738,21 @@ func newAccount(_ a: NewAccount, _ ctx: NSManagedObjectContext) throws {
     if has(c, "displayOrder") { c.setValue(template.value(forKey: "displayOrder"), forKey: "displayOrder") }
 }
 
+/// Copies the named links of a row (payee, tags, images, holding) to the row
+/// that takes its place. An empty link changes nothing.
+func carry(_ keys: [String], _ from: NSManagedObject, _ to: NSManagedObject) {
+    for key in keys where has(to, key) {
+        guard let link = from.entity.relationshipsByName[key], let value = from.value(forKey: key) else { continue }
+        if !link.isToMany {
+            to.setValue(value, forKey: key)
+        } else if link.isOrdered {
+            to.mutableOrderedSetValue(forKey: key).addObjects(from: (value as? NSOrderedSet)?.array ?? [])
+        } else {
+            to.mutableSetValue(forKey: key).addObjects(from: (value as? NSSet)?.allObjects ?? [])
+        }
+    }
+}
+
 /// A plain deposit becomes a transfer deposit paired with a transfer
 /// withdrawal from another account: the same day, amount, text and status
 /// (copied from the plain row, so a pending row stays pending),
@@ -826,6 +841,9 @@ func plainToTransfer(_ e: ToTransfer, _ ctx: NSManagedObjectContext) throws {
         }
         try set(side, "GID", newGID())
         if has(side, "objectCreationDate") { side.setValue(Date(), forKey: "objectCreationDate") }
+        carry(["payee", "tags"], origin, side)
+        // Pictures and a holding stay with the account they came from.
+        if side === dep || source != nil { carry(["images", "investmentHolding"], origin, side) }
     }
     try set(dep, "amount", amount)
     let sent = e.fx?.from_amount ?? amount
@@ -894,6 +912,14 @@ func relink(_ r: Relink, _ ctx: NSManagedObjectContext) throws {
           (wrong.value(forKey: "currencyName") as? String) == currency else {
         throw Fail("a link moves only between accounts of one currency")
     }
+    // A forex or coin account is an investment account in MoneyWiz.
+    if let investment = ctx.persistentStoreCoordinator!.managedObjectModel.entitiesByName["InvestmentAccount"],
+       [here, from, wrong].contains(where: { $0.entity.isKindOf(entity: investment) }) {
+        throw Fail("a link is not moved into or out of an investment account")
+    }
+    guard ![t, w, d].contains(where: { has($0, "investmentHolding") && $0.value(forKey: "investmentHolding") != nil }) else {
+        throw Fail("a row with a holding is not moved")
+    }
     let splits = try assignments(of: t, ctx)
     let falseSplits = try assignments(of: d, ctx)
     guard splits.count <= 1, falseSplits.count <= 1 else { throw Fail("a split row cannot become a transfer") }
@@ -904,6 +930,7 @@ func relink(_ r: Relink, _ ctx: NSManagedObjectContext) throws {
         for (key, _) in dep.entity.attributesByName where origin.entity.attributesByName[key] != nil && !["GID", "objectCreationDate"].contains(key) {
             dep.setValue(origin.value(forKey: key), forKey: key)
         }
+        carry(["payee", "tags", "images"], origin, dep)
     }
     try set(dep, "GID", newGID())
     if has(dep, "objectCreationDate") { dep.setValue(Date(), forKey: "objectCreationDate") }

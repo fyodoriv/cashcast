@@ -83,62 +83,39 @@ fn stage_replaces_its_own_earlier_file_so_a_second_preview_works() {
     assert_eq!(file.row.len(), 2);
 }
 
-/// Picks staged earlier and not yet applied stay when the owner stages more
-/// (review 1220b, finding 12). A row picked again takes its newest category.
+/// The edits file holds exactly the picks the page shows: a pick the owner
+/// took back never stays behind to be applied.
 #[test]
-fn stage_keeps_earlier_picks_that_are_not_applied_yet() {
+fn stage_writes_exactly_the_picks_it_is_given() {
     let env = Env::new();
     let u = env.person(&[("Chequing", 40000.0)]);
-    let at = |gid: &str, text: &str, category: &str| {
-        let mut p = pick(gid, category);
-        p["text"] = json!(format!("{text} {CANARY}"));
-        p
-    };
-    web_fix::stage(
-        &u,
-        &body(
-            vec![at("g1", "alpha", "Work"), at("g2", "beta", "Food")],
-            vec![],
-        ),
-        today(),
-    )
-    .unwrap();
-    let r = web_fix::stage(
-        &u,
-        &body(
-            vec![at("g3", "gamma", "Fun"), at("g1", "alpha", "Pets")],
-            vec![],
-        ),
-        today(),
-    )
-    .unwrap();
-    let file = moneywiz_edit::load(&u.inbox().join(moneywiz_edit::EDITS_FILE)).unwrap();
-    let mut got: Vec<(String, String)> = file
-        .row
-        .iter()
-        .map(|r| {
-            (
-                r.text
-                    .clone()
-                    .unwrap_or_default()
-                    .split(' ')
-                    .next()
-                    .unwrap()
-                    .to_string(),
-                r.set_category.clone().unwrap_or_default(),
-            )
-        })
-        .collect();
-    got.sort();
-    assert_eq!(
-        got,
-        [
-            ("alpha".to_string(), "Pets".to_string()),
-            ("beta".to_string(), "Food".to_string()),
-            ("gamma".to_string(), "Fun".to_string()),
-        ]
-    );
-    assert_eq!(r["edits"], 3, "the reply counts the whole staged file: {r}");
+    let file = u.inbox().join(moneywiz_edit::EDITS_FILE);
+    let mut gone = pick("g1", "");
+    gone["delete"] = json!(true);
+    gone["copy_of"] = json!("g9");
+    let mut kept = pick("g2", "Work");
+    kept["text"] = json!(format!("beta {CANARY}"));
+    web_fix::stage(&u, &body(vec![gone, kept.clone()], vec![]), today()).unwrap();
+    // The delete is undone, then the page previews again.
+    let again = json!({ "edits": [kept], "accepted": [], "replace": true });
+    web_fix::stage(&u, &again.to_string(), today()).unwrap();
+    let rows = moneywiz_edit::load(&file).unwrap().row;
+    assert_eq!(rows.len(), 1);
+    assert!(!rows[0].delete);
+    // Every pick taken back: the file goes.
+    let none = json!({ "edits": [], "accepted": [], "replace": true });
+    web_fix::stage(&u, &none.to_string(), today()).unwrap();
+    assert!(!file.exists());
+}
+
+/// A delete from the page says which row it is a second copy of.
+#[test]
+fn stage_refuses_a_page_delete_with_no_reason() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let mut gone = pick("g1", "");
+    gone["delete"] = json!(true);
+    assert!(web_fix::stage(&u, &body(vec![gone], vec![]), today()).is_err());
 }
 
 #[test]
@@ -159,19 +136,20 @@ fn stage_writes_a_delete_and_a_moved_link_with_their_exact_rows() {
     let u = env.person(&[("Chequing", 40000.0)]);
     let mut gone = pick("g1", "");
     gone["delete"] = json!(true);
+    gone["copy_of"] = json!("g9");
     let mut moved = pick("g2", "");
     moved["text"] = json!(format!("Move {CANARY}"));
     moved["relink_from"] = json!(format!("Savings {CANARY}"));
     moved["other_gid"] = json!("g3");
     moved["false_gid"] = json!("g4");
-    web_fix::stage(&u, &body(vec![gone, moved], vec![]), today()).unwrap();
     let mut third = pick("g5", "Work");
     third["text"] = json!(format!("Third {CANARY}"));
-    web_fix::stage(&u, &body(vec![third], vec![]), today()).unwrap();
+    web_fix::stage(&u, &body(vec![gone, moved, third], vec![]), today()).unwrap();
     let file = moneywiz_edit::load(&u.inbox().join(moneywiz_edit::EDITS_FILE)).unwrap();
     assert_eq!(file.row.len(), 3);
     let gone = file.row.iter().find(|r| r.delete).unwrap();
     assert_eq!(gone.gid.as_deref(), Some("g1"));
+    assert_eq!(gone.copy_of.as_deref(), Some("g9"));
     assert!(gone.set_category.is_none() && gone.transfer_with.is_none());
     let moved = file.row.iter().find(|r| r.relink_from.is_some()).unwrap();
     assert_eq!(
@@ -449,12 +427,12 @@ fn a_transfer_pick_is_staged_as_a_real_link_and_never_remembered_as_accepted() {
 }
 
 #[test]
-fn a_transfer_pick_survives_a_later_stage_and_a_pick_needs_a_category_or_a_link() {
+fn a_transfer_pick_is_staged_with_other_picks_and_a_pick_needs_a_category_or_a_link() {
     let env = Env::new();
     let u = env.person(&[("Chequing", 40000.0)]);
-    web_fix::stage(&u, &body(vec![transfer_pick("g1", "Other")], vec![]), today()).unwrap();
-    let r = web_fix::stage(&u, &body(vec![pick("g2", "Work")], vec![]), today()).unwrap();
-    assert_eq!(r["edits"], 2, "the earlier link stays");
+    let picks = vec![transfer_pick("g1", "Other"), pick("g2", "Work")];
+    let r = web_fix::stage(&u, &body(picks, vec![]), today()).unwrap();
+    assert_eq!(r["edits"], 2);
     let file = moneywiz_edit::load(&u.inbox().join(moneywiz_edit::EDITS_FILE)).unwrap();
     assert!(file.row.iter().any(|r| r.transfer_with.as_deref() == Some("Other")));
     let none = json!({"gid": "g3", "account": "A", "day": "2026-03-04", "cents": 5, "text": "t"});

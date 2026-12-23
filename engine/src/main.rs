@@ -856,21 +856,19 @@ fn run() -> Result<(), String> {
                             file.bank_text = moneywiz_edit::bank_text(&ex.txns, &p);
                         }
                     }
-                    // A moved link needs bank proof, read the way the page reads it.
-                    if file.row.iter().any(|r| r.relink_from.is_some()) {
-                        let ex = inbox::load_exports(&inbox_dir, &cfg)?;
-                        let p = moneywiz::plan(&store, &ex, cfg.moneywiz.as_ref())?;
-                        let proof = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(
-                            &ex.txns,
-                            &p,
-                            &store,
-                            cfg.moneywiz.as_ref(),
-                            &Default::default(),
-                        );
-                        file.relink_proof = moneywiz_edit::RelinkProof {
-                            proven: proof.proven.into_keys().collect(),
-                            absent: cashcast_engine::moneywiz_absence::absent_rows(&store, &ex, &p),
-                        };
+                    // A moved link or a delete from the page needs bank proof,
+                    // read the way the page reads it.
+                    if file
+                        .row
+                        .iter()
+                        .any(|r| r.relink_from.is_some() || r.copy_of.is_some())
+                    {
+                        let dir = flag("--connectors").map(PathBuf::from).unwrap_or_else(|| {
+                            PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../connectors"))
+                        });
+                        file.relink_proof = cashcast_engine::moneywiz_history::edit_proof(
+                            &home, &cfg, &store, &dir, today,
+                        )?;
                     }
                     let exports;
                     let sync_plan;

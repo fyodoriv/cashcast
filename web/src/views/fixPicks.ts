@@ -53,6 +53,36 @@ export function forgetPicks(user: string): void {
   }
 }
 
+/** A delete or a moved link needs its proof today: the row's card must still offer the very same one. */
+function stillOffered(row: FixRow, d: Decision): boolean {
+  const choices = row.story?.card?.choices ?? [];
+  if (d.kind === "delete") return choices.some((c) => c.action === "delete" && c.other_gid === d.copy_of);
+  if (d.kind !== "transfer" || !d.false_gid) return true;
+  return choices.some((c) => c.action === "relink" && c.other_gid === d.other_gid && c.false_gid === d.false_gid);
+}
+
+/** A note that this browser staged a file for this person, so a later change clears it. */
+const stagedKey = (user: string) => `cashcast-fix-staged:${user}`;
+
+export function markStaged(user: string): void {
+  try {
+    localStorage.setItem(stagedKey(user), "1");
+  } catch {
+    // Without the note the next preview still writes exactly the page's picks.
+  }
+}
+
+/** True once after `markStaged`: the caller then clears the staged file. */
+export function takeStaged(user: string): boolean {
+  try {
+    const was = localStorage.getItem(stagedKey(user)) !== null;
+    localStorage.removeItem(stagedKey(user));
+    return was;
+  } catch {
+    return false;
+  }
+}
+
 export function restorePicks(
   user: string,
   rows: FixRow[],
@@ -74,7 +104,7 @@ export function restorePicks(
   let dropped = 0;
   for (const s of saved) {
     const row = same(s);
-    if (!row || !s.d || typeof s.d !== "object") {
+    if (!row || !s.d || typeof s.d !== "object" || !stillOffered(row, s.d)) {
       dropped++;
       continue;
     }

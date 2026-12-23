@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use cashcast_engine::moneywiz_edit::{Relink, WriterPlan};
+use cashcast_engine::moneywiz_edit::{Relink, ToTransfer, WriterPlan};
 use serde_json::Value;
 
 fn run(program: &Path, args: &[&str]) -> (bool, String) {
@@ -30,30 +30,70 @@ fn balance(rows: &[Value], account: &str) -> i64 {
         .sum()
 }
 
-#[test]
-fn a_moved_link_keeps_both_balances_and_removes_the_false_deposit() {
-    let dir: PathBuf = std::env::temp_dir().join(format!("cashcast-relink-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let (writer, maker) = (dir.join("writer"), dir.join("maker"));
-    compile("moneywiz-writer/MoneyWizWriter.swift", &writer);
-    compile("tests/fixtures/moneywiz_synthetic.swift", &maker);
-    let (model, store) = (dir.join("model.mom"), dir.join("store.sqlite"));
-    let (model, store) = (model.to_str().unwrap(), store.to_str().unwrap());
+struct World {
+    dir: PathBuf,
+    writer: PathBuf,
+    maker: PathBuf,
+    model: String,
+    store: String,
+    checksum: String,
+}
 
-    let (ok, checksum) = run(&maker, &["build", model, store]);
-    assert!(ok, "{checksum}");
-    let dump = || -> Vec<Value> {
-        let (ok, text) = run(&maker, &["dump", model, store]);
+impl World {
+    fn new(name: &str) -> World {
+        let dir = std::env::temp_dir().join(format!("cashcast-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (writer, maker) = (dir.join("writer"), dir.join("maker"));
+        compile("moneywiz-writer/MoneyWizWriter.swift", &writer);
+        compile("tests/fixtures/moneywiz_synthetic.swift", &maker);
+        let model = dir.join("model.mom").to_str().unwrap().to_string();
+        let store = dir.join("store.sqlite").to_str().unwrap().to_string();
+        let (ok, checksum) = run(&maker, &["build", &model, &store]);
+        assert!(ok, "{checksum}");
+        let checksum = checksum.trim().to_string();
+        World {
+            dir,
+            writer,
+            maker,
+            model,
+            store,
+            checksum,
+        }
+    }
+
+    fn dump(&self) -> Vec<Value> {
+        let (ok, text) = run(&self.maker, &["dump", &self.model, &self.store]);
         assert!(ok, "{text}");
         serde_json::from_str(text.trim()).unwrap()
-    };
-    let before = dump();
+    }
 
-    let plan = WriterPlan {
+    fn apply(&self, plan: &WriterPlan) -> (bool, String) {
+        let path = self.dir.join("plan.json");
+        std::fs::write(&path, serde_json::to_string(plan).unwrap()).unwrap();
+        run(
+            &self.writer,
+            &[
+                "apply",
+                "--store",
+                &self.store,
+                "--model",
+                &self.model,
+                "--plan",
+                path.to_str().unwrap(),
+                "--checksum",
+                &self.checksum,
+                "--allow-running",
+            ],
+        )
+    }
+}
+
+fn move_plan(gid: &str) -> WriterPlan {
+    WriterPlan {
         contract: 1,
         relinks: vec![Relink {
-            gid: "here".into(),
+            gid: gid.into(),
             expect_amount: 456.0,
             expect_date: "2026-04-08".into(),
             sender_gid: "sent".into(),
@@ -63,29 +103,72 @@ fn a_moved_link_keeps_both_balances_and_removes_the_false_deposit() {
             false_expect_date: "2026-04-08".into(),
         }],
         ..Default::default()
-    };
-    let plan_path = dir.join("plan.json");
-    std::fs::write(&plan_path, serde_json::to_string(&plan).unwrap()).unwrap();
-    let apply = || {
-        run(
-            &writer,
-            &[
-                "apply",
-                "--store",
-                store,
-                "--model",
-                model,
-                "--plan",
-                plan_path.to_str().unwrap(),
-                "--checksum",
-                checksum.trim(),
-                "--allow-running",
-            ],
-        )
-    };
-    let (ok, log) = apply();
+    }
+}
+
+fn join_plan(gid: &str) -> WriterPlan {
+    WriterPlan {
+        contract: 1,
+        to_transfers: vec![ToTransfer {
+            gid: gid.into(),
+            expect_amount: 456.0,
+            expect_date: "2026-04-08".into(),
+            from_name: "CANARYB".into(),
+            account_name: "CANARYA".into(),
+            from_gid: None,
+            from_expect_amount: None,
+            from_expect_date: None,
+            fx: None,
+        }],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_moved_or_new_link_keeps_the_payee_and_tags() {
+    for (name, plan) in [("keep-move", move_plan("here")), ("keep-join", join_plan("here"))] {
+        let w = World::new(name);
+        let (ok, log) = w.apply(&plan);
+        assert!(ok, "{log}");
+        let kept = w.dump().into_iter().any(|r| {
+            r["entity"] == "TransferDepositTransaction"
+                && r["payee"] == "CANARYPAYEE"
+                && r["tags"] == "CANARYTAG"
+        });
+        assert!(kept, "{name}: the payee or tag is gone: {:?}", w.dump());
+        let _ = std::fs::remove_dir_all(&w.dir);
+    }
+}
+
+#[test]
+fn a_link_never_moves_into_an_investment_account_or_off_a_holding() {
+    let w = World::new("keep-refuse");
+    let before = w.dump();
+    for gid in ["invest", "held"] {
+        let (ok, log) = w.apply(&move_plan(gid));
+        assert!(!ok, "{gid}: {log}");
+        assert_eq!(w.dump(), before, "{gid}");
+    }
+    // A join keeps a holding on the row.
+    let (ok, log) = w.apply(&join_plan("held"));
     assert!(ok, "{log}");
-    let after = dump();
+    assert!(
+        w.dump()
+            .iter()
+            .any(|r| r["entity"] == "TransferDepositTransaction" && r["holding"] == "CANARYCOIN")
+    );
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+#[test]
+fn a_moved_link_keeps_both_balances_and_removes_the_false_deposit() {
+    let w = World::new("relink");
+    let before = w.dump();
+
+    let plan = move_plan("here");
+    let (ok, log) = w.apply(&plan);
+    assert!(ok, "{log}");
+    let after = w.dump();
 
     assert_eq!(balance(&after, "CANARYA"), balance(&before, "CANARYA"));
     assert_eq!(balance(&after, "CANARYB"), balance(&before, "CANARYB"));
@@ -112,8 +195,8 @@ fn a_moved_link_keeps_both_balances_and_removes_the_false_deposit() {
     assert_eq!(other(&after), other(&before));
 
     // Again: the writer refuses and nothing changes.
-    let (ok, log) = apply();
+    let (ok, log) = w.apply(&plan);
     assert!(!ok, "{log}");
-    assert_eq!(dump(), after);
-    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(w.dump(), after);
+    let _ = std::fs::remove_dir_all(&w.dir);
 }

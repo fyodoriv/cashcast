@@ -187,6 +187,10 @@ pub struct RowSpec {
     /// The exact row, when more than one matches.
     pub gid: Option<String>,
     pub false_gid: Option<String>,
+    /// With `delete`: the row this one is a second copy of (the page writes
+    /// it). The delete is refused unless the bank files still hold that row
+    /// and not this one. A delete written by hand has none.
+    pub copy_of: Option<String>,
 }
 
 /// The most days apart two plain rows may be and still be one move.
@@ -840,6 +844,12 @@ pub fn resolve_full(
             }
             continue;
         }
+        if spec.copy_of.is_some()
+            && let Err(e) = second_copy(store, spec, &file.relink_proof)
+        {
+            problems.push(format!("row #{n}: {e}"));
+            continue;
+        }
         match row_edit(store, spec, &paths) {
             Ok(None) => rows_already += 1,
             Ok(Some(edit)) => {
@@ -1341,6 +1351,34 @@ fn gift_edits(
 }
 
 /// A `relink_from` pick. `None`: the link is already where it belongs.
+/// Why the row `t` may be deleted as a second copy of `kept`: `kept` is the
+/// same money on a transfer in the bank files, and the files of `t`'s account
+/// cover its day without it. The card and the writer's plan both ask this.
+pub fn is_second_copy(t: &MwTxn, kept: &MwTxn, proof: &RelinkProof) -> bool {
+    t.pk != kept.pk
+        && !t.split
+        && !t.entity.starts_with("Transfer")
+        && kept.entity.starts_with("Transfer")
+        && kept.cents == t.cents
+        && (t.date - kept.date).num_days().abs() <= 2 * LINK_DAYS
+        && proof.proven.contains(&kept.pk)
+        && !proof.proven.contains(&t.pk)
+        && proof.absent.contains(&t.pk)
+}
+
+fn second_copy(store: &Store, spec: &RowSpec, proof: &RelinkProof) -> Result<(), String> {
+    let (true, Some(gid), Some(copy_of)) = (spec.delete, &spec.gid, &spec.copy_of) else {
+        return Err("copy_of goes with delete = true and gid".into());
+    };
+    let row = |g: &str| store.txns.iter().find(|t| !g.is_empty() && t.gid == g);
+    // Gone already: the delete below says so, or finds nothing to do.
+    let Some(t) = row(gid) else { return Ok(()) };
+    if row(copy_of).is_some_and(|k| is_second_copy(t, k, proof)) {
+        return Ok(());
+    }
+    Err("no bank proof: the bank files must hold the kept row and cover this day without this one".into())
+}
+
 fn relink(
     store: &Store,
     spec: &RowSpec,

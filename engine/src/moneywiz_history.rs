@@ -177,6 +177,32 @@ pub fn rows_json(home: &std::path::Path, today: NaiveDate) -> Result<String, Str
     Ok(check_json(&check(&i.store, &i.ctx, &options), true).to_string())
 }
 
+impl Context {
+    /// What a delete or a moved link is checked against: the card asks here,
+    /// and `moneywiz edit` asks here again at preview and at apply.
+    pub fn edit_proof(&self) -> crate::moneywiz_edit::RelinkProof {
+        crate::moneywiz_edit::RelinkProof {
+            proven: self.bank_proof.proven.keys().copied().collect(),
+            absent: self.bank_absent.clone(),
+        }
+    }
+}
+
+/// The bank proof a delete or a moved link needs, read exactly as the card
+/// reads it: a row the owner or a balance check settled is not "absent".
+pub fn edit_proof(
+    home: &std::path::Path,
+    cfg: &crate::config::Config,
+    store: &Store,
+    connectors_dir: &std::path::Path,
+    today: NaiveDate,
+) -> Result<crate::moneywiz_edit::RelinkProof, String> {
+    let exports = crate::shared_reads::exports(home, cfg, today)?;
+    let c = crate::shared_reads::coverage(home, cfg, store, connectors_dir, today)?;
+    let base = cfg.currencies.base.as_deref();
+    Ok(context(store, &exports, cfg.moneywiz.as_ref(), base, &c)?.edit_proof())
+}
+
 /// Builds the context from the same inputs `moneywiz coverage` and the sync
 /// use. `base` is `[currencies] base`; without it the home currency is the
 /// one most rows are in. `coverage` is the finished `moneywiz coverage`.

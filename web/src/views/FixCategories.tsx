@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LoadLine, useRead } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchCategories, fetchFixRows, fetchOpenTransfers, runAction, stageFixes } from "../api";
@@ -21,7 +21,7 @@ import type {
 } from "../types";
 import { CategoryPicker } from "./CategoryPicker";
 import { FixCards } from "./FixCards";
-import { forgetPicks, restorePicks, savePicks } from "./fixPicks";
+import { forgetPicks, markStaged, restorePicks, savePicks, takeStaged } from "./fixPicks";
 
 export interface FixCategoriesApi {
   load: (user: string, signal?: AbortSignal) => Promise<FixRows>;
@@ -52,7 +52,7 @@ const realApi: FixCategoriesApi = {
 export type Decision =
   | { kind: "set"; category: string }
   | { kind: "leave"; reason: string }
-  | { kind: "delete" }
+  | { kind: "delete"; copy_of: string }
   | {
       kind: "transfer";
       account: string;
@@ -770,7 +770,17 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const [refused, setRefused] = useState<Record<string, string>>({});
   const [cardLinks, setCardLinks] = useState<Record<string, CardLink>>({});
   const [cardRefused, setCardRefused] = useState<Record<string, string>>({});
-  const stagedBefore = useRef(0);
+  /** Counts pick changes: a preview that a change overtook is thrown away. */
+  const version = useRef(0);
+  const clearing = useRef<Promise<unknown>>(Promise.resolve());
+  /** The staged file must never hold a pick the page no longer shows: empty it after any change. */
+  const clearStaged = useCallback(() => {
+    if (!takeStaged(user)) return;
+    clearing.current = api.stage(user, { edits: [], accepted: [], replace: true }).catch((e) => {
+      markStaged(user);
+      setError(e instanceof Error ? e.message : String(e));
+    });
+  }, [user, api]);
   /** The person whose picks were restored: picks are saved only for that person. */
   const restoredFor = useRef("");
   const [keptNote, setKeptNote] = useState("");
@@ -782,6 +792,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     if (!d) return;
     if (restoredFor.current !== user && !d.error) {
       restoredFor.current = user;
+      // A file staged before a reload can hold picks this page does not show.
+      clearStaged();
       const kept = restorePicks(user, d.rows);
       setDecisions(kept.decisions);
       const many = (n: number) => `${n} ${n === 1 ? "pick" : "picks"}`;
@@ -803,7 +815,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         )[0]?.word ||
         "",
     );
-  }, [read.data, user]);
+  }, [read.data, user, clearStaged]);
   useEffect(() => {
     api
       .categories(user)
@@ -869,7 +881,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     const d = decisions[key(r)];
     const base = { gid: r.gid, account: r.account, day: r.day, cents: r.cents, text: r.text };
     if (d?.kind === "set") return [{ ...base, category: d.category }];
-    if (d?.kind === "delete") return [{ ...base, category: "", delete: true }];
+    if (d?.kind === "delete") return [{ ...base, category: "", delete: true, copy_of: d.copy_of }];
     if (d?.kind === "transfer" && d.false_gid) {
       return [{ ...base, category: "", relink_from: d.account, other_gid: d.other_gid, false_gid: d.false_gid }];
     }
@@ -917,6 +929,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   /** Draw enough rows to include row number `i`. */
   const reveal = (i: number) => setLimit((l) => (i >= l ? Math.ceil((i + 1) / PAGE) * PAGE : l));
   const touch = () => {
+    version.current += 1;
+    clearStaged();
     setPreview(null);
     setConfirming(false);
     setYes(false);
@@ -1029,6 +1043,11 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   /** One card at a time needs the engine's card on every row of the group. */
   const hasCards = inGroup.length > 0 && inGroup.every((r) => r.story?.card);
   const cards = hasCards && !allRows;
+  /** A row whose card says delete or move the link: never settled in bulk. */
+  const removes = (r: FixRow) => {
+    const first = r.story?.card?.choices[0]?.action;
+    return first === "delete" || first === "relink";
+  };
   /**
    * The rows one click can settle together: on the cards the sure ones; in the table the rows with a
    * category suggestion (a link is never bulk-accepted there).
@@ -1036,17 +1055,16 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const suggestible = cards
     ? inGroup.filter((r) => {
         const card = r.story?.card;
-        // A delete or a moved link is never accepted in bulk.
         const first = card?.choices[0]?.action;
-        return card?.confidence === "sure" && first !== "delete" && first !== "relink" && !decisions[key(r)];
+        return card?.confidence === "sure" && !removes(r) && first !== "later" && !decisions[key(r)];
       })
-    : shown.filter((r) => r.suggested && r.suggested !== "transfer" && !decisions[key(r)]);
+    : shown.filter((r) => r.suggested && r.suggested !== "transfer" && !removes(r) && !decisions[key(r)]);
   const proposed = (r: FixRow) => (cards ? (r.story?.card?.recommendation as string) : (r.suggested as string));
   /** A card button becomes a pick: the same picks the table makes. */
   const choose = (r: FixRow, c: FixChoice) => {
     if (c.action === "category") decide(r, { kind: "set", category: c.category as string });
     else if (c.action === "leave") decide(r, { kind: "leave", reason: c.reason as string });
-    else if (c.action === "delete") decide(r, { kind: "delete" });
+    else if (c.action === "delete") decide(r, { kind: "delete", copy_of: c.other_gid as string });
     else if (c.action === "relink") {
       decide(r, { kind: "transfer", account: c.account as string, other_gid: c.other_gid, false_gid: c.false_gid });
     } else if (c.action === "link") {
@@ -1137,6 +1155,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     }
   };
   const payload = (final: boolean): FixStageRequest => ({
+    ...(final ? {} : { replace: true }),
     edits: final ? [] : edits,
     accepted: final ? accepted : [],
     ...(final
@@ -1161,7 +1180,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     const cardDrop: string[] = [];
     for (const m of output.matchAll(/row #(\d+): (.+)/g)) {
       const reason = m[2].trim().replace(/\.$/, "");
-      const at = Number(m[1]) - 1 - stagedBefore.current;
+      const at = Number(m[1]) - 1;
       const pick = at >= 0 ? edits[at] : undefined;
       const card = pick && cardLinks[pick.gid];
       if (card && pick) {
@@ -1206,8 +1225,12 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         setPreview("0 rows will change in MoneyWiz. Your other picks are saved when you apply.");
         return;
       }
+      const at = version.current;
+      await clearing.current;
+      markStaged(user);
       const staged = await api.stage(user, payload(false));
-      stagedBefore.current = staged.edits - edits.length;
+      // A pick changed while the file was written: the file is stale, so empty it.
+      if (version.current !== at) return clearStaged();
       const file = staged.accounts_file ?? "";
       setAccountsFile(file);
       const r = await api.run(
@@ -1216,6 +1239,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         { action: "edit", dry_run: true, ...(file ? { accounts_file: file } : {}) },
         false,
       );
+      if (version.current !== at) return;
       if (r.exit !== 0 && (await refuseLinks(r.output))) return;
       if (r.exit !== 0) throw new Error(r.output.trim() || `exit ${r.exit}`);
       setPreview(r.output);
@@ -1314,9 +1338,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const doneAll = done + Object.keys(accountPicks).length + Object.keys(cardLinks).length;
   const deleteCount = edits.filter((e) => e.delete).length;
   const moveCount = edits.filter((e) => e.relink_from).length;
-  const otherEdits = edits.length - deleteCount - moveCount;
+  const linkCount = edits.filter((e) => e.transfer_with).length;
   const catEdits = edits.filter((e) => !e.transfer_with && !e.delete && !e.relink_from).length;
-  const cardLinkCount = Object.keys(cardLinks).length;
 
   return (
     <section className="fixcats">
@@ -1961,13 +1984,13 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           <p className="muted">No picks yet. Pick an answer for a row above.</p>
         ) : (
           <ul className="cat-list" aria-label="batch summary">
-            {(cardLinkCount > 0 ? catEdits : otherEdits) > 0 && (
+            {catEdits > 0 && (
+              <li>{catEdits === 1 ? "1 row changes" : `${catEdits} rows change`} category in MoneyWiz.</li>
+            )}
+            {linkCount > 0 && (
               <li>
-                {cardLinkCount === 0
-                  ? otherEdits === 1
-                    ? "1 row changes category in MoneyWiz."
-                    : `${otherEdits} rows change category in MoneyWiz.`
-                  : `${catEdits} ${catEdits === 1 ? "row changes" : "rows change"} category in MoneyWiz.`}
+                {linkCount === 1 ? "1 transfer link joins" : `${linkCount} transfer links join`} two rows
+                {linkCount === 1 ? "" : " each"} into one transfer.
               </li>
             )}
             {deleteCount > 0 && (
@@ -1981,12 +2004,6 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
               <li>
                 {moveCount === 1 ? "1 wrong transfer link moves" : `${moveCount} wrong transfer links move`}. Each one
                 removes the false row in the other account.
-              </li>
-            )}
-            {cardLinkCount > 0 && (
-              <li>
-                {cardLinkCount} {cardLinkCount === 1 ? "link joins" : "links join"} two rows each into one transfer
-                (from the pair cards).
               </li>
             )}
             {countAccounts.length > 0 && (

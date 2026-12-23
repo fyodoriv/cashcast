@@ -2584,6 +2584,51 @@ mod transfer_join {
         assert!(r.plan.relinks.is_empty(), "outside the day limit");
     }
 
+    const COPY: &str = r#"
+        [[row]]
+        account = "CANARYA"
+        date = "2026-04-01"
+        amount = 300.00
+        delete = true
+        gid = "g1"
+        copy_of = "g2"
+    "#;
+
+    /// Row 1 is a plain copy of row 2, the far side of a transfer from B.
+    fn second_copy() -> Store {
+        let mut kept = row(2, 1, "2026-04-01", 30_000);
+        kept.entity = "TransferDepositTransaction".into();
+        kept.other_account = Some(2);
+        let mut sent = row(3, 2, "2026-04-01", -30_000);
+        sent.entity = "TransferWithdrawTransaction".into();
+        sent.other_account = Some(1);
+        store(vec![row(1, 1, "2026-04-01", 30_000), kept, sent])
+    }
+
+    #[test]
+    fn a_page_delete_is_refused_once_its_proof_no_longer_holds() {
+        let s = second_copy();
+        let run = |proven: &[i64], absent: &[i64]| {
+            let mut f = file(COPY);
+            f.relink_proof.proven = proven.iter().copied().collect();
+            f.relink_proof.absent = absent.iter().copied().collect();
+            moneywiz_edit::resolve(&s, &f, None)
+        };
+        let ok = run(&[2], &[1]);
+        assert!(ok.problems.is_empty(), "{:?}", ok.problems);
+        assert!(ok.plan.rows[0].delete);
+        // A new bank file holds the row, or nothing proves the kept one.
+        for (proven, absent) in [(&[1, 2][..], &[1][..]), (&[2], &[]), (&[], &[1])] {
+            let r = run(proven, absent);
+            assert!(r.plan.rows.is_empty(), "{proven:?} {absent:?}");
+            assert!(r.problems[0].contains("no bank proof"), "{:?}", r.problems);
+        }
+        // A delete written by hand keeps working as before.
+        let by_hand = file(&COPY.replace("copy_of = \"g2\"", ""));
+        let r = moneywiz_edit::resolve(&s, &by_hand, None);
+        assert!(r.plan.rows[0].delete, "{:?}", r.problems);
+    }
+
     #[test]
     fn a_moved_link_is_verified_and_then_already_done() {
         let plan = moneywiz_edit::resolve(&wrong_link(), &move_file(&[1], &[3]), None).plan;

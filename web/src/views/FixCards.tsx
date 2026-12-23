@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { dateLabel } from "../format";
 import type { FixChoice, FixConfidence, FixRow } from "../types";
 import { CategoryPicker } from "./CategoryPicker";
@@ -39,6 +39,8 @@ interface Option {
   label: string;
   effect: string;
   primary?: boolean;
+  /** Removes a row or moves a link. */
+  removes?: boolean;
   run: () => void;
 }
 
@@ -108,13 +110,15 @@ export function FixCards(props: FixCardsProps) {
         label: c.label,
         effect: c.effect,
         primary: i === 0,
+        removes: c.action === "delete" || c.action === "relink",
         // "Decide later" is no pick: the card only moves on.
         run:
           c.action === "later"
             ? skip
             : () => {
                 props.onChoice(current, c);
-                advance(current, c.other_gid);
+                // A link settles the other row too; a delete keeps it, so it still asks.
+                advance(current, c.action === "delete" ? undefined : c.other_gid);
               },
       });
     }
@@ -134,6 +138,26 @@ export function FixCards(props: FixCardsProps) {
     }
   }
 
+  /** When the card on screen showed: Enter alone removes nothing right after. */
+  const shownAt = useRef(0);
+  const currentPk = current?.pk;
+  useLayoutEffect(() => {
+    if (currentPk !== undefined) shownAt.current = Date.now();
+  }, [currentPk]);
+  /** Runs before the focused button or field: a held key, or a too-early Enter, never reaches it. */
+  const guardKey = (e: KeyboardEvent<HTMLFieldSetElement>) => {
+    const t = e.target as HTMLElement;
+    const picks = e.key === "Enter" || e.key === " " || /^[1-9]$/.test(e.key);
+    const early =
+      e.key === "Enter" &&
+      Date.now() - shownAt.current < 400 &&
+      (t.closest("button") ? t.closest("[data-removes]") !== null : options[0]?.removes === true);
+    if ((e.repeat && picks) || early) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
   const onKey = (e: KeyboardEvent<HTMLFieldSetElement>) => {
     const t = e.target as HTMLElement;
     if (t.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -152,8 +176,15 @@ export function FixCards(props: FixCardsProps) {
 
   const done = order.filter((r) => picked(r)).length;
   return (
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: one keyboard region for the card shortcuts (WCAG 2.1.1)
-    <fieldset className="fixcard-box" aria-label="Decide one row" tabIndex={0} ref={box} onKeyDown={onKey}>
+    <fieldset
+      className="fixcard-box"
+      aria-label="Decide one row"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: one keyboard region for the card shortcuts (WCAG 2.1.1)
+      tabIndex={0}
+      ref={box}
+      onKeyDownCapture={guardKey}
+      onKeyDown={onKey}
+    >
       <div className="fixcard-progress">
         <output aria-label="card position">
           {current ? `${at + 1} of ${order.length}` : `${done} of ${order.length} decided`} · {props.groupTitle}
@@ -311,7 +342,12 @@ export function FixCards(props: FixCardsProps) {
             <ol className="fixcard-options" aria-label="Options">
               {options.map((o, i) => (
                 <li key={o.id}>
-                  <button type="button" className={`fix-btn${o.primary ? " primary" : ""}`} onClick={o.run}>
+                  <button
+                    type="button"
+                    className={`fix-btn${o.primary ? " primary" : ""}`}
+                    data-removes={o.removes || undefined}
+                    onClick={o.run}
+                  >
                     <kbd>{i + 1}</kbd>
                     <span>
                       <span className="fixcard-label">{o.label}</span>
