@@ -1119,7 +1119,14 @@ fn fix_row_story_stays_in_the_owner_json_only() {
     let rows = check_json(&r, true);
     let what = rows["rows"][0]["story"]["what"].as_str().unwrap_or("");
     assert!(what.contains("CANARYBANKTEXT"), "{rows}");
-    assert!(rows["rows"][0]["story"]["effects"].is_array());
+    // What each choice does is sent once, on the card's buttons.
+    let choices = &rows["rows"][0]["story"]["card"]["choices"];
+    let said = |c: &serde_json::Value| c["effect"].as_str().is_some_and(|e| !e.is_empty());
+    let all = choices.as_array();
+    assert!(
+        all.is_some_and(|a| !a.is_empty() && a.iter().all(said)),
+        "{rows}"
+    );
 }
 
 #[test]
@@ -1280,19 +1287,18 @@ fn a_same_amount_row_linked_elsewhere_is_the_clue_of_the_card() {
     assert_eq!(card.confidence, Confidence::Likely);
     assert_eq!(card.choices[0].action, "leave");
     assert_eq!(card.recommendation, card.choices[0].label);
-    let trail: Vec<(&str, &str, i64)> = card
-        .trail
-        .iter()
-        .map(|t| (t.role, t.account.as_str(), t.cents))
-        .collect();
+    // The trail is the row, its possible other side and what that is linked to.
+    let others = &story_row(&r, 1).story.others;
     assert_eq!(
-        trail,
-        [
-            ("this", "CANARYCHEQUING", 45600),
-            ("other", "CANARYSAVINGS", -45600),
-            ("partner", "CANARYGIFTS", 45600),
-        ]
+        (others[0].account.as_str(), others[0].cents),
+        ("CANARYSAVINGS", -45600)
     );
+    let partners: Vec<(&str, i64, &str)> = card
+        .partners
+        .iter()
+        .map(|t| (t.account.as_str(), t.cents, t.linked.as_str()))
+        .collect();
+    assert_eq!(partners, [("CANARYGIFTS", 45600, "CANARYSAVINGS")]);
 }
 
 #[test]
@@ -1327,7 +1333,7 @@ fn every_flagged_group_gets_one_recommendation_that_its_evidence_supports() {
         assert_eq!(card.recommendation, card.choices[0].label, "{}", row.group);
         assert!(!card.choices[0].effect.is_empty());
         // The sentence never denies a row that the trail shows.
-        if card.trail.len() > 1 {
+        if !row.story.others.is_empty() {
             assert!(
                 !card.sentence.contains("no row with the same amount"),
                 "{}",

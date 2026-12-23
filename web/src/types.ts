@@ -475,7 +475,8 @@ export interface FixStory {
   no_other: string | null;
   before: FixBefore[];
   before_counts: { category: string; count: number }[];
-  effects: { choice: "now" | "set" | "transfer" | "leave"; text: string }[];
+  /** Absent when the row has a card: its buttons say what each choice does. */
+  effects?: { choice: "now" | "set" | "transfer" | "leave"; text: string }[];
   usual: FixUsual | null;
   /** The decision card (engine/src/moneywiz_fix_card.rs): the page and an agent read the same answer. */
   card?: FixCard;
@@ -493,15 +494,14 @@ export interface FixChoice {
   reason?: string;
 }
 
-/** One row of the money trail: this row, a possible other side, or what that side is linked to. */
-export interface FixTrailRow {
-  role: "this" | "other" | "partner";
+/** The far side of a transfer that a possible other side belongs to. */
+export interface FixPartner {
   day: string;
   account: string;
   text: string;
   cents: number;
   currency: string;
-  linked: string | null;
+  linked: string;
 }
 
 export type FixConfidence = "sure" | "likely" | "not-sure";
@@ -518,7 +518,8 @@ export interface FixCard {
   reason: string;
   /** The recommendation first. */
   choices: FixChoice[];
-  trail: FixTrailRow[];
+  /** What the possible other sides are linked to. */
+  partners: FixPartner[];
 }
 
 export interface FixRow {

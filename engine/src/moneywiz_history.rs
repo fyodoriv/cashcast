@@ -2366,7 +2366,6 @@ fn story_json(s: &FixStory) -> serde_json::Value {
             "category": b.category,
         })).collect::<Vec<_>>(),
         "before_counts": s.before_counts.iter().map(|(c, n)| serde_json::json!({"category": c, "count": n})).collect::<Vec<_>>(),
-        "effects": s.effects.iter().map(|(c, t)| serde_json::json!({"choice": c, "text": t})).collect::<Vec<_>>(),
         "usual": s.usual.as_ref().map(|u| serde_json::json!({
             "category": u.category,
             "period": u.period,

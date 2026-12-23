@@ -36,7 +36,7 @@ const card = (over: Partial<FixCard> & Pick<FixCard, "title" | "choices">): FixC
   recommendation: over.choices[0].label,
   confidence: "not-sure",
   reason: "A reason.",
-  trail: [],
+  partners: [],
   ...over,
 });
 
@@ -69,38 +69,15 @@ const other = (gid: string, linked: string | null) => ({
   linkable: !linked,
 });
 
-const trail = (linked: boolean): FixCard["trail"] => [
+const partners: FixCard["partners"] = [
   {
-    role: "this",
     day: "2026-03-08",
-    account: `Alpha ${CANARY}`,
-    text: "x",
+    account: `Charlie ${CANARY}`,
+    text: "z",
     cents: 45600,
     currency: "CAD",
-    linked: null,
+    linked: `Bravo ${CANARY}`,
   },
-  {
-    role: "other",
-    day: "2026-03-08",
-    account: `Bravo ${CANARY}`,
-    text: "y",
-    cents: -45600,
-    currency: "CAD",
-    linked: linked ? `Charlie ${CANARY}` : null,
-  },
-  ...(linked
-    ? [
-        {
-          role: "partner" as const,
-          day: "2026-03-08",
-          account: `Charlie ${CANARY}`,
-          text: "z",
-          cents: 45600,
-          currency: "CAD",
-          linked: `Bravo ${CANARY}`,
-        },
-      ]
-    : []),
 ];
 
 const rows: FixRow[] = [
@@ -115,7 +92,7 @@ const rows: FixRow[] = [
         confidence: "likely",
         reason: "A bank file shows the money in this account, not in the linked one.",
         choices: [leave],
-        trail: trail(true),
+        partners,
       }),
       { others: [other("o1", `Charlie ${CANARY}`)] },
     ),
@@ -137,7 +114,6 @@ const rows: FixRow[] = [
           },
           leave,
         ],
-        trail: trail(false),
       }),
       { others: [other("o2", null)] },
     ),
@@ -150,17 +126,6 @@ const rows: FixRow[] = [
         kind: "rule",
         sentence: "This is probably Food > Groceries.",
         reason: "3 of 3 earlier rows from this payee are in it.",
-        trail: [
-          {
-            role: "this",
-            day: "2026-03-02",
-            account: `Alpha ${CANARY}`,
-            text: "x",
-            cents: -1200,
-            currency: "CAD",
-            linked: null,
-          },
-        ],
         title: `$12.00 left Alpha ${CANARY}`,
         confidence: "sure",
         choices: [

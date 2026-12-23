@@ -1,15 +1,27 @@
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { dateLabel } from "../format";
-import type { FixChoice, FixConfidence, FixRow, FixTrailRow } from "../types";
+import type { FixChoice, FixConfidence, FixRow } from "../types";
 import { CategoryPicker } from "./CategoryPicker";
 
 export const CONFIDENCE: Record<FixConfidence, string> = { sure: "Sure", likely: "Likely", "not-sure": "Not sure" };
 const RANK: Record<FixConfidence, number> = { sure: 0, likely: 1, "not-sure": 2 };
-const ROLE: Record<FixTrailRow["role"], string> = {
-  this: "This row",
-  other: "Possible other side",
-  partner: "What it is linked to",
-};
+const ROLE = { this: "This row", other: "Possible other side", partner: "What it is linked to" };
+
+/** The money trail: this row, each possible other side, and what that side is linked to. */
+export function moneyTrail(r: FixRow) {
+  const line = (
+    role: keyof typeof ROLE,
+    x: { day: string; account: string; cents: number; currency: string; linked?: string | null },
+  ) => ({ role, day: x.day, account: x.account, cents: x.cents, currency: x.currency, linked: x.linked });
+  const partners = r.story?.card?.partners ?? [];
+  return [
+    line("this", r),
+    ...(r.story?.others ?? []).flatMap((o) => [
+      line("other", o),
+      ...partners.filter((p) => p.linked === o.account && p.cents === -o.cents).map((p) => line("partner", p)),
+    ]),
+  ];
+}
 
 /** Easiest first: sure, then likely, then not sure; newest first inside each. */
 export function easiestCards(rows: FixRow[]): FixRow[] {
@@ -217,8 +229,9 @@ export function FixCards(props: FixCardsProps) {
           <section aria-label="Money trail">
             <h4>Money trail</h4>
             <ol className="fixcard-trail">
-              {card.trail.map((t) => (
-                <li key={`${t.role}|${t.day}|${t.account}|${t.cents}|${t.text}`} data-role={t.role}>
+              {moneyTrail(current).map((t, i) => (
+                // Two identical rows are possible, so the position is part of the key.
+                <li key={`${i}|${t.role}|${t.day}|${t.account}`} data-role={t.role}>
                   <span className="fixcard-role">{ROLE[t.role]}</span>
                   <span>
                     {dateLabel(t.day)} · {t.account}

@@ -665,7 +665,10 @@ export function Story({ r, home = "CAD" }: { r: FixRow; home?: string }) {
   const mentioned = r.suggested && s.before_counts.some((c) => c.category === r.suggested);
   const looksLikeMove = TRANSFER_LIKE.test(r.text);
   const nothingToSuggest = !r.suggested && known.length === 0;
-  const more = s.others.length > 0 || s.before.length > 0 || s.effects.length > 0 || (u?.biggest.length ?? 0) > 0;
+  const effects = s.card
+    ? s.card.choices.map((c) => ({ choice: `${c.label}|${c.other_gid ?? ""}`, text: `${c.label}: ${c.effect}` }))
+    : (s.effects ?? []);
+  const more = s.others.length > 0 || s.before.length > 0 || effects.length > 0 || (u?.biggest.length ?? 0) > 0;
   return (
     <div className="fix-story">
       <div className="fix-headline">{headline(r, home)}</div>
@@ -716,7 +719,7 @@ export function Story({ r, home = "CAD" }: { r: FixRow; home?: string }) {
             </ul>
           )}
           <ul aria-label="What each choice does">
-            {s.effects.map((e) => (
+            {effects.map((e) => (
               <li key={e.choice}>{e.text}</li>
             ))}
           </ul>

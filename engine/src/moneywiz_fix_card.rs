@@ -52,17 +52,16 @@ pub struct Choice {
     pub reason: Option<String>,
 }
 
-/// One row of the money trail.
+/// The far side of a transfer that a possible other side belongs to.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct TrailRow {
-    /// `this`, `other` (a possible other side) or `partner` (what the other side is linked to).
-    pub role: &'static str,
     pub day: String,
     pub account: String,
     pub text: String,
     pub cents: i64,
     pub currency: String,
-    pub linked: Option<String>,
+    /// The account this row is a transfer with: the other side's account.
+    pub linked: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -82,7 +81,9 @@ pub struct FixCard {
     pub confidence: Confidence,
     pub reason: String,
     pub choices: Vec<Choice>,
-    pub trail: Vec<TrailRow>,
+    /// What the possible other sides are linked to. With the row and
+    /// `story.others` it is the money trail; those are not sent twice.
+    pub partners: Vec<TrailRow>,
 }
 
 /// Bank codes in plain words. An unknown text stays as the bank wrote it.
@@ -669,30 +670,21 @@ fn card(f: &Facts, row: &FixRow, by_gid: &HashMap<&str, &MwTxn>) -> FixCard {
     }
     push(&mut choices, f.leave(row.group));
 
-    let line = |role, x: &MwTxn| TrailRow {
-        role,
-        day: x.date.to_string(),
-        account: f.account_name(x.account),
-        text: x.text.clone(),
-        cents: x.cents,
-        currency: f
-            .store
-            .account(x.account)
-            .map_or(String::new(), |a| a.currency.clone()),
-        linked: x
-            .entity
-            .starts_with("Transfer")
-            .then_some(x.other_account)
-            .flatten()
-            .map(|p| f.account_name(p)),
-    };
-    let mut trail = vec![line("this", t)];
-    for o in &others {
-        trail.push(line("other", o));
-        if let Some(p) = f.partner(o).filter(|p| p.pk != t.pk) {
-            trail.push(line("partner", p));
-        }
-    }
+    let partners = others
+        .iter()
+        .filter_map(|o| f.partner(o).filter(|p| p.pk != t.pk))
+        .map(|p| TrailRow {
+            day: p.date.to_string(),
+            account: f.account_name(p.account),
+            text: p.text.clone(),
+            cents: p.cents,
+            currency: f
+                .store
+                .account(p.account)
+                .map_or(String::new(), |a| a.currency.clone()),
+            linked: p.other_account.map_or(String::new(), |a| f.account_name(a)),
+        })
+        .collect();
     let verb = if t.cents > 0 { "came into" } else { "left" };
     FixCard {
         kind: v.kind,
@@ -708,7 +700,7 @@ fn card(f: &Facts, row: &FixRow, by_gid: &HashMap<&str, &MwTxn>) -> FixCard {
         confidence: v.confidence,
         reason: v.reason,
         choices,
-        trail,
+        partners,
     }
 }
 
