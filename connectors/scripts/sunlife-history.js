@@ -22,7 +22,11 @@
   const rows = [];
   const types = {};
   const read = (doc) => {
-    const table = doc.querySelector("table.transHistActivityDetail");
+    // By class, else by its headers (the class can change).
+    const table = doc.querySelector("table.transHistActivityDetail") || [...(doc.querySelectorAll?.("table") || [])].find((t) => {
+      const heads = [...t.querySelectorAll("th")].map((h) => h.textContent.trim().toLowerCase());
+      return heads.includes("date") && heads.includes("plan");
+    });
     if (!table) return 0;
     let date = "", plan = "", type = "", n = 0;
     for (const r of [...table.rows].slice(1)) {

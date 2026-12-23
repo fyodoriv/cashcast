@@ -55,16 +55,23 @@ pub const REASONS: [&str; 11] = [
 /// A larger balance than this ($10 million) is not believed.
 const SANE_CENTS: i64 = 1_000_000_000;
 
-/// One service may take this long, sign-in wait included.
+/// An unattended run may take this long.
 const SERVICE_LIMIT: Duration = Duration::from_secs(20 * 60);
 
-/// The longest one service may run: 20 minutes, or `CASHCAST_FETCH_LIMIT_SECONDS`
-/// (tests only, so the stop is proven without a 20-minute wait).
-fn service_limit() -> Duration {
+/// An attended run waits up to 18 minutes for the person's sign-in (`cli.ts`).
+/// The work after a late sign-in needs its own time: a PayPal report builds for minutes.
+const ATTENDED_LIMIT: Duration = Duration::from_secs((18 + 15) * 60);
+
+/// The longest a run may take, or `CASHCAST_FETCH_LIMIT_SECONDS`
+/// (tests only, so the stop is proven without the full wait).
+fn service_limit(attended: bool) -> Duration {
     std::env::var("CASHCAST_FETCH_LIMIT_SECONDS")
         .ok()
         .and_then(|s| s.parse::<u64>().ok())
-        .map_or(SERVICE_LIMIT, Duration::from_secs)
+        .map_or(
+            if attended { ATTENDED_LIMIT } else { SERVICE_LIMIT },
+            Duration::from_secs,
+        )
 }
 
 fn err(msg: impl Into<String>) -> AppError {
@@ -144,9 +151,20 @@ pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
         "waiting for sign-in"
     } else if msg.starts_with("starting open sign-in") {
         "opening window"
+    } else if msg == "the bank asked for a sign-in after all; waiting for it" {
+        "waiting for sign-in again"
+    } else if msg == "signed in" {
+        "signed in"
     } else if msg.starts_with("stopped at ") {
         "stopped"
     } else if STOPS.contains(&msg) {
+        msg
+    } else if msg
+        .strip_prefix("the report ends ")
+        .and_then(|m| m.strip_suffix(" days ago: newer rows are not in it"))
+        .is_some_and(|n| matches!(n.len(), 1..=3) && n.bytes().all(|b| b.is_ascii_digit()))
+    {
+        // PayPal's report can end weeks back. The number of days is all that is passed on.
         msg
     } else {
         return None;
@@ -884,12 +902,13 @@ fn launch(
         }
     };
     let start = Instant::now();
+    let limit = service_limit(opts.headed || owner);
     loop {
         collect();
         if child.try_wait().map_err(AppError::io)?.is_some() {
             break;
         }
-        if start.elapsed() > service_limit() {
+        if start.elapsed() > limit {
             // Stop the whole group (Node and its Chrome), not only Node: a
             // child left alive would hold the pipes open. TERM first, so the
             // script can close the tabs it opened, then KILL. The reader threads

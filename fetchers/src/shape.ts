@@ -34,7 +34,7 @@ export function uiWord(text: string): boolean {
   return words.length > 0 && words.length <= 5 && words.every((w) => VOCAB.has(w));
 }
 
-export async function maskedShape(page: Page, timeoutMs = 3000): Promise<string> {
+export async function maskedShape(page: Page, timeoutMs = 6000): Promise<string> {
   // Navigation can stall page evaluation. Preserve the original stop reason.
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -75,7 +75,13 @@ async function readAllFrames(page: Page): Promise<string> {
   for (const frame of page.frames()) {
     if (frame === page.mainFrame()) continue;
     n += 1;
-    const shape = await readShape(frame).catch(() => "");
+    // One frame that never answers (PayPal, 2026-12-23) must not cost the whole outline.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const shape = await Promise.race([
+      readShape(frame).catch(() => ""),
+      new Promise<string>((resolve) => { timer = setTimeout(() => resolve(""), 500); }),
+    ]);
+    clearTimeout(timer);
     if (shape) parts.push(`frame ${n}:\n${shape}`);
   }
   return parts.join("\n");

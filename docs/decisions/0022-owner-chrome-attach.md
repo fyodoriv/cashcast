@@ -65,8 +65,11 @@ live proof settles both.
      opens the transfer form's address. `Session.onePass` admits that address
      once: armed just before the script clicks that one button, only from the
      card page, only for the top page of its own tab. It is dropped as soon as
-     it is used, a file arrives or the known dialog shows, always before a click
-     in a dialog, and after an error. Every other money address stays blocked.
+     it is used, a file arrives or the known dialog shows, always before a choice
+     in a dialog, and after an error. The dialog's own Download loads the same
+     address (live run of 2026-12-23; the owner said yes to that button the same
+     day). The pass is armed again for that one click, only when the run has not
+     used it and no sign of a payment form shows. Every other money address stays blocked.
      What the page holds is **not known yet**. The script accepts only a file
      that starts, or the period and format dialog it already knows. On anything
      else, or any sign of a payment form, it clicks nothing, names the gap,
