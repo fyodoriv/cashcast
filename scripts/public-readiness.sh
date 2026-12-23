@@ -100,6 +100,21 @@ done < <(git grep -IlE '(^|[^0-9])\(?[2-9][0-9]{2}\)?[-. ][2-9][0-9]{2}[-. ][0-9
 [ "$n" = 0 ] && pass phones "0 phone numbers" || bad phones "$n file(s) with phone numbers"
 
 # 4. The owner's private pattern (employer and internal names). Owner machine only.
+# Counts the tracked lines that match the pattern, case-insensitive (ripgrep also reads a binary file: never fewer hits).
+# `git grep -iE` took about 8 minutes of CPU on 825 files on 2026-12-22 (the libc regex
+# engine with ignore-case on a long alternation); `git grep -iP` about 1 minute; ripgrep
+# 0.3 seconds, with the same hits (a planted hit is found by each: tests/repo/public-readiness.sh).
+# PUBLIC_READINESS_GREP=git skips ripgrep; git-e uses only `git grep -E`. A pattern a tool cannot compile falls to the next tool.
+owner_hits() {
+  local pat="$1"
+  if [ "${PUBLIC_READINESS_GREP:-}" != git ] && command -v rg >/dev/null 2>&1 && { printf '' | rg -q -e "$pat"; [ $? -le 1 ]; }; then
+    printf '%s\0' "${files[@]}" | { xargs -0 rg -icH --no-messages -e "$pat" -- || true; } | awk -F: '{s+=$NF} END {print s+0}'
+  elif [ "${PUBLIC_READINESS_GREP:-}" != git-e ] && git grep -P -q -e "$pat" -- "${files[0]}" >/dev/null 2>&1 || [ $? -eq 1 ]; then
+    { git grep -IicP -e "$pat" -- "${files[@]}" || true; } | awk -F: '{s+=$NF} END {print s+0}'
+  else
+    { git grep -IicE -- "$pat" -- "${files[@]}" || true; } | awk -F: '{s+=$NF} END {print s+0}'
+  fi
+}
 env_file="${OSS_READINESS_ENV:-$HOME/.config/oss-readiness/oss-readiness.env}"
 if [ -r "$env_file" ]; then
   n=$( (
@@ -107,7 +122,7 @@ if [ -r "$env_file" ]; then
     . "$env_file"
     [ -n "${OSS_READINESS_INTERNAL_PATTERN:-}" ] || { echo missing; exit 0; }
     if [ "$history" = 1 ]; then git log -p --all | grep -icE -- "$OSS_READINESS_INTERNAL_PATTERN" || true
-    else git grep -IicE -- "$OSS_READINESS_INTERNAL_PATTERN" -- "${files[@]}" | awk -F: '{s+=$NF} END {print s+0}'; fi
+    else owner_hits "$OSS_READINESS_INTERNAL_PATTERN"; fi
     [ "$history" = 1 ] && { git log --format="%an %ae %cn %ce %B" --all | grep -icE -- "$OSS_READINESS_INTERNAL_PATTERN" >/dev/null && echo meta; } || true
   ) | tr '\n' ' ')
   case "$n" in

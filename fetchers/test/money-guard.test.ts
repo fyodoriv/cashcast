@@ -7,13 +7,13 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright-core";
+import type { Page } from "playwright-core";
 import { runContext, type Site } from "../src/site.ts";
 import { cibc } from "../src/sites/cibc.ts";
 import { paypal } from "../src/sites/paypal.ts";
 import { scotiabank } from "../src/sites/scotiabank.ts";
 import { td } from "../src/sites/td.ts";
-import { html, ls, run, TODAY } from "./helpers.ts";
+import { freshContext, html, ls, run, TODAY } from "./helpers.ts";
 import { MONEY_PAGES } from "../src/money-guard.ts";
 import * as fx from "./site-fixtures.ts";
 import { scotiabank as scotiabankPages, scotiabankCards } from "./sites/scotiabank/fixture.ts";
@@ -110,12 +110,7 @@ test("no request reaches a blocked address through redirects, popups, frames or 
     await runContext(site, {
       service: site.id, inbox: join(work, "inbox"), balances: join(work, "balances.json"), today: TODAY,
       headed: false, monthly: false, waitMs: 3000, stepMs: 3000,
-    }, () => chromium.launchPersistentContext(join(work, `profile-${reached.length}-${Object.keys(cases).indexOf(name)}`), {
-      channel: process.env.CASHCAST_FETCH_CHROME ? undefined : "chrome",
-      executablePath: process.env.CASHCAST_FETCH_CHROME || undefined,
-      headless: true,
-      args: ["--use-mock-keychain", "--password-store=basic"],
-    }));
+    }, () => freshContext());
     assert.equal(failed, undefined, name);
     if (hits) reached.push(`${name}: ${hits}`);
   }
@@ -392,12 +387,7 @@ test("a redirect from the passed address to another money address is still block
   await runContext(site, {
     service: site.id, inbox: join(work, "inbox"), balances: join(work, "balances.json"), today: TODAY,
     headed: false, monthly: false, waitMs: 3000, stepMs: 3000,
-  }, () => chromium.launchPersistentContext(join(work, "profile"), {
-    channel: process.env.CASHCAST_FETCH_CHROME ? undefined : "chrome",
-    executablePath: process.env.CASHCAST_FETCH_CHROME || undefined,
-    headless: true,
-    args: ["--use-mock-keychain", "--password-store=basic"],
-  }));
+  }, () => freshContext());
   assert.deepEqual([passed, hits], [1, 0]);
 });
 

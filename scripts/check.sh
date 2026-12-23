@@ -101,7 +101,17 @@ if [ -f fetchers/package.json ] && command -v pnpm >/dev/null 2>&1 && [ "${CHECK
   # The bank download scripts: types, then their tests on synthetic pages (needs Chrome).
   [ -d fetchers/node_modules ] || (cd fetchers && pnpm install --frozen-lockfile)
   step fetchers-types sh -c 'cd fetchers && pnpm -s typecheck'
-  step fetchers-test sh -c 'cd fetchers && pnpm -s test'
+  # Tests that start no browser always run. The browser ones run in the full gate, and in `fast`
+  # only when an input of theirs changed (scripts/browser-inputs.sh): a push with no fetchers
+  # change starts no Chrome (2026-12-22: ten pushes at once, load 396). They wait in the
+  # heavy-run queue, one browser run at a time (--browser where heavy-run has it).
+  step fetchers-test-plain scripts/fetchers-tests.sh plain
+  if [ "$mode" != fast ] || reason=$(scripts/browser-inputs.sh); then
+    [ "$mode" = fast ] && echo "check.sh: $reason"
+    step fetchers-test scripts/browser-queue.sh "$PWD/scripts/fetchers-tests.sh" browser
+  else
+    echo "check.sh: $reason"
+  fi
 fi
 if [ -f engine/Cargo.toml ]; then
   step engine cargo test --quiet --manifest-path engine/Cargo.toml

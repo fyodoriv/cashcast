@@ -98,3 +98,29 @@ if command -v gitleaks >/dev/null 2>&1; then
   p="gh"; printf 'token = "%sp_%s"\n' "$p" "Zq8Lm3Rt7Wx2Yv5Nb9Kc4Hd6Jf1Gs0Ae3Pu8" > "$tmp/secret/creds.ini"
   expect secret 1 secrets-tree
 fi
+
+# The owner-pattern check finds a planted hit with every search tool, and a clean tree stays clean.
+# A synthetic pattern with groups, a class and an alternation stands in for the owner's file.
+pat_file="$tmp/pattern.env"
+printf "OSS_READINESS_INTERNAL_PATTERN='zzcanary(co|corp)|[q]uuxlabs([^i]|\$)|plainword'\n" > "$pat_file"
+owner() { # owner <case> <want: 0|1> <tool>
+  local r="$tmp/$1" out got=0
+  git -C "$r" add -A
+  out="$(OSS_READINESS_ENV="$pat_file" PUBLIC_READINESS_GREP="$3" bash "$r/scripts/public-readiness.sh" 2>&1)" || got=$?
+  if [ "$2" = 0 ]; then
+    { grep -q "^ok    owner-pattern" <<<"$out" && [ "$got" = 0 ]; } || { echo "FAIL owner-pattern $1/$3: want 0 hits, got:"; echo "$out"; exit 1; }
+  else
+    { grep -q "^FAIL  owner-pattern .*hits: 2" <<<"$out" && [ "$got" != 0 ]; } || { echo "FAIL owner-pattern $1/$3: want 2 hits, got:"; echo "$out"; exit 1; }
+    if grep -qi 'zzcanary\|quuxlabs' <<<"$out"; then echo "FAIL owner-pattern $1/$3: printed the pattern or a hit"; exit 1; fi
+  fi
+  echo "ok owner-pattern $1 ($3)"
+}
+clean_repo "$tmp/owner-clean"
+printf 'a line about quuxlabsi and zzcan ary\n' > "$tmp/owner-clean/notes.md"   # near misses
+clean_repo "$tmp/owner-hit"
+printf 'one ZZCanaryCorp line\ntwo QuuxLabs here\nplain line\n' > "$tmp/owner-hit/notes.md"
+for tool in rg git git-e; do
+  if [ "$tool" = rg ] && ! command -v rg >/dev/null 2>&1; then continue; fi
+  owner owner-clean 0 "$tool"
+  owner owner-hit 1 "$tool"
+done
