@@ -258,7 +258,7 @@ describe("net worth by month", () => {
       synthetic({
         status: "no-forecast",
         months: [],
-        start: { ...synthetic().start!, debts: -785.07, debtsNote: "$785.07 owed to you" },
+        start: { cash: 0, investments: 0, crypto: 0, netWorth: 0, debts: -785.07, debtsNote: "$785.07 owed to you" },
       }),
     );
     expect(b.container.textContent).toContain("debts $785.07 owed to you");
