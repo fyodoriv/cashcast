@@ -516,6 +516,28 @@ export interface TransferLine {
   /** Why the check still counts the row, from the MoneyWiz trace. Null when MoneyWiz is not read. */
   trace: string | null;
   linked: { account: string; day: string | null; cents: number | null; currency: string; text: string } | null;
+  /** How many equal and opposite plain rows in the pair's other account could join this one. */
+  candidates?: number;
+  /** The one link this row can make (a plain row, exactly one candidate); null when none. */
+  join?: TransferJoin | null;
+}
+
+/** One link a left-over pair row can make: the MoneyWiz row as `moneywiz edit` names it, and its exact partner. */
+export interface TransferJoin {
+  gid: string;
+  account: string;
+  day: string;
+  cents: number;
+  text: string;
+  /** The row's own category; a transfer has none, so the link drops it. */
+  category: string;
+  /** The other account and its exact row. */
+  with: string;
+  other_gid: string;
+  other_day: string;
+  other_cents: number;
+  other_text: string;
+  other_category: string;
 }
 
 /** One own-account pair the statistics check cannot settle. */

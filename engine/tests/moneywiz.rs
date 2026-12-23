@@ -6988,3 +6988,73 @@ fn a_bank_row_more_than_three_days_from_its_row_is_no_proof() {
     assert_eq!(settle(&db, &home, &cfg), 0);
     let _ = std::fs::remove_dir_all(home);
 }
+
+/// The trace of one left-over bank row of a synthetic world.
+fn join_trace(
+    name: &str,
+    extra_rows: &[(i64, i64, f64, &str)],
+) -> (Option<moneywiz::JoinOffer>, usize, PathBuf) {
+    let (home, db, cfg) = left_world(
+        name,
+        "2026-11-03,Chequing,ZQ CANARYR1,-310.00,Visa,CAD\n\
+         2026-11-03,Visa,ZQ CANARYR2,250.00,,CAD\n",
+        "",
+    );
+    plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMR1");
+    for &(pk, account, amount, date) in extra_rows {
+        plain_row(&db, pk, account, amount, date, &format!("ZQ CANARYV{pk}"));
+    }
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let dir = inbox::load_dir(&home.join("inbox"), &cfg).unwrap();
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+    let s = summarize::summarize(&dir, &cfg, today).unwrap();
+    let traces = moneywiz::trace_left_rows(
+        &store,
+        &dir.txns,
+        &exports.txns,
+        &plan,
+        &s.left_over,
+        &moneywiz::transfer_links(&db, &store).unwrap_or_default(),
+        &[],
+        &|_| false,
+    );
+    let i = s
+        .left_over
+        .iter()
+        .flat_map(|(_, r)| r.clone())
+        .find(|&i| dir.txns[i].account == "Chequing")
+        .expect("the Chequing row is left over");
+    let t = &traces[&i];
+    (t.join.clone(), t.candidates, home)
+}
+
+#[test]
+fn a_left_over_row_offers_the_one_plain_row_it_can_join_with() {
+    let (join, n, home) = join_trace("left-join-one", &[(710, 2, 310.0, "2026-11-05")]);
+    let j = join.expect("one candidate: a link is offered");
+    assert_eq!(n, 1);
+    assert_eq!((j.account.as_str(), j.with.as_str()), ("Chequing", "Visa"));
+    assert_eq!((j.day.as_str(), j.cents), ("2026-11-03", -31000));
+    assert_eq!((j.other_gid.as_str(), j.other_day.as_str()), ("g710", "2026-11-05"));
+    assert_eq!(j.other_cents, 31000);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn no_link_is_offered_for_none_or_for_several_candidates() {
+    let (none, n0, home) = join_trace("left-join-none", &[(710, 2, 300.0, "2026-11-05")]);
+    assert!(none.is_none() && n0 == 0, "wrong amount: no candidate");
+    let _ = std::fs::remove_dir_all(home);
+    let (many, n2, home) = join_trace(
+        "left-join-many",
+        &[(710, 2, 310.0, "2026-11-05"), (711, 2, 310.0, "2026-11-04")],
+    );
+    assert!(many.is_none(), "two candidates: the page cannot choose");
+    assert_eq!(n2, 2);
+    let _ = std::fs::remove_dir_all(home);
+    let (far, nf, home) = join_trace("left-join-far", &[(710, 2, 310.0, "2026-11-20")]);
+    assert!(far.is_none() && nf == 0, "more than 4 days apart");
+    let _ = std::fs::remove_dir_all(home);
+}

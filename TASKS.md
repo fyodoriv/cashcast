@@ -33,6 +33,73 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
     time
   - **Pivot**: if one shared read saves under 25 %, profile first and fix the top function instead
   - **Anchor**: RFC 5861 (stale-while-revalidate); Nielsen's 0.1 / 1 / 10 second limits
+- [ ] The Weekly page data sections give one line of answer, then at most five rows
+  - **ID**: weekly-data-sections
+  - **Tags**: web, weekly, ux
+  - **Details**: Found 2026-12-22 (owner: "this is difficult to navigate"). Lane W2 builds
+    MoneyWiz, Cards, Forecast, Investing, Transfers, Budgets, Open items and Checked as
+    components in `web/src/views/weekly/data/`. Each starts with a mark and one line of answer,
+    shows needs first, and folds the finished rows with their count. A problem, a hold, a stale
+    number or an open check never sits in a closed fold. Lane W1 wires them into `Weekly.tsx`.
+  - **Files**: `web/src/views/weekly/data/`, `web/src/styles.css`
+  - **Acceptance**: each section has an answer line and a mark; at most five fine rows show;
+    stale numbers say "old" with their age; phone rows are cards; axe is clean
+  - **Hypothesis**: one line of answer per section plus folded fine rows makes the page scannable
+  - **Measurement**: on a synthetic report of real size (32 checks, 30 passed), page height at
+    1440 px and words visible before any click, `fix/weekly-menu` against this branch
+  - **Success**: height at least 50 % lower, every open item visible without a click, axe clean
+  - **Pivot**: if the height falls under 25 %, change the order of the sections, not the spacing
+  - **Anchor**: Nielsen Norman Group, progressive disclosure
+
+
+- [ ] Settle refund, wrong-kind and no-category rows in `moneywiz edits --fixes`
+  - **ID**: moneywiz-auto-refunds
+  - **Tags**: moneywiz, fix-categories, engine, tests
+  - **Details**: Lane B of the "automate every fix" goal (2026-12-22). `moneywiz history --check`
+    already names a category for refund-in-income rows; nothing applies it. New rule file
+    `engine/src/moneywiz_refund_fix.rs`. Acts only when one answer fits: a refund moves to the
+    category of the one earlier purchase with the same payee, amount and account, or of all earlier
+    purchases of that payee when they share one category. A no-category row takes the category that
+    every other row with the same payee text has (same kind of money). A wrong-kind row follows the
+    same two rules. Everything else is held with a plain reason (card payment, cash back or
+    statement credit, no earlier purchase, several categories, refund larger than any purchase,
+    loan category). The reason goes into the rows JSON (`held`) and counts per reason print in
+    `history --check` and the `edits --fixes` preview.
+  - **Files**: `engine/src/moneywiz_refund_fix.rs`, `engine/tests/moneywiz_auto_refunds.rs`,
+    `engine/src/moneywiz_history.rs`, `engine/src/main.rs`, `docs/agent-reference.md`
+  - **Acceptance**: each rule has a test where it acts, one per hold reason, and a second run plans
+    nothing; a category set by hand (decided row, planned edit) is never replaced
+  - **Hypothesis**: the rules settle most of the 44 open refund, no-category and wrong-kind rows
+    without the owner
+  - **Measurement**: `moneywiz history --check` row count in those three groups, before and after one
+    `moneywiz edits --fixes` plus writer run (the owner runs it on real data)
+  - **Success**: at least 30 of the 44 rows leave the three groups; every row left has a named hold reason
+  - **Pivot**: if fewer than 15 rows settle, the payee text is too noisy: add the bank's text for
+    each row to the match, or stop and ask the owner for payee aliases
+  - **Anchor**: Fellegi and Sunter, "A theory for record linkage" (1969): act on a match only when
+    one candidate fits, else send the pair to review
+
+- [ ] The top of the Weekly page is scannable in one minute
+  - **ID**: weekly-top-scannable
+  - **Tags**: web, weekly, ux
+  - **Details**: Owner, 2026-12-22: "this is difficult to navigate", "group passes so that they become
+    easier to glance over". Lane W1 of two (W2 owns `web/src/views/weekly/data/`). Passed checks fold into
+    one line per group (Downloads: one line per bank); a glance header says finished or not, N of M, who
+    must act and when it was read; open checks are cards (one line, count, who, one button); Today and
+    This week are short lists with Why and Plan B folded. A problem, hold, stale number or open check is
+    never inside a closed fold.
+  - **Files**: `web/src/views/Weekly.tsx`, `web/src/views/weekly/top/`, `web/src/styles.css` (`wt-` block)
+  - **Acceptance**: every open check is visible without a click; each group line states its result
+    ("20 of 20 pass"); prints with folds open; axe clean; works at 360 px, dark and Reduce motion
+  - **Hypothesis**: grouping passes and giving each section one line of answer makes the page scannable
+  - **Measurement**: build `web/harness/weekly.html` (a synthetic report of real size: 32 checks, 30 passed)
+    for this branch and for `fix/weekly-menu`, open both at 1440 px in a headless browser, and read
+    `document.documentElement.scrollHeight`, the height above the MoneyWiz block, and the words in
+    `main` before any click
+  - **Success**: page height at least 50 % lower than `fix/weekly-menu`; every open item visible without a
+    click; axe reports 0 violations
+  - **Pivot**: if the height falls under 25 %, change the order of sections, not the spacing
+  - **Anchor**: Nielsen Norman Group, progressive disclosure
 
 - [ ] `moneywiz edit --fixes` settles the card payments the bank proves
   - **ID**: auto-settle-card-payments
@@ -74,6 +141,23 @@ Every new tracked path needs a `!` line in the allowlist `.gitignore`.
   - **Success**: every pair proven by the rule text settles; 0 pairs with two candidates settle
   - **Pivot**: if the sync would not re-add a joined pair as one transfer, hold that pair
   - **Anchor**: PR for `auto-settle-card-payments`; decision 0007
+- [ ] Let the owner act from the Fix categories page
+  - **ID**: fix-page-actions
+  - **Tags**: web, engine, moneywiz, ux
+  - **Details**: Follow-up to `fix-row-story`. First the Link action on a pair card (the payload names the
+    one plain row a left-over row can join), then review one by one, accept all with a preview, picker
+    order by kind, named and forgettable "Leave" decisions, one confirm dialog, picks that survive a
+    reload, a "Settled for you" list with Undo, and the "Remove from totals" wording for accounts.
+  - **Files**: `engine/src/open_transfers.rs`, `engine/src/moneywiz.rs`, `web/src/views/FixCategories.tsx`, `docs/user-stories.md`
+  - **Acceptance**: a pair card with one candidate links in one click and applies through the same preview;
+    several candidates offer no link; a refusal shows at the card line
+  - **Hypothesis**: with the link on the card, the 6 open transfer pairs close without opening MoneyWiz
+  - **Measurement**: web tests `Link on a pair card`; engine tests `join` in `moneywiz`; the owner's next
+    review: open pairs on the page
+  - **Success**: every pair with exactly one candidate links in one click; 0 links offered for 0 or 2+ candidates
+  - **Pivot**: if the writer refuses more than 1 of 6 offered links, offer links only for proven pairs
+  - **Anchor**: owner feedback 2026-12-22; page review `fix-page-review.md` (12 findings)
+
 - [ ] Show the story of each row in Fix categories
   - **ID**: fix-row-story
   - **Tags**: web, engine, moneywiz, ux

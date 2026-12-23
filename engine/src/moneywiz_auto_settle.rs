@@ -22,7 +22,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::export::Txn;
-use crate::moneywiz::{ADDED_MEMO, LinkState, MOVE_DAYS, MwTxn, Plan, Store};
+use crate::moneywiz::{LinkState, MOVE_DAYS, MwTxn, Plan, Store, category_from_import};
 use crate::moneywiz_edit::{ToTransfer, WriterPlan, dollars};
 
 /// A top-level category that says "money came back", not a choice of the owner.
@@ -101,10 +101,6 @@ pub struct Settled<'a> {
     pub joins: Vec<Join<'a>>,
     /// Why a leg waits for the owner, and how many.
     pub held: BTreeMap<&'static str, usize>,
-}
-
-fn same_category(a: &[String], b: &[String]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.eq_ignore_ascii_case(y))
 }
 
 /// Rule 1: card payments and other one-sided legs with one proven partner.
@@ -198,11 +194,7 @@ pub fn card_payments<'a>(
         } else {
             let dropped = !p.category.is_empty();
             if dropped {
-                let from_bank = ev
-                    .backed
-                    .get(&p.pk)
-                    .is_some_and(|c| same_category(c, &p.category));
-                let ours = p.memo.starts_with(ADDED_MEMO) && from_bank;
+                let ours = category_from_import(p, ev.backed.get(&p.pk).map(Vec::as_slice));
                 // Only a top-level Return or Refund: "Tax > Refund" is a choice.
                 let generic = matches!(p.category.as_slice(), [c] if GENERIC.contains(&c.to_lowercase().as_str()));
                 if !(ours || generic) {
@@ -263,6 +255,7 @@ pub fn report(settled: &Settled) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::moneywiz::ADDED_MEMO;
     use chrono::NaiveDate;
 
     fn day(d: u32) -> NaiveDate {
