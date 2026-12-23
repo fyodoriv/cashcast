@@ -130,7 +130,7 @@ story and its tests in the same commit.
 |---|---|---|
 | happy | `tests/e2e/us-13-web.sh` (including [Relocation](relocation.md), six cities, three countries and saved personal city costs after reload) | `web_started` |
 | error | `tests/e2e/us-13-web.sh` (no token, no data) | `web_started` |
-| loading | `web/src/test/loadstatus.test.tsx` (every state of a read: quiet under 0.3 s, loading, seconds and the real step over 3 s, "slower than usual" and Cancel over 20 s, refreshing with the old content, failed with Try again, empty; a late answer for another person is dropped), `web/src/test/loadparity.test.tsx` (every view and every action that calls the engine uses the shared status), `engine/src/web_progress.rs` and `engine/src/web.rs` `progress_needs_the_token_and_names_steps_only` (`/api/progress` names steps only, behind the token) | none |
+| loading | `web/src/test/loadstatus.test.tsx` (every state of a read: quiet under 0.3 s, loading, seconds and the real step over 3 s, "slower than usual" and Cancel over 20 s, refreshing with the old content, failed with Try again, empty; a late answer for another person is dropped), `web/src/test/loadparity.test.tsx` (every view and every action that calls the engine uses the shared status, Weekly and Fix categories included; the Weekly early status table sits under the text parts, so its arrival moves nothing), `engine/src/web_progress.rs` and `engine/src/web.rs` `progress_needs_the_token_and_names_steps_only` (`/api/progress` names steps only, behind the token) | none |
 
 ## US-14: Record only cash in MoneyWiz; one command adds the rest
 

@@ -891,6 +891,12 @@ function weeklyData(checks: SyncCheck[], over: Partial<WeeklyData> = {}): Weekly
   } as WeeklyData;
 }
 
+/** The Weekly page's sync line: the page's own status, apart from the loading status. */
+const syncLine = async () => {
+  await waitFor(() => expect(document.querySelector("output.sync-line")).toBeTruthy());
+  return document.querySelector("output.sync-line") as HTMLElement;
+};
+
 describe("weekly report view", () => {
   it("shows what is not finished as a card and folds the passed checks into group lines", async () => {
     const data = weeklyData([check("a", "pass"), check("b", "open")]);
@@ -914,7 +920,7 @@ describe("weekly report view", () => {
       notes: { today: ["Pay the card"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
     });
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    const line = await screen.findByRole("status");
+    const line = await syncLine();
     expect(line.textContent).toBe("Weekly sync: not finished, 1 of 2 checks pass");
     expect(line.className).toContain("sync-warning");
     expect(line.className).not.toContain("sync-finished");
@@ -935,18 +941,17 @@ describe("weekly report view", () => {
         api={{ load: () => slow, status: async () => data.status as NonNullable<WeeklyData["status"]> }}
       />,
     );
-    const line = await screen.findByRole("status");
+    const line = await syncLine();
     expect(line.textContent).toBe("Weekly sync: not finished, 1 of 2 checks pass");
-    expect(screen.getByText(/Reading this week's report/)).toBeTruthy();
+    expect(document.querySelector('.load-area[aria-busy="true"]')).toBeTruthy();
     release(data);
-    await waitFor(() => expect(screen.queryByText(/Reading this week's report/)).toBeNull());
-    expect(screen.getAllByRole("status")).toHaveLength(1);
+    await waitFor(() => expect(document.querySelector('.load-area[aria-busy="true"]')).toBeNull());
   });
 
   it("says finished only when every check passes", async () => {
     const data = weeklyData([check("a", "pass"), check("b", "pass")]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    const line = await screen.findByRole("status");
+    const line = await syncLine();
     expect(line.textContent).toBe("Weekly sync: finished");
     expect(line.className).toContain("sync-finished");
   });
@@ -954,7 +959,7 @@ describe("weekly report view", () => {
   it("never shows an unknown check as pass", async () => {
     const data = weeklyData([check("a", "unknown")]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await screen.findByRole("status");
+    await syncLine();
     const card = screen.getByText("Check a").closest("li") as HTMLElement;
     expect(within(card).getByText(/Unknown/)).toBeTruthy();
     expect(within(card).queryByText(/^\W*Pass$/)).toBeNull();
@@ -970,7 +975,7 @@ describe("weekly report view", () => {
       }),
     ]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await screen.findByRole("status");
+    await syncLine();
     const card = screen.getByText("Check a").closest("li") as HTMLElement;
     const items = within(card).getAllByRole("listitem");
     expect(items).toHaveLength(2);
@@ -982,14 +987,14 @@ describe("weekly report view", () => {
   it("shows the week start value only when a baseline exists", async () => {
     const data = weeklyData([check("a", "open", { baseline: "7" })]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await screen.findByRole("status");
+    await syncLine();
     expect(screen.getByText(/at week start 7/)).toBeTruthy();
   });
 
   it("shows the week picker only with more than one week", async () => {
     const one = weeklyData([check("a", "pass")]);
     const { unmount } = render(<Weekly user="alex" api={{ load: async () => one }} />);
-    await screen.findByRole("status");
+    await syncLine();
     expect(screen.queryByLabelText("week")).toBeNull();
     unmount();
     const many = weeklyData([check("a", "pass")], { weeks: ["2026-01-04", "2025-12-28"] });
@@ -1007,7 +1012,7 @@ describe("weekly report view", () => {
       holds: [{ title: "Held item", text: "Wait for the quote" }],
     });
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await screen.findByRole("status");
+    await syncLine();
     expect(screen.getByText("Held item.")).toBeTruthy();
     expect(screen.getByText("Move money")).toBeTruthy();
   });
@@ -1023,7 +1028,7 @@ describe("weekly report view", () => {
       },
     };
     render(<Weekly user="alex" api={api} />);
-    await screen.findByRole("status");
+    await syncLine();
     expect(screen.getByRole("button", { name: /Print or save as PDF/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
     const busy = await screen.findByRole("button", { name: /Refreshing/ });
@@ -1044,7 +1049,7 @@ describe("weekly report view", () => {
       },
     } as unknown as Partial<WeeklyData>);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await screen.findByRole("status");
+    await syncLine();
     const block = document.getElementById("report-transfers") as HTMLElement;
     expect(within(block).getByRole("heading", { name: "Transfer plan" })).toBeTruthy();
     expect(document.querySelectorAll('[aria-label="Transfer plan"]').length).toBe(1);
@@ -1061,7 +1066,7 @@ describe("weekly report view", () => {
       transfers: { rows: [], notRead: "Not read this week: the transfer plan needs live balances. Read each balance." },
     } as unknown as Partial<WeeklyData>);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await screen.findByRole("status");
+    await syncLine();
     const block = document.getElementById("report-transfers") as HTMLElement;
     expect(within(block).getByText(/needs live balances/)).toBeTruthy();
     expect(screen.queryByText(/Could not read/)).toBeNull();
@@ -1071,7 +1076,7 @@ describe("weekly report view", () => {
   it("names each empty note section once and says what fills it", async () => {
     const data = weeklyData([check("a", "pass")]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await screen.findByRole("status");
+    await syncLine();
     expect(screen.queryByText(/Nothing was written/)).toBeNull();
     for (const t of [/^Today has no note yet/, /^Rest of this week has no note yet/, /^What changed has no note yet/]) {
       expect(screen.getAllByText(t).length).toBe(1);
@@ -1092,7 +1097,7 @@ describe("weekly report view", () => {
       },
     } as unknown as Partial<WeeklyData>);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await screen.findByRole("status");
+    await syncLine();
     const table = screen.getByRole("table", { name: "Budgets check" });
     expect(within(table).getByRole("columnheader", { name: "Budget" })).toBeTruthy();
     expect(within(table).getByText("no category ticked")).toBeTruthy();
@@ -1117,7 +1122,7 @@ describe("weekly report view", () => {
       },
     } as unknown as Partial<WeeklyData>);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await screen.findByRole("status");
+    await syncLine();
     const table = within(document.getElementById("report-transfers") as HTMLElement).getByRole("table", {
       name: /Transfer plan/,
     });
@@ -1148,7 +1153,7 @@ describe("weekly report view", () => {
       } as unknown as Partial<WeeklyData>,
     );
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await screen.findByRole("status");
+    await syncLine();
     const block = document.getElementById("report-moneywiz") as HTMLElement;
     const table = within(block).getByRole("table", { name: /MoneyWiz accounts/ });
     for (const h of ["Account", "MoneyWiz", "Bank", "Difference", "Last export"]) {
@@ -1166,7 +1171,7 @@ describe("weekly report view", () => {
     unmount();
     const none = weeklyData([check("category-decisions", "unknown", { value: "not read" })]);
     render(<Weekly user="alex" api={{ load: async () => none }} />);
-    await screen.findByRole("status");
+    await syncLine();
     expect(screen.queryByRole("link", { name: /need a decision/ })).toBeNull();
     expect(screen.getByText(/category count was not read/i)).toBeTruthy();
   });
@@ -1388,7 +1393,8 @@ describe("weekly report opens fast", () => {
     );
     await screen.findByText(/The refresh did not finish/);
     expect(screen.getByText("Old note")).toBeTruthy();
-    expect(screen.getByRole("alert").textContent).toContain("MoneyWiz is locked");
+    expect(screen.getByText(/MoneyWiz is locked/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   it("shows the profile's text parts first when nothing is kept", async () => {
@@ -1404,10 +1410,29 @@ describe("weekly report opens fast", () => {
     for (const h of ["Today", "Rest of this week", "What changed since last week", "Improvements made this week"]) {
       expect(screen.getByRole("heading", { name: h })).toBeTruthy();
     }
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(document.querySelector("output.sync-line")).toBeNull();
     release(data);
-    await screen.findByRole("status");
+    await syncLine();
     expect(screen.queryByText("Text from the profile")).toBeNull();
+  });
+
+  it("puts the early status table under the text parts, so its arrival moves nothing", async () => {
+    const data = weeklyData([check("a", "open")]);
+    render(
+      <Weekly
+        user="alex"
+        api={{
+          load: () => new Promise(() => {}),
+          kept: async () => null,
+          text: async () => textParts(data),
+          status: async () => data.status as NonNullable<WeeklyData["status"]>,
+        }}
+      />,
+    );
+    await screen.findByText("Text from the profile");
+    const line = await syncLine();
+    const text = screen.getByText("Text from the profile");
+    expect(text.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("a fresh read never shows the kept report again after Refresh", async () => {
