@@ -208,18 +208,20 @@ function Assumptions({ items }: { items: NetWorthAssumption[] }) {
         <table>
           <thead>
             <tr>
-              <th>What we assume</th>
+              <th>What we assume, and where to change it</th>
               <th className="num">Value</th>
               <th className="num">Range</th>
               <th>Source and date</th>
               <th>How sure</th>
-              <th>Where to change it</th>
             </tr>
           </thead>
           <tbody>
             {items.map((a) => (
               <tr key={a.id}>
-                <td>{a.label}</td>
+                <td>
+                  {a.label}
+                  <small className="where">Change it: {plainWhere(a.changeWhere)}</small>
+                </td>
                 <td className="num">
                   <b>{assumptionValue(a)}</b>
                 </td>
@@ -235,7 +237,6 @@ function Assumptions({ items }: { items: NetWorthAssumption[] }) {
                   {a.asOf ? `, ${dateLabel(a.asOf)}` : ""}
                 </td>
                 <td>{SURE[a.confidence]}</td>
-                <td>{plainWhere(a.changeWhere)}</td>
               </tr>
             ))}
           </tbody>

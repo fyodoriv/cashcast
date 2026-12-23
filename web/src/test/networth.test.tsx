@@ -304,8 +304,12 @@ describe("net worth by month", () => {
     );
     const { container } = show(nw);
     const text = container.textContent ?? "";
-    expect(text).toContain("Fund fee a year (taken from stocks and bonds)0.19 % a year");
-    expect(text).toContain("The US dollar rate is held flat (no currency change is projected)0 % a year");
+    expect(text).toContain(
+      'Fund fee a year (taken from stocks and bonds)Change it: Your own facts file (knowledge/invest_evidence.toml), entry "Fund fees"0.19 % a year',
+    );
+    expect(text).toContain(
+      "The US dollar rate is held flat (no currency change is projected)Change it: Not changeable yet0 % a year",
+    );
     expect(text).toContain('Your own facts file (knowledge/invest_evidence.toml), entry "Fund fees"');
     expect(text).toContain("$250$0 to $400No sourceestimate");
     expect(text).not.toContain("Estimate");

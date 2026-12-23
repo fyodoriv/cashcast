@@ -3315,3 +3315,9 @@ tr.fix-done {
 .task-note:empty {
   display: none;
 }
+.networth .where {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
