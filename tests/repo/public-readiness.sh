@@ -103,24 +103,42 @@ fi
 # A synthetic pattern with groups, a class and an alternation stands in for the owner's file.
 pat_file="$tmp/pattern.env"
 printf "OSS_READINESS_INTERNAL_PATTERN='zzcanary(co|corp)|[q]uuxlabs([^i]|\$)|plainword'\n" > "$pat_file"
-owner() { # owner <case> <want: 0|1> <tool>
-  local r="$tmp/$1" out got=0
+owner() { # owner <case> <want: 0|1> <tool env value> <tool that must search> [stub dir for PATH]
+  local r="$tmp/$1" out got=0 path="${5:+$5:}$PATH"
   git -C "$r" add -A
-  out="$(OSS_READINESS_ENV="$pat_file" PUBLIC_READINESS_GREP="$3" bash "$r/scripts/public-readiness.sh" 2>&1)" || got=$?
-  if [ "$2" = 0 ]; then
-    { grep -q "^ok    owner-pattern" <<<"$out" && [ "$got" = 0 ]; } || { echo "FAIL owner-pattern $1/$3: want 0 hits, got:"; echo "$out"; exit 1; }
-  else
-    { grep -q "^FAIL  owner-pattern .*hits: 2" <<<"$out" && [ "$got" != 0 ]; } || { echo "FAIL owner-pattern $1/$3: want 2 hits, got:"; echo "$out"; exit 1; }
-    if grep -qi 'zzcanary\|quuxlabs' <<<"$out"; then echo "FAIL owner-pattern $1/$3: printed the pattern or a hit"; exit 1; fi
+  # BASH_ENV (the shell profile) would put its own git first on PATH, ahead of a stub.
+  out="$(env -u BASH_ENV OSS_READINESS_ENV="$pat_file" PUBLIC_READINESS_GREP="$3" PATH="$path" bash "$r/scripts/public-readiness.sh" 2>&1)" || got=$?
+  case "$2" in
+    0) { grep -q "^ok    owner-pattern" <<<"$out" && [ "$got" = 0 ]; } || { echo "FAIL owner-pattern $1/$3: want 0 hits, got:"; echo "$out"; exit 1; } ;;
+    1) { grep -q "^FAIL  owner-pattern .*hits: 2" <<<"$out" && [ "$got" != 0 ]; } || { echo "FAIL owner-pattern $1/$3: want 2 hits, got:"; echo "$out"; exit 1; } ;;
+    closed) { grep -q "^FAIL  owner-pattern .*no search tool" <<<"$out" && [ "$got" != 0 ]; } || { echo "FAIL owner-pattern $1/$3: want a failed check when no tool can search, got:"; echo "$out"; exit 1; } ;;
+  esac
+  if [ "$2" != closed ]; then
+    grep -q "^owner-pattern: searched with $4\$" <<<"$out" || { echo "FAIL owner-pattern $1/$3: wanted the search to run with $4, got:"; echo "$out"; exit 1; }
   fi
-  echo "ok owner-pattern $1 ($3)"
+  if grep -qi 'zzcanary\|quuxlabs' <<<"$out"; then echo "FAIL owner-pattern $1/$3: printed the pattern or a hit"; exit 1; fi
+  echo "ok owner-pattern $1 ($3, $4)"
 }
 clean_repo "$tmp/owner-clean"
 printf 'a line about quuxlabsi and zzcan ary\n' > "$tmp/owner-clean/notes.md"   # near misses
 clean_repo "$tmp/owner-hit"
 printf 'one ZZCanaryCorp line\ntwo QuuxLabs here\nplain line\n' > "$tmp/owner-hit/notes.md"
-for tool in rg git git-e; do
-  if [ "$tool" = rg ] && ! command -v rg >/dev/null 2>&1; then continue; fi
-  owner owner-clean 0 "$tool"
-  owner owner-hit 1 "$tool"
+# `git` means git grep -P when this git has it, else -E.
+gitp=git-p; git grep -P -q -e x -- README.md >/dev/null 2>&1 || [ $? -eq 1 ] || gitp=git-e
+for spec in "rg rg" "git $gitp" "git-e git-e"; do
+  set -- $spec
+  if [ "$1" = rg ] && ! command -v rg >/dev/null 2>&1; then continue; fi
+  owner owner-clean 0 "$1" "$2"
+  owner owner-hit 1 "$1" "$2"
 done
+# Fail closed. A ripgrep that exits 2 on the search (an error, not "no match") must fall to git grep
+# and still find the hit; with every tool failing the check must FAIL, never pass.
+real_git="$(command -v git)"
+mkdir -p "$tmp/stubs"
+printf '#!/bin/sh\nexit 2\n' > "$tmp/stubs/rg"; chmod +x "$tmp/stubs/rg"
+owner owner-hit 1 "" "$gitp" "$tmp/stubs"
+owner owner-clean 0 "" "$gitp" "$tmp/stubs"
+mkdir -p "$tmp/stubs2"; cp "$tmp/stubs/rg" "$tmp/stubs2/rg"
+printf '#!/bin/sh\n[ "$1" = grep ] && exit 128\nexec %s "$@"\n' "$real_git" > "$tmp/stubs2/git"; chmod +x "$tmp/stubs2/git"
+owner owner-hit closed "" - "$tmp/stubs2"
+owner owner-clean closed "" - "$tmp/stubs2"
