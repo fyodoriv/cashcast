@@ -3245,6 +3245,8 @@ tr.fix-done {
     transition: none !important;
     animation: none !important;
   }
+}
+
 /* ---- Loading status: one shared look for every read and action (LoadStatus.tsx) ---- */
 .load-area {
   margin: var(--space-sm) 0;
