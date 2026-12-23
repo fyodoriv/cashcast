@@ -446,6 +446,14 @@ pub fn transfer_like(text: &str) -> bool {
     has(&norm, TRANSFER_WORDS) || (has(&norm, PAYMENT_WORDS) && has(&norm, CARD_WORDS))
 }
 
+/// Whether the text names a move between the owner's own accounts
+/// ("TRANSFER TO", "XFER", "ONLINE TRANSFER"...), and no person. The generic
+/// words of `transfer_like` (WITHDRAWAL, TFR alone) are not enough.
+pub fn own_transfer_like(text: &str) -> bool {
+    let norm = normalize(text);
+    has(&norm, OWN_TRANSFER) && !has(&norm, PEOPLE_TRANSFER)
+}
+
 /// Whether the text reads like an e-transfer to or from a person.
 pub fn people_transfer_like(text: &str) -> bool {
     has(&normalize(text), PEOPLE_TRANSFER)

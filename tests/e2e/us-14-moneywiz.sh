@@ -221,6 +221,23 @@ us14_happy_edit_copy_only_tests_on_a_copy_and_never_saves() {
   no_canary_on_disk alex
 }
 
+us14_error_copy_only_is_refused_by_every_command_that_is_not_edit() {
+  categories_setup  # live writes allowed: a command that ignored the flag would write
+  grant alex agent:aggregates local:moneywiz
+  printf '%s' "$EDITS" > "$H/inbox/moneywiz-edits.toml"
+  ok moneywiz categories suggest
+  local before; before="$(db "SELECT COUNT(*) FROM ZSYNCOBJECT")"
+  local cmd
+  for cmd in "sync" "sync --dry-run" "resync" "budgets --fix" "budgets" "categories" "categories migrate --yes" "categories rollback --yes" "categorize" "status" "coverage" "history" "probe"; do
+    # shellcheck disable=SC2086
+    try moneywiz $cmd --copy-only
+    code_not0; has "--copy-only works only with"
+  done
+  [ ! -e "$LOG" ] || fail "a command ran the writer although --copy-only was refused"
+  eq "$(db "SELECT COUNT(*) FROM ZSYNCOBJECT")" "$before" "live store untouched"
+  [ ! -e "$H/data/moneywiz-backups" ] || fail "a backup means a live write started"
+}
+
 us14_happy_fixes_edit_mode_edits_wrong_amounts_in_place() {
   edit_setup
   grant alex agent:aggregates local:moneywiz
@@ -406,6 +423,7 @@ run_test us14_happy_categories_suggest_migrate_and_roll_back
 run_test us14_error_categories_migrate_needs_consent_and_writes_nothing
 run_test us14_happy_edit_changes_rows_and_categories_in_place
 run_test us14_happy_edit_copy_only_tests_on_a_copy_and_never_saves
+run_test us14_error_copy_only_is_refused_by_every_command_that_is_not_edit
 run_test us14_happy_fixes_edit_mode_edits_wrong_amounts_in_place
 run_test us14_error_edit_names_problems_by_number_and_writes_nothing
 run_test us14_happy_edit_sets_account_flags_in_one_write

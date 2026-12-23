@@ -2748,6 +2748,17 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
         extra.extend(["--today", d.as_str()]);
     }
     let run = |args: &[&str]| engine(user, args);
+    // `--copy-only` is the proof step of `edit`. Any other action would
+    // ignore it and could write live, so it is refused before anything runs.
+    if mw.copy_only && mw.action != "edit" {
+        return Err(AppError::new(
+            "usage",
+            format!(
+                "--copy-only works only with `moneywiz edit`; `moneywiz {}` would ignore it and could write live. Nothing was changed.",
+                mw.action
+            ),
+        ));
+    }
     match mw.action.as_str() {
         "probe" => return Ok(app::probe_command(user, mw.ui)),
         "edit" => {

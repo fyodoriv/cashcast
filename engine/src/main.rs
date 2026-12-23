@@ -1131,7 +1131,11 @@ fn run() -> Result<(), String> {
                                 &store, bank, sync, &barred, taken,
                             );
                             let pe = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(
-                                bank, sync, &store,
+                                bank,
+                                sync,
+                                &store,
+                                cfg.moneywiz.as_ref(),
+                                &Default::default(),
                             );
                             let links = moneywiz::transfer_links(&db, &store).unwrap_or_default();
                             let paired =

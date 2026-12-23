@@ -7027,7 +7027,13 @@ fn joined_pairs(db: &Path, home: &Path, cfg: &config::Config) -> usize {
         &[],
         Default::default(),
     );
-    let pe = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(&exports.txns, &plan, &store);
+    let pe = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(
+        &exports.txns,
+        &plan,
+        &store,
+        cfg.moneywiz.as_ref(),
+        &Default::default(),
+    );
     cashcast_engine::moneywiz_auto_pairs::pairs(&store, &ev, &pe, &moneywiz::transfer_links(db, &store).unwrap_or_default()).joins.len()
 }
 
@@ -7058,4 +7064,29 @@ fn a_joined_plain_pair_keeps_each_side_and_the_next_sync_adds_nothing() {
         assert_eq!(joined_pairs(&db, &home, &cfg), 0);
         let _ = std::fs::remove_dir_all(home);
     }
+}
+
+#[test]
+fn the_pair_evidence_bars_gift_untracked_pension_and_plan_accounts_for_rule_and_page() {
+    let (home, db, _) = setup("pair-barred");
+    let cfg = config::parse(&format!(
+        "[moneywiz]\ndb = \"{}\"\n[moneywiz.not_tracked]\n\"Cash\" = \"x\"\n[moneywiz.gift_accounts]\n\"Visa\" = \"People/Gifts\"\n",
+        db.display()
+    ))
+    .unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let pe = cashcast_engine::moneywiz_auto_pairs::PairEvidence::from_plan(
+        &exports.txns,
+        &plan,
+        &store,
+        cfg.moneywiz.as_ref(),
+        &[1].into(), // an employer plan account the page's context knows
+    );
+    // Cash (3) untracked, Visa (2) gift, Chequing (1) the extra one.
+    let mut got: Vec<i64> = pe.barred.iter().copied().collect();
+    got.sort();
+    assert_eq!(got, [1, 2, 3]);
+    let _ = std::fs::remove_dir_all(home);
 }

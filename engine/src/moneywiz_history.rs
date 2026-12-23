@@ -85,10 +85,10 @@ pub struct Context {
     /// Rows a bank file or a statement backs, from `coverage`. None: coverage
     /// was not computed, so no period can be called bank-backed.
     pub bank_backed: Option<HashSet<i64>>,
-    /// Rows with an equal bank row (the amount, within `MOVE_DAYS`), as the
-    /// auto-settle rules read it. The value: the bank row carries a Transfer
-    /// mark. Empty when no plan could be made.
-    pub bank_proof: std::collections::HashMap<i64, bool>,
+    /// What the own-move rule reads: the rows with an equal bank row, their
+    /// marks and text, and the accounts the rule bars. The page uses the same
+    /// value, so the two agree.
+    pub bank_proof: crate::moneywiz_auto_pairs::PairEvidence,
     /// Row GIDs the owner decided in the Fix categories view
     /// (`[moneywiz.accepted_rows]`): the check no longer asks about them.
     pub accepted_rows: HashSet<String>,
@@ -231,22 +231,15 @@ pub fn context(
             .map(|t| t.pk)
             .collect()
     });
-    // The rows the auto-settle rules treat as bank-proven (`Evidence`), with
-    // the bank's Transfer mark, so the page and the rules agree.
-    let bank_proof = {
-        let ev = crate::moneywiz_auto_settle::Evidence::from_plan(
-            store,
-            &inbox.txns,
-            &plan,
-            &[],
-            Default::default(),
-        );
-        let pe = crate::moneywiz_auto_pairs::PairEvidence::from_plan(&inbox.txns, &plan, store);
-        ev.backed
-            .keys()
-            .map(|pk| (*pk, pe.marked.contains(pk)))
-            .collect()
-    };
+    // The rows the own-move rule treats as bank-proven, with the same barred
+    // accounts (gift, untracked, pension, employer plan).
+    let bank_proof = crate::moneywiz_auto_pairs::PairEvidence::from_plan(
+        &inbox.txns,
+        &plan,
+        store,
+        cfg,
+        &employer_accounts,
+    );
     let accepted_rows = cfg
         .map(|c| c.accepted_rows.keys().cloned().collect())
         .unwrap_or_default();
@@ -1460,13 +1453,7 @@ pub fn check(store: &Store, ctx: &Context, o: &Options) -> CheckResult {
             } else {
                 (items[*b].t, items[*a].t)
             };
-            crate::moneywiz_auto_pairs::strong_suggestion(
-                store,
-                &ctx.bank_proof,
-                &ctx.not_tracked,
-                o,
-                n,
-            )
+            crate::moneywiz_auto_pairs::strong_suggestion(store, &ctx.bank_proof, o, n)
         };
         for (i, other) in [(*a, *b), (*b, *a)] {
             cand.add(items[i].t.date);
