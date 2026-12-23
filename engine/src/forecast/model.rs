@@ -804,10 +804,15 @@ pub struct Row {
 }
 
 /// The "flat baseline" scale: baseline minus rent over last-12 spending. None
-/// when the method does not need it (a combined method skips a zero history).
-fn flat_scale_of(inputs: &Inputs, t12: Decimal) -> Result<Option<Decimal>, Failure> {
+/// when the method does not need it. A combined method leaves the flat
+/// baseline out when there is no baseline (0 = none) or no history: a zero
+/// baseline would give every category a negative candidate.
+pub fn flat_scale_of(inputs: &Inputs, t12: Decimal) -> Result<Option<Decimal>, Failure> {
     let combined = COMBINED.contains(&inputs.method.as_str());
     if inputs.method != "flat baseline" && !combined {
+        return Ok(None);
+    }
+    if combined && inputs.baseline.is_zero() {
         return Ok(None);
     }
     if t12.is_zero() {

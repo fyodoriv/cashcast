@@ -24,6 +24,20 @@ const HISTORY_MONTHS: i32 = 48;
 const LINE2_FLOOR: f64 = 0.50;
 const KNOWN_MISS_TASK: &str = "forecast-learn-accuracy-eval";
 
+/// The first run on this seed, before the bug fix. Kept as it came out (decision 0023).
+const FIRST_RUN: &str = "\n## First run, before the bug fix (same seed, same targets)\n\n\
+| World | Loop WAPE | Never switch | Naive | Switched at least once | Ended on planted method |\n\
+|---|---|---|---|---|---|\n\
+| steady | 0.5 % | 0.5 % | 0.7 % | 0 | n/a |\n\
+| seasonal | 0.6 % | 6.3 % | 0.6 % | 20 | 20 of 20 |\n\
+| level shift | 4.4 % | 4.4 % | 6.6 % | 0 | n/a |\n\
+| lumpy | 16.6 % | 15.5 % | 17.9 % | 11 | 0 of 20 |\n\
+| noisy | 3.8 % | 3.7 % | 4.5 % | 3 | n/a |\n\
+| no method is better | 1.5 % | 1.5 % | 1.8 % | 0 | n/a |\n\n\
+All worlds: loop 4.6 %, never switch 5.3 %, naive 5.3 %. Range coverage 80.5 % (15075 of 18720). \
+Line 2: 50.0 % (20 of 40), failed. Wrong switches: 3 of 80 (3.8 %). \
+Lumpy worlds ended on trailing-12 average x19, median of methods x1.\n";
+
 fn d(y: i32, m: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, day).unwrap()
 }
@@ -202,6 +216,7 @@ fn the_loop_is_scored_against_its_pre_registered_lines() {
         ($($a:tt)*) => {{ let t = format!($($a)*); md.push_str(&t); md.push('\n'); out.push_str(&t); out.push('\n'); }};
     }
     both!("# Net worth forecast: does the learning loop help?\n");
+    both!("This is the run after a bug fix (the first run is kept at the end). The bug: a combined method (mean or median of methods) added a negative candidate when the flat baseline was 0. The seed and the targets did not change.\n");
     both!("Synthetic households only, seeded ({SEED}), {PER_KIND} per kind, {HISTORY_MONTHS} months each.");
     both!("Decision 0023 fixed the thresholds before this ran. Nothing here was tuned to pass.\n");
     both!("The loop replays itself origin by origin: each pick uses only earlier months, then is scored on the next ones.");
@@ -308,6 +323,7 @@ fn the_loop_is_scored_against_its_pre_registered_lines() {
     if right_rate < 0.80 {
         both!("\nLine 2 failed: {} ({planted_right} of {planted_total}), target 80 %. It is a known miss (task {KNOWN_MISS_TASK}); the cause and the next test are in decision 0023.", pct(right_rate));
     }
+    both!("{FIRST_RUN}");
     both!("The net worth identity (every month: net worth = cash + investments + crypto - debts) is tested with the net worth model, not here.");
     let _ = writeln!(out, "(eval took {:.1} s)", started.elapsed().as_secs_f64());
     print!("{out}");

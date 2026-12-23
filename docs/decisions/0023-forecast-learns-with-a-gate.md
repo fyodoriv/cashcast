@@ -16,8 +16,17 @@ better. So the switch needs a gate, an undo and an honest test.
 - `[forecast] method = "auto"` turns the loop on. A named method always wins.
   The engine never edits the TOML. Its state is `data/forecasts/model-registry.json`
   (mode 0600): `mode, champion, since, intervalScale, lastDecision, history`.
-- Every `forecast` run saves the champion's prediction and, under `shadow`,
-  every challenger's. A saved file is never edited after its day. Old files load.
+- In auto mode every `forecast` run saves the champion's prediction and, under
+  `shadow`, every challenger's, plus a per-month `net_worth` object (cents).
+  These keys are added only in auto mode. A frozen parity golden
+  (`036---user_alex_strategy_--section_cashback.out`) captures the saved
+  snapshot, so adding them for every run would change it. Measured cost of the
+  extra keys: see "Time cost" below. A saved file is never edited after its day.
+  Old files (without the keys) load and score. Files are written to a temp file,
+  then renamed. The registry is skipped by name when snapshots are listed.
+- A registry that cannot be written gives a warning. The forecast and its
+  snapshot still succeed. A corrupt registry falls back to the default with a
+  warning that is shown in `forecast` and `backtest`.
 - Candidates: the 4 methods, a mean and a median of all methods, and
   "same month last year" as the seasonal-naive baseline. New ones only through
   the candidate list in `forecast/learn.rs`.
@@ -31,8 +40,18 @@ better. So the switch needs a gate, an undo and an honest test.
   4. the gain is still at least 1.0 point when the single best origin is removed;
   5. the champion has not changed in the last 60 days.
   Else the champion stays and the log names the first condition that failed.
-- **Rollback.** After a switch, if the new champion's forward misses over 3
-  months are worse than the old champion's shadow misses, it goes back.
+- **Rollback.** After a switch, if the new champion's forward misses (at least
+  3 origins) are worse than the old champion's shadow misses, it goes back. It
+  looks at every origin since the switch, with no upper bound: a champion that
+  keeps losing late must still be caught.
+- **The learned interval scale is reported only.** The range the forecast shows
+  is not widened or narrowed by it yet. It is applied only when the net worth
+  forecast (lane N) reads it. The "In range" column in the report is
+  in-sample; the out-of-sample coverage is the number in the eval.
+- **Combined methods with no baseline.** With a flat baseline of 0, a combined
+  method uses only the other three methods (no negative candidate).
+- **Misses table label.** It says "Cash" until net worth parts are saved, then
+  "Net worth".
 - **Only the past decides.** A decision at a date reads only months that ended
   before that date. A property test changes the future and checks the decision.
 - **Scored by part.** A matured prediction is scored for cash, investments,
@@ -61,6 +80,14 @@ better. So the switch needs a gate, an undo and an honest test.
   conditions. Neither the gate nor the generator is tuned until the eval passes.
   Condition 4 is read literally: the gain after dropping the best origin must
   still clear 1.0 point.
+
+## Time cost of the extra snapshot keys
+
+The added work per forecast run is one pass over the shadow methods and the
+parts, measured once on the synthetic fixture (40 months of history, 6 months
+ahead) in a debug build: see the `shadow_and_parts_cost` line printed by
+`cargo test --test forecast_learn -- --nocapture`. It is small next to
+reading the history.
 
 ## Consequences
 
@@ -95,3 +122,26 @@ Written as it came out. Nothing was tuned to pass.
   WAPE points of the planted method's own accuracy. If the combined methods are
   no better out of sample there, the gate is choosing noise, and it is fixed
   under that test, not this one.
+
+## Outcome after a bug fix (2026-12-23, same seed 20261222, same targets)
+
+Review found a bug: a combined method (mean or median of methods) added a
+negative "flat baseline" candidate when the baseline was 0. The fix is a test
+first (`a_combined_method_with_no_baseline_is_the_mean_of_the_other_three`).
+The seed, the generator and the targets did not move. The first result above
+stays as it was; this one sits beside it.
+
+| Line | Target | First run | After the bug fix |
+|---|---|---|---|
+| 80 % range coverage, out of sample | 75 % to 85 % | 80.5 % | 80.6 % (15085 of 18720): pass |
+| Loop ends on the planted method | at least 80 % | 50.0 % (20 of 40) | **50.0 % (20 of 40): still failed** |
+| Wrong switches, no better method | at most 5 % | 3.8 % (3 of 80) | 2.5 % (2 of 80): pass |
+| Loop vs never switching, all worlds | not worse by 1 point | 4.6 % against 5.3 % | 4.5 % against 5.3 %: pass |
+
+- Lumpy worlds: loop 16.2 % (was 16.6 %), never switch 15.5 %. It switched in
+  13 of 20. They ended on trailing-12 average 18 times and on "mean of
+  methods" 2 times, still 0 of 20 on the planted median.
+- "Likely cause" above still holds: the bug was not the cause of the miss.
+  With the bug gone the gate still prefers the average on month-end cash.
+- The fresh-seed pre-registration (task `forecast-learn-accuracy-eval`) stays
+  for the next change of method or gate.

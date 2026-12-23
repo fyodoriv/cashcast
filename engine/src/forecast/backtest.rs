@@ -484,9 +484,12 @@ pub fn save_snapshot_ext(
         other => other,
     };
     let path = folder.join(format!("{}.json", made.format("%Y-%m-%d")));
-    std::fs::write(&path, pyjson::dumps(&data, Some(1), true) + "\n")
+    // Through a temporary file and a rename: a crash never leaves half a snapshot.
+    let tmp = folder.join(format!("{}.json.tmp", made.format("%Y-%m-%d")));
+    std::fs::write(&tmp, pyjson::dumps(&data, Some(1), true) + "\n")
         .map_err(|e| Failure(e.to_string()))?;
-    chmod(&path, 0o600);
+    chmod(&tmp, 0o600);
+    std::fs::rename(&tmp, &path).map_err(|e| Failure(e.to_string()))?;
     Ok(path)
 }
 
@@ -512,6 +515,8 @@ pub fn latest_snapshot(
                 && !p
                     .file_name()
                     .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+                // The learning state lives here too: skip it by name, not by sort order.
+                && p.file_stem().is_some_and(|n| n != "model-registry")
         })
         .collect();
     paths.sort();

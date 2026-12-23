@@ -336,7 +336,8 @@ pub fn decide(state: &State, today: NaiveDate, scores: &Scores) -> Decision {
             };
             let (nc, no) = (fwd(champ), fwd(old_scores));
             let pairs = paired(&nc, &no);
-            if pairs.len() >= ROLLBACK_ORIGINS && pairs.len() <= 2 * ROLLBACK_ORIGINS {
+            // No upper bound: a new champion that keeps losing to the one it replaced should go back whenever that is seen.
+            if pairs.len() >= ROLLBACK_ORIGINS {
                 let a = totals(pairs.iter().map(|p| p.0));
                 let b = totals(pairs.iter().map(|p| p.1));
                 if let (Some(wn), Some(wo)) = (wape(a.0, a.1), wape(b.0, b.1)) {
@@ -636,7 +637,7 @@ impl Registry {
             std::fs::create_dir_all(dir).map_err(|e| Failure(e.to_string()))?;
         }
         let text = serde_json::to_string_pretty(self).map_err(|e| Failure(e.to_string()))? + "\n";
-        crate::write_private(&path, &text).map_err(Failure)
+        write_atomic(&path, &text).map_err(Failure)
     }
 
     fn state(&self) -> State {
@@ -660,6 +661,24 @@ impl Registry {
             since,
             on_trial,
         }
+    }
+}
+
+/// Writes a private (0600) file through a temporary file and a rename, so a
+/// crash never leaves half a file.
+pub fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    crate::write_private(&tmp, text)?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// Resolves `method = "auto"` to the registry's champion. Every caller that
+/// runs the model from a config must call this (forecast, strategy).
+pub fn resolve_auto(home: &Path, inputs: &mut Inputs) {
+    if inputs.method == AUTO {
+        inputs.method = Registry::load(home).0.champion;
     }
 }
 
@@ -714,6 +733,8 @@ pub struct MissRow {
     pub high: Option<f64>,
     pub inside: Option<bool>,
     pub by_part: BTreeMap<String, f64>,
+    /// "net worth" when the snapshot held every part, else "cash" (the only part saved).
+    pub basis: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -821,7 +842,12 @@ pub fn refresh(
         if let Some(s) = interval_scale(&champ_ratios, cut) {
             reg.interval_scale = s;
         }
-        reg.save(home)?;
+        if let Err(e) = reg.save(home) {
+            warnings.push(format!(
+                "The learning state could not be saved ({}). The forecast and its snapshot are saved; the champion is not remembered.",
+                e.0
+            ));
+        }
     }
     let scale = if auto { reg.interval_scale } else { 1.0 };
     let start = if auto { DEFAULT_CHAMPION } else { configured };
@@ -843,7 +869,7 @@ pub fn refresh(
             }
         })
         .collect();
-    let misses = score_matured(home, today);
+    let (misses, matured) = score_matured(home, today);
     let (last_decision, history, since) = if auto {
         (reg.last_decision.clone(), reg.history.clone(), reg.since.clone())
     } else {
@@ -858,7 +884,7 @@ pub fn refresh(
         since,
         interval_scale: scale,
         origins,
-        matured: misses.len(),
+        matured,
         scores: rows,
         policy: Some(PolicyOut {
             loop_wape: policy.loop_wape,
@@ -978,13 +1004,14 @@ fn part_actual(p: &crate::net_total::Point, part: &str) -> Option<f64> {
 
 /// Matured predictions against what happened, by part. A forecast made on or
 /// after the first of a month does not score that month.
-pub fn score_matured(home: &Path, today: NaiveDate) -> Vec<MissRow> {
+/// Returns the newest 36 rows and how many matured in all.
+pub fn score_matured(home: &Path, today: NaiveDate) -> (Vec<MissRow>, usize) {
     let points: Vec<crate::net_total::Point> = std::fs::read_to_string(home.join("data").join("net-total-history.json"))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default();
     let Ok(entries) = std::fs::read_dir(home.join("data").join("forecasts")) else {
-        return vec![];
+        return (vec![], 0);
     };
     let mut files: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -1035,6 +1062,7 @@ pub fn score_matured(home: &Path, today: NaiveDate) -> Vec<MissRow> {
                     }
                 }
             }
+            let basis = if fc.is_some() { "net worth" } else { "cash" };
             let (forecast, actual) = match (fc, ac) {
                 (Some(f), Some(a)) => (f, a),
                 _ => match by_part.get("cash") {
@@ -1054,12 +1082,14 @@ pub fn score_matured(home: &Path, today: NaiveDate) -> Vec<MissRow> {
                 high,
                 inside: low.zip(high).map(|(l, h)| actual >= l && actual <= h),
                 by_part,
+                basis: basis.into(),
             });
         }
     }
     out.sort_by(|a, b| b.made.cmp(&a.made).then(a.month.cmp(&b.month)));
+    let matured = out.len();
     out.truncate(36);
-    out
+    (out, matured)
 }
 
 // ------------------------------------------------------------------ text
@@ -1100,10 +1130,10 @@ pub fn render(l: &Learning) -> String {
         }
     }
     put(format!("{} past forecasts can be scored.\n", l.origins));
-    put(format!("{:24} {:>14} {:>10} {:>10}", "Method", "Month-end miss", "Net miss", "In range"));
+    put(format!("{:24} {:>14} {:>10} {:>21}", "Method", "Month-end miss", "Net miss", "In range (in-sample)"));
     for r in &l.scores {
         put(format!(
-            "{:24} {:>14} {:>10} {:>10}{}",
+            "{:24} {:>14} {:>10} {:>21}{}",
             r.method,
             opt_pc(r.month_end_wape),
             opt_pc(r.net_wape),
@@ -1120,7 +1150,7 @@ pub fn render(l: &Learning) -> String {
         ));
     }
     put(format!(
-        "80 % range: it holds the real month-end cash in {} of matured months. Range width scale: {:.2}.",
+        "80 % range: in-sample, it held the real month-end cash in {} of matured months. Learned width scale: {:.2} (reported only: the range shown is not widened or narrowed by it yet).",
         opt_pc(l.scores.iter().find(|r| r.role == "champion").and_then(|r| r.coverage80)),
         l.interval_scale
     ));
@@ -1129,9 +1159,10 @@ pub fn render(l: &Learning) -> String {
         put("\nMatured misses by part: none yet. A saved forecast is scored once a month ends and a net total point exists within 7 days after it.".into());
     } else {
         put("\nMatured misses by part (forecast - actual; plus means too high):".into());
+        let head = if l.misses.iter().all(|m| m.basis == "net worth") { "Net worth" } else { "Cash" };
         put(format!(
             "{:10} {:8} {:>10} {:>10} {:>9} {:>9} {:>9} {:>9} {:>7}",
-            "Made", "Month", "Net worth", "Miss", "Cash", "Invest", "Crypto", "Debts", "Inside"
+            "Made", "Month", head, "Miss", "Cash", "Invest", "Crypto", "Debts", "Inside"
         ));
         for m in &l.misses {
             let part = |k: &str| m.by_part.get(k).map_or("-".into(), |v| signed(*v));

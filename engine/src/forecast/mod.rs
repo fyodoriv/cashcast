@@ -309,9 +309,7 @@ fn load_inputs(
                 .map_err(|e| Failure(e.0))?;
             crate::strategy::cash::apply_opening(&mut inputs, &sit).map_err(|e| Failure(e.0))?;
             // `method = "auto"`: the learning loop's champion (decision 0023).
-            if inputs.method == model::AUTO {
-                inputs.method = learn::Registry::load(home).0.champion;
-            }
+            learn::resolve_auto(home, &mut inputs);
             Ok(Some((inputs, model::load_history(&summary)?)))
         }
         Err(MissingInputs(problems)) => {
@@ -552,6 +550,9 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
     if auto {
         let l = learn::refresh(home, today, model::AUTO, &inputs, &hist)?;
         say!(o, "Learning: champion {}. {}", l.champion, l.last_decision.as_ref().map_or("", |d| d.why.as_str()));
+        for w in &l.warnings {
+            say!(o, "Warning: {w}");
+        }
     }
     let rel = |p: &Path| p.strip_prefix(home).unwrap_or(p).display().to_string();
     say!(o, "\nWorkbook: {}. Formula check: {check}.", rel(&xlsx));

@@ -173,18 +173,20 @@ fn a_saved_prediction_keeps_its_shadow_and_old_files_still_load() {
     let home = home("snap");
     let h = history(40, wave);
     let mut inp = inputs();
-    inp.start = d(2027, 5, 1);
+    inp.start = d(2027, 3, 1);
     let rows = cashcast_engine::forecast::model::run(&inp, &h).unwrap();
+    let timer = std::time::Instant::now();
     let shadow = learn::shadow(&inp, &h);
+    eprintln!("shadow_and_parts_cost: {:?} (shadow methods and net worth parts, debug build)", timer.elapsed());
     assert!(shadow.len() >= 4, "every other candidate is saved");
-    let made = d(2027, 4, 20);
+    let made = d(2027, 2, 20);
     let path = backtest::save_snapshot_ext(&home, &inp, &rows, made, &shadow, &learn::cash_parts(&rows)).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("\"shadow\"") && text.contains("\"net_worth\""));
     // The old reader still scores it.
     let snap = backtest::latest_snapshot(&home, &h, d(2027, 6, 1)).unwrap();
-    assert!(snap.is_none() || snap.is_some());
-    let plain = backtest::save_snapshot(&home, &inp, &rows, d(2027, 4, 21)).unwrap();
+    assert!(snap.is_some(), "the saved file is found");
+    let plain = backtest::save_snapshot(&home, &inp, &rows, d(2027, 2, 21)).unwrap();
     assert!(!std::fs::read_to_string(plain).unwrap().contains("shadow"));
     let _ = std::fs::remove_dir_all(&home);
 }
@@ -219,7 +221,8 @@ fn matured_months_score_by_part_and_a_month_that_began_does_not_count() {
       {"date":"2027-06-30","total":7000.0,"by_kind":{"cash":1000.0,"investment":6000.0}}
     ]"#;
     std::fs::write(home.join("data").join("net-total-history.json"), points).unwrap();
-    let misses = learn::score_matured(&home, d(2027, 7, 15));
+    let (misses, matured) = learn::score_matured(&home, d(2027, 7, 15));
+    assert_eq!(matured, 2);
     let months: Vec<&str> = misses.iter().map(|m| m.month.as_str()).collect();
     assert_eq!(months, vec!["2027-05", "2027-06"], "April began before the forecast was made");
     let may = &misses[0];
@@ -237,5 +240,106 @@ fn matured_months_score_by_part_and_a_month_that_began_does_not_count() {
     assert_eq!(may.inside, Some(true));
     // June: the first point from month end to 7 days after is the 30th.
     assert_eq!(misses[1].actual, 7000.0);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+fn food_of(rows: &[cashcast_engine::forecast::model::Row], category: &str) -> Decimal {
+    rows[0].spending.iter().find(|(c, _)| c == category).map(|(_, v)| *v).unwrap()
+}
+
+#[test]
+fn a_combined_method_with_no_baseline_is_the_mean_of_the_other_three() {
+    // Review point 1: baseline 0 must not add a negative flat-baseline candidate.
+    let h = history(40, wave);
+    let mut inp = inputs();
+    inp.start = d(2027, 5, 1);
+    assert!(inp.baseline.is_zero());
+    let value = |m: &str| {
+        let mut i = inp.clone();
+        i.method = m.into();
+        food_of(&cashcast_engine::forecast::model::run(&i, &h).unwrap(), "Food")
+    };
+    let (a, m, s) = (value("trailing-12 average"), value("trailing-12 median"), value("same month last year"));
+    assert!(a != m || m != s, "the fixture must tell the methods apart");
+    let mean = value("mean of methods");
+    let want = (a + m + s) / n(3);
+    assert!((mean - want).abs() < Decimal::new(2, 2), "mean {mean} want {want}");
+    let med = value("median of methods");
+    let mut v = [a, m, s];
+    v.sort();
+    assert!((med - v[1]).abs() < Decimal::new(2, 2), "median {med} want {}", v[1]);
+}
+
+#[test]
+fn an_old_snapshot_without_shadow_or_net_worth_still_loads_and_scores() {
+    // Review point 6: a hand-written file in the format before decision 0023.
+    let home = home("oldsnap");
+    let h = history(40, wave);
+    let old = r#"{"made":"2027-03-20","start":"2027-04","method":"trailing-12 average","rent_category":"Housing > Rent","months":[{"month":"2027-04","net_salary":400000,"extra_income":0,"rent":100000,"spending_excl_rent":30000,"taxes":0,"net_cash_flow":270000,"month_end":770000,"spending":{"Food":30000}}]}"#;
+    let dir = home.join("data").join("forecasts");
+    std::fs::write(dir.join("2027-03-20.json"), old).unwrap();
+    // The registry sits in the same folder and must not be taken for a snapshot.
+    std::fs::write(dir.join("model-registry.json"), "{}").unwrap();
+    let snap = backtest::latest_snapshot(&home, &h, d(2027, 6, 1)).unwrap().expect("old file is found");
+    let rows = backtest::compare_snapshot(&snap, &h).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].month, "2027-04");
+    let (misses, matured) = learn::score_matured(&home, d(2027, 6, 1));
+    assert!(misses.is_empty() && matured == 0, "no net worth saved, nothing to score, no panic");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_registry_that_cannot_be_written_warns_and_does_not_fail() {
+    // Review point 10: make the registry path a folder, so writing it fails.
+    let home = home("unwritable");
+    std::fs::create_dir_all(learn::registry_path(&home)).unwrap();
+    let h = history(40, wave);
+    let l = learn::refresh(&home, d(2027, 4, 10), AUTO, &inputs(), &h).expect("a forecast still runs");
+    assert!(l.warnings.iter().any(|w| w.to_lowercase().contains("registry")), "{:?}", l.warnings);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn no_account_or_category_name_reaches_the_learning_output() {
+    // Review point 11: names stay out of the printed section, the registry and the snapshot's learning keys.
+    let home = home("canary");
+    let mut inp = inputs();
+    inp.opening_accounts = vec![("CANARY-ACCOUNT".into(), n(5000))];
+    let mut h = history(40, wave);
+    h.spending[1].0 = "CANARY-PAYEE".into();
+    let l = learn::refresh(&home, d(2027, 4, 10), AUTO, &inp, &h).unwrap();
+    let text = learn::render(&l);
+    let registry = std::fs::read_to_string(learn::registry_path(&home)).unwrap();
+    let shadow = format!("{:?}", learn::shadow(&inp, &h));
+    for out in [text, registry, shadow] {
+        assert!(!out.contains("CANARY"), "a name leaked: {out}");
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn matured_counts_before_the_list_is_cut() {
+    // Review point 8: more than 36 matured months are all counted, only 36 are listed.
+    let home = home("many");
+    let h = history(40, wave);
+    let mut points = Vec::new();
+    for k in 0..40 {
+        let m = add_months(d(2022, 1, 1), k);
+        points.push(format!(r#"{{"date":"{}","total":1000.0,"by_kind":{{"cash":1000.0}}}}"#, add_months(m, 1).pred_opt().unwrap()));
+    }
+    std::fs::write(home.join("data").join("net-total-history.json"), format!("[{}]", points.join(","))).unwrap();
+    let mut inp = inputs();
+    for k in 0..40 {
+        inp.start = add_months(d(2022, 1, 1), k);
+        inp.horizon = 1;
+        let rows = cashcast_engine::forecast::model::run(&inp, &h).unwrap();
+        let parts = learn::cash_parts(&rows);
+        let made = add_months(inp.start, -1);
+        backtest::save_snapshot_ext(&home, &inp, &rows, made, &[], &parts).unwrap();
+    }
+    let (misses, matured) = learn::score_matured(&home, d(2026, 12, 15));
+    assert!(matured > 36, "counted {matured}");
+    assert!(misses.len() <= 36);
     let _ = std::fs::remove_dir_all(&home);
 }
