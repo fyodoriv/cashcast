@@ -46,6 +46,10 @@ pub struct Summary {
     /// Spending rows in the window, for `cards` cap counting. Never written to JSON.
     #[serde(skip)]
     pub charges: Vec<SpendRow>,
+    /// The duplicate groups the statistics check leaves open, with what the
+    /// MoneyWiz balance proof (`duplicate_balance`) needs. Never written to JSON.
+    #[serde(skip)]
+    pub open_duplicates: Vec<OpenDuplicate>,
     /// Per own-account pair that does not net to zero: the inbox rows left
     /// over after the certain matches (the rows the check counts). Row
     /// indexes only. Never written to JSON.
@@ -155,6 +159,49 @@ pub struct RecurringPayment {
     /// Links the label to the owner's private review file. Not written out.
     #[serde(skip)]
     pub payee_key: u64,
+}
+
+/// A group of equal rows (one fingerprint) in one account that no bank proof
+/// of the file closed.
+#[derive(Clone, Debug)]
+pub struct OpenDuplicate {
+    pub account: String,
+    pub date: NaiveDate,
+    /// What equal rows share besides the account and day, so the group's rows
+    /// can be found again in another load of the files (an alias renames the
+    /// account, so a fingerprint of the first load would not match).
+    pub key: RowKey,
+    pub rows: usize,
+}
+
+/// The amount, currency and a hash of the text of a row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowKey {
+    pub cents: i64,
+    pub currency: String,
+    pub text: u64,
+}
+
+pub fn row_key(t: &Txn) -> RowKey {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(&t.text, &mut h);
+    RowKey {
+        cents: t.cents,
+        currency: t.currency.clone(),
+        text: std::hash::Hasher::finish(&h),
+    }
+}
+
+/// The name of the check that counts the open duplicate groups.
+pub const DUPLICATE_CHECK: &str = "possible duplicate groups inside one file";
+
+/// The check's detail: months, and the accounts when a group is open.
+pub fn duplicate_detail(months: &BTreeSet<String>, accounts: &BTreeSet<String>) -> String {
+    if accounts.is_empty() {
+        format!("months: {}", join(months))
+    } else {
+        format!("months: {}; accounts: {}", join(months), join(accounts))
+    }
 }
 
 #[derive(Serialize)]
@@ -488,7 +535,8 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         BTreeMap::new();
     // Salary rows outside cash accounts: account to its row dates.
     let mut salary_rows: BTreeMap<String, Vec<NaiveDate>> = BTreeMap::new();
-    let mut fingerprints: HashMap<u64, (usize, NaiveDate, String, Vec<u64>)> = HashMap::new();
+    let mut fingerprints: HashMap<u64, (usize, NaiveDate, String, Vec<u64>, RowKey)> =
+        HashMap::new();
     let mut deposits: Vec<(&Txn, i64)> = Vec::new();
     let mut charges: Vec<Charge> = Vec::new();
     let mut spend_rows: Vec<SpendRow> = Vec::new();
@@ -575,10 +623,13 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             }
             continue;
         };
-        let group =
-            fingerprints
-                .entry(t.fingerprint)
-                .or_insert((0, t.date, t.account.clone(), Vec::new()));
+        let group = fingerprints.entry(t.fingerprint).or_insert((
+            0,
+            t.date,
+            t.account.clone(),
+            Vec::new(),
+            row_key(t),
+        ));
         group.0 += 1;
         group.3.push(t.proof);
         if matches!(kind, Kind::UncategorizedIn)
@@ -774,7 +825,8 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let mut duplicate_months = BTreeSet::new();
     let mut duplicate_accounts = BTreeSet::new();
     let mut duplicate_groups = 0;
-    for (count, date, account, proofs) in fingerprints.values() {
+    let mut open_duplicates: Vec<OpenDuplicate> = Vec::new();
+    for (_, (count, date, account, proofs, key)) in &fingerprints {
         if *count > 1 {
             // Only the bank's own data closes a group: every row's running balance
             // follows from its neighbour in the file, and no two rows share one.
@@ -783,6 +835,12 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
                 continue;
             }
             duplicate_groups += 1;
+            open_duplicates.push(OpenDuplicate {
+                account: account.clone(),
+                date: *date,
+                key: key.clone(),
+                rows: *count,
+            });
             duplicate_months.insert(date.format("%Y-%m").to_string());
             duplicate_accounts.insert(account.clone());
         }
@@ -1006,17 +1064,9 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         check("future-dated rows skipped", future, String::new()),
         check("rows before the window", before, String::new()),
         check(
-            "possible duplicate groups inside one file",
+            DUPLICATE_CHECK,
             duplicate_groups,
-            if duplicate_groups == 0 {
-                format!("months: {}", join(&duplicate_months))
-            } else {
-                format!(
-                    "months: {}; accounts: {}",
-                    join(&duplicate_months),
-                    join(&duplicate_accounts)
-                )
-            },
+            duplicate_detail(&duplicate_months, &duplicate_accounts),
         ),
         check(
             "rows left uncategorized (no category, no rule, no keyword)",
@@ -1137,6 +1187,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
 
     Ok(Summary {
         left_over: left_rows,
+        open_duplicates,
         pair_items,
         generated_on: today.to_string(),
         base_currency: base,
