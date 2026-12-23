@@ -316,17 +316,38 @@ fn a_file_with_no_account_name_is_described_in_words() {
 
 /// The alias file's days are also covered by the account's own file, so the
 /// export read drops the alias rows: it holds 0 rows where the summary has 2.
-const OWN_FILE: &str = "Date,Account,Description,Amount\n2026-09-01,Chequing,CANARYOTHER,-1.00\n2026-09-30,Chequing,CANARYOTHER,-2.00\n";
+/// The own file is another bank file: its text differs, its day and amount
+/// are the same.
+fn own_file(rows_on_the_day: &[&str]) -> String {
+    let mut body =
+        String::from("Date,Account,Description,Amount\n2026-09-01,Chequing,CANARYOTHER,-1.00\n");
+    for text in rows_on_the_day {
+        body.push_str(&format!("2026-09-03,Chequing,{text},-10.00\n"));
+    }
+    body.push_str("2026-09-30,Chequing,CANARYLAST,-2.00\n");
+    body
+}
 
-#[test]
-fn an_alias_group_the_export_read_drops_is_settled_when_moneywiz_holds_each_row_once() {
-    let case = Case {
+fn covered_case(own_rows: &[&str], mw_rows: usize) -> Case {
+    // The body lives in a leaked static: a `Case` holds `&'static str`.
+    let body: &'static str = Box::leak(own_file(own_rows).into_boxed_str());
+    Case {
         alias: true,
         stated: None,
-        extra_file: Some(("own.csv", OWN_FILE)),
+        mw_rows: (0..mw_rows as i64)
+            .map(|i| (100 + i, -10.0, "2026-09-03"))
+            .collect(),
+        extra_file: Some(("own.csv", body)),
         ..true_pair()
-    };
-    let (n, detail) = run("alias-covered", &case);
+    }
+}
+
+#[test]
+fn an_alias_group_is_settled_when_the_own_file_and_moneywiz_both_hold_each_row() {
+    let (n, detail) = run(
+        "alias-covered",
+        &covered_case(&["CANARYONE", "CANARYTWO"], 2),
+    );
     assert_eq!(n, 0, "{detail}");
     assert!(
         detail.contains(duplicate_balance::M_SETTLED),
@@ -335,15 +356,33 @@ fn an_alias_group_the_export_read_drops_is_settled_when_moneywiz_holds_each_row_
 }
 
 #[test]
+fn moneywiz_holding_two_rows_is_no_proof_when_the_own_file_holds_one() {
+    // The sync copies each bank row it reads: two copies of one bank row make
+    // two MoneyWiz rows. The account's own bank file disagrees, so it stays open.
+    let (n, detail) = run("alias-own-one", &covered_case(&["CANARYONE"], 2));
+    assert_eq!(n, 1, "{detail}");
+    assert!(
+        detail.contains("the account's own file has 1 row where this file has 2"),
+        "{detail}"
+    );
+}
+
+#[test]
+fn an_own_file_that_covers_the_range_but_not_the_day_keeps_the_group_open() {
+    let (n, detail) = run("alias-own-none", &covered_case(&[], 2));
+    assert_eq!(n, 1, "{detail}");
+    assert!(
+        detail.contains("the account's own file has 0 rows where this file has 2"),
+        "{detail}"
+    );
+}
+
+#[test]
 fn an_alias_group_stays_open_when_moneywiz_holds_one_row_for_two_bank_rows() {
-    let case = Case {
-        alias: true,
-        mw_rows: vec![(100, -10.0, "2026-09-03")],
-        stated: None,
-        extra_file: Some(("own.csv", OWN_FILE)),
-        ..true_pair()
-    };
-    let (n, detail) = run("alias-covered-one", &case);
+    let (n, detail) = run(
+        "alias-covered-one",
+        &covered_case(&["CANARYONE", "CANARYTWO"], 1),
+    );
     assert_eq!(n, 1, "{detail}");
     assert!(
         detail.contains("MoneyWiz holds 1 row where the summary has 2"),

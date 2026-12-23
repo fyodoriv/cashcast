@@ -34,9 +34,9 @@ pub const M_READ_COUNT: &str = "the export read has";
 pub const M_NO_PAIR: &str = "no MoneyWiz pair";
 pub const M_CONFLICT: &str = "in a conflict";
 /// Why a group is settled without the balance: the export read dropped its
-/// rows (the account's own files cover those days), and MoneyWiz holds each
-/// bank row once, so the bank really lists two equal rows.
-pub const M_SETTLED: &str = "MoneyWiz holds each bank row once";
+/// rows (the account's own bank file covers those days), and that file holds
+/// the same number of rows with that day and amount, and MoneyWiz holds it too.
+pub const M_SETTLED: &str = "the account's own bank file and MoneyWiz hold each row";
 pub const M_OTHER_ROWS: &str = "the account has other unmatched or missing rows";
 pub const M_NO_BALANCE: &str = "no stated bank balance on or after the group's day";
 pub const M_OFF: &str = "the account balance is not the stated bank balance";
@@ -84,8 +84,8 @@ pub fn apply(
         match missing_proof(store, exports, plan, cfg, &g) {
             None => closed += 1,
             // The read dropped the group's rows, so the balance cannot be
-            // computed: count the rows MoneyWiz holds instead.
-            Some(why) if why.starts_with(M_READ_COUNT) => match held_rows(store, plan, cfg, &g) {
+            // computed: ask the account's own bank file instead.
+            Some(why) if why.starts_with(M_READ_COUNT) => match own_file_rows(store, exports, plan, cfg, &g, why) {
                 Ok(()) => settled += 1,
                 Err(why) => {
                     *missing.entry(why).or_default() += 1;
@@ -127,19 +127,44 @@ pub fn apply(
     summary.open_duplicates = open;
 }
 
-/// The group's rows as MoneyWiz holds them, in the account its alias or label
-/// stands for. Ok: MoneyWiz holds exactly the rows the summary counts, so the
-/// bank lists that many equal rows. Err: the count it holds instead.
-fn held_rows(
+/// The read dropped the group's rows because the account's own bank file
+/// covers the day (`inbox::ALIAS_COVERED`). That other bank file decides:
+/// the group closes only when it holds as many rows with that day and amount
+/// (its text may differ between formats) and MoneyWiz holds that number too.
+/// MoneyWiz alone is no proof: the sync adds each bank row it reads, so two
+/// copies of one bank row make two MoneyWiz rows. Err: why it stays open.
+fn own_file_rows(
     store: &Store,
+    exports: &Inbox,
     plan: &Plan,
     cfg: Option<&MoneyWiz>,
     g: &OpenDuplicate,
+    read_count: String,
 ) -> Result<(), String> {
     let account = export_account(&g.account, cfg);
     let Some(ap) = plan.accounts.iter().find(|a| a.export_account == account) else {
         return Err(M_NO_ACCOUNT.into());
     };
+    let covered = exports.set_aside.iter().any(|s| {
+        s.rule == crate::inbox::ALIAS_COVERED && s.account == account && s.date == g.date
+    });
+    if !covered {
+        // No own file for the day: nothing else says how many rows the bank has.
+        return Err(read_count);
+    }
+    let own = exports
+        .txns
+        .iter()
+        .filter(|t| t.account == account && t.date == g.date && t.cents == g.key.cents)
+        .filter(|t| t.currency == g.key.currency)
+        .count();
+    if own != g.rows {
+        return Err(format!(
+            "the account's own file has {own} {} where this file has {}",
+            if own == 1 { "row" } else { "rows" },
+            g.rows
+        ));
+    }
     let held = store
         .txns
         .iter()
