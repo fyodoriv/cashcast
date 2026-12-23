@@ -70,3 +70,11 @@ test("paypal: a report that ended before the last month's end is never ours", as
   assert.equal(r.result.reason, "drift", JSON.stringify(r.result));
   assert.deepEqual(await ls(r.inbox), []);
 });
+
+for (const range of ["Sep 1, 2026 - Nov 30, 2026", "Dec 6, 2025 - Dec 6, 2026"]) {
+  test(`paypal: a report the owner made today for another length is never taken (${range})`, async () => {
+    const r = await run(SITES.paypal, paypal(undefined, true, range), { stepMs: 4000, waitMs: 12_000 });
+    assert.equal(r.result.reason, "drift", JSON.stringify(r.result));
+    assert.deepEqual(await ls(r.inbox), []);
+  });
+}

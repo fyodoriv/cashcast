@@ -870,6 +870,20 @@ fn a_batch_passes_on_every_fixed_line_the_person_must_act_on() {
         fetch_run::relay_line(signed, true, &ids).as_deref(),
         Some(signed)
     );
+    // PayPal's own report can end weeks back: the person must see that, as days only.
+    let ids_paypal = vec!["paypal".to_string()];
+    let late = "cashcast-fetch: paypal: the report ends 23 days ago: newer rows are not in it";
+    assert_eq!(
+        fetch_run::relay_line(late, true, &ids_paypal).as_deref(),
+        Some(late)
+    );
+    for bad in [
+        "cashcast-fetch: paypal: the report ends CANARY days ago: newer rows are not in it",
+        "cashcast-fetch: paypal: the report ends 12345 days ago: newer rows are not in it",
+        "cashcast-fetch: paypal: the report ends 23 days ago: newer rows are not in it CANARY",
+    ] {
+        assert_eq!(fetch_run::relay_line(bad, true, &ids_paypal), None);
+    }
     assert_eq!(
         fetch_run::relay_line("cashcast-fetch: td: signed in CANARY-PAGE", true, &ids),
         None

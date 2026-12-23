@@ -43,12 +43,12 @@ export const paypal: Site = {
     const download = p.getByRole("button", { name: /^download$/i });
     const ready = p.getByRole("row").filter({ has: download });
     const top = () => ready.first();
-    // Ours only: asked for today, 90 days or more, up to about now or to the end of the
+    // Ours only: asked for today, six months long, up to about now or to the end of the
     // last month: "Past 6 months" can be six whole months (2026-12-23). PayPal's list is
     // not always newest first.
     const ours = (row: string) => {
       const [asked, from, to] = dates(row);
-      return asked === s.opts.today && !!from && !!to && days(from, to) >= 90 &&
+      return asked === s.opts.today && !!from && !!to && days(from, to) >= 175 && days(from, to) <= 190 &&
         (days(to, s.opts.today) <= 7 || to === lastMonthEnd(s.opts.today));
     };
     const refresh = () => p.getByRole("button", { name: /^refresh$/i }).first();

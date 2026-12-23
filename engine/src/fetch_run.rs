@@ -159,6 +159,13 @@ pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
         "stopped"
     } else if STOPS.contains(&msg) {
         msg
+    } else if msg
+        .strip_prefix("the report ends ")
+        .and_then(|m| m.strip_suffix(" days ago: newer rows are not in it"))
+        .is_some_and(|n| matches!(n.len(), 1..=3) && n.bytes().all(|b| b.is_ascii_digit()))
+    {
+        // PayPal's report can end weeks back. The number of days is all that is passed on.
+        msg
     } else {
         return None;
     };

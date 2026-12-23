@@ -43,9 +43,10 @@ const taxYearBox = (p: Page) =>
   p.locator("label").filter({ hasText: /^tax year$/i }).locator("xpath=following::button[@role='combobox'][1]");
 
 /** The words of a page that failed: never an empty year. */
-const FAILURE = /wrong|error|again|retry|unable|unavailable|sorry|later|could\s?n.?t|did\s?n.?t|can.?t|cannot|load|temporar|problem|issue/i;
+const BROKEN = /wrong|error|unable|unavailable|sorry|later|did\s?n.?t|load|temporar|problem|issue/i;
+const FAILURE = new RegExp(`${BROKEN.source}|again|retry|could\\s?n.?t|can.?t|cannot`, "i");
 /** The page's own words for an empty year (read as single words in the live run of
- * 2026-12-23); its hint says "try again", which alone would look like a failure. */
+ * 2026-12-23); its hint says "try again", which alone would look like a failure. Every other failure word still counts. */
 const NOTHING_SOLD = /\bnot\b[^.]*\bfind any (?:gains|losses)\b/i;
 const KNOWN_WORDS = ["wrong", "error", "again", "retry", "unable", "unavailable", "sorry", "later", "no", "not", "any", "find", "found", "data", "results", "gains", "losses", "sales", "sold", "year", "filter", "filters", "select", "adjust", "change", "try", "load"];
 
@@ -133,7 +134,7 @@ export const etrade: Site = {
         // The same shape with the words of a failure is not an empty year.
         const after = p.getByRole("button", { name: /^apply$/i }).first();
         const notice = after.locator("xpath=following::div[i and not(*[2])]/following-sibling::div[p and div]").locator("visible=true")
-          .filter({ hasNotText: FAILURE }).or(after.locator("xpath=following::div[p and div]").locator("visible=true").filter({ hasText: NOTHING_SOLD, hasNotText: /wrong|error|unable|unavailable|sorry/i }));
+          .filter({ hasNotText: FAILURE }).or(after.locator("xpath=following::div[p and div]").locator("visible=true").filter({ hasText: NOTHING_SOLD, hasNotText: BROKEN }));
         const table = after.locator("xpath=following::*[self::table or @role='table' or @role='grid']").locator("visible=true");
         if (!shown && (await notice.count()) > 0 && (await table.count()) === 0) {
           said++;
