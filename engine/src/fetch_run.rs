@@ -12,7 +12,8 @@
 //! State: `data/site-balances.json` (private, per user) holds the balances
 //! that passed, one entry per service, replaced on each attempt; `transfers`
 //! and `weekly` read only today's entries. A row marked `page_only` had no
-//! file to compare: it never reaches a plan (`verified_for`).
+//! file to compare, and a `held` row was refused: neither reaches a plan unless
+//! MoneyWiz agrees later (`second_source.rs`).
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
@@ -26,6 +27,7 @@ use chrono::NaiveDate;
 use crate::core::paths::{self, AppError, UserHome};
 use crate::core::pyjson::{self, Json};
 use crate::core::{events, procgroup, settings};
+use crate::second_source;
 
 /// Every service with a script, in the order a run visits them.
 pub const SERVICES: [&str; 8] = [
@@ -620,8 +622,28 @@ fn site_balances_path(user: &UserHome) -> PathBuf {
     user.data().join("site-balances.json")
 }
 
-/// (last 4, kind, cents, profile id, read on the page with no file to compare).
-type SavedRow = (String, String, i64, Option<String>, bool);
+/// One balance to save. Only the owner's private file holds it.
+struct SavedRow {
+    key: String,
+    kind: String,
+    cents: i64,
+    /// False: only the size is known, not whether it is owed.
+    signed: bool,
+    profile: Option<String>,
+    /// The one profile card an unlinked card can be.
+    candidate: Option<String>,
+    page_only: bool,
+}
+
+/// A balance the run refused: what a later check needs, and no account digits.
+struct Held {
+    kind: String,
+    cents: i64,
+    signed: bool,
+    why: &'static str,
+    profile: Option<String>,
+    candidate: Option<String>,
+}
 
 /// Saves the checked bank and card balances of one service for `day`.
 fn save_verified(
@@ -629,6 +651,7 @@ fn save_verified(
     service: &str,
     day: NaiveDate,
     rows: &[SavedRow],
+    held: &[Held],
     cards_unverified: &[(String, &'static str)],
 ) -> Result<(), AppError> {
     let path = site_balances_path(user);
@@ -639,24 +662,38 @@ fn save_verified(
         Some(Json::Obj(items)) => items,
         _ => Vec::new(),
     };
+    let text = |v: &Option<String>| v.clone().map_or(Json::Null, Json::Str);
     let accounts = rows
         .iter()
-        .map(|(key, kind, cents, profile, page_only)| {
+        .map(|r| {
             Json::Obj(vec![
-                ("key".into(), Json::Str(key.clone())),
-                ("kind".into(), Json::Str(kind.clone())),
-                ("cents".into(), Json::Int(*cents)),
-                (
-                    "profile".into(),
-                    profile.clone().map_or(Json::Null, Json::Str),
-                ),
-                ("page_only".into(), Json::Bool(*page_only)),
+                ("key".into(), Json::Str(r.key.clone())),
+                ("kind".into(), Json::Str(r.kind.clone())),
+                ("cents".into(), Json::Int(r.cents)),
+                ("signed".into(), Json::Bool(r.signed)),
+                ("profile".into(), text(&r.profile)),
+                ("candidate".into(), text(&r.candidate)),
+                ("page_only".into(), Json::Bool(r.page_only)),
+            ])
+        })
+        .collect();
+    let held = held
+        .iter()
+        .map(|h| {
+            Json::Obj(vec![
+                ("kind".into(), Json::Str(h.kind.clone())),
+                ("cents".into(), Json::Int(h.cents)),
+                ("signed".into(), Json::Bool(h.signed)),
+                ("why".into(), Json::Str(h.why.into())),
+                ("profile".into(), text(&h.profile)),
+                ("candidate".into(), text(&h.candidate)),
             ])
         })
         .collect();
     let entry = Json::Obj(vec![
         ("fetched_on".into(), Json::Str(day.to_string())),
         ("accounts".into(), Json::List(accounts)),
+        ("held".into(), Json::List(held)),
         (
             "cards_unverified".into(),
             Json::List(
@@ -687,59 +724,28 @@ pub fn page_only(service: &str, flag: Option<bool>) -> bool {
     flag.unwrap_or_else(|| OWN_PAGE.contains(&service))
 }
 
-/// Today's saved rows with a profile id: (profile id, cents, page-only).
-fn rows_of(data: &Path, day: NaiveDate) -> Vec<(String, i64, bool)> {
-    let Some(Json::Obj(items)) = std::fs::read_to_string(data.join("site-balances.json"))
-        .ok()
-        .and_then(|t| pyjson::loads(&t))
-    else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for (service, entry) in items {
-        if entry.get("fetched_on").map(Json::py_str) != Some(day.to_string()) {
-            continue;
-        }
-        let Some(Json::List(accounts)) = entry.get("accounts") else {
-            continue;
-        };
-        for a in accounts {
-            if let (Some(Json::Str(id)), Some(Json::Int(cents))) =
-                (a.get("profile"), a.get("cents"))
-            {
-                let flag = match a.get("page_only") {
-                    Some(Json::Bool(v)) => Some(*v),
-                    _ => None,
-                };
-                out.push((id.clone(), *cents, page_only(&service, flag)));
-            }
-        }
-    }
-    out
-}
-
-/// Today's checked balances as `transfers` takes them: `PROFILE-ID=AMOUNT`.
-/// Only balances fetched on `day`, mapped to a profile id and compared with a
-/// downloaded file count.
+/// Today's balances the plan may use, as `transfers` takes them:
+/// `PROFILE-ID=AMOUNT`. Each was fetched on `day` and agrees with a second
+/// source: its download, or MoneyWiz.
 pub fn verified_for(user: &UserHome, day: NaiveDate) -> Vec<String> {
     verified_in(&user.home, day)
 }
 
 /// `verified_for` for a person's home folder.
 pub fn verified_in(home: &Path, day: NaiveDate) -> Vec<String> {
-    rows_of(&home.join("data"), day)
+    second_source::resolve(home, day)
+        .verified
         .into_iter()
-        .filter(|(_, _, page_only)| !page_only)
-        .map(|(id, cents, _)| format!("{id}={}", dollars(cents)))
+        .map(|v| format!("{}={}", v.id, dollars(v.cents)))
         .collect()
 }
 
-/// The profile ids read today on a page only: the plan asks for them typed.
-pub fn page_only_for(home: &Path, day: NaiveDate) -> Vec<String> {
-    rows_of(&home.join("data"), day)
+/// Today's balances still without a second source: (profile id, why).
+pub fn unverified_for(home: &Path, day: NaiveDate) -> Vec<(String, String)> {
+    second_source::resolve(home, day)
+        .open
         .into_iter()
-        .filter(|(_, _, page_only)| *page_only)
-        .map(|(id, _, _)| id)
+        .filter_map(|o| Some((o.id?, o.why)))
         .collect()
 }
 
@@ -808,7 +814,7 @@ fn launch(
             std::fs::remove_file(path).map_err(AppError::io)?;
         }
         // A failed retry must not leave an earlier balance available for transfers.
-        save_verified(user, id, day, &[], &[])?;
+        save_verified(user, id, day, &[], &[], &[])?;
     }
     let balances = if batch {
         fetch_dir
@@ -1039,6 +1045,99 @@ fn launch(
     Ok((lines, heard))
 }
 
+/// Profile ids start with the bank's word (`td-…`), as `transfers` reads them.
+fn bank_word(service: &str) -> &str {
+    if service == "scotiabank" {
+        "scotia"
+    } else {
+        service
+    }
+}
+
+/// The ids of this bank's `[[table.key]]` profile entries that no digits link to.
+fn unlinked_ids<'a>(
+    profile: &'a toml::Table,
+    table: &str,
+    key: &str,
+    word: &str,
+    cfg: &ServiceConfig,
+) -> Vec<&'a str> {
+    profile
+        .get(table)
+        .and_then(|t| t.get(key))
+        .and_then(|l| l.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.get("id").and_then(|id| id.as_str()))
+        .filter(|id| id.split('-').next() == Some(word))
+        .filter(|id| !cfg.accounts.values().any(|linked| linked == id))
+        .collect()
+}
+
+/// When the page shows exactly one card with no link, and the profile holds
+/// exactly one of that bank's cards with none: that card's id. Only a second
+/// source that agrees on the amount can use it.
+fn unlinked_card(
+    user: &UserHome,
+    service: &str,
+    site: &[SiteBalance],
+    cfg: &ServiceConfig,
+) -> Option<String> {
+    let cards = site
+        .iter()
+        .filter(|b| b.kind == "card" && !cfg.accounts.contains_key(&b.key))
+        .count();
+    let profile: toml::Table = std::fs::read_to_string(user.profile())
+        .unwrap_or_default()
+        .parse()
+        .unwrap_or_default();
+    let ids = unlinked_ids(&profile, "wallet", "cards", bank_word(service), cfg);
+    match ids[..] {
+        [id] if cards == 1 => Some(id.to_string()),
+        _ => None,
+    }
+}
+
+/// One card can have several numbers, all linked to one profile id. When the
+/// page's number is in no file, the only other one that is stands in for it.
+/// A disagreement is kept, so no later source can override it. None: nothing
+/// in the files speaks (no other number, or several that all agree).
+fn other_number(
+    site: &SiteBalance,
+    cfg: &ServiceConfig,
+    ledger: &BTreeMap<String, i64>,
+) -> Option<Result<i64, Refusal>> {
+    let id = cfg.accounts.get(&site.key)?;
+    let checked: Vec<Result<i64, Refusal>> = cfg
+        .accounts
+        .iter()
+        .filter(|(key, linked)| *linked == id && **key != site.key && ledger.contains_key(*key))
+        .map(|(key, _)| {
+            let same = SiteBalance {
+                key: key.clone(),
+                ..site.clone()
+            };
+            cross_check(&same, ledger)
+        })
+        .collect();
+    match checked.as_slice() {
+        [] => None,
+        [one] => Some(one.clone()),
+        several => several.iter().find(|r| r.is_err()).cloned(),
+    }
+}
+
+/// A refusal as the saved file names it.
+fn code(r: &Refusal) -> &'static str {
+    match r {
+        Refusal::NoFile => "no-file",
+        Refusal::NoSign => "no-sign",
+        Refusal::Mismatch => "mismatch",
+        Refusal::Range => "range",
+        Refusal::Sign => "sign",
+    }
+}
+
 /// The one place the last 4 digits of an unlinked account are written: an owner-only
 /// file in `out/`, which agents may not read and no run publishes or logs. The
 /// report names the file, never the digits. When one unlinked account and one
@@ -1061,12 +1160,7 @@ fn write_link_file(
         .unwrap_or_default()
         .parse()
         .unwrap_or_default();
-    // Profile ids start with the bank's word (`td-…`), as `transfers` reads them.
-    let word = if service == "scotiabank" {
-        "scotia"
-    } else {
-        service
-    };
+    let word = bank_word(service);
     // A second copy of a table stops the whole config from loading, so the
     // heading is in the block only when the config has no such table yet.
     let has_table = std::fs::read_to_string(user.config())
@@ -1101,16 +1195,7 @@ fn write_link_file(
         if tails.is_empty() {
             continue;
         }
-        let left: Vec<&str> = profile
-            .get(table)
-            .and_then(|t| t.get(key))
-            .and_then(|l| l.as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|e| e.get("id").and_then(|id| id.as_str()))
-            .filter(|id| id.split('-').next() == Some(word))
-            .filter(|id| !cfg.accounts.values().any(|linked| linked == id))
-            .collect();
+        let left = unlinked_ids(&profile, table, key, word, cfg);
         match (tails.as_slice(), left.as_slice()) {
             ([tail], [id]) => text.push_str(&format!("\"{tail}\" = \"{id}\"\n")),
             _ => {
@@ -1199,7 +1284,12 @@ fn settle(
     let mut money = Vec::new();
     let mut crypto = Vec::new();
     let mut unlinked = Vec::new();
+    let mut held = Vec::new();
+    let card_candidate = unlinked_card(user, &line.service, &site, cfg);
     for b in &site {
+        let candidate = card_candidate
+            .clone()
+            .filter(|_| b.kind == "card" && !cfg.accounts.contains_key(&b.key));
         if matches!(b.kind.as_str(), "bank" | "card") && !cfg.accounts.contains_key(&b.key) {
             unlinked.push((b.key.clone(), b.kind.clone()));
         }
@@ -1211,12 +1301,17 @@ fn settle(
             });
         }
         match b.kind.as_str() {
-            "bank" | "card" => match check_balance(
+            "bank" | "card" => match match check_balance(
                 &line.service,
                 b,
                 &ledger,
                 site.iter().filter(|o| o.kind == b.kind).count(),
             ) {
+                r @ (Err(Refusal::NoFile | Refusal::NoSign) | Ok((_, true))) => {
+                    other_number(b, cfg, &ledger).map_or(r, |c| c.map(|c| (c, false)))
+                }
+                r => r,
+            } {
                 Ok((cents, page_only)) => {
                     if page_only {
                         out.site_only += 1;
@@ -1235,7 +1330,15 @@ fn settle(
                             .into(),
                         );
                     }
-                    keep.push((b.key.clone(), b.kind.clone(), cents, profile, page_only));
+                    keep.push(SavedRow {
+                        key: b.key.clone(),
+                        kind: b.kind.clone(),
+                        cents,
+                        signed: b.signed || !page_only,
+                        profile,
+                        candidate,
+                        page_only,
+                    });
                 }
                 Err(r) => {
                     let profile = cfg.accounts.get(&b.key).cloned();
@@ -1245,6 +1348,14 @@ fn settle(
                             why(&r),
                         ));
                     }
+                    held.push(Held {
+                        kind: b.kind.clone(),
+                        cents: b.amount,
+                        signed: b.signed,
+                        why: code(&r),
+                        profile: profile.clone(),
+                        candidate,
+                    });
                     out.refused
                         .push((profile.as_deref().map(|id| labels.label(id)), r));
                 }
@@ -1258,7 +1369,14 @@ fn settle(
             _ => money.push(format!("{}={}", b.key, dollars(b.amount))),
         }
     }
-    save_verified(user, &line.service, day, &keep, &out.cards_unverified)?;
+    save_verified(
+        user,
+        &line.service,
+        day,
+        &keep,
+        &held,
+        &out.cards_unverified,
+    )?;
     // The file is extra: a write error must not stop the run.
     match write_link_file(user, &line.service, &unlinked, cfg) {
         Ok(file) => out.link_file = file,
@@ -1378,13 +1496,19 @@ fn push_balance_notes(s: &mut String, o: &Outcome) {
             Some(label) => format!("account {label}"),
             None => "an account not linked to a profile".to_string(),
         };
+        let next = match r {
+            Refusal::NoFile | Refusal::NoSign => {
+                "The plan uses it only if MoneyWiz agrees after the sync; else type it"
+            }
+            _ => "The transfer plan needs it typed",
+        };
         s.push_str(&format!(
-            "  - {name}: not used ({why}). The transfer plan needs it typed: `--balance ID=AMOUNT`.\n"
+            "  - {name}: not used ({why}). {next}: `--balance ID=AMOUNT`.\n"
         ));
     }
     if o.site_only > 0 {
         s.push_str(&format!(
-            "  - {}: read on the site, no file to compare. The transfer plan needs it typed: `--balance ID=AMOUNT`.\n",
+            "  - {}: read on the site, no file to compare. The plan uses it only when MoneyWiz agrees after the sync; else type it: `--balance ID=AMOUNT`.\n",
             plural(o.site_only, "bank or card balance")
         ));
     }

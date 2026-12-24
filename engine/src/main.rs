@@ -260,18 +260,21 @@ fn run() -> Result<(), String> {
             let records = transfers::records_from(&profile, &typed, summary.as_ref(), today);
             let (dated, record_notes) =
                 transfers::fill_from_records(&profile.labels, &mut balances, &records, today);
-            let page_only = cashcast_engine::fetch_run::page_only_for(&home, today);
+            let unverified = cashcast_engine::fetch_run::unverified_for(&home, today);
             if balances.is_empty() {
                 let mut why = String::from("give each balance you read: --balance ID=AMOUNT (ids: your profile's [[banking.accounts]] and [[wallet.cards]])");
-                for id in &page_only {
-                    why += &format!("\n- {}", transfers::page_only_line(&profile.labels, id));
+                for (id, reason) in &unverified {
+                    why += &format!(
+                        "\n- {}",
+                        transfers::unverified_line(&profile.labels, id, reason)
+                    );
                 }
                 return Err(why.into());
             }
             let mut plan = transfers::plan(&profile, &balances)?;
             plan.dated = dated;
             plan.record_notes = record_notes;
-            plan.page_only = page_only;
+            plan.unverified = unverified;
             // Which balances the run read and which were given by hand.
             let verified = cashcast_engine::fetch_run::verified_in(&home, today);
             if !verified.is_empty() {

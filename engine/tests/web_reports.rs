@@ -1441,5 +1441,5 @@ fn a_card_read_only_on_its_page_is_not_shown_as_verified() {
     let s = status::build(&u, today());
     let c = find(&s, "card-sign");
     assert_eq!(c["state"], "open", "{c}");
-    assert!(c["why"].as_str().unwrap().contains("no file to compare"), "{c}");
+    assert!(c["why"].as_str().unwrap().contains("no downloaded file to compare"), "{c}");
 }

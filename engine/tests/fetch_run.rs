@@ -1159,7 +1159,6 @@ fn a_card_the_page_calls_owed_and_the_file_calls_credit_is_not_used() {
         "{saved}"
     );
     assert!(saved.contains("opposite signs"), "{saved}");
-    assert!(!saved.contains("7510"), "{saved}");
 }
 
 #[test]
@@ -1500,7 +1499,10 @@ fn a_page_only_balance_never_reaches_the_plan() {
         fetch_run::verified_for(&u, app::d(DAY)),
         Vec::<String>::new()
     );
-    assert!(out.contains("The transfer plan needs it typed"), "{out}");
+    assert!(
+        out.contains("The plan uses it only when MoneyWiz agrees"),
+        "{out}"
+    );
     // The plan asks for the typed balance and says why.
     grant_by_hand(&u, &["actions:site-fetch", "agent:strategy"]);
     app::append(
@@ -1518,7 +1520,7 @@ fn a_page_only_balance_never_reaches_the_plan() {
     ]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(
-        out.contains("Cash pocket: no balance given. It was read on its site today with no downloaded file to compare it with, so type it: --balance ws-cash=AMOUNT"),
+        out.contains("Cash pocket: no balance given. It was read on its site with no downloaded file to compare it with, and its profile entry names no MoneyWiz account, so type it: --balance ws-cash=AMOUNT"),
         "{out}{err}"
     );
 }
@@ -1573,7 +1575,7 @@ fn with_only_page_only_balances_transfers_names_them_and_says_why() {
         &u.profile(),
         "\n[[banking.accounts]]\nid = \"ws-cash\"\nname = \"Cash pocket\"\nkeep = 100\n\n[transfers]\nhub = \"ws-cash\"\n",
     );
-    let why = "Cash pocket: no balance given. It was read on its site today with no downloaded file to compare it with, so type it: --balance ws-cash=AMOUNT";
+    let why = "Cash pocket: no balance given. It was read on its site with no downloaded file to compare it with, and its profile entry names no MoneyWiz account, so type it: --balance ws-cash=AMOUNT";
     let (code, out, err) = transfers_cli(&[]);
     assert_ne!(code, 0, "{out}{err}");
     assert!(format!("{out}{err}").contains(why), "{out}{err}");
@@ -1761,8 +1763,457 @@ fn a_page_only_balance_from_a_signed_out_run_never_reaches_the_plan() {
         fetch_run::verified_for(&u, app::d(DAY)),
         Vec::<String>::new()
     );
+    let open: Vec<String> = fetch_run::unverified_for(&u.home, app::d(DAY))
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(open, vec!["ws-cash".to_string()]);
+}
+
+// ---------- a second source for a balance with no file (MoneyWiz) ----------
+
+/// A synthetic MoneyWiz database: (name, entity, opening balance). Entity 11 is
+/// chequing, 14 a credit card (owed is negative).
+fn mw_db(path: &Path, accounts: &[(&str, i64, f64)]) {
+    let c = rusqlite::Connection::open(path).unwrap();
+    c.execute_batch(
+        "CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER PRIMARY KEY, Z_NAME VARCHAR, Z_SUPER INTEGER, Z_MAX INTEGER);
+         CREATE TABLE ZSYNCOBJECT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER, ZGID VARCHAR,
+           ZNAME VARCHAR, ZCURRENCYNAME VARCHAR, ZOPENINGBALANCE FLOAT, ZNAME2 VARCHAR, ZPARENTCATEGORY INTEGER,
+           ZNAME5 VARCHAR, ZAMOUNT1 FLOAT, ZDATE1 TIMESTAMP, ZDESC2 VARCHAR, ZNOTES1 VARCHAR, ZACCOUNT2 INTEGER,
+           ZPAYEE2 INTEGER, ZRECIPIENTACCOUNT1 INTEGER, ZSENDERACCOUNT INTEGER);
+         CREATE TABLE ZCATEGORYASSIGMENT (Z_PK INTEGER PRIMARY KEY, ZTRANSACTION INTEGER, ZCATEGORY INTEGER, ZAMOUNT FLOAT);
+         INSERT INTO Z_PRIMARYKEY VALUES (10,'Account',0,0),(11,'BankChequeAccount',10,0),
+           (14,'CreditCardAccount',10,0),(20,'Category',0,0),(29,'Payee',0,0),(37,'Transaction',0,0),
+           (38,'DepositTransaction',37,0),(48,'WithdrawTransaction',37,0),(46,'TransferWithdrawTransaction',37,0),
+           (45,'TransferDepositTransaction',37,0);",
+    )
+    .unwrap();
+    for (i, (name, entity, opening)) in accounts.iter().enumerate() {
+        c.execute(
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME,ZCURRENCYNAME,ZOPENINGBALANCE) VALUES (?1,?2,?3,'CAD',?4)",
+            rusqlite::params![i as i64 + 1, entity, name, opening],
+        )
+        .unwrap();
+    }
+}
+
+const PROFILE_ACCOUNTS: &str = "\n[[banking.accounts]]\nid = \"td-chequing\"\nmoneywiz = \"Chequing\"\nkeep = 0\n\n[[wallet.cards]]\nid = \"td-visa\"\nmoneywiz = \"Visa\"\ntarget = 0\n";
+
+/// One TD run: `balances` on the page, `files` in the download, `links` in
+/// cashcast.toml, and MoneyWiz holding `mw` (none: no database).
+struct Second<'a> {
+    balances: &'a str,
+    files: &'a [(&'a str, &'a str, &'a str)],
+    links: &'a str,
+    mw: &'a [(&'a str, i64, f64)],
+    profile: &'a str,
+    extra: &'a str,
+}
+
+impl Default for Second<'_> {
+    fn default() -> Self {
+        Second {
+            balances: "[]",
+            files: &[],
+            links: "",
+            mw: &[("Chequing", 11, 1234.00), ("Visa", 14, -75.10)],
+            profile: PROFILE_ACCOUNTS,
+            extra: "",
+        }
+    }
+}
+
+impl Second<'_> {
+    /// (today's verified balances, report and stderr, the user).
+    fn run(&self, env: &Env) -> (Vec<String>, String, cashcast_engine::core::paths::UserHome) {
+        let (u, dir) = setup(env, "td");
+        if !self.files.is_empty() {
+            std::fs::write(dir.join("file.qfx"), qfx(self.files)).unwrap();
+        }
+        std::fs::write(dir.join("balances.json"), self.balances).unwrap();
+        let count = self.balances.matches("\"key\"").count();
+        std::fs::write(
+            dir.join("line.json"),
+            OK_LINE.replace(":3}", &format!(":{count}}}")),
+        )
+        .unwrap();
+        std::fs::write(u.profile(), self.profile).unwrap();
+        let mut config = String::new();
+        if !self.links.is_empty() {
+            config += &format!("\n[fetch.td.accounts]\n{}\n", self.links);
+        }
+        if !self.mw.is_empty() {
+            let db = u.home.join("synthetic-moneywiz.sqlite");
+            mw_db(&db, self.mw);
+            config += &format!("\n[moneywiz]\ndb = \"{}\"\n{}", db.display(), self.extra);
+        }
+        app::append(&u.config(), &config);
+        let (_, out, err) = run(&["td"]);
+        unset("CASHCAST_FETCHER");
+        let verified = fetch_run::verified_for(&u, app::d(DAY));
+        (verified, out + &err, u)
+    }
+}
+
+const BANK: &str = r#"[{"key":"8901","kind":"bank","amount":123400}]"#;
+const BANK_LINK: &str = "\"8901\" = \"td-chequing\"";
+const CARD_NO_SIGN: &str = r#"[{"key":"4321","kind":"card","amount":7510,"signed":false}]"#;
+const CARD_LINK: &str = "\"4321\" = \"td-visa\"";
+
+#[test]
+fn another_number_of_the_same_card_checks_it() {
+    let env = Env::new();
+    let (verified, out, _) = Second {
+        balances: r#"[{"key":"1111","kind":"card","amount":7510,"signed":false}]"#,
+        files: &[("CCSTMTRS", "4520xxxx4321", "-75.10")],
+        links: "\"1111\" = \"td-visa\"\n\"4321\" = \"td-visa\"",
+        mw: &[],
+        ..Second::default()
+    }
+    .run(&env);
+    assert_eq!(verified, vec!["td-visa=75.10".to_string()], "{out}");
+}
+
+#[test]
+fn another_number_with_a_different_size_stays_refused() {
+    let env = Env::new();
+    let (verified, out, _) = Second {
+        balances: r#"[{"key":"1111","kind":"card","amount":7511,"signed":false}]"#,
+        files: &[("CCSTMTRS", "4520xxxx4321", "-75.10")],
+        links: "\"1111\" = \"td-visa\"\n\"4321\" = \"td-visa\"",
+        mw: &[],
+        ..Second::default()
+    }
+    .run(&env);
+    assert!(verified.is_empty(), "{verified:?} {out}");
+}
+
+#[test]
+fn moneywiz_agreeing_to_the_cent_verifies_a_balance_with_no_file() {
+    let env = Env::new();
+    let (verified, out, u) = Second {
+        balances: BANK,
+        links: BANK_LINK,
+        ..Second::default()
+    }
+    .run(&env);
+    assert_eq!(verified, vec!["td-chequing=1234.00".to_string()], "{out}");
+    grant_by_hand(&u, &["actions:site-fetch", "agent:strategy"]);
+    app::append(&u.profile(), "\n[transfers]\nhub = \"td-chequing\"\n");
+    let (code, out, err) = cli(&["--user", "alex", "--today", DAY, "transfers"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("1 match MoneyWiz"), "{out}{err}");
+    assert!(!err.contains("matched its own download"), "{err}");
+}
+
+#[test]
+fn moneywiz_off_by_one_cent_verifies_nothing() {
+    let env = Env::new();
+    let (verified, out, u) = Second {
+        balances: BANK,
+        links: BANK_LINK,
+        mw: &[("Chequing", 11, 1234.01)],
+        ..Second::default()
+    }
+    .run(&env);
+    assert!(verified.is_empty(), "{verified:?} {out}");
     assert_eq!(
-        fetch_run::page_only_for(&u.home, app::d(DAY)),
-        vec!["ws-cash".to_string()]
+        fetch_run::unverified_for(&u.home, app::d(DAY)),
+        vec![(
+            "td-chequing".to_string(),
+            "no download from this run holds its closing balance, and MoneyWiz does not agree"
+                .to_string()
+        )]
+    );
+}
+
+#[test]
+fn with_no_moneywiz_account_named_nothing_is_verified() {
+    let env = Env::new();
+    let (verified, out, u) = Second {
+        balances: BANK,
+        links: BANK_LINK,
+        profile: "[[banking.accounts]]\nid = \"td-chequing\"\nkeep = 0\n",
+        ..Second::default()
+    }
+    .run(&env);
+    assert!(verified.is_empty(), "{verified:?} {out}");
+    assert!(
+        fetch_run::unverified_for(&u.home, app::d(DAY))[0]
+            .1
+            .contains("names no MoneyWiz account"),
+        "{out}"
+    );
+}
+
+#[test]
+fn an_account_whose_moneywiz_balance_came_from_a_site_read_does_not_count() {
+    let env = Env::new();
+    let (verified, out, u) = Second {
+        balances: BANK,
+        links: BANK_LINK,
+        extra: "\n[moneywiz.balances]\n\"Chequing\" = \"1234.00@2026-12-06\"\n",
+        ..Second::default()
+    }
+    .run(&env);
+    assert!(verified.is_empty(), "{verified:?} {out}");
+    assert!(
+        fetch_run::unverified_for(&u.home, app::d(DAY))[0]
+            .1
+            .contains("set from a balance read on a site"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_card_with_no_sign_takes_moneywiz_sign() {
+    for (opening, expected) in [(-75.10, "td-visa=75.10"), (75.10, "td-visa=-75.10")] {
+        let env = Env::new();
+        let (verified, out, _) = Second {
+            balances: CARD_NO_SIGN,
+            links: CARD_LINK,
+            mw: &[("Visa", 14, opening)],
+            ..Second::default()
+        }
+        .run(&env);
+        assert_eq!(verified, vec![expected.to_string()], "{out}");
+    }
+}
+
+#[test]
+fn one_unlinked_card_and_one_unlinked_profile_card_are_checked_together() {
+    let env = Env::new();
+    let (verified, out, _) = Second {
+        balances: CARD_NO_SIGN,
+        ..Second::default()
+    }
+    .run(&env);
+    assert_eq!(verified, vec!["td-visa=75.10".to_string()], "{out}");
+    // The owner is still told to add the link.
+    assert!(out.contains("link-accounts-td.md"), "{out}");
+}
+
+#[test]
+fn two_unlinked_candidates_or_a_zero_balance_link_nothing() {
+    let env = Env::new();
+    let two = format!("{PROFILE_ACCOUNTS}\n[[wallet.cards]]\nid = \"td-other\"\ntarget = 0\n");
+    let (verified, out, _) = Second {
+        balances: CARD_NO_SIGN,
+        profile: &two,
+        ..Second::default()
+    }
+    .run(&env);
+    assert!(verified.is_empty(), "{verified:?} {out}");
+    drop(env);
+    let env = Env::new();
+    let (verified, out, _) = Second {
+        balances: r#"[{"key":"4321","kind":"card","amount":0,"signed":false}]"#,
+        mw: &[("Visa", 14, 0.0)],
+        ..Second::default()
+    }
+    .run(&env);
+    assert!(verified.is_empty(), "{verified:?} {out}");
+}
+
+#[test]
+fn moneywiz_never_overrides_a_file_that_disagrees() {
+    let env = Env::new();
+    let (verified, out, _) = Second {
+        balances: BANK,
+        files: &[("STMTRS", "1234-5678901", "1234.01")],
+        links: BANK_LINK,
+        ..Second::default()
+    }
+    .run(&env);
+    assert!(verified.is_empty(), "{verified:?} {out}");
+}
+
+#[test]
+fn no_report_holds_digits_or_amounts_of_a_held_balance() {
+    let env = Env::new();
+    let (_, out, u) = Second {
+        balances: CARD_NO_SIGN,
+        mw: &[("Visa", 14, -9.99)],
+        links: CARD_LINK,
+        ..Second::default()
+    }
+    .run(&env);
+    let status = cashcast_engine::web_reports::status::build(&u, app::d(DAY)).to_string();
+    let log = std::fs::read_to_string(u.data().join("events.jsonl")).unwrap_or_default();
+    for text in [&out, &status, &log] {
+        for canary in ["4321", "75.10", "7510", "9.99"] {
+            assert!(!text.contains(canary), "{canary}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_saved_file_without_the_new_fields_still_loads() {
+    let env = Env::new();
+    let u = env.user("alex");
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("site-balances.json"),
+        format!(
+            r#"{{"td":{{"fetched_on":"{DAY}","accounts":[{{"key":"2222","kind":"bank","cents":100,"profile":"td-chequing"}}],"cards_unverified":[{{"id":"td-visa","why":"x"}}]}}}}"#
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        fetch_run::verified_for(&u, app::d(DAY)),
+        vec!["td-chequing=1.00".to_string()]
+    );
+    assert!(fetch_run::unverified_for(&u.home, app::d(DAY)).is_empty());
+}
+
+#[test]
+fn a_card_moneywiz_agrees_with_passes_the_weekly_card_check() {
+    let env = Env::new();
+    let (_, out, u) = Second {
+        balances: CARD_NO_SIGN,
+        links: CARD_LINK,
+        ..Second::default()
+    }
+    .run(&env);
+    let s = cashcast_engine::web_reports::status::build(&u, app::d(DAY));
+    let card = s["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "card-sign")
+        .unwrap();
+    assert_eq!(card["state"], "pass", "{card} {out}");
+}
+
+// ---------- the second source never overrides a disagreement ----------
+
+#[test]
+fn another_number_that_disagrees_is_a_mismatch_moneywiz_cannot_settle() {
+    let other: &[(&str, &str, &str)] = &[("STMTRS", "1234-5675555", "1234.01")];
+    let two: &[(&str, &str, &str)] = &[
+        ("STMTRS", "1234-5675555", "1234.00"),
+        ("STMTRS", "1234-5676666", "1234.01"),
+    ];
+    for files in [other, two] {
+        let env = Env::new();
+        let (verified, out, u) = Second {
+            balances: BANK,
+            files,
+            links: "\"8901\" = \"td-chequing\"\n\"5555\" = \"td-chequing\"\n\"6666\" = \"td-chequing\"",
+            ..Second::default()
+        }
+        .run(&env);
+        assert!(verified.is_empty(), "{verified:?} {out}");
+        let open = fetch_run::unverified_for(&u.home, app::d(DAY));
+        assert!(open[0].1.contains("disagree"), "{open:?}");
+    }
+}
+
+/// A saved run: `entry` is the body of the `td` entry, with a MoneyWiz database.
+fn saved(env: &Env, entry: &str, profile: &str) -> cashcast_engine::core::paths::UserHome {
+    let u = env.user("alex");
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("site-balances.json"),
+        format!(r#"{{"td":{{"fetched_on":"{DAY}",{entry}}}}}"#),
+    )
+    .unwrap();
+    std::fs::write(u.profile(), profile).unwrap();
+    let db = u.home.join("synthetic-moneywiz.sqlite");
+    mw_db(&db, &[("Chequing", 11, 1234.00), ("Visa", 14, -75.10)]);
+    app::append(
+        &u.config(),
+        &format!("\n[moneywiz]\ndb = \"{}\"\n", db.display()),
+    );
+    u
+}
+
+fn card_check(u: &cashcast_engine::core::paths::UserHome) -> serde_json::Value {
+    let s = cashcast_engine::web_reports::status::build(u, app::d(DAY));
+    s["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "card-sign")
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn a_dispute_blocks_the_whole_profile_id() {
+    let matched = |key: &str, cents: i64| {
+        format!(
+            r#"{{"key":"{key}","kind":"card","cents":{cents},"profile":"td-visa","page_only":false}}"#
+        )
+    };
+    let disputed = r#""held":[{"kind":"card","cents":9000,"signed":true,"why":"mismatch","profile":"td-visa"}]"#;
+    let one_disagrees = format!(r#""accounts":[{}],{disputed}"#, matched("4321", 7510));
+    let two_amounts = format!(
+        r#""accounts":[{},{}],"held":[]"#,
+        matched("4321", 7510),
+        matched("4322", 9000)
+    );
+    for entry in [one_disagrees, two_amounts] {
+        let env = Env::new();
+        let u = saved(&env, &entry, PROFILE_ACCOUNTS);
+        assert_eq!(
+            fetch_run::verified_for(&u, app::d(DAY)),
+            Vec::<String>::new()
+        );
+        let open = fetch_run::unverified_for(&u.home, app::d(DAY));
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert!(
+            open[0].1.contains("disagree") || open[0].1.contains("different amounts"),
+            "{open:?}"
+        );
+        assert_eq!(card_check(&u)["state"], "open", "{}", card_check(&u));
+    }
+}
+
+#[test]
+fn two_profile_ids_with_one_moneywiz_name_are_not_verified_from_it() {
+    let env = Env::new();
+    let row = |key: &str, id: &str| {
+        format!(
+            r#"{{"key":"{key}","kind":"bank","cents":123400,"profile":"{id}","page_only":true}}"#
+        )
+    };
+    let profile = format!(
+        "{PROFILE_ACCOUNTS}\n[[banking.accounts]]\nid = \"td-second\"\nmoneywiz = \"Chequing\"\nkeep = 0\n"
+    );
+    let u = saved(
+        &env,
+        &format!(
+            r#""accounts":[{},{}]"#,
+            row("1111", "td-chequing"),
+            row("2222", "td-second")
+        ),
+        &profile,
+    );
+    assert_eq!(
+        fetch_run::verified_for(&u, app::d(DAY)),
+        Vec::<String>::new()
+    );
+    let open = fetch_run::unverified_for(&u.home, app::d(DAY));
+    assert!(
+        open.len() == 2 && open.iter().all(|o| o.1.contains("more than one profile entry")),
+        "{open:?}"
+    );
+}
+
+#[test]
+fn a_matched_card_with_no_link_is_open() {
+    let env = Env::new();
+    let u = saved(
+        &env,
+        r#""accounts":[{"key":"4321","kind":"card","cents":7510,"profile":null,"page_only":false}]"#,
+        PROFILE_ACCOUNTS,
+    );
+    let check = card_check(&u);
+    assert_eq!(check["state"], "open", "{check}");
+    assert!(
+        check.to_string().contains("matched its download, but it is not linked to a profile"),
+        "{check}"
     );
 }

@@ -118,8 +118,8 @@ pub struct Plan {
     pub dated: Vec<(String, NaiveDate)>,
     /// A record that was left out, with its plain cause.
     pub record_notes: Vec<String>,
-    /// Ids read on their site today with no downloaded file to compare.
-    pub page_only: Vec<String>,
+    /// (id, why) of each balance read today that has no second source.
+    pub unverified: Vec<(String, String)>,
     /// Ids whose balance today's `fetch run` read and verified.
     pub read: Vec<String>,
     /// Ids whose balance was given by hand. Both empty: no run read today.
@@ -1049,8 +1049,9 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
             .map(|a| a.id.as_str())
             .chain(p.cards.iter().map(|c| c.paid_from.as_str()))
             .chain(
-                plan.page_only
+                plan.unverified
                     .iter()
+                    .map(|(id, _)| id)
                     .filter(|id| p.cards.iter().any(|c| &c.id == *id))
                     .map(String::as_str),
             )
@@ -1266,23 +1267,23 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         s += &warn.join("\n");
         s += "\n";
     }
-    // A card read on a page only is missing too, though cards are not listed.
-    let cards = plan.page_only.iter().filter(|id| {
-        !p.accounts.iter().any(|a| &&a.id == id) && !balances.contains_key(*id)
-    });
+    // A card read today with no second source is missing too, though cards are not listed.
+    let cards = plan
+        .unverified
+        .iter()
+        .map(|(id, _)| id)
+        .filter(|id| !p.accounts.iter().any(|a| &a.id == *id));
     let missing: Vec<String> = p
         .accounts
         .iter()
         .map(|a| &a.id)
-        .filter(|id| !balances.contains_key(*id))
         .chain(cards)
+        .filter(|id| !balances.contains_key(*id))
         .map(|id| {
-            let line = if plan.page_only.contains(id) {
-                format!("- {}", page_only_line(&p.labels, id))
-            } else {
-                format!("- {}: no balance given", p.labels.label(id))
-            };
-            line
+            match plan.unverified.iter().find(|(x, _)| x == id) {
+                Some((_, why)) => format!("- {}", unverified_line(&p.labels, id, why)),
+                None => format!("- {}: no balance given", p.labels.label(id)),
+            }
         })
         .collect();
     let mut missing = missing;
@@ -1314,10 +1315,11 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
     s
 }
 
-/// Why a balance read on a page only is missing, and what to type.
-pub fn page_only_line(labels: &crate::labels::Labels, id: &str) -> String {
+/// Why a balance read today is missing, and what to type.
+pub fn unverified_line(labels: &crate::labels::Labels, id: &str, why: &str) -> String {
     format!(
-        "{}: no balance given. It was read on its site today with no downloaded file to compare it with, so type it: --balance {id}=AMOUNT",
-        labels.label(id)
+        "{}: no balance given. {}, so type it: --balance {id}=AMOUNT",
+        labels.label(id),
+        crate::labels::readable(why)
     )
 }
