@@ -118,6 +118,12 @@ pub struct Plan {
     pub dated: Vec<(String, NaiveDate)>,
     /// A record that was left out, with its plain cause.
     pub record_notes: Vec<String>,
+    /// Ids read on their site today with no downloaded file to compare.
+    pub page_only: Vec<String>,
+    /// Ids whose balance today's `fetch run` read and verified.
+    pub read: Vec<String>,
+    /// Ids whose balance was given by hand. Both empty: no run read today.
+    pub typed: Vec<String>,
 }
 
 /// A balance recorded earlier (a typed `[balances]` value or a bank file's
@@ -848,11 +854,17 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
     let (sweepable, back_only): (Vec<_>, Vec<_>) = extra
         .into_iter()
         .partition(|(from, left)| sweep(p, from, *left).is_some());
+    // A hub with no balance gets nothing back: what it needs is unknown.
+    let hub_read = balances.contains_key(&p.hub);
     for (from, left) in back_only {
         let back = easy_down(left);
         if back >= p.min_move {
-            sched.send(&mut out.moves, &from, &p.hub, back);
-            hub_need = hub_need.saturating_sub(back);
+            if hub_read {
+                sched.send(&mut out.moves, &from, &p.hub, back);
+                hub_need = hub_need.saturating_sub(back);
+            } else {
+                out.not_planned.push(held_back(p, &from, back));
+            }
         }
     }
     for (from, left) in sweepable {
@@ -872,8 +884,12 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
             None => {
                 let back = easy_down(left);
                 if back >= p.min_move {
-                    sched.send(&mut out.moves, &from, &p.hub, back);
-                    hub_need = hub_need.saturating_sub(back);
+                    if hub_read {
+                        sched.send(&mut out.moves, &from, &p.hub, back);
+                        hub_need = hub_need.saturating_sub(back);
+                    } else {
+                        out.not_planned.push(held_back(p, &from, back));
+                    }
                 }
             }
         }
@@ -911,6 +927,15 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
             .then(a.to.cmp(&b.to))
     });
     Ok(out)
+}
+
+fn held_back(p: &Profile, from: &str, back: u32) -> String {
+    let hub = p.labels.label(&p.hub);
+    format!(
+        "{}: ${} would go back to {hub}, but {hub} has no balance, so it stays",
+        p.labels.label(from),
+        dollars(back)
+    )
 }
 
 /// A bank that would end below its own keep does not send today: its moves
@@ -1016,8 +1041,36 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         }
         s += "\n";
     }
-    if plan.moves.is_empty() && plan.not_planned.is_empty() {
-        s += "No transfers needed: every bank is at its keep amount plus its margin (within the minimum move).\n\n";
+    if plan.moves.is_empty() {
+        let needed: std::collections::BTreeSet<&str> = p
+            .accounts
+            .iter()
+            .filter(|a| !a.savings)
+            .map(|a| a.id.as_str())
+            .chain(p.cards.iter().map(|c| c.paid_from.as_str()))
+            .chain(
+                plan.page_only
+                    .iter()
+                    .filter(|id| p.cards.iter().any(|c| &c.id == *id))
+                    .map(String::as_str),
+            )
+            .collect();
+        let missing = needed
+            .iter()
+            .filter(|id| !balances.contains_key(**id))
+            .count();
+        if missing > 0 {
+            let what = if missing == 1 {
+                "balance is"
+            } else {
+                "balances are"
+            };
+            s += &format!(
+                "The plan is not complete: {missing} {what} missing. See \"Not checked\" below.\n\n"
+            );
+        } else if plan.not_planned.is_empty() {
+            s += "No transfers needed: every bank is at its keep amount plus its margin (within the minimum move).\n\n";
+        }
     }
     if !plan.dated.is_empty() {
         s += "## Balances read earlier\n\n";
@@ -1213,16 +1266,58 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         s += &warn.join("\n");
         s += "\n";
     }
+    // A card read on a page only is missing too, though cards are not listed.
+    let cards = plan.page_only.iter().filter(|id| {
+        !p.accounts.iter().any(|a| &&a.id == id) && !balances.contains_key(*id)
+    });
     let missing: Vec<String> = p
         .accounts
         .iter()
-        .filter(|a| !balances.contains_key(&a.id))
-        .map(|a| format!("- {}: no balance given", p.labels.label(&a.id)))
+        .map(|a| &a.id)
+        .filter(|id| !balances.contains_key(*id))
+        .chain(cards)
+        .map(|id| {
+            let line = if plan.page_only.contains(id) {
+                format!("- {}", page_only_line(&p.labels, id))
+            } else {
+                format!("- {}: no balance given", p.labels.label(id))
+            };
+            line
+        })
         .collect();
+    let mut missing = missing;
+    missing.extend(p.cards.iter().filter_map(|c| {
+        let due = *balances.get(&c.id)?;
+        (due > 0 && !balances.contains_key(&c.paid_from)).then(|| {
+            format!(
+                "- {}: ${} is due from {}, which has no balance",
+                p.labels.label(&c.id),
+                fmt_cents(due),
+                p.labels.label(&c.paid_from)
+            )
+        })
+    }));
     if !missing.is_empty() {
         s += "\n## Not checked\n\n";
         s += &missing.join("\n");
         s += "\n";
     }
+    if !plan.read.is_empty() || !plan.typed.is_empty() {
+        s += "\n## Where the balances came from\n\n";
+        for (how, ids) in [("Read by the run", &plan.read), ("Typed", &plan.typed)] {
+            if !ids.is_empty() {
+                let names: Vec<String> = ids.iter().map(|id| p.labels.label(id)).collect();
+                s += &format!("- {how}: {}\n", names.join(", "));
+            }
+        }
+    }
     s
+}
+
+/// Why a balance read on a page only is missing, and what to type.
+pub fn page_only_line(labels: &crate::labels::Labels, id: &str) -> String {
+    format!(
+        "{}: no balance given. It was read on its site today with no downloaded file to compare it with, so type it: --balance {id}=AMOUNT",
+        labels.label(id)
+    )
 }

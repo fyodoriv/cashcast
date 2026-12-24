@@ -970,6 +970,55 @@ fn refresh_with(
     })
 }
 
+/// Method ids and the words the web page shows for them (`web/src/format.ts`).
+/// Longer names first, so none is cut by a shorter one.
+const METHOD_LABELS: [(&str, &str); 7] = [
+    ("same month last year", "Same month last year"),
+    ("trailing-12 average", "Average of the last 12 months"),
+    ("trailing-12 median", "Median of the last 12 months"),
+    ("median of methods", "Middle of all methods"),
+    ("your own baseline", "12-month average, raised to your number"),
+    ("mean of methods", "Average of all methods"),
+    ("flat baseline", "Your fixed monthly number"),
+];
+
+fn plain_methods(text: &str) -> String {
+    METHOD_LABELS
+        .iter()
+        .fold(text.to_string(), |t, (id, label)| t.replace(id, label))
+}
+
+/// The "How the forecast learns" section of the text report, from the same
+/// `learning` object the web page reads. Writes nothing.
+pub fn text_section(learning: Option<&Json>) -> String {
+    let log = "`bin/cashcast backtest --learn` shows the full log.";
+    let mut out = String::from("## How the forecast learns\n\n");
+    let Some(l) = learning else {
+        return out + &format!("- The learning data could not be read. {log}\n");
+    };
+    let text = |j: &Json, k: &str| j.get(k).map(Json::py_str).unwrap_or_default();
+    out += &format!("- Method in use: {}.\n", plain_methods(&text(l, "champion")));
+    match l.get("origins") {
+        Some(Json::Int(n)) if *n > 0 => out += &format!("- Past forecasts scored: {n}.\n"),
+        _ => out += "- No past forecast is scored yet.\n",
+    }
+    match l.get("lastDecision") {
+        Some(d @ Json::Obj(_)) => {
+            out += &format!(
+                "- Last decision, {}: {}\n",
+                text(d, "date"),
+                plain_methods(&text(d, "why"))
+            );
+        }
+        // Manual mode: what the loop would do is still worth saying.
+        _ => match l.get("advice") {
+            Some(Json::Str(a)) => out += &format!("- {}\n", plain_methods(a)),
+            _ => out += "- No decision: you set the method yourself.\n",
+        },
+    }
+    out + &format!("- {log}\n")
+}
+
 // ------------------------------------------------- snapshots and matured
 
 /// Each challenger's prediction from the same start, for later scoring.

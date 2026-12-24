@@ -4239,6 +4239,12 @@ Investing moves money from cash to investments; it adds nothing to net worth by 
 - Cheques a year: 26.0; estimate; your pay schedule, 2026-10-18. Change it in: Your cashcast.toml, pay section: the schedule and the first payday.
 - Extra income a year (bonuses, refunds and the like): $0; estimate; your extra income lines, 2026-10-18. Change it in: Your cashcast.toml, extra income section.
 
+## How the forecast learns
+
+- Method in use: Average of the last 12 months.
+- Past forecasts scored: 24.
+- No decision: you set the method yourself.
+- `bin/cashcast backtest --learn` shows the full log.
 
 Workbook: out/Cashcast.xlsx. Formula check: formulas match the Python model to the cent (15 months x 8 columns).
 Saved this forecast for later scoring: data/forecasts/2026-10-18.json. Score it later with: bin/cashcast backtest

@@ -497,7 +497,11 @@ pub fn weekly(
         args.extend(["--balance", b.as_str()]);
     }
     let transfers = if balances.is_empty() {
-        json!({"rows": [], "notRead": TRANSFERS_NEED_BALANCES})
+        let mut why = TRANSFERS_NEED_BALANCES.to_string();
+        if !crate::fetch_run::page_only_for(&user.home, today).is_empty() {
+            why += " Some were read on their site with no downloaded file to compare: type those yourself.";
+        }
+        json!({"rows": [], "notRead": why})
     } else {
         match status::run_engine(user, &args, token) {
             Ok(t) => json!({"rows": with_ids(transfer_rows(&t, today), user), "text": t}),

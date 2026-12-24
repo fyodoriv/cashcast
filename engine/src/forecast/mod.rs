@@ -564,6 +564,14 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
     let auto = learn::configured_method(home).as_deref() == Some(model::AUTO);
     let (nw, nw_json) = net_worth_for_cli(home, today);
     say!(o, "\n{}", nw.render());
+    // The same `learning` object the page shows; read again when the plan could not run.
+    let learning = nw_json.get("learning").cloned().or_else(|| {
+        let configured = learn::configured_method(home).unwrap_or_else(|| inputs.method.clone());
+        learn::preview(home, today, &configured, &inputs, &hist)
+            .ok()
+            .map(|l| l.web_json())
+    });
+    say!(o, "{}", learn::text_section(learning.as_ref()).trim_end());
     // A saved forecast is scored against whole months, so its first month counts in full.
     let whole = match inputs.part_month() {
         Some(_) => model::run(&inputs.whole_month(), &hist)?,
@@ -578,7 +586,6 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
     )?;
     if auto {
         let l = learn::refresh(home, today, model::AUTO, &inputs, &hist)?;
-        say!(o, "Learning: champion {}. {}", l.champion, l.last_decision.as_ref().map_or("", |d| d.why.as_str()));
         for w in &l.warnings {
             say!(o, "Warning: {w}");
         }

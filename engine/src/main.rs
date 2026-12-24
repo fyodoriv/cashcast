@@ -260,12 +260,40 @@ fn run() -> Result<(), String> {
             let records = transfers::records_from(&profile, &typed, summary.as_ref(), today);
             let (dated, record_notes) =
                 transfers::fill_from_records(&profile.labels, &mut balances, &records, today);
+            let page_only = cashcast_engine::fetch_run::page_only_for(&home, today);
             if balances.is_empty() {
-                return Err("give each balance you read: --balance ID=AMOUNT (ids: your profile's [[banking.accounts]] and [[wallet.cards]])".into());
+                let mut why = String::from("give each balance you read: --balance ID=AMOUNT (ids: your profile's [[banking.accounts]] and [[wallet.cards]])");
+                for id in &page_only {
+                    why += &format!("\n- {}", transfers::page_only_line(&profile.labels, id));
+                }
+                return Err(why.into());
             }
             let mut plan = transfers::plan(&profile, &balances)?;
             plan.dated = dated;
             plan.record_notes = record_notes;
+            plan.page_only = page_only;
+            // Which balances the run read and which were given by hand.
+            let verified = cashcast_engine::fetch_run::verified_in(&home, today);
+            if !verified.is_empty() {
+                let read: Vec<(&str, Option<i64>)> = verified
+                    .iter()
+                    .filter_map(|v| v.split_once('='))
+                    .map(|(id, amount)| (id, money::parse_cents(amount, '.')))
+                    .collect();
+                for (id, _) in args
+                    .windows(2)
+                    .filter(|w| w[0] == "--balance")
+                    .filter_map(|w| w[1].split_once('='))
+                {
+                    let cents = balances.get(id).copied();
+                    let list = if read.contains(&(id, cents)) {
+                        &mut plan.read
+                    } else {
+                        &mut plan.typed
+                    };
+                    list.push(id.to_string());
+                }
+            }
             print!("{}", transfers::render(&profile, &balances, &plan));
         }
         "net-total" => {

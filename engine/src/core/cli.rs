@@ -1086,7 +1086,8 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
         Cmd::Actions(false) => println!("{}", render_actions(&commands::catalog())),
         Cmd::Transfers(given) => {
             let balances = with_site_balances(user, given, day);
-            let mut args = vec!["transfers"];
+            let today = day.to_string();
+            let mut args = vec!["transfers", "--today", today.as_str()];
             for b in &balances {
                 args.extend(["--balance", b.as_str()]);
             }
@@ -1454,10 +1455,17 @@ fn weekly(
     let (mut fetch_out, mut mw_out) = (String::new(), String::new());
     for (title, args) in steps {
         if args == ["transfers"] {
+            let labels = crate::labels::Labels::load(
+                &std::fs::read_to_string(user.profile()).unwrap_or_default(),
+            );
+            let unread: String = crate::fetch_run::page_only_for(&user.home, day)
+                .iter()
+                .map(|id| format!("\n- {}", crate::transfers::page_only_line(&labels, id)))
+                .collect();
             page.push(format!(
                 "\n## {title}\n\nSkipped: transfers need today's balances. Read them on the bank \
                  and card sites, then run `bin/cashcast weekly --balance ID=AMOUNT ...` \
-                 (ids: your profile's [[banking.accounts]] and [[wallet.cards]])."
+                 (ids: your profile's [[banking.accounts]] and [[wallet.cards]]).{unread}"
             ));
             continue;
         }
@@ -1739,20 +1747,21 @@ fn weekly(
     Ok(0)
 }
 
-/// The balances to plan transfers with: the ones given on the command line,
-/// or else today's balances that `fetch run` read and checked against their
-/// downloads (`data/site-balances.json`).
+/// The balances to plan transfers with: today's balances that `fetch run` read
+/// and checked against their downloads (`data/site-balances.json`), plus the
+/// ones given on the command line. A given one wins for its own id.
 fn with_site_balances(user: &UserHome, given: &[String], day: NaiveDate) -> Vec<String> {
-    if !given.is_empty() {
-        return given.to_vec();
-    }
-    let found = crate::fetch_run::verified_for(user, day);
+    let id = |b: &str| b.split('=').next().unwrap_or_default().to_string();
+    let typed: Vec<String> = given.iter().map(|b| id(b)).collect();
+    let mut found = crate::fetch_run::verified_for(user, day);
+    found.retain(|b| !typed.contains(&id(b)));
     if !found.is_empty() {
         eprintln!(
             "Using {} balance(s) that `fetch run` read today; each matched its own download.",
             found.len()
         );
     }
+    found.extend_from_slice(given);
     found
 }
 

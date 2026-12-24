@@ -1386,3 +1386,76 @@ fn two_accounts_with_one_name_read_differently_in_the_plan() {
         "{text}"
     );
 }
+
+const SMALL: &str = r#"
+[transfers]
+hub = "hub-chequing"
+buffer = 0
+
+[[banking.accounts]]
+id = "hub-chequing"
+name = "Home base"
+keep = 100
+
+[[banking.accounts]]
+id = "spoke-chequing"
+name = "Side pot"
+keep = 105
+
+[[wallet.cards]]
+id = "spoke-visa"
+name = "Blue card"
+target = 0
+paid_from = "spoke-chequing"
+"#;
+
+fn small(given: &[(&str, i64)]) -> String {
+    let p = transfers::parse(SMALL).unwrap();
+    let b = balances(given);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(
+        out.moves.iter().all(|m| b.contains_key(&m.from)),
+        "{:?}",
+        out.moves
+    );
+    assert!(
+        out.moves
+            .iter()
+            .all(|m| b.contains_key("hub-chequing") || m.to != "hub-chequing"),
+        "{:?}",
+        out.moves
+    );
+    transfers::render(&p, &b, &out)
+}
+
+#[test]
+fn a_plan_with_a_balance_missing_is_not_called_complete() {
+    let text = small(&[("spoke-chequing", 900)]);
+    assert!(!text.contains("No transfers needed"), "{text}");
+    assert!(
+        text.contains("The plan is not complete: 1 balance is missing. See \"Not checked\" below."),
+        "{text}"
+    );
+    let all = small(&[("hub-chequing", 100), ("spoke-chequing", 105)]);
+    assert!(all.contains("No transfers needed"), "{all}");
+}
+
+#[test]
+fn a_surplus_held_for_an_unread_hub_is_named() {
+    let text = small(&[("spoke-chequing", 900)]);
+    assert!(
+        text.contains("- Side pot: $") && text.contains("would go back to Home base, but Home base has no balance, so it stays"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_card_that_owes_with_its_paying_account_unread_is_named() {
+    let text = small(&[("hub-chequing", 100), ("spoke-visa", 500)]);
+    let (_, unread) = text.split_once("## Not checked").expect("the section");
+    assert!(
+        unread.contains("- Blue card: $500.00 is due from Side pot, which has no balance"),
+        "{text}"
+    );
+    assert!(!text.contains("No transfers needed"), "{text}");
+}

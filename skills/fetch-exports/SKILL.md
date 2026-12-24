@@ -46,7 +46,11 @@ When `bin/cashcast config show` lists `fetch.scripts` other than `none`, run
 (decision 0018). A script signs in and downloads; you see only one line per
 service: done, waiting or stopped, with a count of files and balances.
 
-- **done**: verify coverage and refused balances before moving on.
+- **done**: verify coverage and refused balances before moving on. A balance
+  "read on the site, no file to compare" still needs a typed `--balance`.
+- **not downloaded** (a named account): export that account by hand.
+- **Chrome did not allow the connection**: ask the person to click Allow in
+  Chrome, then run the printed command once.
 - **waiting** (sign-in needed): give the person the exact
   `bin/cashcast fetch run SERVICE --headed` line for their own Terminal, so
   they approve the passkey or code in the window. Never sign in for them.

@@ -577,6 +577,20 @@ fn the_advice_travels_in_the_json_in_manual_mode_only() {
 }
 
 #[test]
+fn the_text_report_shows_the_advice_in_manual_mode() {
+    let home = home("advice-text");
+    let l = learn::preview(&home, d(2027, 4, 10), "trailing-12 average", &inputs(), &history(40, wave)).unwrap();
+    assert!(l.advice.is_some(), "the fixture must have something to advise");
+    let text = learn::text_section(Some(&l.web_json()));
+    assert!(text.contains("- Advice only, because method is set by you"), "{text}");
+    assert!(!text.contains("No decision"), "{text}");
+    for id in ["trailing-12", "same month last year", "of methods"] {
+        assert!(!text.contains(id), "{id}: {text}");
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
 fn a_preview_writes_nothing() {
     let home = home("preview");
     let h = history(40, wave);
@@ -584,4 +598,28 @@ fn a_preview_writes_nothing() {
     assert_eq!(l.mode, "auto");
     assert!(!learn::registry_path(&home).exists(), "reading the page must not write the registry");
     let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn the_text_report_says_how_the_forecast_learns() {
+    let h = home("section");
+    let today = d(2027, 1, 10);
+    let section = |months| {
+        let l = learn::preview(&h, today, AUTO, &inputs(), &history(months, wave)).unwrap();
+        (learn::text_section(Some(&l.web_json())), l)
+    };
+    let (none, l) = section(2);
+    assert_eq!(l.origins, 0);
+    assert!(none.starts_with("## How the forecast learns\n"), "{none}");
+    assert!(none.contains("No past forecast is scored yet."), "{none}");
+    let (text, l) = section(40);
+    assert!(text.contains(&format!("Past forecasts scored: {}.", l.origins)), "{text}");
+    assert!(text.contains("Method in use: "), "{text}");
+    assert!(text.contains("Last decision, 2027-01-10: "), "{text}");
+    assert!(text.contains("`bin/cashcast backtest --learn` shows the full log."), "{text}");
+    for id in ["trailing-12", "same month last year", "of methods"] {
+        assert!(!text.contains(id), "{id}: {text}");
+    }
+    // Reading only.
+    assert!(!h.join("data").join("forecasts").join("model-registry.json").exists());
 }
