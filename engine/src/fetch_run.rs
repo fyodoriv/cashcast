@@ -1099,30 +1099,32 @@ fn unlinked_card(
 }
 
 /// One card can have several numbers, all linked to one profile id. When the
-/// page's number is in no file, the only other one that is, with the same
-/// size, is checked in its place. None: there is no such number.
+/// page's number is in no file, the only other one that is stands in for it.
+/// A disagreement is kept, so no later source can override it. None: nothing
+/// in the files speaks (no other number, or several that all agree).
 fn other_number(
     site: &SiteBalance,
     cfg: &ServiceConfig,
     ledger: &BTreeMap<String, i64>,
 ) -> Option<Result<i64, Refusal>> {
     let id = cfg.accounts.get(&site.key)?;
-    let others: Vec<&String> = cfg
+    let checked: Vec<Result<i64, Refusal>> = cfg
         .accounts
         .iter()
         .filter(|(key, linked)| *linked == id && **key != site.key && ledger.contains_key(*key))
-        .map(|(key, _)| key)
+        .map(|(key, _)| {
+            let same = SiteBalance {
+                key: key.clone(),
+                ..site.clone()
+            };
+            cross_check(&same, ledger)
+        })
         .collect();
-    let [key] = others[..] else {
-        return None;
-    };
-    (ledger[key].abs() == site.amount.abs()).then(|| {
-        let same = SiteBalance {
-            key: key.clone(),
-            ..site.clone()
-        };
-        cross_check(&same, ledger)
-    })
+    match checked.as_slice() {
+        [] => None,
+        [one] => Some(one.clone()),
+        several => several.iter().find(|r| r.is_err()).cloned(),
+    }
 }
 
 /// A refusal as the saved file names it.

@@ -87,15 +87,23 @@ fn list<'a>(entry: &'a Json, key: &str) -> &'a [Json] {
     }
 }
 
-/// Reads today's saved rows: those a download vouched for, and the rest.
-fn rows(home: &Path, day: NaiveDate) -> (Vec<Verified>, Vec<Pending>) {
-    let (mut matched, mut pending) = (Vec::new(), Vec::new());
+/// Today's saved rows: those a download vouched for, the rest, and the cards
+/// a download vouched for that no profile id takes.
+#[derive(Default)]
+struct Rows {
+    matched: Vec<Verified>,
+    pending: Vec<Pending>,
+    unlinked: Vec<Open>,
+}
+
+fn rows(home: &Path, day: NaiveDate) -> Rows {
+    let mut out = Rows::default();
     let Some(Json::Obj(items)) =
         std::fs::read_to_string(home.join("data").join("site-balances.json"))
             .ok()
             .and_then(|t| pyjson::loads(&t))
     else {
-        return (matched, pending);
+        return out;
     };
     for (service, entry) in items {
         if entry.get("fetched_on").map(Json::py_str) != Some(day.to_string()) {
@@ -113,17 +121,24 @@ fn rows(home: &Path, day: NaiveDate) -> (Vec<Verified>, Vec<Pending>) {
                 } else if crate::fetch_run::page_only(&service, flag(row, "page_only")) {
                     "page-only".into()
                 } else {
-                    if let Some(id) = profile {
-                        matched.push(Verified {
+                    match profile {
+                        Some(id) => out.matched.push(Verified {
                             id,
                             cents: *cents,
                             card,
                             by_moneywiz: false,
-                        });
+                        }),
+                        None if card => out.unlinked.push(Open {
+                            id: None,
+                            card,
+                            why: "it matched its download, but it is not linked to a profile"
+                                .into(),
+                        }),
+                        None => {}
                     }
                     continue;
                 };
-                pending.push(Pending {
+                out.pending.push(Pending {
                     profile,
                     candidate: text(row, "candidate"),
                     card,
@@ -134,7 +149,7 @@ fn rows(home: &Path, day: NaiveDate) -> (Vec<Verified>, Vec<Pending>) {
             }
         }
     }
-    (matched, pending)
+    out
 }
 
 /// What MoneyWiz is asked with: each profile id's `moneywiz` name, the
@@ -198,6 +213,9 @@ impl<'a> MoneyWiz<'a> {
             .get(id)
             .cloned()
             .ok_or("its profile entry names no MoneyWiz account")?;
+        if self.names.values().filter(|n| n.trim() == name.trim()).count() > 1 {
+            return Err("its MoneyWiz account is named by more than one profile entry");
+        }
         self.open();
         if self.from_site.contains(name.trim()) {
             return Err("its MoneyWiz balance was set from a balance read on a site");
@@ -220,37 +238,64 @@ impl<'a> MoneyWiz<'a> {
     }
 }
 
+/// The profile id a row speaks for. With no link, only a balance that is not
+/// zero can point to a card.
+fn id_of(row: &Pending) -> Option<&String> {
+    row.profile
+        .as_ref()
+        .or_else(|| row.candidate.as_ref().filter(|_| row.cents != 0))
+}
+
+/// The ids no balance of today can be trusted for, each with why: a download
+/// disagrees, or two downloads of one id give different amounts.
+fn disputes(rows: &Rows) -> BTreeMap<String, (bool, String)> {
+    let mut out = BTreeMap::new();
+    for row in &rows.pending {
+        let (said, may_settle) = words(&row.why);
+        if let Some(id) = id_of(row).filter(|_| !may_settle) {
+            out.insert(id.clone(), (row.card, said.to_string()));
+        }
+    }
+    let mut amounts = BTreeMap::new();
+    for v in &rows.matched {
+        if *amounts.entry(&v.id).or_insert(v.cents) != v.cents {
+            out.entry(v.id.clone()).or_insert((
+                v.card,
+                "its downloads give different amounts for it".to_string(),
+            ));
+        }
+    }
+    out
+}
+
 /// Today's balances, each either verified or open with its reason.
 pub fn resolve(home: &Path, day: NaiveDate) -> Day {
-    let (matched, pending) = rows(home, day);
+    let rows = rows(home, day);
+    let disputed = disputes(&rows);
     let mut out = Day::default();
     let mut done = BTreeSet::new();
-    for v in matched {
-        if done.insert(v.id.clone()) {
+    for v in rows.matched {
+        if !disputed.contains_key(&v.id) && done.insert(v.id.clone()) {
             out.verified.push(v);
         }
     }
-    // A download that disagrees settles the account: MoneyWiz is not asked.
-    let disputed: BTreeSet<&String> = pending
+    let mut open: Vec<Open> = disputed
         .iter()
-        .filter(|p| !words(&p.why).1)
-        .filter_map(|p| p.profile.as_ref())
+        .map(|(id, (card, why))| Open {
+            id: Some(id.clone()),
+            card: *card,
+            why: why.clone(),
+        })
         .collect();
     let mut moneywiz = MoneyWiz::new(home);
-    let mut open = Vec::new();
-    for row in &pending {
+    for row in &rows.pending {
         let (said, may_settle) = words(&row.why);
-        // With no link, only a balance that is not zero can point to a card.
-        let id = row
-            .profile
-            .as_ref()
-            .or_else(|| row.candidate.as_ref().filter(|_| row.cents != 0));
-        if id.is_some_and(|id| done.contains(id)) {
+        let id = id_of(row);
+        if id.is_some_and(|id| done.contains(id) || disputed.contains_key(id)) {
             continue;
         }
         let why = match id {
             _ if !may_settle => said.to_string(),
-            Some(id) if disputed.contains(id) => format!("{said}, and another download disagrees"),
             None => format!("{said}, and it is not linked to a profile"),
             Some(id) => match moneywiz.agrees(id, row, day) {
                 Ok(cents) => {
@@ -278,6 +323,7 @@ pub fn resolve(home: &Path, day: NaiveDate) -> Day {
         o.id.as_ref()
             .is_none_or(|id| !done.contains(id) && seen.insert(id.clone()))
     });
+    open.extend(rows.unlinked);
     out.open = open;
     out
 }

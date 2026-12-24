@@ -93,7 +93,11 @@ A second source can also verify a balance (`engine/src/second_source.rs`):
 
 - **Same card, other number.** When the page's number is in no file, the only
   other number linked to the same profile id that is in the run's files is
-  checked, and only when the sizes match.
+  checked. A different size is a mismatch. With several other numbers in the
+  files, one that disagrees is a mismatch too.
+- **A dispute blocks the id.** A download that disagrees, or two downloads that
+  give different amounts for one profile id, leave the whole id unverified. Two
+  profile entries that name one MoneyWiz account get nothing from it.
 - **MoneyWiz**, read after the import and the sync. A page-only or no-file
   balance must equal to the cent the balance of the profile entry's `moneywiz`
   account on the fetched day. A card with no sign takes MoneyWiz's sign. An

@@ -2085,3 +2085,135 @@ fn a_card_moneywiz_agrees_with_passes_the_weekly_card_check() {
         .unwrap();
     assert_eq!(card["state"], "pass", "{card} {out}");
 }
+
+// ---------- the second source never overrides a disagreement ----------
+
+#[test]
+fn another_number_that_disagrees_is_a_mismatch_moneywiz_cannot_settle() {
+    let other: &[(&str, &str, &str)] = &[("STMTRS", "1234-5675555", "1234.01")];
+    let two: &[(&str, &str, &str)] = &[
+        ("STMTRS", "1234-5675555", "1234.00"),
+        ("STMTRS", "1234-5676666", "1234.01"),
+    ];
+    for files in [other, two] {
+        let env = Env::new();
+        let (verified, out, u) = Second {
+            balances: BANK,
+            files,
+            links: "\"8901\" = \"td-chequing\"\n\"5555\" = \"td-chequing\"\n\"6666\" = \"td-chequing\"",
+            ..Second::default()
+        }
+        .run(&env);
+        assert!(verified.is_empty(), "{verified:?} {out}");
+        let open = fetch_run::unverified_for(&u.home, app::d(DAY));
+        assert!(open[0].1.contains("disagree"), "{open:?}");
+    }
+}
+
+/// A saved run: `entry` is the body of the `td` entry, with a MoneyWiz database.
+fn saved(env: &Env, entry: &str, profile: &str) -> cashcast_engine::core::paths::UserHome {
+    let u = env.user("alex");
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("site-balances.json"),
+        format!(r#"{{"td":{{"fetched_on":"{DAY}",{entry}}}}}"#),
+    )
+    .unwrap();
+    std::fs::write(u.profile(), profile).unwrap();
+    let db = u.home.join("synthetic-moneywiz.sqlite");
+    mw_db(&db, &[("Chequing", 11, 1234.00), ("Visa", 14, -75.10)]);
+    app::append(
+        &u.config(),
+        &format!("\n[moneywiz]\ndb = \"{}\"\n", db.display()),
+    );
+    u
+}
+
+fn card_check(u: &cashcast_engine::core::paths::UserHome) -> serde_json::Value {
+    let s = cashcast_engine::web_reports::status::build(u, app::d(DAY));
+    s["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "card-sign")
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn a_dispute_blocks_the_whole_profile_id() {
+    let matched = |key: &str, cents: i64| {
+        format!(
+            r#"{{"key":"{key}","kind":"card","cents":{cents},"profile":"td-visa","page_only":false}}"#
+        )
+    };
+    let disputed = r#""held":[{"kind":"card","cents":9000,"signed":true,"why":"mismatch","profile":"td-visa"}]"#;
+    let one_disagrees = format!(r#""accounts":[{}],{disputed}"#, matched("4321", 7510));
+    let two_amounts = format!(
+        r#""accounts":[{},{}],"held":[]"#,
+        matched("4321", 7510),
+        matched("4322", 9000)
+    );
+    for entry in [one_disagrees, two_amounts] {
+        let env = Env::new();
+        let u = saved(&env, &entry, PROFILE_ACCOUNTS);
+        assert_eq!(
+            fetch_run::verified_for(&u, app::d(DAY)),
+            Vec::<String>::new()
+        );
+        let open = fetch_run::unverified_for(&u.home, app::d(DAY));
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert!(
+            open[0].1.contains("disagree") || open[0].1.contains("different amounts"),
+            "{open:?}"
+        );
+        assert_eq!(card_check(&u)["state"], "open", "{}", card_check(&u));
+    }
+}
+
+#[test]
+fn two_profile_ids_with_one_moneywiz_name_are_not_verified_from_it() {
+    let env = Env::new();
+    let row = |key: &str, id: &str| {
+        format!(
+            r#"{{"key":"{key}","kind":"bank","cents":123400,"profile":"{id}","page_only":true}}"#
+        )
+    };
+    let profile = format!(
+        "{PROFILE_ACCOUNTS}\n[[banking.accounts]]\nid = \"td-second\"\nmoneywiz = \"Chequing\"\nkeep = 0\n"
+    );
+    let u = saved(
+        &env,
+        &format!(
+            r#""accounts":[{},{}]"#,
+            row("1111", "td-chequing"),
+            row("2222", "td-second")
+        ),
+        &profile,
+    );
+    assert_eq!(
+        fetch_run::verified_for(&u, app::d(DAY)),
+        Vec::<String>::new()
+    );
+    let open = fetch_run::unverified_for(&u.home, app::d(DAY));
+    assert!(
+        open.len() == 2 && open.iter().all(|o| o.1.contains("more than one profile entry")),
+        "{open:?}"
+    );
+}
+
+#[test]
+fn a_matched_card_with_no_link_is_open() {
+    let env = Env::new();
+    let u = saved(
+        &env,
+        r#""accounts":[{"key":"4321","kind":"card","cents":7510,"profile":null,"page_only":false}]"#,
+        PROFILE_ACCOUNTS,
+    );
+    let check = card_check(&u);
+    assert_eq!(check["state"], "open", "{check}");
+    assert!(
+        check.to_string().contains("matched its download, but it is not linked to a profile"),
+        "{check}"
+    );
+}
