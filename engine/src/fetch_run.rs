@@ -205,9 +205,14 @@ pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
     Some(format!("cashcast-fetch: {id}: {phase}"))
 }
 
-/// Reasons of a stopped run whose balances were still read to the end.
-fn keeps_balances(reason: Option<&str>) -> bool {
-    matches!(reason, Some("drift" | "no-files" | "money-word"))
+/// A sign-out after the run had signed in and read something.
+fn signed_out_mid_run(reason: Option<&str>, step: &str) -> bool {
+    reason == Some("session") && step != "sign in"
+}
+
+/// Stopped runs whose balances still count: read to the end, or before a sign-out.
+fn keeps_balances(reason: Option<&str>, step: &str) -> bool {
+    matches!(reason, Some("drift" | "no-files" | "money-word")) || signed_out_mid_run(reason, step)
 }
 
 /// Reads the one JSON line a script printed. Anything unexpected (another
@@ -306,7 +311,7 @@ pub fn parse_line(text: &str, service: &str) -> Result<Line, String> {
     };
     // A stopped run still reports the files it saved. Balances count only when the
     // run reached its end: it skipped a step ("drift") or had nothing to download.
-    let gap = status == "stopped" && keeps_balances(reason.as_deref());
+    let gap = status == "stopped" && keeps_balances(reason.as_deref(), &step);
     if balances != 0 && status != "ok" && !gap {
         return Err("a run that did not finish reports balances".into());
     }
@@ -1172,7 +1177,7 @@ fn settle(
         .join(format!("{}-balances.json", line.service));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|_| "[]".into());
     let _ = std::fs::remove_file(&path);
-    let gap = line.status == "stopped" && keeps_balances(line.reason.as_deref());
+    let gap = line.status == "stopped" && keeps_balances(line.reason.as_deref(), &line.step);
     if line.status != "ok" && !(gap && line.balances > 0) {
         return Ok(out);
     }
@@ -1303,6 +1308,16 @@ pub fn advice(o: &Outcome) -> String {
 fn advice_for_step(o: &Outcome) -> String {
     let svc = &o.service;
     match o.reason.as_deref() {
+        Some("session") if signed_out_mid_run(o.reason.as_deref(), &o.step) => format!(
+            "the bank signed out during the run at step \"{}\": {} kept{}. Run `bin/cashcast fetch run {svc} --headed` for the rest",
+            o.step,
+            plural(o.files.len(), "file"),
+            if o.verified + o.totals + o.site_only > 0 {
+                ", checked balances kept"
+            } else {
+                ""
+            }
+        ),
         Some("session") => format!(
             "sign-in needed. Run `bin/cashcast fetch run {svc} --headed` and finish signing in (passkey or code) in the window that opens"
         ),
