@@ -86,7 +86,8 @@ before the engine does. A row read on a page
 with no file to compare is saved as `page_only`, and a refused one as `held`
 (cents, sign, reason and profile id, no account digits). Neither reaches a plan
 on its own. A typed `--balance` is added to the saved ones and wins
-for its own id. No move goes into or out of an account with no balance.
+for its own id. An account with no balance sends
+nothing, and a hub with none gets nothing back.
 
 A second source can also verify a balance (`engine/src/second_source.rs`):
 

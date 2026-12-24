@@ -1754,6 +1754,11 @@ fn a_page_only_balance_from_a_signed_out_run_never_reaches_the_plan() {
     let (_, out, err) = run(&["wealthsimple"]);
     unset("CASHCAST_FETCHER");
     assert!(out.contains("the bank signed out during the run"), "{out}{err}");
+    assert!(
+        out.contains("kept, balances read on the page kept, not checked"),
+        "{out}"
+    );
+    assert!(!out.contains("checked balances kept"), "{out}");
     assert_eq!(
         fetch_run::verified_for(&u, app::d(DAY)),
         Vec::<String>::new()

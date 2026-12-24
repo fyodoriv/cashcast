@@ -1428,8 +1428,10 @@ fn advice_for_step(o: &Outcome) -> String {
             "the bank signed out during the run at step \"{}\": {} kept{}. Run `bin/cashcast fetch run {svc} --headed` for the rest",
             o.step,
             plural(o.files.len(), "file"),
-            if o.verified + o.totals + o.site_only > 0 {
+            if o.verified + o.totals > 0 {
                 ", checked balances kept"
+            } else if o.site_only > 0 {
+                ", balances read on the page kept, not checked"
             } else {
                 ""
             }

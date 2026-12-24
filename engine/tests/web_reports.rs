@@ -1225,7 +1225,6 @@ fn a_savings_sweep_is_a_transfer_row_with_its_yearly_gain_in_the_reason() {
     let p = transfers::parse(text).unwrap();
     let mut b = std::collections::BTreeMap::new();
     b.insert("hub-acct".to_string(), 1_100_000);
-    b.insert("hub-savings".to_string(), 0);
     let plan = transfers::plan(&p, &b).unwrap();
     let rows =
         cashcast_engine::web_reports::transfer_rows(&transfers::render(&p, &b, &plan), today());

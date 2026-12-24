@@ -380,7 +380,6 @@ fn idle_cash_above_keep_sweeps_to_the_linked_savings_with_its_yearly_gain() {
         ("hub-chequing", 15000),
         ("alpha-chequing", 16500),
         ("beta-chequing", 4500),
-        ("alpha-savings", 0),
     ]);
     let out = transfers::plan(&p, &b).unwrap();
     let m = out
@@ -413,7 +412,6 @@ fn the_hub_sweeps_its_own_idle_cash_but_keeps_what_it_sends_out() {
         ("hub-chequing", 30000),
         ("alpha-chequing", 6000),
         ("beta-chequing", 4500),
-        ("hub-savings", 0),
     ]);
     let out = transfers::plan(&p, &b).unwrap();
     let sent: u32 = out
@@ -440,7 +438,6 @@ fn a_sweep_whose_yearly_gain_is_under_the_threshold_is_skipped() {
         ("hub-chequing", 15000),
         ("alpha-chequing", 7000),
         ("beta-chequing", 4500),
-        ("alpha-savings", 0),
     ]);
     let out = transfers::plan(&p, &b).unwrap();
     assert!(
@@ -464,7 +461,6 @@ fn a_sweep_needs_a_higher_rate_than_the_chequing_account_pays() {
         ("hub-chequing", 15000),
         ("alpha-chequing", 20000),
         ("beta-chequing", 4500),
-        ("alpha-savings", 0),
     ]);
     let out = transfers::plan(&p, &b).unwrap();
     assert!(
@@ -839,8 +835,6 @@ fn finding6_a_sweep_picks_the_best_rate_not_the_first_listed() {
         ("hub-chequing", 15000),
         ("alpha-chequing", 30000),
         ("beta-chequing", 4500),
-        ("low-savings", 0),
-        ("high-savings", 0),
     ]);
     let out = transfers::plan(&p, &b).unwrap();
     assert!(sweeps_into(&out, "high-savings"), "{:?}", out.moves);
@@ -1130,7 +1124,6 @@ fn min_sweep_gain_is_read_the_same_way_in_the_plan_and_the_report() {
         ("hub-chequing", 15000),
         ("alpha-chequing", 7100),
         ("beta-chequing", 4500),
-        ("alpha-savings", 0),
     ]);
     let out = transfers::plan(&p, &b).unwrap();
     assert!(into(&out, "alpha-chequing", "alpha-savings") > 0, "{:?}", out.moves);
@@ -1394,23 +1387,75 @@ fn two_accounts_with_one_name_read_differently_in_the_plan() {
     );
 }
 
+const SMALL: &str = r#"
+[transfers]
+hub = "hub-chequing"
+buffer = 0
+
+[[banking.accounts]]
+id = "hub-chequing"
+name = "Home base"
+keep = 100
+
+[[banking.accounts]]
+id = "spoke-chequing"
+name = "Side pot"
+keep = 105
+
+[[wallet.cards]]
+id = "spoke-visa"
+name = "Blue card"
+target = 0
+paid_from = "spoke-chequing"
+"#;
+
+fn small(given: &[(&str, i64)]) -> String {
+    let p = transfers::parse(SMALL).unwrap();
+    let b = balances(given);
+    let out = transfers::plan(&p, &b).unwrap();
+    assert!(
+        out.moves.iter().all(|m| b.contains_key(&m.from)),
+        "{:?}",
+        out.moves
+    );
+    assert!(
+        out.moves
+            .iter()
+            .all(|m| b.contains_key("hub-chequing") || m.to != "hub-chequing"),
+        "{:?}",
+        out.moves
+    );
+    transfers::render(&p, &b, &out)
+}
+
 #[test]
-fn no_move_touches_an_account_with_no_balance() {
-    let p = with_savings();
-    // No hub balance: the surplus has nowhere to go back to.
-    // No savings balance: nothing is swept into it.
-    let out = transfers::plan(
-        &p,
-        &balances(&[("alpha-chequing", 9000), ("beta-chequing", 9000)]),
-    )
-    .unwrap();
-    for m in &out.moves {
-        for id in [&m.from, &m.to] {
-            assert!(
-                ["alpha-chequing", "beta-chequing"].contains(&id.as_str()),
-                "{:?}",
-                out.moves
-            );
-        }
-    }
+fn a_plan_with_a_balance_missing_is_not_called_complete() {
+    let text = small(&[("spoke-chequing", 900)]);
+    assert!(!text.contains("No transfers needed"), "{text}");
+    assert!(
+        text.contains("The plan is not complete: 1 balance is missing. See \"Not checked\" below."),
+        "{text}"
+    );
+    let all = small(&[("hub-chequing", 100), ("spoke-chequing", 105)]);
+    assert!(all.contains("No transfers needed"), "{all}");
+}
+
+#[test]
+fn a_surplus_held_for_an_unread_hub_is_named() {
+    let text = small(&[("spoke-chequing", 900)]);
+    assert!(
+        text.contains("- Side pot: $") && text.contains("would go back to Home base, but Home base has no balance, so it stays"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_card_that_owes_with_its_paying_account_unread_is_named() {
+    let text = small(&[("hub-chequing", 100), ("spoke-visa", 500)]);
+    let (_, unread) = text.split_once("## Not checked").expect("the section");
+    assert!(
+        unread.contains("- Blue card: $500.00 is due from Side pot, which has no balance"),
+        "{text}"
+    );
+    assert!(!text.contains("No transfers needed"), "{text}");
 }

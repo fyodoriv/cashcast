@@ -47,8 +47,10 @@ used when MoneyWiz agrees to the cent. So import the downloads and sync MoneyWiz
 first (needs the profile entry's `moneywiz` name). Never type a balance into
 MoneyWiz from the same site read to make them agree.
 A typed `--balance` is added to the saved ones and wins for its own id; the plan
-ends with which were read by the run and which were typed. No move goes into or
-out of an account with no balance, savings accounts included. Do not repeat a completed download. With browser consent and the
+ends with which were read by the run and which were typed. An account with no
+balance sends nothing, and a hub with none gets nothing back; a deposit into a
+savings account needs no balance of that account. "The plan is not complete"
+means a needed balance is missing: see "Not checked". Do not repeat a completed download. With browser consent and the
 person's approval, use an existing authorized session to check missing
 statement fields even after a successful export. If the session closed,
 identify the missing fields before requesting a new sign-in. Do not mark
