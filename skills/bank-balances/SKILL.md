@@ -42,6 +42,10 @@ equals its own download is saved, and `bin/cashcast transfers` with no
 `--balance` uses them. A balance "read on the site, no file to compare" (today
 Wealthsimple) is not used: the plan names it, so ask the person to type it or
 read it yourself (step 2) and pass `--balance ID=AMOUNT` for that account only.
+A balance with no file (page-only, or a card with no file or no sign) is also
+used when MoneyWiz agrees to the cent. So import the downloads and sync MoneyWiz
+first (needs the profile entry's `moneywiz` name). Never type a balance into
+MoneyWiz from the same site read to make them agree.
 A typed `--balance` is added to the saved ones and wins for its own id; the plan
 ends with which were read by the run and which were typed. No move goes into or
 out of an account with no balance, savings accounts included. Do not repeat a completed download. With browser consent and the

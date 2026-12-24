@@ -498,8 +498,8 @@ pub fn weekly(
     }
     let transfers = if balances.is_empty() {
         let mut why = TRANSFERS_NEED_BALANCES.to_string();
-        if !crate::fetch_run::page_only_for(&user.home, today).is_empty() {
-            why += " Some were read on their site with no downloaded file to compare: type those yourself.";
+        if !crate::fetch_run::unverified_for(&user.home, today).is_empty() {
+            why += " Some were read on their site and have no second source yet: type those yourself.";
         }
         json!({"rows": [], "notRead": why})
     } else {

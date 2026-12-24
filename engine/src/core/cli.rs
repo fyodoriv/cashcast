@@ -1458,9 +1458,14 @@ fn weekly(
             let labels = crate::labels::Labels::load(
                 &std::fs::read_to_string(user.profile()).unwrap_or_default(),
             );
-            let unread: String = crate::fetch_run::page_only_for(&user.home, day)
+            let unread: String = crate::fetch_run::unverified_for(&user.home, day)
                 .iter()
-                .map(|id| format!("\n- {}", crate::transfers::page_only_line(&labels, id)))
+                .map(|(id, why)| {
+                    format!(
+                        "\n- {}",
+                        crate::transfers::unverified_line(&labels, id, why)
+                    )
+                })
                 .collect();
             page.push(format!(
                 "\n## {title}\n\nSkipped: transfers need today's balances. Read them on the bank \
@@ -1748,17 +1753,30 @@ fn weekly(
 }
 
 /// The balances to plan transfers with: today's balances that `fetch run` read
-/// and checked against their downloads (`data/site-balances.json`), plus the
-/// ones given on the command line. A given one wins for its own id.
+/// and a second source agreed with (`data/site-balances.json`,
+/// `second_source.rs`), plus the ones given on the command line. A given one
+/// wins for its own id.
 fn with_site_balances(user: &UserHome, given: &[String], day: NaiveDate) -> Vec<String> {
     let id = |b: &str| b.split('=').next().unwrap_or_default().to_string();
     let typed: Vec<String> = given.iter().map(|b| id(b)).collect();
     let mut found = crate::fetch_run::verified_for(user, day);
     found.retain(|b| !typed.contains(&id(b)));
     if !found.is_empty() {
+        let mut all = crate::second_source::resolve(&user.home, day).verified;
+        all.retain(|v| !typed.contains(&v.id));
+        let by_moneywiz = all.iter().filter(|v| v.by_moneywiz).count();
+        let how: Vec<String> = [
+            (all.len() - by_moneywiz, "matched their own download"),
+            (by_moneywiz, "match MoneyWiz"),
+        ]
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, words)| format!("{n} {words}"))
+        .collect();
         eprintln!(
-            "Using {} balance(s) that `fetch run` read today; each matched its own download.",
-            found.len()
+            "Using {} balance(s) that `fetch run` read today: {}.",
+            found.len(),
+            how.join(", ")
         );
     }
     found.extend_from_slice(given);

@@ -848,51 +848,52 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
     }
 }
 
-/// Cards whose balance the last `fetch run` did not use, so the transfer plan
-/// cannot rest on them: the page and the download gave opposite signs, a
-/// different size, or the run held no file for the card. Only profile ids and
-/// fixed words are read, never an amount. None when no run has saved a result.
+/// Cards whose balance the transfer plan cannot use: no second source agreed
+/// (`second_source.rs`). Only profile ids and fixed words are read, never an
+/// amount. None when no run has saved a card.
 fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
-    let (id, group, label) = (
-        "card-sign",
-        "Downloads",
-        "Card balances verified against their download",
-    );
+    let (id, group, label) = ("card-sign", "Downloads", "Card balances verified");
     let data: Value = std::fs::read_to_string(user.data().join("site-balances.json"))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())?;
     let labels = crate::labels::Labels::load(
         &std::fs::read_to_string(user.profile()).unwrap_or_default(),
     );
+    let name = |id: Option<&str>| id.map_or("a card".to_string(), |i| labels.label(i));
     let mut bad: Vec<String> = Vec::new();
     let mut seen = false;
-    for (service, entry) in data.as_object()? {
-        for a in entry["accounts"].as_array().into_iter().flatten() {
-            if a["kind"] == "card"
-                && crate::fetch_run::page_only(service, a["page_only"].as_bool())
-            {
-                seen = true;
+    // Each entry is read for its own day: an older run's card stays listed.
+    let mut days = std::collections::BTreeSet::new();
+    for (_, entry) in data.as_object()? {
+        seen |= entry["cards_unverified"].is_array()
+            || entry["accounts"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|a| a["kind"] == "card"));
+        if let Some(day) = entry["fetched_on"]
+            .as_str()
+            .and_then(|d| d.parse::<NaiveDate>().ok())
+        {
+            days.insert(day);
+        }
+        // A file saved before refused rows were kept names its cards here only.
+        if entry["held"].is_null() {
+            for c in entry["cards_unverified"].as_array().into_iter().flatten() {
                 bad.push(format!(
-                    "{}: read on the site, no file to compare",
-                    a["profile"]
-                        .as_str()
-                        .map_or("a card".to_string(), |i| labels.label(i))
+                    "{}: {}",
+                    name(c["id"].as_str()),
+                    c["why"].as_str().unwrap_or("not verified")
                 ));
             }
         }
-        let Some(list) = entry["cards_unverified"].as_array() else {
-            continue;
-        };
-        seen = true;
-        for c in list {
-            bad.push(format!(
-                "{}: {}",
-                c["id"].as_str().map_or("a card".to_string(), |i| labels.label(i)),
-                c["why"].as_str().unwrap_or("not verified")
-            ));
+    }
+    for day in days {
+        for o in crate::second_source::resolve(&user.home, day).open {
+            if o.card {
+                bad.push(format!("{}: {}", name(o.id.as_deref()), o.why));
+            }
         }
     }
-    if !seen {
+    if !seen && bad.is_empty() {
         return None;
     }
     Some(if bad.is_empty() {
@@ -905,7 +906,7 @@ fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
             .on(today)
             .why(bad.join("; "))
             .next(
-                "Compare each card's sign on its site with the download, then run bin/cashcast fetch run again; the transfer plan leaves these cards out until then.",
+                "Import the downloads and sync MoneyWiz, or compare the card on its site with its download. The transfer plan leaves these cards out until then.",
                 "agent",
             )
     })

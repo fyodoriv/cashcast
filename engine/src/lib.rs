@@ -67,6 +67,7 @@ pub mod paperwork;
 pub mod pdf;
 pub mod proof;
 mod relocation;
+pub mod second_source;
 pub mod strategy;
 pub mod summarize;
 pub mod tasks;

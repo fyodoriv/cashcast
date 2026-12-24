@@ -83,9 +83,23 @@ Balances that the scripts read go to `data/site-balances.json` (date, profile
 id, amount, source), after the balance cross-check below. `bin/cashcast weekly` and `transfers` read that file, so
 the agent no longer passes `--balance ID=AMOUNT` and never sees the numbers
 before the engine does. A row read on a page
-with no file to compare is saved as `page_only` and is left out: the plan asks
-for that balance typed. A typed `--balance` is added to the saved ones and wins
+with no file to compare is saved as `page_only`, and a refused one as `held`
+(cents, sign, reason and profile id, no account digits). Neither reaches a plan
+on its own. A typed `--balance` is added to the saved ones and wins
 for its own id. No move goes into or out of an account with no balance.
+
+A second source can also verify a balance (`engine/src/second_source.rs`):
+
+- **Same card, other number.** When the page's number is in no file, the only
+  other number linked to the same profile id that is in the run's files is
+  checked, and only when the sizes match.
+- **MoneyWiz**, read after the import and the sync. A page-only or no-file
+  balance must equal to the cent the balance of the profile entry's `moneywiz`
+  account on the fetched day. A card with no sign takes MoneyWiz's sign. An
+  account named in `[moneywiz.balances]` does not count: its balance came from a
+  site read. A download that disagrees is never overridden.
+- **An unlinked card** is checked when the page shows one unlinked card and the
+  profile holds one card of that bank with no link, and the balance is not zero.
 
 ## Sign-in without an AI and without passwords in files
 
