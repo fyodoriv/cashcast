@@ -82,7 +82,9 @@ touching the engine.
 Balances that the scripts read go to `data/site-balances.json` (date, profile
 id, amount, source), after the balance cross-check below. `bin/cashcast weekly` and `transfers` read that file, so
 the agent no longer passes `--balance ID=AMOUNT` and never sees the numbers
-before the engine does.
+before the engine does. A row read on a page
+with no file to compare is saved as `page_only` and is left out: the plan asks
+for that balance typed.
 
 ## Sign-in without an AI and without passwords in files
 
@@ -154,7 +156,17 @@ Wealthsimple): its downloads hold no closing balance, but its script reads the
 last digits and the balance from the account's own page. That balance stands
 when the site gave exactly one account of that kind and no file covers it. A
 file that disagrees still refuses it. The report says "read on the site, no file
-to compare".
+to compare". Such a balance never reaches a transfer plan: the plan asks for it
+typed and says why, and the weekly status does not count such a card as
+verified. A saved Wealthsimple row with no `page_only` flag counts as page-only.
+
+The report also says, in fixed words:
+
+- **A skipped account** by its profile name, or its kind and "not linked to a
+  profile". The script marks its row `skipped` in the balances file.
+- **Allow not clicked** in the owner's Chrome: "Click Allow in Chrome", once for
+  all services. Other `blocked` stops keep the 1Password advice.
+- **An old PayPal report**: how many days ago it ends.
 
 On a failure, `transfers` and `weekly` plan nothing for that bank and print
 "TD: the balance on the site and in the download differ - check TD yourself".

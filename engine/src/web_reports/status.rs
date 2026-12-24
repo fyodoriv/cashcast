@@ -866,7 +866,20 @@ fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
     );
     let mut bad: Vec<String> = Vec::new();
     let mut seen = false;
-    for (_, entry) in data.as_object()? {
+    for (service, entry) in data.as_object()? {
+        for a in entry["accounts"].as_array().into_iter().flatten() {
+            if a["kind"] == "card"
+                && crate::fetch_run::page_only(service, a["page_only"].as_bool())
+            {
+                seen = true;
+                bad.push(format!(
+                    "{}: read on the site, no file to compare",
+                    a["profile"]
+                        .as_str()
+                        .map_or("a card".to_string(), |i| labels.label(i))
+                ));
+            }
+        }
         let Some(list) = entry["cards_unverified"].as_array() else {
             continue;
         };
@@ -1029,7 +1042,7 @@ fn run_day_check(
 ) -> Check {
     let target = "this week";
     match day {
-        None => Check::unknown(id, group, label, target, why),
+        None => Check::unknown(id, group, label, target, why).next(fix, "agent"),
         Some(d) if d >= week_start(today) => Check::new(id, group, label, State::Pass)
             .value(format!("ran {d}"), target)
             .on(d),
@@ -1714,7 +1727,43 @@ pub fn collect_with(
     checks.push(reminders_check(user, today));
     checks.push(consent_check(user, today));
     checks.extend(card_sign_check(user, today));
+    let imported = user.data().join("summary.json").exists();
     checks
+        .into_iter()
+        .map(|c| name_the_step(c, imported))
+        .collect()
+}
+
+/// An unread check that a retry cannot fix names the step that does.
+fn name_the_step(c: Check, imported: bool) -> Check {
+    if c.state != State::Unknown {
+        return c;
+    }
+    let needs_export = [
+        "downloads",
+        "data-check-items",
+        "forecast-run",
+        "backtest-run",
+        "strategy-run",
+    ];
+    if c.why.contains("no MoneyWiz database found") {
+        c.next(
+            "Connect MoneyWiz: open it once on this Mac, or set [moneywiz] db = \"PATH\" in cashcast.toml. Without MoneyWiz this check stays unread.",
+            "you",
+        )
+    } else if !imported && needs_export.contains(&c.id.as_str()) {
+        c.next(
+            "Add a bank export to your inbox, then run bin/cashcast import.",
+            "you",
+        )
+    } else if c.id == "five-day" && c.why.starts_with("no investment account") {
+        c.next(
+            "Add your investment accounts to profile.toml. With none, this check stays unread.",
+            "you",
+        )
+    } else {
+        c
+    }
 }
 
 /// The status as JSON: the overall line and one object per check, with the

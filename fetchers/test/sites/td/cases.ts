@@ -447,3 +447,24 @@ test("td: a cover on one account is a named gap; the other accounts continue", a
   assert.match(said.join(""), /covered by span\[role=note\] "aaaaaa-aaaa"/);
   assert.ok(!said.join("").includes("CANARY"));
 });
+
+test("td: a skipped account is named", async () => {
+  const files = td(true);
+  const path = "easyweb.td.com/index.html";
+  // A third account whose activity page never loads.
+  files[path] = String(files[path]).replace(
+    "</div></tduf-balance-summary-account-row-content>\n    </tduf-balance-summary>\n      <a href",
+    `</div></tduf-balance-summary-account-row-content>
+      <tduf-balance-summary-account-row-content><div role="row">
+        <div role="cell"><a href="/stall.html">CANARY-ACCOUNT</a><span>0000 00** **** 2222</span></div>
+        <div role="cell">-$10.00</div><div role="cell"></div>
+      </div></tduf-balance-summary-account-row-content>
+    </tduf-balance-summary>
+      <a href`,
+  );
+  files["easyweb.td.com/stall.html"] = "<!doctype html><html><body><p>.</p></body></html>";
+  const r = await run(SITES.td, files, { stepMs: 3000 });
+  assert.equal(r.result.step, "download activity 3", JSON.stringify(r.result));
+  const rows: { key: string; skipped?: boolean }[] = await balances(r.balances);
+  assert.deepEqual(rows.filter((b) => b.skipped).map((b) => b.key), ["2222"]);
+});

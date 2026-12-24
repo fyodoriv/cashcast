@@ -160,6 +160,16 @@ export const td: Site = {
     const accountCount = await links.count();
     const home = p.url();
     const rows = p.locator(`${summary} ${accountRow}`).first();
+    // Each account's last 4, read while the overview shows. A skipped account is marked
+    // in the balances file, so the engine can name it. The digits go nowhere else.
+    const lasts: (string | undefined)[] = [];
+    for (const row of await links.all()) {
+      lasts.push(await row.getByRole("cell").first().innerText().then(lastFour).catch(() => undefined));
+    }
+    const skipped = (i: number) => {
+      const balance = s.balances.find((b) => b.key === lasts[i]);
+      if (balance) Object.assign(balance, { skipped: true });
+    };
     // Back to My Accounts: the link that shows (the page has hidden copies), else its address.
     const overview = async () => {
       const back = p.getByRole("link", { name: /^my accounts$/i }).locator("visible=true").first();
@@ -219,6 +229,7 @@ export const td: Site = {
       };
       const gap = async (why: string) => {
         s.gaps.push(`download activity ${i + 1}`);
+        skipped(i);
         say("td", `card rows since the last statement: not fetched (${why})`, false);
         await s.outline(`download activity ${i + 1}`).catch(() => {});
         await leave();
@@ -329,13 +340,17 @@ export const td: Site = {
         // dialog nobody listed still stops the run (`unknownPopup`).
         const cause = e instanceof Stop && e.reason === "unknown-popup" && !s.unknownPopup ? new Stop("drift", e.step) : e;
         if (!s.skip(`download activity ${i + 1}`, cause)) throw cause;
+        skipped(i);
         say("td", `skipped download activity ${i + 1} (${(cause as Stop).reason}); the other accounts continue`, false);
         await s.outline(`download activity ${i + 1}`).catch(() => {});
         // Back to the overview once; if that fails too, stop trying more accounts.
         const back = p.locator(`${summary} ${accountRow}`).first();
         if (!(await back.isVisible().catch(() => false))) {
           await p.goto(home, { timeout: s.opts.stepMs }).catch(() => {});
-          if (!(await back.waitFor({ state: "visible", timeout: s.opts.stepMs }).then(() => true, () => false))) break;
+          if (!(await back.waitFor({ state: "visible", timeout: s.opts.stepMs }).then(() => true, () => false))) {
+            for (let j = i + 1; j < accountCount; j++) skipped(j);
+            break;
+          }
         }
       }
     }

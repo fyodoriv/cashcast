@@ -266,6 +266,7 @@ fn run() -> Result<(), String> {
             let mut plan = transfers::plan(&profile, &balances)?;
             plan.dated = dated;
             plan.record_notes = record_notes;
+            plan.page_only = cashcast_engine::fetch_run::page_only_for(&home, today);
             print!("{}", transfers::render(&profile, &balances, &plan));
         }
         "net-total" => {

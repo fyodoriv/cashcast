@@ -10,13 +10,15 @@
 //! everything else is refused, so a wrong number never reaches a transfer plan.
 //!
 //! State: `data/site-balances.json` (private, per user) holds the balances
-//! that passed the cross-check, one entry per service, replaced on each
-//! attempt; `transfers` and `weekly` read only today's entries.
+//! that passed, one entry per service, replaced on each attempt; `transfers`
+//! and `weekly` read only today's entries. A row marked `page_only` had no
+//! file to compare: it never reaches a plan (`verified_for`).
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::NaiveDate;
@@ -51,6 +53,9 @@ pub const REASONS: [&str; 11] = [
     "money-page",
     "error",
 ];
+
+/// The engine's own reason: the person did not click Allow in their Chrome.
+const CHROME_ALLOW: &str = "chrome-allow";
 
 /// A larger balance than this ($10 million) is not believed.
 const SANE_CENTS: i64 = 1_000_000_000;
@@ -123,6 +128,38 @@ const STOPS: [&str; 3] = [
     "a file from this bank may be in your Downloads folder",
 ];
 
+/// The script's line when the person did not click Allow (`owner-chrome.ts`).
+const CHROME_REFUSED: &str = "cashcast-fetch: owner-chrome: Chrome did not allow the connection in time. Click Allow in Chrome, then run again.";
+
+/// What the engine keeps from a run's stderr: fixed sentences and a day count.
+#[derive(Debug, Default)]
+struct Heard {
+    allow_refused: bool,
+    report_ends: BTreeMap<String, u32>,
+}
+
+impl Heard {
+    fn note(&mut self, line: &str) {
+        self.allow_refused |= line == CHROME_REFUSED;
+        if let Some((id, msg)) = line
+            .strip_prefix("cashcast-fetch: ")
+            .and_then(|l| l.split_once(": "))
+            && let Some(days) = report_days(msg)
+        {
+            self.report_ends.insert(id.to_string(), days);
+        }
+    }
+}
+
+/// N of "the report ends N days ago: newer rows are not in it".
+fn report_days(msg: &str) -> Option<u32> {
+    msg.strip_prefix("the report ends ")?
+        .strip_suffix(" days ago: newer rows are not in it")
+        .filter(|n| matches!(n.len(), 1..=3) && n.bytes().all(|b| b.is_ascii_digit()))?
+        .parse()
+        .ok()
+}
+
 /// What of a script's stderr line is shown to the person: only fixed messages
 /// ("finish signing in"), never a stack trace, which could quote a page.
 pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
@@ -134,7 +171,7 @@ pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
     const FIXED: [&str; 7] = [
         "cashcast-fetch: owner-chrome: Click Allow in Chrome.",
         "cashcast-fetch: owner-chrome: Chrome is not accepting a connection. Turn on remote debugging in chrome://inspect/#remote-debugging, then run again.",
-        "cashcast-fetch: owner-chrome: Chrome did not allow the connection in time. Click Allow in Chrome, then run again.",
+        CHROME_REFUSED,
         "cashcast-fetch: batch: Finish signing in directly in each new Chrome tab cashcast opened.",
         "cashcast-fetch: batch: Finish signing in directly in each Cashcast browser window.",
         "cashcast-fetch: batch: Finish signing in on each tab of the Cashcast browser window.",
@@ -159,11 +196,7 @@ pub fn relay_line(line: &str, batch: bool, ids: &[String]) -> Option<String> {
         "stopped"
     } else if STOPS.contains(&msg) {
         msg
-    } else if msg
-        .strip_prefix("the report ends ")
-        .and_then(|m| m.strip_suffix(" days ago: newer rows are not in it"))
-        .is_some_and(|n| matches!(n.len(), 1..=3) && n.bytes().all(|b| b.is_ascii_digit()))
-    {
+    } else if report_days(msg).is_some() {
         // PayPal's report can end weeks back. The number of days is all that is passed on.
         msg
     } else {
@@ -541,6 +574,10 @@ pub struct Outcome {
     pub unmapped_kinds: Vec<String>,
     /// The local file that holds the digits of the unlinked accounts (see `write_link_file`).
     pub link_file: Option<String>,
+    /// Each account the script did not download: its label, or its kind when not linked.
+    pub skipped: Vec<String>,
+    /// PayPal: how many days before today its report ends.
+    pub report_ends: Option<u32>,
 }
 
 /// True when `name` is a key, or starts the prefix of a key ending in `*`.
@@ -578,12 +615,15 @@ fn site_balances_path(user: &UserHome) -> PathBuf {
     user.data().join("site-balances.json")
 }
 
+/// (last 4, kind, cents, profile id, read on the page with no file to compare).
+type SavedRow = (String, String, i64, Option<String>, bool);
+
 /// Saves the checked bank and card balances of one service for `day`.
 fn save_verified(
     user: &UserHome,
     service: &str,
     day: NaiveDate,
-    rows: &[(String, String, i64, Option<String>)],
+    rows: &[SavedRow],
     cards_unverified: &[(String, &'static str)],
 ) -> Result<(), AppError> {
     let path = site_balances_path(user);
@@ -596,7 +636,7 @@ fn save_verified(
     };
     let accounts = rows
         .iter()
-        .map(|(key, kind, cents, profile)| {
+        .map(|(key, kind, cents, profile, page_only)| {
             Json::Obj(vec![
                 ("key".into(), Json::Str(key.clone())),
                 ("kind".into(), Json::Str(kind.clone())),
@@ -605,6 +645,7 @@ fn save_verified(
                     "profile".into(),
                     profile.clone().map_or(Json::Null, Json::Str),
                 ),
+                ("page_only".into(), Json::Bool(*page_only)),
             ])
         })
         .collect();
@@ -635,17 +676,22 @@ fn save_verified(
         .map_err(|e| AppError::new("oserror", e))
 }
 
-/// Today's checked balances as `transfers` takes them: `PROFILE-ID=AMOUNT`.
-/// Only balances fetched on `day` and mapped to a profile id count.
-pub fn verified_for(user: &UserHome, day: NaiveDate) -> Vec<String> {
-    let Some(Json::Obj(items)) = std::fs::read_to_string(site_balances_path(user))
+/// Whether a saved row had no file to compare. A file saved before the flag
+/// existed has none: a row of an own-page service then counts as page-only.
+pub fn page_only(service: &str, flag: Option<bool>) -> bool {
+    flag.unwrap_or_else(|| OWN_PAGE.contains(&service))
+}
+
+/// Today's saved rows with a profile id: (profile id, cents, page-only).
+fn rows_of(data: &Path, day: NaiveDate) -> Vec<(String, i64, bool)> {
+    let Some(Json::Obj(items)) = std::fs::read_to_string(data.join("site-balances.json"))
         .ok()
         .and_then(|t| pyjson::loads(&t))
     else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for (_, entry) in items {
+    for (service, entry) in items {
         if entry.get("fetched_on").map(Json::py_str) != Some(day.to_string()) {
             continue;
         }
@@ -656,11 +702,35 @@ pub fn verified_for(user: &UserHome, day: NaiveDate) -> Vec<String> {
             if let (Some(Json::Str(id)), Some(Json::Int(cents))) =
                 (a.get("profile"), a.get("cents"))
             {
-                out.push(format!("{id}={}", dollars(*cents)));
+                let flag = match a.get("page_only") {
+                    Some(Json::Bool(v)) => Some(*v),
+                    _ => None,
+                };
+                out.push((id.clone(), *cents, page_only(&service, flag)));
             }
         }
     }
     out
+}
+
+/// Today's checked balances as `transfers` takes them: `PROFILE-ID=AMOUNT`.
+/// Only balances fetched on `day`, mapped to a profile id and compared with a
+/// downloaded file count.
+pub fn verified_for(user: &UserHome, day: NaiveDate) -> Vec<String> {
+    rows_of(&user.data(), day)
+        .into_iter()
+        .filter(|(_, _, page_only)| !page_only)
+        .map(|(id, cents, _)| format!("{id}={}", dollars(cents)))
+        .collect()
+}
+
+/// The profile ids read today on a page only: the plan asks for them typed.
+pub fn page_only_for(home: &Path, day: NaiveDate) -> Vec<String> {
+    rows_of(&home.join("data"), day)
+        .into_iter()
+        .filter(|(_, _, page_only)| *page_only)
+        .map(|(id, _, _)| id)
+        .collect()
 }
 
 /// The program that runs a script: `CASHCAST_FETCHER` (tests), or Node with
@@ -714,7 +784,7 @@ fn launch(
     opts: &Opts,
     day: NaiveDate,
     cfg: &ServiceConfig,
-) -> Result<Vec<Line>, AppError> {
+) -> Result<(Vec<Line>, Heard), AppError> {
     // Owner's Chrome always runs as a batch: one new tab per bank, no profile.
     let owner = owner_browser()?;
     let batch = services.len() > 1 || owner;
@@ -838,9 +908,12 @@ fn launch(
     // never a stack trace, which could quote a page.
     let stderr = child.stderr.take();
     let ids = services.to_vec();
+    let heard = Arc::new(Mutex::new(Heard::default()));
+    let hearing = Arc::clone(&heard);
     let relay = std::thread::spawn(move || {
         if let Some(s) = stderr {
             for line in BufReader::new(s).lines().map_while(Result::ok) {
+                hearing.lock().unwrap_or_else(|e| e.into_inner()).note(&line);
                 if let Some(shown) = relay_line(&line, batch, &ids) {
                     eprintln!("{shown}");
                 }
@@ -935,7 +1008,8 @@ fn launch(
         let _ = reader.join();
     }
     collect();
-    Ok(services
+    let heard = std::mem::take(&mut *heard.lock().unwrap_or_else(|e| e.into_inner()));
+    let lines = services
         .iter()
         .map(|id| {
             let result = lines.remove(id).flatten().filter(|_| batch || !timeout);
@@ -951,7 +1025,8 @@ fn launch(
                 complete: false,
             })
         })
-        .collect())
+        .collect();
+    Ok((lines, heard))
 }
 
 /// The one place the last 4 digits of an unlinked account are written: an owner-only
@@ -1050,6 +1125,17 @@ fn write_link_file(
     Ok(Some(paths::rel(&path)))
 }
 
+/// The keys of the accounts a script marked `"skipped": true` in its balances file.
+fn skipped_keys(text: &str) -> Vec<String> {
+    let Some(Json::List(list)) = pyjson::loads(text) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter(|b| matches!(b.get("skipped"), Some(Json::Bool(true))))
+        .filter_map(|b| b.get("key").map(Json::py_str))
+        .collect()
+}
+
 /// Uses one finished run: cross-checks bank and card balances against the
 /// downloaded files, saves those that pass, and records investment and crypto
 /// totals with `api record`'s store.
@@ -1094,6 +1180,7 @@ fn settle(
             return Ok(out);
         }
     };
+    let skipped = skipped_keys(&text);
     let ledger = ledger_balances(&user.inbox(), &line.files);
     let labels = crate::labels::Labels::load(
         &std::fs::read_to_string(user.profile()).unwrap_or_default(),
@@ -1105,6 +1192,13 @@ fn settle(
     for b in &site {
         if matches!(b.kind.as_str(), "bank" | "card") && !cfg.accounts.contains_key(&b.key) {
             unlinked.push((b.key.clone(), b.kind.clone()));
+        }
+        if skipped.contains(&b.key) {
+            out.skipped.push(match cfg.accounts.get(&b.key) {
+                Some(id) => format!("account {}", labels.label(id)),
+                None if b.kind == "card" => "a credit card, not linked to a profile".into(),
+                None => "a bank account, not linked to a profile".into(),
+            });
         }
         match b.kind.as_str() {
             "bank" | "card" => match check_balance(
@@ -1131,7 +1225,7 @@ fn settle(
                             .into(),
                         );
                     }
-                    keep.push((b.key.clone(), b.kind.clone(), cents, profile));
+                    keep.push((b.key.clone(), b.kind.clone(), cents, profile, page_only));
                 }
                 Err(r) => {
                     let profile = cfg.accounts.get(&b.key).cloned();
@@ -1268,8 +1362,14 @@ fn push_balance_notes(s: &mut String, o: &Outcome) {
     }
     if o.site_only > 0 {
         s.push_str(&format!(
-            "  - {}: read on the site, no file to compare.\n",
+            "  - {}: read on the site, no file to compare. The transfer plan needs it typed: `--balance ID=AMOUNT`.\n",
             plural(o.site_only, "bank or card balance")
+        ));
+    }
+    for name in &o.skipped {
+        s.push_str(&format!(
+            "  - {name}: not downloaded. Export its activity on the {} site and put the file in the inbox.\n",
+            o.service
         ));
     }
     if o.unmapped > 0 {
@@ -1298,7 +1398,23 @@ pub fn render(outcomes: &[Outcome]) -> String {
     }
     let history_only =
         |o: &Outcome| o.verified == 0 && o.refused.is_empty() && o.totals == 0 && o.site_only == 0;
+    // One Allow prompt covers every service: say it once.
+    let not_allowed: Vec<&str> = outcomes
+        .iter()
+        .filter(|o| o.reason.as_deref() == Some(CHROME_ALLOW))
+        .map(|o| o.service.as_str())
+        .collect();
+    if !not_allowed.is_empty() {
+        s.push_str(&format!(
+            "- {}: stopped — Chrome did not allow the connection. Click Allow in Chrome when it asks, then run `bin/cashcast fetch run {} --headed` again.\n",
+            not_allowed.join(", "),
+            not_allowed.join(",")
+        ));
+    }
     for o in outcomes {
+        if o.reason.as_deref() == Some(CHROME_ALLOW) {
+            continue;
+        }
         if o.status == "ok" && o.unknown_files > 0 {
             s.push_str(&format!(
                 "- {}: saved, but the account is not known for {} ({} in the inbox). Their rows stay out of every total. Name each file's account under `[accounts]` in cashcast.toml (a key may end in `*`), or fix the script's file names.\n",
@@ -1333,6 +1449,11 @@ pub fn render(outcomes: &[Outcome]) -> String {
                     plural(o.totals, "investment total")
                 ));
             }
+            if let Some(days) = o.report_ends {
+                s.push_str(&format!(
+                    "; the report ends {days} days ago: newer rows are not in it"
+                ));
+            }
             s.push_str(".\n");
             if history_only(o) {
                 s.push_str("  - No live balance from this script. Verify it separately.\n");
@@ -1359,6 +1480,11 @@ pub fn render(outcomes: &[Outcome]) -> String {
                 s.push_str(&format!(
                     " {} recorded.",
                     plural(o.totals, "investment total")
+                ));
+            }
+            if let Some(days) = o.report_ends {
+                s.push_str(&format!(
+                    " The report ends {days} days ago: newer rows are not in it."
                 ));
             }
             s.push('\n');
@@ -1441,13 +1567,19 @@ pub fn run(user: &UserHome, opts: &Opts, day: NaiveDate) -> Result<(String, i32)
     let mut outcomes = Vec::new();
     let size = if opts.headed { todo.len().max(1) } else { 1 };
     for group in todo.chunks(size) {
-        for line in launch(user, group, opts, day, &configs[&group[0]])? {
+        let (lines, heard) = launch(user, group, opts, day, &configs[&group[0]])?;
+        for line in lines {
             let service = &line.service;
             // The report is extra: a write error must not stop the other banks.
             if keep(user, &line).is_err() {
                 eprintln!("cashcast-fetch: {service}: could not save the download report");
             }
-            let o = settle(user, &line, day, &configs[service])?;
+            let mut o = settle(user, &line, day, &configs[service])?;
+            // The script only says "blocked": the fixed line says which block.
+            if heard.allow_refused && o.reason.as_deref() == Some("blocked") && o.step == "start" {
+                o.reason = Some(CHROME_ALLOW.into());
+            }
+            o.report_ends = heard.report_ends.get(service).copied();
             events::log(
                 user,
                 "fetch_run",

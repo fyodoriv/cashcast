@@ -77,6 +77,8 @@ Run from the repo root.
 
 | Date | Symptom | Fix |
 |---|---|---|
+| 2026-12-24 | A Wealthsimple balance read only on its page reached the transfer plan as if checked against a file | `site-balances.json` rows carry `page_only`; `verified_for` leaves them out, also old Wealthsimple rows with no flag. A new reader of that file must use `fetch_run::page_only` |
+| 2026-12-24 | `node --test --test-name-pattern=… test/sites.test.ts` passes its test and never exits | It also happens with older tests. Add `--test-force-exit`, or run the file with no pattern |
 | 2026-12-23 | PayPal was signed in, yet the run waited 18 minutes and said "sign-in needed" | A step failed on the reports page, which is not under the signed-in address, so the stop was read as a sign-out. List every page a script opens on the same host in `workPaths` (`site.ts`). A lost range pick is made again after one reload |
 | 2026-12-23 | A bank run hung after PayPal, and PayPal saved nothing the second time that day | PayPal does not always make a second report on one day, and its tab never answered the close. The run now takes today's own six-month report when no newer one appears, wherever it stands in the list, also when its data ends up to 7 days back, and gives each tab 5 seconds to close (`closeSoon`) |
 | 2026-12-23 | A TD card in credit was refused for "opposite signs" | The account summary's sign does not say owed or credit. A card there is read as a size (`signed: false`) and the download's sign decides. Test `td: a summary card gives its size only` |

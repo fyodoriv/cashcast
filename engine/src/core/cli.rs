@@ -1086,7 +1086,8 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
         Cmd::Actions(false) => println!("{}", render_actions(&commands::catalog())),
         Cmd::Transfers(given) => {
             let balances = with_site_balances(user, given, day);
-            let mut args = vec!["transfers"];
+            let today = day.to_string();
+            let mut args = vec!["transfers", "--today", today.as_str()];
             for b in &balances {
                 args.extend(["--balance", b.as_str()]);
             }

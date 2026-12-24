@@ -1472,3 +1472,162 @@ fn a_linked_run_removes_the_old_link_file() {
     assert!(!file.exists(), "{out}");
     unset("CASHCAST_FETCHER");
 }
+
+/// One Wealthsimple account read on its page; the run has no file with its balance.
+fn page_only_run(env: &Env) -> (cashcast_engine::core::paths::UserHome, String) {
+    let (u, dir) = setup(env, "wealthsimple");
+    std::fs::write(
+        dir.join("balances.json"),
+        r#"[{"key":"1111","kind":"bank","amount":123400}]"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("line.json"), OK_LINE.replace(":3}", ":1}")).unwrap();
+    app::append(
+        &u.config(),
+        "\n[fetch.wealthsimple.accounts]\n\"1111\" = \"ws-cash\"\n",
+    );
+    let (_, out, err) = run(&["wealthsimple"]);
+    unset("CASHCAST_FETCHER");
+    assert!(out.contains("no file to compare"), "{out}{err}");
+    (u, out)
+}
+
+#[test]
+fn a_page_only_balance_never_reaches_the_plan() {
+    let env = Env::new();
+    let (u, out) = page_only_run(&env);
+    assert_eq!(
+        fetch_run::verified_for(&u, app::d(DAY)),
+        Vec::<String>::new()
+    );
+    assert!(out.contains("The transfer plan needs it typed"), "{out}");
+    // The plan asks for the typed balance and says why.
+    grant_by_hand(&u, &["actions:site-fetch", "agent:strategy"]);
+    app::append(
+        &u.profile(),
+        "\n[[banking.accounts]]\nid = \"td-chequing\"\nkeep = 100\n\n[[banking.accounts]]\nid = \"ws-cash\"\nname = \"Cash pocket\"\nkeep = 100\n\n[transfers]\nhub = \"td-chequing\"\n",
+    );
+    let (code, out, err) = cli(&[
+        "--user",
+        "alex",
+        "--today",
+        DAY,
+        "transfers",
+        "--balance",
+        "td-chequing=500",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("Cash pocket: no balance given. It was read on its site today with no downloaded file to compare it with, so type it: --balance ws-cash=AMOUNT"),
+        "{out}{err}"
+    );
+}
+
+#[test]
+fn a_wealthsimple_row_saved_without_the_flag_never_reaches_the_plan() {
+    let env = Env::new();
+    let u = env.user("alex");
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("site-balances.json"),
+        format!(
+            r#"{{"wealthsimple":{{"fetched_on":"{DAY}","accounts":[{{"key":"1111","kind":"bank","cents":100,"profile":"ws-cash"}}]}},"td":{{"fetched_on":"{DAY}","accounts":[{{"key":"2222","kind":"bank","cents":100,"profile":"td-chequing"}}]}}}}"#
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        fetch_run::verified_for(&u, app::d(DAY)),
+        vec!["td-chequing=1.00".to_string()]
+    );
+}
+
+#[test]
+fn skipped_account_is_named() {
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td");
+    std::fs::write(
+        dir.join("balances.json"),
+        r#"[{"key":"8901","kind":"bank","amount":200000},{"key":"2222","kind":"bank","amount":100,"skipped":true},{"key":"3333","kind":"card","amount":100,"signed":false,"skipped":true}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("line.json"),
+        r#"{"service":"SVC","status":"stopped","step":"download activity 2","gaps":["download activity 3"],"reason":"drift","files":[{"name":"SVC-all-accounts-DAY.qfx","kind":"qfx"}],"balances":3,"complete":true}"#,
+    )
+    .unwrap();
+    app::append(
+        &u.config(),
+        "\n[fetch.td.accounts]\n\"2222\" = \"td-savings\"\n",
+    );
+    app::append(
+        &u.profile(),
+        "\n[[banking.accounts]]\nid = \"td-savings\"\nname = \"Rainy day\"\nkeep = 0\n",
+    );
+    let (_, out, err) = run(&["td"]);
+    unset("CASHCAST_FETCHER");
+    assert!(
+        out.contains("- account Rainy day: not downloaded"),
+        "{out}{err}"
+    );
+    assert!(
+        out.contains("- a credit card, not linked to a profile: not downloaded"),
+        "{out}"
+    );
+    for digits in ["8901", "2222", "3333"] {
+        assert!(!out.contains(digits) && !err.contains(digits), "{out}{err}");
+    }
+}
+
+#[test]
+fn allow_refused_names_chrome() {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "all");
+    let (code, _, err) = cli(&["config", "set", "fetch.browser", "owner"]);
+    assert_eq!(code, 0, "{err}");
+    std::fs::write(
+        dir.join("fetcher.sh"),
+        r#"#!/bin/sh
+[ -f "$FAKE_DIR/refused" ] && echo "cashcast-fetch: owner-chrome: Chrome did not allow the connection in time. Click Allow in Chrome, then run again." >&2
+for s in $(echo "$2" | tr ',' ' '); do
+  echo "{\"service\":\"$s\",\"status\":\"stopped\",\"step\":\"start\",\"reason\":\"blocked\",\"files\":[],\"balances\":0}"
+done
+"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("refused"), "").unwrap();
+    let (_, out, err) = run(&["td,cibc,paypal", "--headed"]);
+    assert_eq!(out.matches("Click Allow in Chrome").count(), 1, "{out}{err}");
+    assert!(!out.contains("1Password"), "{out}");
+    for service in ["td", "cibc", "paypal"] {
+        assert!(out.contains(service), "{out}");
+    }
+    // A stop that is not the Allow prompt keeps its own advice.
+    std::fs::remove_file(dir.join("refused")).unwrap();
+    let (_, out, _) = run(&["td", "--headed"]);
+    unset("CASHCAST_FETCHER");
+    assert!(out.contains("Open 1Password"), "{out}");
+    assert!(!out.contains("Click Allow"), "{out}");
+}
+
+#[test]
+fn the_paypal_report_age_is_on_the_final_line() {
+    let env = Env::new();
+    let (_u, dir) = setup(&env, "paypal");
+    std::fs::write(dir.join("line.json"), OK_LINE.replace(":3}", ":0}")).unwrap();
+    let script = dir.join("fetcher.sh");
+    let text = read(&script).replace(
+        "sed \"s/DAY/$day/g",
+        "echo \"cashcast-fetch: $svc: the report ends 12 days ago: newer rows are not in it\" >&2\nsed \"s/DAY/$day/g",
+    );
+    std::fs::write(&script, text).unwrap();
+    let (_, out, err) = run(&["paypal"]);
+    unset("CASHCAST_FETCHER");
+    let line = out
+        .lines()
+        .find(|l| l.starts_with("- paypal: "))
+        .unwrap_or("");
+    assert!(
+        line.contains("the report ends 12 days ago: newer rows are not in it"),
+        "{out}{err}"
+    );
+}

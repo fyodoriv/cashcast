@@ -118,6 +118,8 @@ pub struct Plan {
     pub dated: Vec<(String, NaiveDate)>,
     /// A record that was left out, with its plain cause.
     pub record_notes: Vec<String>,
+    /// Ids read on their site today with no downloaded file to compare.
+    pub page_only: Vec<String>,
 }
 
 /// A balance recorded earlier (a typed `[balances]` value or a bank file's
@@ -1213,11 +1215,24 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         s += &warn.join("\n");
         s += "\n";
     }
+    // A card read on a page only is missing too, though cards are not listed.
+    let cards = plan.page_only.iter().filter(|id| {
+        !p.accounts.iter().any(|a| &&a.id == id) && !balances.contains_key(*id)
+    });
     let missing: Vec<String> = p
         .accounts
         .iter()
-        .filter(|a| !balances.contains_key(&a.id))
-        .map(|a| format!("- {}: no balance given", p.labels.label(&a.id)))
+        .map(|a| &a.id)
+        .filter(|id| !balances.contains_key(*id))
+        .chain(cards)
+        .map(|id| {
+            let why = if plan.page_only.contains(id) {
+                format!(". It was read on its site today with no downloaded file to compare it with, so type it: --balance {id}=AMOUNT")
+            } else {
+                String::new()
+            };
+            format!("- {}: no balance given{why}", p.labels.label(id))
+        })
         .collect();
     if !missing.is_empty() {
         s += "\n## Not checked\n\n";

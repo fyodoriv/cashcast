@@ -330,7 +330,7 @@ licensed financial advice.
   line and the 80 % range hit rate ([decision 0023](docs/decisions/0023-forecast-learns-with-a-gate.md),
   public eval in [docs/evals](docs/evals/net-worth-forecast.md)). "Net cash flow WAPE if one line were
   exact" shows where accuracy is lost: the line or category whose number falls
-  most is the one to fix.
+  most is the one to fix. The `forecast` text ends with a short "How the forecast learns" section.
 - **Money that passes through:** in an `other` account (a wallet such as Wise),
   income followed within 3 days by spending of the same amount (or up to 1 %
   more, for a fee) counts as neither. Otherwise the spending would enter the

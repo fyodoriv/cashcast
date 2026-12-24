@@ -1401,3 +1401,45 @@ fn a_held_account_with_no_file_shows_one_plain_line_and_is_not_an_open_item() {
     );
     assert!(!text.contains("CANARY"), "{text}");
 }
+
+#[test]
+fn a_new_users_status_names_the_step_that_helps() {
+    // No exports, and HOME (the test's own) holds no MoneyWiz database.
+    let env = Env::new();
+    let u = env.user("sam");
+    let s = status::build(&u, today());
+    for c in s["checks"].as_array().unwrap() {
+        let next = c["next"]["text"].as_str().unwrap();
+        assert!(!next.contains("Run the weekly again"), "{c}");
+    }
+    for id in ["downloads", "data-check-items", "forecast-run"] {
+        let c = find(&s, id);
+        assert!(
+            c["next"]["text"].as_str().unwrap().contains("Add a bank export"),
+            "{c}"
+        );
+    }
+    for id in ["moneywiz-coverage", "budgets", "category-decisions"] {
+        let c = find(&s, id);
+        assert!(
+            c["next"]["text"].as_str().unwrap().contains("Connect MoneyWiz"),
+            "{c}"
+        );
+    }
+}
+
+#[test]
+fn a_card_read_only_on_its_page_is_not_shown_as_verified() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("site-balances.json"),
+        r#"{"wealthsimple":{"fetched_on":"2026-10-18","accounts":[{"key":"1111","kind":"card","cents":100,"profile":"ws-card"}],"cards_unverified":[]}}"#,
+    )
+    .unwrap();
+    let s = status::build(&u, today());
+    let c = find(&s, "card-sign");
+    assert_eq!(c["state"], "open", "{c}");
+    assert!(c["why"].as_str().unwrap().contains("no file to compare"), "{c}");
+}

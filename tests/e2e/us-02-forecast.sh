@@ -31,6 +31,7 @@ us02_csv_exports_become_a_verified_forecast() {
 
   ok forecast --today 2026-10-02
   has "Lowest month-end cash" "Cash floor: 5,000.00" "formulas match the Python model to the cent"
+  has "## How the forecast learns" "Method in use:" "bin/cashcast backtest --learn"
   # No profile yet: the cash forecast still works and the net worth part says why it is empty.
   has "Net worth by month needs your plan, and it could not run: no profile"
   local result="$OUT" xlsx="$h/out/Cashcast.xlsx"
