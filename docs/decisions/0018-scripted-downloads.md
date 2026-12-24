@@ -96,7 +96,8 @@ Options:
 EasyWeb may show account rows instead of the Accounts Overview heading.
 Recognize the rows inside the summary table. Ignore group totals and convert
 negative card debt to the amount owed. Keep the same per-account comparison
-with the QFX. A sign-in page can also say My Accounts.
+with the QFX. Corrected 2026-12-23: a live run showed that sign does not mean
+debt, so a card there is read as a size and the QFX sign decides. A sign-in page can also say My Accounts.
 
 Wealthsimple can show a greeting and grouped lists without account digits.
 Use Activity and Add account together to detect this page. Export activity
@@ -170,3 +171,9 @@ must stop the service before importing any of its new files.
 - Success. All eight scripts match their connector, playbook, test folder and start page. Each CIBC layout saves both exports, even if each account change delays the controls. Zero balances inferred from grouped accounts.
 - Pivot. Any missing bank, partial export, wrong format or guessed balance fails this approach. Keep the current time limits and inspect the selected account and form before retrying.
 - Anchor. The CIBC playbook requires a separate Quicken export per account. US-40 requires canary and drift checks on every scripted site.
+
+## Which account to link · 2026-12-23
+
+An unlinked account's last four digits go to one owner-only file,
+`out/link-accounts-<service>.md`, with the line to add to `cashcast.toml`.
+The report, the event log, agents and the weekly page get the file's path only.

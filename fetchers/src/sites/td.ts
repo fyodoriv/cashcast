@@ -60,9 +60,9 @@ async function readSummary(s: Session, title: RegExp, kind: "bank" | "card") {
     const cells = await row.getByRole("cell").allInnerTexts();
     try {
       const cents = parseCents(cells[1]);
-      // My Accounts prints debt as a negative (user-stories.md); the engine's card value is what it owes.
-      // The engine compares this sign with the download's, so a wrong guess is refused, not planned.
-      s.balance(lastFour(cells[0]), kind, kind === "card" ? -cents : cents);
+      // A card here is a size only: this page's sign did not say owed or credit (live run,
+      // 2026-12-23), so the download's sign decides, as in `readAccounts`.
+      s.balance(lastFour(cells[0]), kind, cents, kind !== "card");
     } catch {
       throw new Stop("drift", "read balances");
     }

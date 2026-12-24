@@ -468,14 +468,14 @@ The download tests cover grouped account selection and the two-step CSV dialog. 
 - Sun Life opens its member sign-in page directly. The public host root can return an error before sign-in.
 - **Metric**: canary strings from the synthetic bank pages that reach any output, log or shape the agent can see (`fetchers/test/cli.test.ts` leak test, US-40 e2e), and page balances kept that disagree with their download (`engine/tests/fetch_run.rs`). **Target**: 0 and 0. In use: `fetch_run` events (`result`, `reason`, `verified`, `refused`) and the count of agent Chrome calls on finance sites in the weekly.
 - Wealthsimple can export from the grouped dashboard without assuming which balance belongs to a profile.
-- TD supports Accounts Overview and My Accounts. The latter uses individual summary rows and displays debt as negative. A My Accounts heading alone cannot establish sign-in. See `fetchers/test/sites/td/cases.ts`.
+- TD supports Accounts Overview and My Accounts. The latter uses individual summary rows. A card there is read as a size only, since its sign does not say owed or credit; the download's sign decides. A My Accounts heading alone cannot establish sign-in. See `fetchers/test/sites/td/cases.ts`.
 - Tests named here are checked by `tests/repo/story-tests.sh`.
 
 | Case | Test | Log event |
 |---|---|---|
 | happy | `tests/e2e/us-40-scripted-fetch.sh` `us40_happy_downloads_and_keeps_balances_that_match` and `engine/tests/fetch_run.rs` `a_checked_balance_reaches_transfers_and_a_wrong_one_does_not` `transfers_use_todays_checked_balances_when_none_are_given` `investment_totals_are_recorded_and_crypto_keeps_its_unit` | `fetch_run` |
 | error | `tests/e2e/us-40-scripted-fetch.sh` `us40_error_refuses_a_balance_that_does_not_match_and_needs_consent` and `engine/tests/fetch_run.rs` `a_page_balance_that_disagrees_with_its_download_is_refused` `a_stopped_run_names_the_fix_and_exits_4` `consent_setting_and_password_values_are_enforced` | `fetch_run` |
-| edge | `engine/tests/fetch_run.rs` `a_script_that_breaks_its_contract_counts_as_stopped` `the_status_line_is_read_strictly` `each_bank_is_opt_in` `fetch_shape_prints_the_newest_masked_outline` and `fetchers/test/adapter.test.ts` (drift, unknown pop-up, signed-out session, HTML posing as QFX, blob PDF, real clicks, masked shape) | none |
+| edge | `engine/tests/fetch_run.rs` `a_script_that_breaks_its_contract_counts_as_stopped` `the_status_line_is_read_strictly` `each_bank_is_opt_in` `fetch_shape_prints_the_newest_masked_outline` `one_unlinked_account_with_one_left_over_gets_the_ready_line` `two_unlinked_accounts_show_both_digits_and_no_guess` `with_no_accounts_table_the_block_brings_its_heading` `a_linked_run_removes_the_old_link_file` `an_unsigned_td_card_takes_the_files_sign_owed_or_credit` and `fetchers/test/adapter.test.ts` (drift, unknown pop-up, signed-out session, HTML posing as QFX, blob PDF, real clicks, masked shape) | none |
 | agent | `skills/fetch-exports/SKILL.md` and `skills/bank-balances/SKILL.md` (run `fetch run` first; open a site only for a service that is off or stopped, never to read a page `fetch run` covers) | none |
 
 ### US-35 investment strategy coverage
