@@ -1472,3 +1472,43 @@ fn a_linked_run_removes_the_old_link_file() {
     assert!(!file.exists(), "{out}");
     unset("CASHCAST_FETCHER");
 }
+
+/// A bank that signs out after the run read something: what was read survives.
+#[test]
+fn a_sign_out_during_the_run_keeps_the_checked_balances_and_says_so() {
+    for (status, step) in [("waiting", "sign in"), ("stopped", "sign in")] {
+        let line = format!(
+            r#"{{"service":"td","status":"{status}","step":"{step}","reason":"session","files":[],"balances":1}}"#
+        );
+        assert!(parse_line(&line, "td").is_err(), "accepted: {line}");
+    }
+    let env = Env::new();
+    let (u, dir) = setup(&env, "td");
+    app::append(&u.config(), "\n[fetch.td.accounts]\n\"8901\" = \"alpha\"\n");
+    std::fs::write(
+        dir.join("file.qfx"),
+        qfx(&[("STMTRS", "xxxx8901", "2000.00")]),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("balances.json"),
+        r#"[{"key":"8901","kind":"bank","amount":200000}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("line.json"),
+        r#"{"service":"SVC","status":"stopped","step":"monthly statements","reason":"session","files":[{"name":"SVC-all-accounts-DAY.qfx","kind":"qfx"}],"balances":1}"#,
+    )
+    .unwrap();
+    let (code, out, err) = run(&["td"]);
+    unset("CASHCAST_FETCHER");
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(
+        out.contains("the bank signed out during the run at step \"monthly statements\": 1 file kept, checked balances kept"),
+        "{out}"
+    );
+    assert!(out.contains("1 of 1 bank and card balances match"), "{out}");
+    no_canary(&format!("{out}{err}"));
+    let today = chrono::NaiveDate::parse_from_str(DAY, "%Y-%m-%d").unwrap();
+    assert_eq!(fetch_run::verified_for(&u, today).len(), 1);
+}

@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Site } from "../src/site.ts";
-import { html, ls, qfx, run } from "./helpers.ts";
+import { balances, html, ls, qfx, run } from "./helpers.ts";
 
 const H = "www.paypal.com";
 const site = (start: string): Site => ({
@@ -143,7 +143,7 @@ test("a sign-out after a file was saved says signed out and keeps the file", asy
       await s.download("activity", "qfx", () => s.page.getByRole("link", { name: "Get" }).click());
     });
   }), signedOutPages, { ...wait, stepMs: 2500 });
-  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["waiting", "session", "monthly statements"], JSON.stringify(r.result));
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "session", "monthly statements"], JSON.stringify(r.result));
   assert.equal(r.result.files.length, 1);
   assert.equal((await ls(r.inbox)).length, 1);
 });
@@ -156,7 +156,19 @@ test("a sign-out after a balance was read says signed out, on a passkey sign-in 
     [`${H}/signin.html`]: html(`<button>Use passkey</button>`,
       `if (!sessionStorage.getItem("in")) { sessionStorage.setItem("in", "1"); location.replace("/myaccount/summary"); }`),
   }, { ...wait, stepMs: 1500 });
-  assert.deepEqual([r.result.status, r.result.reason, r.result.balances], ["waiting", "session", 0], JSON.stringify(r.result));
+  assert.deepEqual([r.result.status, r.result.reason, r.result.balances], ["stopped", "session", 1], JSON.stringify(r.result));
+});
+
+test("a sign-out in the last step keeps the balance and the file already read", async () => {
+  const r = await run(signOutAfter(async (s) => {
+    s.balance("1234", "bank", 100);
+    await s.step("export", async () => {
+      await s.download("activity", "qfx", () => s.page.getByRole("link", { name: "Get" }).click());
+    });
+  }), signedOutPages, { ...wait, stepMs: 2500 });
+  assert.deepEqual([r.result.status, r.result.reason, r.result.balances, r.result.files.length], ["stopped", "session", 1, 1], JSON.stringify(r.result));
+  assert.deepEqual(await balances(r.balances), [{ key: "1234", kind: "bank", amount: 100 }]);
+  assert.equal((await ls(r.inbox)).length, 1);
 });
 
 test("a missing landmark on a signed-in page after a read is still a changed page", async () => {

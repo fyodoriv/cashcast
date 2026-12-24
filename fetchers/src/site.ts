@@ -176,11 +176,11 @@ export function promo(name: RegExp): Popup {
 }
 
 /** A word a header row holds when it is the whole file (an export with no rows). */
-const HEADER_WORD = /date|time|amount|balance|description|type|report|account|transaction|symbol|units/i;
+const HEADER_WORD = /(?<![a-z])(date|time|amount|balance|description|type|report|account|transaction|symbol|units)s?(?![a-z])/i;
 
 /** True when the first line is a header row. An error body sent as a CSV is not:
- * JSON and HTML open with a bracket, and prose has no delimiter, ends like a
- * sentence or is followed by a line without the delimiter. */
+ * JSON and HTML open with a bracket; prose has no delimiter, ends like a sentence
+ * or is followed by a line without it; an error table starts with "error". */
 function csvHeader(text: string): boolean {
   if (/^\s*[<{[]/.test(text)) return false;
   const [head = "", ...rest] = text.split(/\r?\n/);
@@ -188,9 +188,10 @@ function csvHeader(text: string): boolean {
   if (!delimiter) return false;
   const cells = head.split(delimiter).map((c) => c.trim().replace(/^"|"$/g, ""));
   // A number or a date first means a data row, so there is no header.
-  if (/^[\d$-]/.test(cells[0])) return false;
+  if (/^[\d$-]/.test(cells[0]) || /^error$/i.test(cells[0])) return false;
   if (cells.some((c) => /[.!?]$/.test(c) && c.split(/\s+/).length > 2)) return false;
-  const next = rest.find((l) => l.trim());
+  // An empty export can end with an "As of ..." footer: that is no data row.
+  const next = rest.find((l) => l.trim() && !/^"?as of\b/i.test(l.trim()));
   return next === undefined ? HEADER_WORD.test(head) : next.includes(delimiter);
 }
 
@@ -388,7 +389,8 @@ export class Session {
       // here; it never waits for, or repeats, a sign-in in the middle of its work.
       if (stop.reason === "drift" && (this.files.length || this.balances.length || this.gaps.length) && (await this.onSignInPage())) {
         say(this.site.id, "the bank signed out during the run", false);
-        stop = new Stop("session", name, "waiting");
+        // "stopped", not "waiting": nobody is asked to sign in, and what was read stays.
+        stop = new Stop("session", name);
       }
       if (this.opts.headed) {
         say(this.site.id, `stopped at ${name} (${stop.reason})`, false);
@@ -1214,6 +1216,11 @@ export async function runContext(
           await writeFile(join(opts.inbox, f.name), await readFile(f.staged), { mode: 0o600 });
         });
         result.files.push({ name: f.name, kind: f.kind });
+      }
+      // A bank that signed out during the run: the balances read before it stay.
+      if (stop.reason === "session" && stop.step !== "sign in" && s.balances.length) {
+        await writeFile(opts.balances, JSON.stringify(s.balances), { mode: 0o600 });
+        result.balances = s.balances.length;
       }
       await s.outline(stop.step).catch(() => {});
       return flag(withGaps(result, s), s);
