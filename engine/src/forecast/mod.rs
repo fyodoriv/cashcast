@@ -586,7 +586,6 @@ fn cmd_forecast(home: &Path, today: NaiveDate, o: &mut Out) -> Result<(), Failur
     )?;
     if auto {
         let l = learn::refresh(home, today, model::AUTO, &inputs, &hist)?;
-        say!(o, "Learning: champion {}. {}", l.champion, l.last_decision.as_ref().map_or("", |d| d.why.as_str()));
         for w in &l.warnings {
             say!(o, "Warning: {w}");
         }

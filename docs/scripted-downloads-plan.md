@@ -84,7 +84,8 @@ id, amount, source), after the balance cross-check below. `bin/cashcast weekly` 
 the agent no longer passes `--balance ID=AMOUNT` and never sees the numbers
 before the engine does. A row read on a page
 with no file to compare is saved as `page_only` and is left out: the plan asks
-for that balance typed.
+for that balance typed. A typed `--balance` is added to the saved ones and wins
+for its own id. No move goes into or out of an account with no balance.
 
 ## Sign-in without an AI and without passwords in files
 

@@ -717,7 +717,12 @@ fn rows_of(data: &Path, day: NaiveDate) -> Vec<(String, i64, bool)> {
 /// Only balances fetched on `day`, mapped to a profile id and compared with a
 /// downloaded file count.
 pub fn verified_for(user: &UserHome, day: NaiveDate) -> Vec<String> {
-    rows_of(&user.data(), day)
+    verified_in(&user.home, day)
+}
+
+/// `verified_for` for a person's home folder.
+pub fn verified_in(home: &Path, day: NaiveDate) -> Vec<String> {
+    rows_of(&home.join("data"), day)
         .into_iter()
         .filter(|(_, _, page_only)| !page_only)
         .map(|(id, cents, _)| format!("{id}={}", dollars(cents)))

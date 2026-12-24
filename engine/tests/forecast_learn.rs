@@ -577,6 +577,20 @@ fn the_advice_travels_in_the_json_in_manual_mode_only() {
 }
 
 #[test]
+fn the_text_report_shows_the_advice_in_manual_mode() {
+    let home = home("advice-text");
+    let l = learn::preview(&home, d(2027, 4, 10), "trailing-12 average", &inputs(), &history(40, wave)).unwrap();
+    assert!(l.advice.is_some(), "the fixture must have something to advise");
+    let text = learn::text_section(Some(&l.web_json()));
+    assert!(text.contains("- Advice only, because method is set by you"), "{text}");
+    assert!(!text.contains("No decision"), "{text}");
+    for id in ["trailing-12", "same month last year", "of methods"] {
+        assert!(!text.contains(id), "{id}: {text}");
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
 fn a_preview_writes_nothing() {
     let home = home("preview");
     let h = history(40, wave);

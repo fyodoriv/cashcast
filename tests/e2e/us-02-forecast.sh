@@ -32,6 +32,11 @@ us02_csv_exports_become_a_verified_forecast() {
   ok forecast --today 2026-10-02
   has "Lowest month-end cash" "Cash floor: 5,000.00" "formulas match the Python model to the cent"
   has "## How the forecast learns" "Method in use:" "bin/cashcast backtest --learn"
+  # In auto mode the decision is printed once, in that section.
+  replace_first "$h/cashcast.toml" $'[forecast]\n' $'[forecast]\nmethod = "auto"\n'
+  ok forecast --today 2026-10-02
+  has "Last decision, 2026-10-02:"
+  [[ "$OUT" != *"Learning: champion"* ]] || fail "the learning decision is printed twice"
   # No profile yet: the cash forecast still works and the net worth part says why it is empty.
   has "Net worth by month needs your plan, and it could not run: no profile"
   local result="$OUT" xlsx="$h/out/Cashcast.xlsx"

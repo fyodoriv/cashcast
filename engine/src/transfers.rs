@@ -120,6 +120,10 @@ pub struct Plan {
     pub record_notes: Vec<String>,
     /// Ids read on their site today with no downloaded file to compare.
     pub page_only: Vec<String>,
+    /// Ids whose balance today's `fetch run` read and verified.
+    pub read: Vec<String>,
+    /// Ids whose balance was given by hand. Both empty: no run read today.
+    pub typed: Vec<String>,
 }
 
 /// A balance recorded earlier (a typed `[balances]` value or a bank file's
@@ -660,7 +664,12 @@ fn draw(
 /// the best rate (no fee, a day at most, so the best net rate; ties go to the
 /// first id): only when that account is flagged `sweep`, pays more, and the
 /// yearly gain reaches `min_sweep_gain`. `idle` is whole dollars.
-fn sweep(p: &Profile, chequing: &str, idle: u32) -> Option<Move> {
+fn sweep(
+    p: &Profile,
+    balances: &BTreeMap<String, i64>,
+    chequing: &str,
+    idle: u32,
+) -> Option<Move> {
     let from = p.accounts.iter().find(|a| a.id == chequing)?;
     let open: Vec<&Account> = p
         .accounts
@@ -668,6 +677,7 @@ fn sweep(p: &Profile, chequing: &str, idle: u32) -> Option<Move> {
         .filter(|s| {
             s.savings
                 && !s.planned
+                && balances.contains_key(&s.id)
                 && s.link.as_deref() == Some(chequing)
                 && s.use_ == Use::Sweep
                 && s.wait_known
@@ -849,10 +859,12 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
     // A surplus with nowhere to earn goes back to the hub whole.
     let (sweepable, back_only): (Vec<_>, Vec<_>) = extra
         .into_iter()
-        .partition(|(from, left)| sweep(p, from, *left).is_some());
+        .partition(|(from, left)| sweep(p, balances, from, *left).is_some());
+    // A hub with no balance gets nothing back: what it needs is unknown.
+    let hub_read = balances.contains_key(&p.hub);
     for (from, left) in back_only {
         let back = easy_down(left);
-        if back >= p.min_move {
+        if hub_read && back >= p.min_move {
             sched.send(&mut out.moves, &from, &p.hub, back);
             hub_need = hub_need.saturating_sub(back);
         }
@@ -863,7 +875,7 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
         } else {
             easy_down(left)
         };
-        match sweep(p, &from, left - to_hub) {
+        match sweep(p, balances, &from, left - to_hub) {
             Some(m) => {
                 if to_hub > 0 {
                     sched.send(&mut out.moves, &from, &p.hub, to_hub);
@@ -873,7 +885,7 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
             }
             None => {
                 let back = easy_down(left);
-                if back >= p.min_move {
+                if hub_read && back >= p.min_move {
                     sched.send(&mut out.moves, &from, &p.hub, back);
                     hub_need = hub_need.saturating_sub(back);
                 }
@@ -899,7 +911,7 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
             .sum();
         let idle = bal - cards - sent - aim(p, hub);
         if idle > 0
-            && let Some(m) = sweep(p, &p.hub, (idle / 100) as u32)
+            && let Some(m) = sweep(p, balances, &p.hub, (idle / 100) as u32)
         {
             out.moves.push(m);
         }
@@ -1226,12 +1238,12 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         .filter(|id| !balances.contains_key(*id))
         .chain(cards)
         .map(|id| {
-            let why = if plan.page_only.contains(id) {
-                format!(". It was read on its site today with no downloaded file to compare it with, so type it: --balance {id}=AMOUNT")
+            let line = if plan.page_only.contains(id) {
+                format!("- {}", page_only_line(&p.labels, id))
             } else {
-                String::new()
+                format!("- {}: no balance given", p.labels.label(id))
             };
-            format!("- {}: no balance given{why}", p.labels.label(id))
+            line
         })
         .collect();
     if !missing.is_empty() {
@@ -1239,5 +1251,22 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         s += &missing.join("\n");
         s += "\n";
     }
+    if !plan.read.is_empty() || !plan.typed.is_empty() {
+        s += "\n## Where the balances came from\n\n";
+        for (how, ids) in [("Read by the run", &plan.read), ("Typed", &plan.typed)] {
+            if !ids.is_empty() {
+                let names: Vec<String> = ids.iter().map(|id| p.labels.label(id)).collect();
+                s += &format!("- {how}: {}\n", names.join(", "));
+            }
+        }
+    }
     s
+}
+
+/// Why a balance read on a page only is missing, and what to type.
+pub fn page_only_line(labels: &crate::labels::Labels, id: &str) -> String {
+    format!(
+        "{}: no balance given. It was read on its site today with no downloaded file to compare it with, so type it: --balance {id}=AMOUNT",
+        labels.label(id)
+    )
 }

@@ -380,6 +380,7 @@ fn idle_cash_above_keep_sweeps_to_the_linked_savings_with_its_yearly_gain() {
         ("hub-chequing", 15000),
         ("alpha-chequing", 16500),
         ("beta-chequing", 4500),
+        ("alpha-savings", 0),
     ]);
     let out = transfers::plan(&p, &b).unwrap();
     let m = out
@@ -412,6 +413,7 @@ fn the_hub_sweeps_its_own_idle_cash_but_keeps_what_it_sends_out() {
         ("hub-chequing", 30000),
         ("alpha-chequing", 6000),
         ("beta-chequing", 4500),
+        ("hub-savings", 0),
     ]);
     let out = transfers::plan(&p, &b).unwrap();
     let sent: u32 = out
@@ -438,6 +440,7 @@ fn a_sweep_whose_yearly_gain_is_under_the_threshold_is_skipped() {
         ("hub-chequing", 15000),
         ("alpha-chequing", 7000),
         ("beta-chequing", 4500),
+        ("alpha-savings", 0),
     ]);
     let out = transfers::plan(&p, &b).unwrap();
     assert!(
@@ -461,6 +464,7 @@ fn a_sweep_needs_a_higher_rate_than_the_chequing_account_pays() {
         ("hub-chequing", 15000),
         ("alpha-chequing", 20000),
         ("beta-chequing", 4500),
+        ("alpha-savings", 0),
     ]);
     let out = transfers::plan(&p, &b).unwrap();
     assert!(
@@ -835,6 +839,8 @@ fn finding6_a_sweep_picks_the_best_rate_not_the_first_listed() {
         ("hub-chequing", 15000),
         ("alpha-chequing", 30000),
         ("beta-chequing", 4500),
+        ("low-savings", 0),
+        ("high-savings", 0),
     ]);
     let out = transfers::plan(&p, &b).unwrap();
     assert!(sweeps_into(&out, "high-savings"), "{:?}", out.moves);
@@ -1124,6 +1130,7 @@ fn min_sweep_gain_is_read_the_same_way_in_the_plan_and_the_report() {
         ("hub-chequing", 15000),
         ("alpha-chequing", 7100),
         ("beta-chequing", 4500),
+        ("alpha-savings", 0),
     ]);
     let out = transfers::plan(&p, &b).unwrap();
     assert!(into(&out, "alpha-chequing", "alpha-savings") > 0, "{:?}", out.moves);
@@ -1385,4 +1392,25 @@ fn two_accounts_with_one_name_read_differently_in_the_plan() {
         text.contains(&p.labels.label("alpha-chequing")) && text.contains(&p.labels.label("beta-chequing")),
         "{text}"
     );
+}
+
+#[test]
+fn no_move_touches_an_account_with_no_balance() {
+    let p = with_savings();
+    // No hub balance: the surplus has nowhere to go back to.
+    // No savings balance: nothing is swept into it.
+    let out = transfers::plan(
+        &p,
+        &balances(&[("alpha-chequing", 9000), ("beta-chequing", 9000)]),
+    )
+    .unwrap();
+    for m in &out.moves {
+        for id in [&m.from, &m.to] {
+            assert!(
+                ["alpha-chequing", "beta-chequing"].contains(&id.as_str()),
+                "{:?}",
+                out.moves
+            );
+        }
+    }
 }

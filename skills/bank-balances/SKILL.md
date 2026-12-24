@@ -41,7 +41,10 @@ When `fetch.scripts` is on (`bin/cashcast config show`), run
 equals its own download is saved, and `bin/cashcast transfers` with no
 `--balance` uses them. A balance "read on the site, no file to compare" (today
 Wealthsimple) is not used: the plan names it, so ask the person to type it or
-read it yourself (step 2) and pass `--balance ID=AMOUNT`. Do not repeat a completed download. With browser consent and the
+read it yourself (step 2) and pass `--balance ID=AMOUNT` for that account only.
+A typed `--balance` is added to the saved ones and wins for its own id; the plan
+ends with which were read by the run and which were typed. No move goes into or
+out of an account with no balance, savings accounts included. Do not repeat a completed download. With browser consent and the
 person's approval, use an existing authorized session to check missing
 statement fields even after a successful export. If the session closed,
 identify the missing fields before requesting a new sign-in. Do not mark

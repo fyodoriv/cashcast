@@ -1010,7 +1010,11 @@ pub fn text_section(learning: Option<&Json>) -> String {
                 plain_methods(&text(d, "why"))
             );
         }
-        _ => out += "- No decision: you set the method yourself.\n",
+        // Manual mode: what the loop would do is still worth saying.
+        _ => match l.get("advice") {
+            Some(Json::Str(a)) => out += &format!("- {}\n", plain_methods(a)),
+            _ => out += "- No decision: you set the method yourself.\n",
+        },
     }
     out + &format!("- {log}\n")
 }

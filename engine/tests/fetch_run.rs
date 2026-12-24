@@ -1523,6 +1523,64 @@ fn a_page_only_balance_never_reaches_the_plan() {
     );
 }
 
+/// A run that verified td-chequing at 500 and read ws-cash on its page only.
+fn one_checked_one_page_only(env: &Env) -> cashcast_engine::core::paths::UserHome {
+    let u = env.user("alex");
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("site-balances.json"),
+        format!(
+            r#"{{"td":{{"fetched_on":"{DAY}","accounts":[{{"key":"2222","kind":"bank","cents":50000,"profile":"td-chequing"}}]}},"wealthsimple":{{"fetched_on":"{DAY}","accounts":[{{"key":"1111","kind":"bank","cents":90000,"profile":"ws-cash","page_only":true}}]}}}}"#
+        ),
+    )
+    .unwrap();
+    grant_by_hand(&u, &["actions:site-fetch", "agent:strategy"]);
+    app::append(
+        &u.profile(),
+        "\n[[banking.accounts]]\nid = \"td-chequing\"\nname = \"Everyday\"\nkeep = 100\n\n[[banking.accounts]]\nid = \"ws-cash\"\nname = \"Cash pocket\"\nkeep = 100\n\n[transfers]\nhub = \"td-chequing\"\n",
+    );
+    u
+}
+
+fn transfers_cli(extra: &[&str]) -> (i32, String, String) {
+    let mut args = vec!["--user", "alex", "--today", DAY, "transfers"];
+    args.extend(extra);
+    cli(&args)
+}
+
+#[test]
+fn a_typed_balance_is_added_to_the_ones_the_run_read() {
+    let env = Env::new();
+    one_checked_one_page_only(&env);
+    let (code, out, err) = transfers_cli(&["--balance", "ws-cash=900"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("Everyday: no balance given"), "{out}");
+    assert!(out.contains("- Read by the run: Everyday"), "{out}{err}");
+    assert!(out.contains("- Typed: Cash pocket"), "{out}");
+    // A typed value wins for its own account.
+    let (_, out, err) = transfers_cli(&["--balance", "td-chequing=700"]);
+    assert!(out.contains("| Everyday | 700.00 |"), "{out}{err}");
+    assert!(out.contains("- Typed: Everyday"), "{out}");
+    assert!(!out.contains("- Read by the run"), "{out}");
+}
+
+#[test]
+fn with_only_page_only_balances_transfers_names_them_and_says_why() {
+    let env = Env::new();
+    let (u, _) = page_only_run(&env);
+    grant_by_hand(&u, &["actions:site-fetch", "agent:strategy"]);
+    app::append(
+        &u.profile(),
+        "\n[[banking.accounts]]\nid = \"ws-cash\"\nname = \"Cash pocket\"\nkeep = 100\n\n[transfers]\nhub = \"ws-cash\"\n",
+    );
+    let why = "Cash pocket: no balance given. It was read on its site today with no downloaded file to compare it with, so type it: --balance ws-cash=AMOUNT";
+    let (code, out, err) = transfers_cli(&[]);
+    assert_ne!(code, 0, "{out}{err}");
+    assert!(format!("{out}{err}").contains(why), "{out}{err}");
+    let (_, out, err) = cli(&["--user", "alex", "--today", DAY, "weekly", "--dry-run"]);
+    assert!(out.contains(why), "{out}{err}");
+}
+
 #[test]
 fn a_wealthsimple_row_saved_without_the_flag_never_reaches_the_plan() {
     let env = Env::new();
