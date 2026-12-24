@@ -664,12 +664,7 @@ fn draw(
 /// the best rate (no fee, a day at most, so the best net rate; ties go to the
 /// first id): only when that account is flagged `sweep`, pays more, and the
 /// yearly gain reaches `min_sweep_gain`. `idle` is whole dollars.
-fn sweep(
-    p: &Profile,
-    balances: &BTreeMap<String, i64>,
-    chequing: &str,
-    idle: u32,
-) -> Option<Move> {
+fn sweep(p: &Profile, chequing: &str, idle: u32) -> Option<Move> {
     let from = p.accounts.iter().find(|a| a.id == chequing)?;
     let open: Vec<&Account> = p
         .accounts
@@ -677,7 +672,6 @@ fn sweep(
         .filter(|s| {
             s.savings
                 && !s.planned
-                && balances.contains_key(&s.id)
                 && s.link.as_deref() == Some(chequing)
                 && s.use_ == Use::Sweep
                 && s.wait_known
@@ -859,14 +853,18 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
     // A surplus with nowhere to earn goes back to the hub whole.
     let (sweepable, back_only): (Vec<_>, Vec<_>) = extra
         .into_iter()
-        .partition(|(from, left)| sweep(p, balances, from, *left).is_some());
+        .partition(|(from, left)| sweep(p, from, *left).is_some());
     // A hub with no balance gets nothing back: what it needs is unknown.
     let hub_read = balances.contains_key(&p.hub);
     for (from, left) in back_only {
         let back = easy_down(left);
-        if hub_read && back >= p.min_move {
-            sched.send(&mut out.moves, &from, &p.hub, back);
-            hub_need = hub_need.saturating_sub(back);
+        if back >= p.min_move {
+            if hub_read {
+                sched.send(&mut out.moves, &from, &p.hub, back);
+                hub_need = hub_need.saturating_sub(back);
+            } else {
+                out.not_planned.push(held_back(p, &from, back));
+            }
         }
     }
     for (from, left) in sweepable {
@@ -875,7 +873,7 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
         } else {
             easy_down(left)
         };
-        match sweep(p, balances, &from, left - to_hub) {
+        match sweep(p, &from, left - to_hub) {
             Some(m) => {
                 if to_hub > 0 {
                     sched.send(&mut out.moves, &from, &p.hub, to_hub);
@@ -885,9 +883,13 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
             }
             None => {
                 let back = easy_down(left);
-                if hub_read && back >= p.min_move {
-                    sched.send(&mut out.moves, &from, &p.hub, back);
-                    hub_need = hub_need.saturating_sub(back);
+                if back >= p.min_move {
+                    if hub_read {
+                        sched.send(&mut out.moves, &from, &p.hub, back);
+                        hub_need = hub_need.saturating_sub(back);
+                    } else {
+                        out.not_planned.push(held_back(p, &from, back));
+                    }
                 }
             }
         }
@@ -911,7 +913,7 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
             .sum();
         let idle = bal - cards - sent - aim(p, hub);
         if idle > 0
-            && let Some(m) = sweep(p, balances, &p.hub, (idle / 100) as u32)
+            && let Some(m) = sweep(p, &p.hub, (idle / 100) as u32)
         {
             out.moves.push(m);
         }
@@ -925,6 +927,15 @@ pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, Strin
             .then(a.to.cmp(&b.to))
     });
     Ok(out)
+}
+
+fn held_back(p: &Profile, from: &str, back: u32) -> String {
+    let hub = p.labels.label(&p.hub);
+    format!(
+        "{}: ${} would go back to {hub}, but {hub} has no balance, so it stays",
+        p.labels.label(from),
+        dollars(back)
+    )
 }
 
 /// A bank that would end below its own keep does not send today: its moves
@@ -1030,8 +1041,36 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         }
         s += "\n";
     }
-    if plan.moves.is_empty() && plan.not_planned.is_empty() {
-        s += "No transfers needed: every bank is at its keep amount plus its margin (within the minimum move).\n\n";
+    if plan.moves.is_empty() {
+        let needed: std::collections::BTreeSet<&str> = p
+            .accounts
+            .iter()
+            .filter(|a| !a.savings)
+            .map(|a| a.id.as_str())
+            .chain(p.cards.iter().map(|c| c.paid_from.as_str()))
+            .chain(
+                plan.page_only
+                    .iter()
+                    .filter(|id| p.cards.iter().any(|c| &c.id == *id))
+                    .map(String::as_str),
+            )
+            .collect();
+        let missing = needed
+            .iter()
+            .filter(|id| !balances.contains_key(**id))
+            .count();
+        if missing > 0 {
+            let what = if missing == 1 {
+                "balance is"
+            } else {
+                "balances are"
+            };
+            s += &format!(
+                "The plan is not complete: {missing} {what} missing. See \"Not checked\" below.\n\n"
+            );
+        } else if plan.not_planned.is_empty() {
+            s += "No transfers needed: every bank is at its keep amount plus its margin (within the minimum move).\n\n";
+        }
     }
     if !plan.dated.is_empty() {
         s += "## Balances read earlier\n\n";
@@ -1246,6 +1285,18 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
             line
         })
         .collect();
+    let mut missing = missing;
+    missing.extend(p.cards.iter().filter_map(|c| {
+        let due = *balances.get(&c.id)?;
+        (due > 0 && !balances.contains_key(&c.paid_from)).then(|| {
+            format!(
+                "- {}: ${} is due from {}, which has no balance",
+                p.labels.label(&c.id),
+                fmt_cents(due),
+                p.labels.label(&c.paid_from)
+            )
+        })
+    }));
     if !missing.is_empty() {
         s += "\n## Not checked\n\n";
         s += &missing.join("\n");

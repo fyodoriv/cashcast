@@ -85,7 +85,8 @@ the agent no longer passes `--balance ID=AMOUNT` and never sees the numbers
 before the engine does. A row read on a page
 with no file to compare is saved as `page_only` and is left out: the plan asks
 for that balance typed. A typed `--balance` is added to the saved ones and wins
-for its own id. No move goes into or out of an account with no balance.
+for its own id. An account with no balance sends
+nothing, and a hub with none gets nothing back.
 
 ## Sign-in without an AI and without passwords in files
 
