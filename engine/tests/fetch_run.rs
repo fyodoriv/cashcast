@@ -1359,7 +1359,7 @@ fn an_unsigned_td_card_takes_the_files_sign_owed_or_credit() {
 
 /// Runs `td` with one linked card and the given unlinked bank digits, against a
 /// profile with `ids` chequing accounts. Returns the report and the link file.
-fn unlinked_run(digits: &[&str], ids: &[&str]) -> (String, String) {
+fn unlinked_run(digits: &[&str], ids: &[&str], has_table: bool) -> (String, String) {
     let env = Env::new();
     // The harness turns the event log off; this case checks what goes in it.
     set("CASHCAST_LOG", "on");
@@ -1387,10 +1387,12 @@ fn unlinked_run(digits: &[&str], ids: &[&str]) -> (String, String) {
         profile.push_str(&format!("\n[[banking.accounts]]\nid = \"{id}\"\n"));
     }
     std::fs::write(u.profile(), profile).unwrap();
-    app::append(
-        &u.config(),
-        "\n[fetch.td.accounts]\n\"4321\" = \"td-cash-back-visa\"\n",
-    );
+    if has_table {
+        app::append(
+            &u.config(),
+            "\n[fetch.td.accounts]\n\"4321\" = \"td-cash-back-visa\"\n",
+        );
+    }
     let (code, out, err) = run(&["td"]);
     assert_eq!(code, 0, "{out}{err}");
     let file = u.out().join("link-accounts-td.md");
@@ -1407,20 +1409,47 @@ fn unlinked_run(digits: &[&str], ids: &[&str]) -> (String, String) {
     assert!(out.contains("link-accounts-td.md"), "{out}");
     set("CASHCAST_LOG", "off");
     unset("CASHCAST_FETCHER");
+    // Pasting the block where the file says must leave a config that still loads.
+    let block = link
+        .split_once("```toml\n")
+        .and_then(|(_, rest)| rest.split_once("```"))
+        .map(|(block, _)| block)
+        .unwrap_or_else(|| panic!("no block to paste: {link}"));
+    // The table, when there is one, ends the config, so the end is "under it".
+    app::append(&u.config(), block);
+    let config = read(&u.config());
+    let parsed: toml::Table =
+        toml::from_str(&config).unwrap_or_else(|e| panic!("the paste broke the config: {e}"));
+    for d in digits {
+        assert!(
+            parsed["fetch"]["td"]["accounts"].get(d).is_some(),
+            "{d} did not land in the table: {config}"
+        );
+    }
     (out, link)
 }
 
 #[test]
 fn one_unlinked_account_with_one_left_over_gets_the_ready_line() {
-    let (_, link) = unlinked_run(&["5555"], &["td-unlimited"]);
-    assert!(link.contains("[fetch.td.accounts]"), "{link}");
+    let (_, link) = unlinked_run(&["5555"], &["td-unlimited"], true);
+    assert!(
+        link.contains("under the existing heading [fetch.td.accounts]"),
+        "{link}"
+    );
+    assert!(link.contains("\"5555\" = \"td-unlimited\""), "{link}");
+}
+
+#[test]
+fn with_no_accounts_table_the_block_brings_its_heading() {
+    let (_, link) = unlinked_run(&["5555"], &["td-unlimited"], false);
+    assert!(link.contains("```toml\n[fetch.td.accounts]\n"), "{link}");
     assert!(link.contains("\"5555\" = \"td-unlimited\""), "{link}");
 }
 
 #[test]
 fn two_unlinked_accounts_show_both_digits_and_no_guess() {
     for ids in [&["td-unlimited"][..], &["td-unlimited", "td-every-day"][..]] {
-        let (_, link) = unlinked_run(&["5555", "6666"], ids);
+        let (_, link) = unlinked_run(&["5555", "6666"], ids, true);
         for d in ["5555", "6666"] {
             assert!(
                 link.contains(&format!("\"{d}\" = \"PROFILE-ID\"")),

@@ -982,9 +982,27 @@ fn write_link_file(
     } else {
         service
     };
-    let mut text = format!(
-        "# Accounts to link: {service}\n\nAdd under `[fetch.{service}.accounts]` in cashcast.toml:\n\n[fetch.{service}.accounts]\n"
-    );
+    // A second copy of a table stops the whole config from loading, so the
+    // heading is in the block only when the config has no such table yet.
+    let has_table = std::fs::read_to_string(user.config())
+        .unwrap_or_default()
+        .parse::<toml::Table>()
+        .is_ok_and(|t| {
+            t.get("fetch")
+                .and_then(|f| f.get(service))
+                .is_some_and(|s| s.get("accounts").is_some())
+        });
+    let heading = format!("[fetch.{service}.accounts]");
+    let mut text = format!("# Accounts to link: {service}\n\n");
+    if has_table {
+        text.push_str(&format!(
+            "In cashcast.toml, add these lines under the existing heading {heading}:\n\n```toml\n"
+        ));
+    } else {
+        text.push_str(&format!(
+            "cashcast.toml has no {heading} yet. Add this heading and the lines at its end:\n\n```toml\n{heading}\n"
+        ));
+    }
     let mut notes = String::new();
     for (kind, table, key, name) in [
         ("bank", "banking", "accounts", "bank account"),
@@ -1025,6 +1043,7 @@ fn write_link_file(
             }
         }
     }
+    text.push_str("```\n");
     text.push_str(&notes);
     std::fs::create_dir_all(&dir).map_err(AppError::io)?;
     crate::write_private(&path, &text).map_err(|e| AppError::new("oserror", e))?;
