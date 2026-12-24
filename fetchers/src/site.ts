@@ -86,6 +86,8 @@ export interface Options {
   waitMs: number;
   /** How long one step may wait for its landmark. */
   stepMs: number;
+  /** How long a signed-in address may stay empty before one reload (tests shorten it). */
+  blankReloadMs?: number;
   usernameRef?: string;
   passwordRef?: string;
   /** Chrome to run; default: the installed Google Chrome. */
@@ -173,15 +175,32 @@ export function promo(name: RegExp): Popup {
   };
 }
 
+/** A word a header row holds when it is the whole file (an export with no rows). */
+const HEADER_WORD = /(?<![a-z])(date|time|amount|balance|description|type|report|account|transaction|symbol|units)s?(?![a-z])/i;
+
+/** True when the first line is a header row. An error body sent as a CSV is not:
+ * JSON and HTML open with a bracket; prose has no delimiter, ends like a sentence
+ * or is followed by a line without it; an error table starts with "error". */
+function csvHeader(text: string): boolean {
+  if (/^\s*[<{[]/.test(text)) return false;
+  const [head = "", ...rest] = text.split(/\r?\n/);
+  const delimiter = [",", ";", "\t"].find((d) => head.includes(d));
+  if (!delimiter) return false;
+  const cells = head.split(delimiter).map((c) => c.trim().replace(/^"|"$/g, ""));
+  // A number or a date first means a data row, so there is no header.
+  if (/^[\d$-]/.test(cells[0]) || /^error$/i.test(cells[0])) return false;
+  if (cells.some((c) => /[.!?]$/.test(c) && c.split(/\s+/).length > 2)) return false;
+  // An empty export can end with an "As of ..." footer: that is no data row.
+  const next = rest.find((l) => l.trim() && !/^"?as of\b/i.test(l.trim()));
+  return next === undefined ? HEADER_WORD.test(head) : next.includes(delimiter);
+}
+
 const MAGIC: Record<FileKind, (b: Buffer) => boolean> = {
   qfx: (b) => {
     const head = b.subarray(0, 2048).toString("latin1").toUpperCase();
     return (head.includes("OFXHEADER") || head.includes("<OFX>")) && !head.includes("<HTML");
   },
-  csv: (b) => {
-    const first = b.subarray(0, 4096).toString("utf8").replace(/^﻿/, "").split(/\r?\n/)[0] ?? "";
-    return first.includes(",") && !/^\s*</.test(first);
-  },
+  csv: (b) => csvHeader(b.subarray(0, 4096).toString("utf8").replace(/^\uFEFF/, "")),
   pdf: (b) => b.subarray(0, 5).toString("latin1") === "%PDF-",
   xlsx: (b) => b.subarray(0, 4).toString("latin1") === "PK\u0003\u0004",
   zip: (b) => b.subarray(0, 4).toString("latin1") === "PK\u0003\u0004",
@@ -365,7 +384,14 @@ export class Session {
       return out;
     } catch (e) {
       await this.looking;
-      const stop = this.classify(e);
+      let stop = this.classify(e);
+      // Signed out after something was read: not a changed page. The run stops
+      // here; it never waits for, or repeats, a sign-in in the middle of its work.
+      if (stop.reason === "drift" && (this.files.length || this.balances.length || this.gaps.length) && (await this.onSignInPage())) {
+        say(this.site.id, "the bank signed out during the run", false);
+        // "stopped", not "waiting": nobody is asked to sign in, and what was read stays.
+        stop = new Stop("session", name);
+      }
       if (this.opts.headed) {
         say(this.site.id, `stopped at ${name} (${stop.reason})`, false);
         if (e instanceof Error && e.name === "TimeoutError") {
@@ -515,6 +541,21 @@ export class Session {
     const { signedInAddress: rule, workPaths = [] } = this.site;
     if (workPaths.some((path) => onSignedInAddress(this.page, { ...this.site, signedInAddress: { ...rule, path } }))) return false;
     return !(await this.site.signedIn(this.page).first().isVisible().catch(() => false));
+  }
+
+  /** True only when the tab clearly shows a sign-in page: no signed-in landmark,
+   * and a password field or the site's own sign-in address. */
+  async onSignInPage(): Promise<boolean> {
+    if (await this.site.signedIn(this.page).first().isVisible().catch(() => false)) return false;
+    if (await this.page.locator("input[type=password]").filter({ visible: true }).first().isVisible().catch(() => false)) return true;
+    try {
+      const at = new URL(this.page.url());
+      const start = new URL(this.site.start);
+      // A start address with no path, or one the signed-in app sits at, says nothing.
+      return !onSignedInAddress(this.page, this.site) && start.pathname !== "/" && at.host === start.host && at.pathname === start.pathname;
+    } catch {
+      return false;
+    }
   }
 
   /** Stops the bank once its tab is at a money address, however it got there. */
@@ -850,13 +891,13 @@ async function signIn(s: Session) {
     say(site.id, "bank error page; loading the start page once more", false);
     await page.goto(s.first, { timeout: opts.stepMs });
   };
-  if (await waitSignedIn(page, site, Math.min(opts.stepMs, 4000), onErrorPage)) return;
+  if (await waitSignedIn(page, site, Math.min(opts.stepMs, 4000), onErrorPage, opts.blankReloadMs)) return;
   if (!opts.headed) throw new Stop("session", "sign in", "waiting");
   if (opts.onWait) {
     say(site.id, "finish signing in", false);
     opts.onWait();
   } else say(site.id, `finish signing in to ${site.id} in its window (passkey or code). Waiting up to ${Math.round(opts.waitMs / 60000)} minutes.`, !opts.fixtures);
-  if (!(await waitSignedIn(page, site, opts.waitMs, onErrorPage))) throw new Stop("session", "sign in", "waiting");
+  if (!(await waitSignedIn(page, site, opts.waitMs, onErrorPage, opts.blankReloadMs))) throw new Stop("session", "sign in", "waiting");
 }
 
 export const ADDRESS_HOLD_MS = 2000;
@@ -885,12 +926,13 @@ export function onSignedInAddress(page: Page, site: Site): boolean {
 /** Signed in: the landmark shows, or the address rule holds for ADDRESS_HOLD_MS with
  * no password or code field visible and something drawn: a busy computer can show the
  * address with an empty page for a long time (TD, 2026-12-22). Such a page is loaded
- * again once after BLANK_RELOAD_MS. Polls until `timeoutMs`. */
+ * again once after `blankReloadMs`. Polls until `timeoutMs`. */
 export async function waitSignedIn(
   page: Page,
   site: Site,
   timeoutMs: number,
   onErrorPage?: () => Promise<void>,
+  blankReloadMs = BLANK_RELOAD_MS,
 ): Promise<boolean> {
   const end = Date.now() + timeoutMs;
   let since = 0;
@@ -906,7 +948,7 @@ export async function waitSignedIn(
     // A read that fails says nothing: only an empty read is a blank page.
     const blank = there && (await page.locator("body").innerText({ timeout: 1000 }).then((t) => !t.trim(), () => false));
     if (!blank) blankSince = 0;
-    else if (!reloaded && Date.now() - (blankSince ||= Date.now()) >= BLANK_RELOAD_MS) {
+    else if (!reloaded && Date.now() - (blankSince ||= Date.now()) >= blankReloadMs) {
       reloaded = true;
       await page.reload({ waitUntil: "commit", timeout: 10_000 }).catch(() => {});
     }
@@ -1156,7 +1198,7 @@ export async function runContext(
           if (!manual || again >= 3 || !(await s.signedOutAtStart(e))) throw e;
           say(site.id, "the bank asked for a sign-in after all; waiting for it", false);
           opts.onWait?.();
-          if (!(await waitSignedIn(page, site, opts.waitMs))) throw new Stop("session", "sign in", "waiting");
+          if (!(await waitSignedIn(page, site, opts.waitMs, undefined, opts.blankReloadMs))) throw new Stop("session", "sign in", "waiting");
           say(site.id, "signed in", false);
         }
       }
@@ -1174,6 +1216,11 @@ export async function runContext(
           await writeFile(join(opts.inbox, f.name), await readFile(f.staged), { mode: 0o600 });
         });
         result.files.push({ name: f.name, kind: f.kind });
+      }
+      // A bank that signed out during the run: the balances read before it stay.
+      if (stop.reason === "session" && stop.step !== "sign in" && s.balances.length) {
+        await writeFile(opts.balances, JSON.stringify(s.balances), { mode: 0o600 });
+        result.balances = s.balances.length;
       }
       await s.outline(stop.step).catch(() => {});
       return flag(withGaps(result, s), s);

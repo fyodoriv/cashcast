@@ -50,7 +50,8 @@ Options:
    that token is set. With no token, no reference reaches the script and
    the person signs in in the window.
 4. Files go straight into the inbox after a first-bytes check (an HTML
-   page saved as `.qfx` is refused). Only the engine's readers parse them
+   page saved as `.qfx` is refused, and a `.csv` needs a header row, so a
+   JSON or one-line error is refused too). Only the engine's readers parse them
    (AGENTS.md rule 7).
 5. A page balance counts only when it equals the closing balance of a file
    from the same run (OFX `LEDGERBAL`, matched by the last 4 digits) and is
@@ -60,8 +61,15 @@ Options:
    `--balance` is given.
 6. The script prints one JSON line with fixed words and counts. The engine
    (`engine/src/fetch_run.rs`) reads it strictly and relays nothing else. On
-   a stop the adapter saves a masked page shape (tags and UI words only) for
-   `fetch shape`, so an agent can fix a site file without seeing data.
+   a stop the adapter saves a masked page shape for `fetch shape`, so an agent
+   can fix a site file without seeing data. In any script (Latin, Cyrillic,
+   Chinese, accents), every letter and mark becomes `a` and every number `9`.
+   Tag names, roles and input types stay. Inside controls, headings and dialog
+   names, the common English UI words listed in `VOCAB`
+   (`fetchers/src/shape.ts`) stay too: for example `account`, `balance`,
+   `download`, `statement`, `date`, `pay`, `sign`, `welcome`. No given name is
+   on the list. A word on it shows even when it is also a surname (`Banks`,
+   `Day`).
 7. `fetch run` needs the new 35-day scope `actions:site-fetch`. Each bank is
    opt-in with the setting `fetch.scripts` (`none` in the repo; the owner
    turns on `all`).

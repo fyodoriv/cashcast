@@ -6,14 +6,16 @@
 // names, and any element inside one) each word that is a common UI word from
 // VOCAB. Every other word there is masked: a name, a payee or an account nickname
 // is not in VOCAB, so "Pay Jane" shows as "Pay aaaa".
-// Masked: every other text and aria-label (letters become "a", digits "9").
+// Masked: every other text and aria-label. In any script, each letter and mark
+// becomes "a" and each number "9" (after NFC, so one accented letter is one "a").
 
 import type { Locator, Page } from "playwright-core";
 
-/** Words banks and brokers use on controls. Only these survive the mask. */
+/** Words banks and brokers use on controls. Only these survive the mask.
+ * Never add a word that is also a given name ("bill", "may", "will"). */
 export const VOCAB = new Set(
   `a about account accounts activity add all and apply at available back balance balances bank banking benefit
-  bill bills build by cad cancel card cards cash centre chequing close confirm continue create credit csv current custom date
+  bills build by cad cancel card cards cash centre chequing close confirm continue create credit csv current custom date
   day days decline description detail details dialog dismiss document documents done download downloads edit error expand expanded
   export feedback file filter financial for format frame from gains go help history home in introducing investment
   investments last later learn less limited log login logon losses manage maybe menu month monthly months more my
@@ -25,7 +27,7 @@ export const VOCAB = new Set(
 );
 
 export function mask(text: string): string {
-  return text.replace(/[A-Za-z]/g, "a").replace(/\d/g, "9");
+  return text.normalize("NFC").replace(/[\p{L}\p{M}]/gu, "a").replace(/\p{N}/gu, "9");
 }
 
 /** True when every word of `text` is a UI word from VOCAB. */
@@ -52,8 +54,8 @@ export async function maskedShape(page: Page, timeoutMs = 6000): Promise<string>
 export async function maskedCover(target: Locator): Promise<string> {
   return target.evaluate((node, vocab: string[]) => {
     const V = new Set(vocab);
-    const m = (t: string) => t.replace(/[A-Za-z]/g, "a").replace(/\d/g, "9");
-    const words = (t: string) => t.replace(/[^\s,.:;!?()&*+]+/g, (w) => (V.has(w.toLowerCase()) ? w : m(w)));
+    const m = (t: string) => t.normalize("NFC").replace(/[\p{L}\p{M}]/gu, "a").replace(/\p{N}/gu, "9");
+    const words = (t: string) => t.normalize("NFC").replace(/[^\s,.:;!?()&*+]+/g, (w) => (V.has(w.toLowerCase()) ? w : m(w)));
     const box = node.getBoundingClientRect();
     let el = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
     if (!el || node.contains(el)) return "";
@@ -94,9 +96,9 @@ async function readShape(page: Page | import("playwright-core").Frame): Promise<
     const KEEP_ROLES = new Set(["link", "button", "tab", "menuitem", "option", "heading", "columnheader", "dialog", "table"]);
     // A table or dialog names itself; its content is page text, not a control.
     const holds = (el: Element, role: string | null) => el.tagName !== "TABLE" && role !== "table" && role !== "dialog";
-    const m = (t: string) => t.replace(/[A-Za-z]/g, "a").replace(/\d/g, "9");
+    const m = (t: string) => t.normalize("NFC").replace(/[\p{L}\p{M}]/gu, "a").replace(/\p{N}/gu, "9");
     // Word by word: only a UI word from the list shows.
-    const words = (t: string) => t.replace(/[^\s,.:;!?()&*+]+/g, (w) => (V.has(w.toLowerCase()) ? w : m(w)));
+    const words = (t: string) => t.normalize("NFC").replace(/[^\s,.:;!?()&*+]+/g, (w) => (V.has(w.toLowerCase()) ? w : m(w)));
     const lines: string[] = [];
     const walk = (el: Element, depth: number, inside: boolean, unseen: boolean) => {
       if (lines.length > 4000) return;

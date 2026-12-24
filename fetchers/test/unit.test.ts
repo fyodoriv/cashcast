@@ -107,3 +107,33 @@ test("a card balance with no sign on its page is written as a size with signed:f
     { key: "8901", kind: "bank", amount: -500 },
   ]);
 });
+
+test("looksLike takes the CSV headers the sites send", () => {
+  for (const csv of [
+    CSV,
+    "OLD,REPORT\n",
+    "transaction_date,transaction_type,amount\n",
+    "Date,Description,Amount\n\nAs of December 1\n",
+    '"Date","Amount"\r\n\r\n"As of 2026-12-01"\r\n',
+    "Date,Plan,Transaction type,Fund name,Units,Unit price,Amount\n",
+    '"Date","Time","Name","Gross"\r\n"12/01/2026","10:00:00","CANARY-PAYEE","-1.00"\r\n',
+    "transaction_date,account_number,transaction_type,status,amount,currency\n2026-12-01,XXXX0000,Spend,settled,-1.00,CAD\n",
+    "Date;Description;Amount\n2026-12-01;CANARY-PAYEE;-1.00\n",
+  ]) assert.ok(looksLike("csv", Buffer.from(csv)), csv);
+});
+
+test("looksLike refuses error bodies sent as a CSV", () => {
+  for (const body of [
+    '{"error":"session expired","code":401}',
+    '[{"error":"session expired"},{"code":401}]',
+    "Sorry, your session ended.",
+    "Sorry, your session ended",
+    "Your session has timed out, please sign in again",
+    "Update failed, please try later",
+    "error,message\n401,expired\n",
+    "Sorry, your session ended.\nPlease, sign in again.\n",
+    "Unauthorized, please sign in\nTry again later\n",
+    "  <html><body>a,b</body></html>",
+    "",
+  ]) assert.ok(!looksLike("csv", Buffer.from(body)), JSON.stringify(body));
+});
