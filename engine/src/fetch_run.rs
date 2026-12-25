@@ -1045,6 +1045,21 @@ fn launch(
     Ok((lines, heard))
 }
 
+/// The services whose script reads card balances.
+const CARD_SERVICES: [&str; 4] = ["cibc", "scotiabank", "td", "wealthsimple"];
+
+/// The profile's cards of this service's bank: the ones its runs should read.
+pub fn cards_of(profile: &toml::Table, service: &str) -> Vec<String> {
+    if !CARD_SERVICES.contains(&service) {
+        return Vec::new();
+    }
+    let none = ServiceConfig::default();
+    unlinked_ids(profile, "wallet", "cards", bank_word(service), &none)
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+}
+
 /// Profile ids start with the bank's word (`td-…`), as `transfers` reads them.
 fn bank_word(service: &str) -> &str {
     if service == "scotiabank" {

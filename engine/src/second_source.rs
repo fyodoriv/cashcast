@@ -28,6 +28,8 @@ pub struct Verified {
 pub struct Open {
     /// None: not linked to a profile.
     pub id: Option<String>,
+    /// The bank whose run read it.
+    pub service: String,
     pub card: bool,
     /// Fixed words: never an amount or account digits.
     pub why: String,
@@ -40,6 +42,7 @@ pub struct Day {
 }
 
 struct Pending {
+    service: String,
     profile: Option<String>,
     candidate: Option<String>,
     card: bool,
@@ -96,6 +99,20 @@ struct Rows {
     unlinked: Vec<Open>,
 }
 
+/// What to say when the saved balances file is there but cannot be used.
+/// None: it reads well, or no run has made it yet.
+pub fn unreadable(home: &Path) -> Option<String> {
+    match std::fs::read_to_string(home.join("data").join("site-balances.json")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Ok(t) if matches!(pyjson::loads(&t), Some(Json::Obj(_))) => None,
+        _ => Some(
+            "data/site-balances.json cannot be read, so no balance in it is used. \
+             Run bin/cashcast fetch run to rebuild it."
+                .into(),
+        ),
+    }
+}
+
 fn rows(home: &Path, day: NaiveDate) -> Rows {
     let mut out = Rows::default();
     let Some(Json::Obj(items)) =
@@ -130,6 +147,7 @@ fn rows(home: &Path, day: NaiveDate) -> Rows {
                         }),
                         None if card => out.unlinked.push(Open {
                             id: None,
+                            service: service.clone(),
                             card,
                             why: "it matched its download, but it is not linked to a profile"
                                 .into(),
@@ -139,6 +157,7 @@ fn rows(home: &Path, day: NaiveDate) -> Rows {
                     continue;
                 };
                 out.pending.push(Pending {
+                    service: service.clone(),
                     profile,
                     candidate: text(row, "candidate"),
                     card,
@@ -229,12 +248,20 @@ impl<'a> MoneyWiz<'a> {
             return Err("its MoneyWiz account is not in CAD");
         }
         let held = store.balance_on(account.pk, day);
+        // An empty account reads 0 too: that is not a second source.
+        let seen = store
+            .txns
+            .iter()
+            .any(|t| t.account == account.pk && t.date <= day);
         let agreed = match (row.card, row.signed) {
             (false, _) => (held == row.cents).then_some(held),
             (true, true) => (-held == row.cents).then_some(row.cents),
             (true, false) => (held.abs() == row.cents.abs()).then_some(-held),
         };
-        agreed.ok_or("MoneyWiz does not agree")
+        match agreed.ok_or("MoneyWiz does not agree")? {
+            0 if !seen => Err("MoneyWiz has no row in that account"),
+            cents => Ok(cents),
+        }
     }
 }
 
@@ -283,6 +310,7 @@ pub fn resolve(home: &Path, day: NaiveDate) -> Day {
         .iter()
         .map(|(id, (card, why))| Open {
             id: Some(id.clone()),
+            service: String::new(),
             card: *card,
             why: why.clone(),
         })
@@ -313,6 +341,7 @@ pub fn resolve(home: &Path, day: NaiveDate) -> Day {
         };
         open.push(Open {
             id: id.cloned(),
+            service: row.service.clone(),
             card: row.card,
             why,
         });

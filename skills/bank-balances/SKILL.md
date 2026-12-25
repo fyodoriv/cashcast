@@ -45,12 +45,19 @@ read it yourself (step 2) and pass `--balance ID=AMOUNT` for that account only.
 A balance with no file (page-only, or a card with no file or no sign) is also
 used when MoneyWiz agrees to the cent. So import the downloads and sync MoneyWiz
 first (needs the profile entry's `moneywiz` name). Never type a balance into
-MoneyWiz from the same site read to make them agree.
+MoneyWiz from the same site read to make them agree. A balance of zero also
+needs at least one row in that MoneyWiz account.
+`weekly --status` keeps "Card balances verified" open for each card of a bank in
+`fetch.scripts` that its last run did not read, or read more than 7 days ago
+(35 for a `fetch.monthly` bank). Run `bin/cashcast fetch run` for it. Only
+CIBC, Scotiabank, TD and Wealthsimple scripts read cards.
 A typed `--balance` is added to the saved ones and wins for its own id; the plan
 ends with which were read by the run and which were typed. An account with no
 balance sends nothing, and a hub with none gets nothing back; a deposit into a
 savings account needs no balance of that account. "The plan is not complete"
-means a needed balance is missing: see "Not checked". Do not repeat a completed download. With browser consent and the
+means a needed balance is missing: see "Not checked". This includes every card
+in `[[wallet.cards]]`, also when the plan has moves: read it, or type it. Do not
+call the accounts fine while the plan says so. Do not repeat a completed download. With browser consent and the
 person's approval, use an existing authorized session to check missing
 statement fields even after a successful export. If the session closed,
 identify the missing fields before requesting a new sign-in. Do not mark

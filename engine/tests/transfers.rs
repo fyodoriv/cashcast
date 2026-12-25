@@ -1430,13 +1430,17 @@ fn small(given: &[(&str, i64)]) -> String {
 
 #[test]
 fn a_plan_with_a_balance_missing_is_not_called_complete() {
-    let text = small(&[("spoke-chequing", 900)]);
+    let text = small(&[("spoke-chequing", 900), ("spoke-visa", 0)]);
     assert!(!text.contains("No transfers needed"), "{text}");
     assert!(
-        text.contains("The plan is not complete: 1 balance is missing. See \"Not checked\" below."),
+        text.contains("The plan is not complete: 1 balance is missing; 1 move could not be planned. See \"Not checked\" and \"Not planned\" below."),
         "{text}"
     );
-    let all = small(&[("hub-chequing", 100), ("spoke-chequing", 105)]);
+    let all = small(&[
+        ("hub-chequing", 100),
+        ("spoke-chequing", 105),
+        ("spoke-visa", 0),
+    ]);
     assert!(all.contains("No transfers needed"), "{all}");
 }
 
@@ -1458,4 +1462,89 @@ fn a_card_that_owes_with_its_paying_account_unread_is_named() {
         "{text}"
     );
     assert!(!text.contains("No transfers needed"), "{text}");
+}
+
+#[test]
+fn an_unread_card_blocks_no_transfers_needed() {
+    let text = small(&[("hub-chequing", 100), ("spoke-chequing", 105)]);
+    assert!(!text.contains("No transfers needed"), "{text}");
+    assert!(
+        text.contains("The plan is not complete: 1 balance is missing."),
+        "{text}"
+    );
+    let (_, unread) = text.split_once("## Not checked").expect("the section");
+    assert!(unread.contains("- Blue card: no balance given"), "{text}");
+}
+
+#[test]
+fn a_plan_with_moves_and_an_unread_card_is_not_complete() {
+    let text = small(&[("hub-chequing", 5000), ("spoke-chequing", 0)]);
+    assert!(text.contains("## Day 1"), "{text}");
+    assert!(
+        text.contains("The plan is not complete: 1 balance is missing."),
+        "{text}"
+    );
+    assert!(text.contains("- Blue card: no balance given"), "{text}");
+}
+
+/// A card no account can pay (no `paid_from`, no account at its bank) is
+/// still a card: unread, it is named; typed and owing, the plan says so.
+#[test]
+fn a_card_with_no_paying_account_is_not_dropped_silently() {
+    let profile = format!("{SMALL}\n[[wallet.cards]]\nid = \"lone-visa\"\nname = \"Lone card\"\ntarget = 0\n");
+    let p = transfers::parse(&profile).unwrap();
+    let read = [("hub-chequing", 100), ("spoke-chequing", 105), ("spoke-visa", 0)];
+    let b = balances(&read);
+    let text = transfers::render(&p, &b, &transfers::plan(&p, &b).unwrap());
+    assert!(text.contains("- Lone card: no balance given"), "{text}");
+    assert!(!text.contains("No transfers needed"), "{text}");
+    let mut b = b;
+    b.insert("lone-visa".into(), 4200);
+    let text = transfers::render(&p, &b, &transfers::plan(&p, &b).unwrap());
+    assert!(text.contains("- Lone card: $42.00 is due, and no account is set to pay it"), "{text}");
+    assert!(!text.contains("No transfers needed"), "{text}");
+}
+
+#[test]
+fn a_short_account_is_named_instead_of_no_transfers_needed() {
+    let p = transfers::parse(
+        "[[banking.accounts]]\nid = \"solo-chequing\"\nname = \"Only account\"\nkeep = 1000\n",
+    )
+    .unwrap();
+    let b = balances(&[("solo-chequing", 100)]);
+    let text = transfers::render(&p, &b, &transfers::plan(&p, &b).unwrap());
+    assert!(!text.contains("No transfers needed"), "{text}");
+    assert!(
+        text.contains("No transfer is planned, but Only account ends $900.00 below its keep."),
+        "{text}"
+    );
+}
+
+/// The web view shows the caveat: without it, no rows reads as "nothing to do".
+fn caveat(profile: &str, given: &[(&str, i64)]) -> (usize, String) {
+    use cashcast_engine::web_reports::{transfer_caveat, transfer_rows};
+    let p = transfers::parse(profile).unwrap();
+    let b = balances(given);
+    let text = transfers::render(&p, &b, &transfers::plan(&p, &b).unwrap());
+    let rows = transfer_rows(&text, chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap());
+    (rows.len(), transfer_caveat(&text).unwrap_or("").to_string())
+}
+
+#[test]
+fn the_caveat_names_a_card_no_account_can_pay() {
+    let profile = format!("{SMALL}\n[[wallet.cards]]\nid = \"lone-visa\"\nname = \"Lone card\"\ntarget = 0\n");
+    let owed = "Lone card owes $42.00 and no account is set to pay it";
+    let (rows, line) = caveat(&profile, &[("hub-chequing", 100), ("spoke-chequing", 105), ("spoke-visa", 0), ("lone-visa", 42)]);
+    assert_eq!(rows, 0);
+    assert!(line.contains(owed), "{line}");
+    let (rows, line) = caveat(&profile, &[("hub-chequing", 5000), ("spoke-chequing", 0), ("spoke-visa", 0), ("lone-visa", 42)]);
+    assert!(rows > 0 && line.contains(owed), "{rows} {line}");
+}
+
+#[test]
+fn the_caveat_counts_what_could_not_be_planned() {
+    // The hub is unread, so the surplus stays: one move not planned, no rows.
+    let (rows, line) = caveat(SMALL, &[("spoke-chequing", 900), ("spoke-visa", 0)]);
+    assert_eq!(rows, 0);
+    assert!(line.contains("1 move could not be planned"), "{line}");
 }

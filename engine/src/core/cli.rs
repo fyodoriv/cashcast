@@ -1460,12 +1460,9 @@ fn weekly(
             );
             let unread: String = crate::fetch_run::unverified_for(&user.home, day)
                 .iter()
-                .map(|(id, why)| {
-                    format!(
-                        "\n- {}",
-                        crate::transfers::unverified_line(&labels, id, why)
-                    )
-                })
+                .map(|(id, why)| crate::transfers::unverified_line(&labels, id, why))
+                .chain(crate::second_source::unreadable(&user.home))
+                .map(|line| format!("\n- {line}"))
                 .collect();
             page.push(format!(
                 "\n## {title}\n\nSkipped: transfers need today's balances. Read them on the bank \

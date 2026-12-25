@@ -2,7 +2,7 @@
 
 Each account sends at most $3,000 a day. Each bank aims for its keep plus 5 % as a safety margin. Amounts are whole dollars that are quick to type. A card that owes more than its target gets its full balance paid. You send each e-Transfer; cashcast never moves money.
 
-No transfers needed: every bank is at its keep amount plus its margin (within the minimum move).
+The plan is not complete: 3 balances are missing. See "Not checked" below.
 
 ## After the moves
 
@@ -13,6 +13,12 @@ No transfers needed: every bank is at its keep amount plus its margin (within th
 ## Check
 
 - Package ends $5,500.00 below its keep. Send less, or wait for pay to land first.
+
+## Not checked
+
+- Test Flat 2%: no balance given
+- Test Grocery 4%: no balance given
+- Test Costly: no balance given
 exit 0
 == users/alex/data/api-balances.json
 {

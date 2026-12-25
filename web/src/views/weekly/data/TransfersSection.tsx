@@ -13,7 +13,12 @@ export function TransfersSection({ data }: { data: WeeklyData }) {
   );
   if (t.error) return wrap(<Answer mark="blocked">Transfer plan not read: {friendlyDates(t.error)}</Answer>);
   if (t.notRead) return wrap(<Answer mark="look">{t.notRead}</Answer>);
-  if (t.rows.length === 0) return wrap(<Answer mark="fine">No transfer is needed today.</Answer>);
+  // The reason sits under headings of the full plan, which this page lacks.
+  const caveat = t.caveat?.replace(/ See "[^.]*" below\.$/, "");
+  if (t.rows.length === 0)
+    return wrap(
+      caveat ? <Answer mark="look">{caveat}</Answer> : <Answer mark="fine">No transfer is needed today.</Answer>,
+    );
   const rows = [...t.rows].sort((a, b) => a.by.localeCompare(b.by));
   const due = rows.filter((r) => r.by <= today).length;
   const longer = rows.filter((r) => firstSentence(r.why)[1]);
@@ -29,6 +34,7 @@ export function TransfersSection({ data }: { data: WeeklyData }) {
       <Answer mark="todo" asOf={data.numbersAsOf} today={today}>
         {rows.length} {rows.length === 1 ? "move" : "moves"} to make{due > 0 ? `, ${due} due now` : ""}.
       </Answer>
+      {caveat && <p>{caveat}</p>}
       <DataTable
         rows={rows}
         cols={cols}
