@@ -301,7 +301,12 @@ script for it behind the same adapter when it does.
 
 - **A wrong balance steering a transfer.** A layout change can make a script
   read the wrong figure without failing. The balance cross-check refuses to plan
-  for that bank.
+  for that bank. A recorded balance of the refused read's day or older never
+  fills that account either; a typed `--balance` or a newer record does. A
+  failed or cancelled re-run keeps the refusal (`refused_before`: profile id,
+  day and reason, no amount) until a run reads that account again. The
+  forecast's opening cash does not use site reads, so a refusal does not change
+  it.
 - **A second source that is not one.** A balance typed or edited by hand in
   MoneyWiz to match a site, or a `[moneywiz.balances]` line that was removed
   after it set a balance, is not seen: it counts as agreement
