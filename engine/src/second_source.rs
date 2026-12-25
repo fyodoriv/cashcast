@@ -268,9 +268,29 @@ impl<'a> MoneyWiz<'a> {
 /// The profile id a row speaks for. With no link, only a balance that is not
 /// zero can point to a card.
 fn id_of(row: &Pending) -> Option<&String> {
-    row.profile
+    id_for(&row.profile, &row.candidate, row.cents)
+}
+
+pub(crate) fn id_for<'a>(
+    profile: &'a Option<String>,
+    candidate: &'a Option<String>,
+    cents: i64,
+) -> Option<&'a String> {
+    profile
         .as_ref()
-        .or_else(|| row.candidate.as_ref().filter(|_| row.cents != 0))
+        .or_else(|| candidate.as_ref().filter(|_| cents != 0))
+}
+
+/// The ids one bank's saved entry speaks of, the kept refusals too.
+pub(crate) fn ids_in(entry: &Json) -> BTreeSet<String> {
+    ["accounts", "held", "refused_before"]
+        .iter()
+        .flat_map(|key| list(entry, key))
+        .filter_map(|row| {
+            let cents = !matches!(row.get("cents"), Some(Json::Int(0)));
+            text(row, "profile").or_else(|| text(row, "candidate").filter(|_| cents))
+        })
+        .collect()
 }
 
 /// The ids no balance of today can be trusted for, each with why: a download
@@ -316,6 +336,18 @@ pub fn refused(home: &Path, today: NaiveDate) -> BTreeMap<String, (NaiveDate, St
             if let Some(id) = open.id {
                 out.insert(id, (day, open.why));
             }
+        }
+    }
+    // Kept by a later run that did not read the account.
+    for row in items.iter().flat_map(|(_, e)| list(e, "refused_before")) {
+        let (Some(id), Some(why)) = (text(row, "profile"), text(row, "why")) else {
+            continue;
+        };
+        let Some(day) = text(row, "day").and_then(|d| d.parse::<NaiveDate>().ok()) else {
+            continue;
+        };
+        if day <= today && out.get(&id).is_none_or(|(d, _)| *d < day) {
+            out.insert(id, (day, why));
         }
     }
     out

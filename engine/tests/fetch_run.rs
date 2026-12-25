@@ -2403,3 +2403,118 @@ fn a_card_with_no_link_is_listed_once_by_its_label() {
         "{c}"
     );
 }
+
+// ---------- a refused read outlives a failed re-run ----------
+
+/// A TD run whose page says `cents` for chequing, against a 2000.00 download.
+fn td_run(dir: &Path, cents: i64) {
+    std::fs::write(
+        dir.join("balances.json"),
+        format!(r#"[{{"key":"8901","kind":"bank","amount":{cents}}}]"#),
+    )
+    .unwrap();
+    std::fs::write(dir.join("line.json"), OK_LINE.replace(":3}", ":1}")).unwrap();
+    run(&["td"]);
+}
+
+fn td_run_that_fails(dir: &Path) {
+    std::fs::remove_file(dir.join("balances.json")).unwrap();
+    std::fs::write(dir.join("line.json"), "not a status line").unwrap();
+    run(&["td"]);
+}
+
+fn refused_setup(env: &Env) -> (cashcast_engine::core::paths::UserHome, PathBuf) {
+    let (u, dir) = setup(env, "td");
+    grant_by_hand(&u, &["actions:site-fetch", "agent:strategy"]);
+    std::fs::write(
+        dir.join("file.qfx"),
+        qfx(&[("STMTRS", "1234-5678901", "2000.00")]),
+    )
+    .unwrap();
+    app::append(
+        &u.config(),
+        "\n[fetch.td.accounts]\n\"8901\" = \"td-chequing\"\n",
+    );
+    let record = format!(
+        "[balances]\n\"Chequing\" = \"9000.00@{}\"\n",
+        app::d(DAY) - chrono::Days::new(4)
+    );
+    let config = std::fs::read_to_string(u.config()).unwrap();
+    let with_record = if config.contains("[balances]\n") {
+        config.replacen("[balances]\n", &record, 1)
+    } else {
+        format!("{config}\n{record}")
+    };
+    std::fs::write(u.config(), with_record).unwrap();
+    app::append(
+        &u.profile(),
+        "\n[[banking.accounts]]\nid = \"td-chequing\"\nname = \"Everyday\"\nmoneywiz = \"Chequing\"\nkeep = 500\n\n[[banking.accounts]]\nid = \"ws-cash\"\nname = \"Cash pocket\"\nkeep = 0\n",
+    );
+    (u, dir)
+}
+
+fn saved_file(u: &cashcast_engine::core::paths::UserHome) -> String {
+    std::fs::read_to_string(u.data().join("site-balances.json")).unwrap()
+}
+
+#[test]
+fn a_failed_rerun_keeps_the_dispute() {
+    let env = Env::new();
+    let (u, dir) = refused_setup(&env);
+    td_run(&dir, 10_000);
+    // Two failed runs in a row, through the wipe that each one starts with.
+    for round in 0..2 {
+        if round == 0 {
+            td_run_that_fails(&dir);
+        } else {
+            run(&["td"]);
+        }
+        let (code, out, err) = transfers_cli(&["--balance", "ws-cash=0"]);
+        assert_eq!(code, 0, "{out}{err}");
+        assert!(
+            out.contains("Everyday: no balance given. The page and the download disagree (read "),
+            "{out}"
+        );
+        assert!(out.contains("The plan is not complete"), "{out}");
+        assert!(!out.contains("9,000"), "{out}");
+    }
+    unset("CASHCAST_FETCHER");
+    // It is not a read: nothing is verified and today's rows stay empty.
+    assert!(fetch_run::verified_for(&u, app::d(DAY)).is_empty());
+    assert!(fetch_run::unverified_for(&u.home, app::d(DAY)).is_empty());
+}
+
+#[test]
+fn a_good_later_read_drops_the_kept_dispute() {
+    let env = Env::new();
+    let (u, dir) = refused_setup(&env);
+    td_run(&dir, 10_000);
+    td_run_that_fails(&dir);
+    assert!(
+        saved_file(&u).contains("refused_before"),
+        "{}",
+        saved_file(&u)
+    );
+    td_run(&dir, 200_000);
+    unset("CASHCAST_FETCHER");
+    assert!(
+        !saved_file(&u).contains("refused_before"),
+        "{}",
+        saved_file(&u)
+    );
+    let (_, out, err) = transfers_cli(&["--balance", "ws-cash=0"]);
+    assert!(out.contains("| Everyday | 2,000.00 |"), "{out}{err}");
+}
+
+#[test]
+fn a_kept_dispute_does_not_list_a_card_twice() {
+    let env = Env::new();
+    let entry = r#""accounts":[],"held":[],"refused_before":[{"profile":"td-visa","day":"2026-09-01","why":"the page and the download disagree"}]"#;
+    let u = carded(&env, DAY, entry, TD_CARD);
+    let c = check(&u, "card-sign").unwrap();
+    assert_eq!(
+        c["why"], "Green card: the last run read no balance for it",
+        "{c}"
+    );
+    assert_eq!(c["value"], "1 not verified", "{c}");
+}

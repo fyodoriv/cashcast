@@ -268,10 +268,9 @@ fn run() -> Result<(), String> {
             let (dated, record_notes) =
                 transfers::fill_from_records(&profile.labels, &mut balances, &records, today);
             let mut unverified = cashcast_engine::fetch_run::unverified_for(&home, today);
-            // A read refused by an earlier run still says why it is not filled.
+            // A refusal that today's rows do not hold still says why it is not filled.
             for (id, (read, why)) in refused {
-                if read < today
-                    && !balances.contains_key(&id)
+                if !balances.contains_key(&id)
                     && profile.holds(&id)
                     && !unverified.iter().any(|(x, _)| *x == id)
                 {

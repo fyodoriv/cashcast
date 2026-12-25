@@ -15,7 +15,7 @@
 //! file to compare, and a `held` row was refused: neither reaches a plan unless
 //! MoneyWiz agrees later (`second_source.rs`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -662,6 +662,28 @@ fn save_verified(
         Some(Json::Obj(items)) => items,
         _ => Vec::new(),
     };
+    // A refused read outlives this write until a run reads that account again.
+    let mut refused_before = Vec::new();
+    if let Some((_, old)) = data.iter().find(|(k, _)| k == service) {
+        let had = second_source::ids_in(old);
+        let read: BTreeSet<&String> = rows
+            .iter()
+            .filter_map(|r| second_source::id_for(&r.profile, &r.candidate, r.cents))
+            .chain(
+                held.iter()
+                    .filter_map(|h| second_source::id_for(&h.profile, &h.candidate, h.cents)),
+            )
+            .collect();
+        for (id, (on, why)) in second_source::refused(&user.home, day) {
+            if had.contains(&id) && !read.contains(&id) {
+                refused_before.push(Json::Obj(vec![
+                    ("profile".into(), Json::Str(id)),
+                    ("day".into(), Json::Str(on.to_string())),
+                    ("why".into(), Json::Str(why)),
+                ]));
+            }
+        }
+    }
     let text = |v: &Option<String>| v.clone().map_or(Json::Null, Json::Str);
     let accounts = rows
         .iter()
@@ -690,7 +712,7 @@ fn save_verified(
             ])
         })
         .collect();
-    let entry = Json::Obj(vec![
+    let mut entry = vec![
         ("fetched_on".into(), Json::Str(day.to_string())),
         ("accounts".into(), Json::List(accounts)),
         ("held".into(), Json::List(held)),
@@ -708,7 +730,11 @@ fn save_verified(
                     .collect(),
             ),
         ),
-    ]);
+    ];
+    if !refused_before.is_empty() {
+        entry.push(("refused_before".into(), Json::List(refused_before)));
+    }
+    let entry = Json::Obj(entry);
     match data.iter_mut().find(|(k, _)| k == service) {
         Some(slot) => slot.1 = entry,
         None => data.push((service.to_string(), entry)),
