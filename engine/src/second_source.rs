@@ -28,6 +28,8 @@ pub struct Verified {
 pub struct Open {
     /// None: not linked to a profile.
     pub id: Option<String>,
+    /// The bank whose run read it.
+    pub service: String,
     pub card: bool,
     /// Fixed words: never an amount or account digits.
     pub why: String,
@@ -40,6 +42,7 @@ pub struct Day {
 }
 
 struct Pending {
+    service: String,
     profile: Option<String>,
     candidate: Option<String>,
     card: bool,
@@ -144,6 +147,7 @@ fn rows(home: &Path, day: NaiveDate) -> Rows {
                         }),
                         None if card => out.unlinked.push(Open {
                             id: None,
+                            service: service.clone(),
                             card,
                             why: "it matched its download, but it is not linked to a profile"
                                 .into(),
@@ -153,6 +157,7 @@ fn rows(home: &Path, day: NaiveDate) -> Rows {
                     continue;
                 };
                 out.pending.push(Pending {
+                    service: service.clone(),
                     profile,
                     candidate: text(row, "candidate"),
                     card,
@@ -305,6 +310,7 @@ pub fn resolve(home: &Path, day: NaiveDate) -> Day {
         .iter()
         .map(|(id, (card, why))| Open {
             id: Some(id.clone()),
+            service: String::new(),
             card: *card,
             why: why.clone(),
         })
@@ -335,6 +341,7 @@ pub fn resolve(home: &Path, day: NaiveDate) -> Day {
         };
         open.push(Open {
             id: id.cloned(),
+            service: row.service.clone(),
             card: row.card,
             why,
         });

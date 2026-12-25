@@ -2364,3 +2364,42 @@ fn the_web_view_keeps_the_plans_own_warning() {
     assert_eq!(transfer_caveat(&format!("# T\n\n{warning}\n\n")), Some(warning));
     assert_eq!(transfer_caveat("# T\n\nNo transfers needed: ok.\n"), None);
 }
+
+#[test]
+fn a_run_dated_in_the_future_is_not_fresh() {
+    let env = Env::new();
+    let u = carded(&env, "2027-03-01", CARD_ROW, TD_CARD);
+    let c = check(&u, "card-sign").unwrap();
+    assert_eq!(c["state"], "open", "{c}");
+}
+
+#[test]
+fn a_card_no_script_reads_is_not_expected() {
+    let env = Env::new();
+    let profile = "\n[[wallet.cards]]\nid = \"paypal-card\"\ntarget = 0\n\n[[wallet.cards]]\nid = \"sunlife-card\"\ntarget = 0\n";
+    let u = carded(&env, DAY, NO_ROWS, profile);
+    cli(&["config", "set", "fetch.scripts", "paypal,sunlife"]);
+    std::fs::write(u.data().join("site-balances.json"), "{}").unwrap();
+    assert_eq!(check(&u, "card-sign"), None);
+}
+
+#[test]
+fn a_bank_that_is_off_never_makes_the_card_check_pass() {
+    let env = Env::new();
+    let u = carded(&env, DAY, CARD_ROW, TD_CARD);
+    cli(&["config", "set", "fetch.scripts", "none"]);
+    assert_eq!(check(&u, "card-sign"), None);
+}
+
+#[test]
+fn a_card_with_no_link_is_listed_once_by_its_label() {
+    let env = Env::new();
+    let row = r#""accounts":[{"key":"4321","kind":"card","cents":7510,"profile":null,"page_only":false}],"held":[]"#;
+    let u = carded(&env, DAY, row, TD_CARD);
+    let c = check(&u, "card-sign").unwrap();
+    assert_eq!(c["value"], "1 not verified", "{c}");
+    assert_eq!(
+        c["why"], "Green card: it matched its download, but it is not linked to a profile",
+        "{c}"
+    );
+}

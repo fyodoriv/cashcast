@@ -876,23 +876,14 @@ fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
     };
     let mut bad: Vec<String> = Vec::new();
     let mut named = std::collections::BTreeSet::new();
-    let mut seen = false;
+    // Cards a run read with no link to a profile: (service, why).
+    let mut unlinked: Vec<(String, String)> = Vec::new();
     // Each entry is read for its own day: an older run's card stays listed.
     let mut days = std::collections::BTreeSet::new();
     // The days of the runs this check rests on: the oldest one dates it.
     let mut used = std::collections::BTreeSet::new();
     for (_, entry) in data.as_object()? {
-        let saw_card = entry["cards_unverified"].is_array()
-            || entry["accounts"]
-                .as_array()
-                .is_some_and(|a| a.iter().any(|a| a["kind"] == "card"));
-        seen |= saw_card;
-        if let Some(day) = day_of(entry) {
-            days.insert(day);
-            if saw_card {
-                used.insert(day);
-            }
-        }
+        days.extend(day_of(entry));
         // A file saved before refused rows were kept names its cards here only.
         if entry["held"].is_null() {
             for c in entry["cards_unverified"].as_array().into_iter().flatten() {
@@ -907,7 +898,13 @@ fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
     }
     for day in days {
         for o in crate::second_source::resolve(&user.home, day).open {
-            if o.card {
+            if !o.card {
+                continue;
+            }
+            used.insert(day);
+            if o.id.is_none() {
+                unlinked.push((o.service, o.why));
+            } else {
                 bad.push(format!("{}: {}", name(o.id.as_deref()), o.why));
                 named.extend(o.id);
             }
@@ -926,6 +923,7 @@ fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
         } else {
             crate::forecast::net_worth::STALE_DAYS
         };
+        let mut unread = Vec::new();
         for card in crate::fetch_run::cards_of(&profile, service) {
             expected = true;
             used.extend(day);
@@ -938,15 +936,38 @@ fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
                     .iter()
                     .any(|v| v.id == card)
             });
+            // A day after today is a wrong clock or file, never a fresh read.
             let why = match read {
-                Some(d) if (today - d).num_days() <= limit => continue,
+                Some(d) if (0..=limit).contains(&(today - d).num_days()) => continue,
                 Some(d) => format!("last read on {d}"),
                 None => "the last run read no balance for it".to_string(),
             };
-            bad.push(format!("{}: {why}", labels.label(&card)));
+            unread.push((card, why));
         }
+        // A card with no link is one of the unread ones: list it once.
+        let (mine, rest): (Vec<_>, Vec<_>) = unlinked.into_iter().partition(|u| u.0 == *service);
+        unlinked = rest;
+        if let ([one], [(_, why)]) = (&mut unread[..], &mine[..]) {
+            one.1 = why.clone();
+        } else if !unread.is_empty() && !mine.is_empty() {
+            for one in &mut unread {
+                one.1 = "the last run read a card that is not linked to a profile".into();
+            }
+        }
+        unlinked.extend(mine.into_iter().skip(unread.len()));
+        bad.extend(
+            unread
+                .iter()
+                .map(|(card, why)| format!("{}: {why}", labels.label(card))),
+        );
     }
-    if !expected && !seen && bad.is_empty() {
+    bad.extend(
+        unlinked
+            .iter()
+            .map(|(_, why)| format!("{}: {why}", name(None))),
+    );
+    // Cards of a bank that is off never make the check pass by themselves.
+    if !expected && bad.is_empty() {
         return None;
     }
     let on = used.first().copied().unwrap_or(today);

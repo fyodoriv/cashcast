@@ -205,6 +205,23 @@ describe("other sections", () => {
 });
 
 describe("marks and labels", () => {
+  it("shows the card no account can pay, with and without moves", () => {
+    const caveat =
+      'The plan is not complete: Lone card owes $42.00 and no account is set to pay it; 1 move could not be planned. See "Not checked" and "Not planned" below.';
+    const said =
+      "The plan is not complete: Lone card owes $42.00 and no account is set to pay it; 1 move could not be planned.";
+    const none = render(
+      <TransfersSection data={bigReport({ transfers: { rows: [], caveat } } as Partial<WeeklyData>)} />,
+    );
+    expect(answer(none.container).textContent).toContain(said);
+    expect(answer(none.container).textContent).not.toContain("below");
+    none.unmount();
+    const d = bigReport();
+    d.transfers.caveat = caveat;
+    render(<TransfersSection data={d} />);
+    expect(screen.getByText(said)).toBeTruthy();
+  });
+
   it("never calls an incomplete transfer plan fine", () => {
     const caveat = 'The plan is not complete: 1 balance is missing. See "Not checked" below.';
     const none = render(

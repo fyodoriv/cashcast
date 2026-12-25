@@ -49,7 +49,8 @@ MoneyWiz from the same site read to make them agree. A balance of zero also
 needs at least one row in that MoneyWiz account.
 `weekly --status` keeps "Card balances verified" open for each card of a bank in
 `fetch.scripts` that its last run did not read, or read more than 7 days ago
-(35 for a `fetch.monthly` bank). Run `bin/cashcast fetch run` for it.
+(35 for a `fetch.monthly` bank). Run `bin/cashcast fetch run` for it. Only
+CIBC, Scotiabank, TD and Wealthsimple scripts read cards.
 A typed `--balance` is added to the saved ones and wins for its own id; the plan
 ends with which were read by the run and which were typed. An account with no
 balance sends nothing, and a hub with none gets nothing back; a deposit into a

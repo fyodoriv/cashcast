@@ -1106,16 +1106,43 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
             )
         })
         .collect();
+    // One warning for everything the plan could not settle: the web view shows
+    // this line, also when there are moves.
+    let mut open = Vec::new();
     if missing > 0 {
         let what = if missing == 1 {
             "balance is"
         } else {
             "balances are"
         };
+        open.push(format!("{missing} {what} missing"));
+    }
+    open.extend(p.unfunded.iter().filter(|c| payment(c, balances) > 0).map(|c| {
+        format!(
+            "{} owes ${} and no account is set to pay it",
+            p.labels.label(&c.id),
+            fmt_cents(payment(c, balances))
+        )
+    }));
+    match plan.not_planned.len() {
+        0 => {}
+        1 => open.push("1 move could not be planned".into()),
+        n => open.push(format!("{n} moves could not be planned")),
+    }
+    if !open.is_empty() {
+        let mut see = Vec::new();
+        if missing > 0 || !unpayable.is_empty() {
+            see.push("\"Not checked\"");
+        }
+        if !plan.not_planned.is_empty() {
+            see.push("\"Not planned\"");
+        }
         s += &format!(
-            "The plan is not complete: {missing} {what} missing. See \"Not checked\" below.\n\n"
+            "The plan is not complete: {}. See {} below.\n\n",
+            open.join("; "),
+            see.join(" and ")
         );
-    } else if plan.moves.is_empty() && plan.not_planned.is_empty() && unpayable.is_empty() {
+    } else if plan.moves.is_empty() {
         let short: Vec<String> = p
             .accounts
             .iter()

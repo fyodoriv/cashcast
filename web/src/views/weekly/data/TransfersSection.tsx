@@ -13,8 +13,8 @@ export function TransfersSection({ data }: { data: WeeklyData }) {
   );
   if (t.error) return wrap(<Answer mark="blocked">Transfer plan not read: {friendlyDates(t.error)}</Answer>);
   if (t.notRead) return wrap(<Answer mark="look">{t.notRead}</Answer>);
-  // The reason sits under "Not checked" or "Check" in the full plan.
-  const caveat = t.caveat?.replace(/ See "[^"]+" below\.$/, "");
+  // The reason sits under headings of the full plan, which this page lacks.
+  const caveat = t.caveat?.replace(/ See "[^.]*" below\.$/, "");
   if (t.rows.length === 0)
     return wrap(
       caveat ? <Answer mark="look">{caveat}</Answer> : <Answer mark="fine">No transfer is needed today.</Answer>,

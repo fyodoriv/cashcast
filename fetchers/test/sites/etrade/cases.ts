@@ -141,3 +141,26 @@ test("etrade: a slow year is read from its own reload, not from the year before"
   assert.equal(r.result.status, "ok", JSON.stringify(r.result));
   assert.equal((await ls(r.inbox)).filter((f) => f.includes("gains-losses")).length, 2);
 });
+
+test("etrade: a late request never turns the old year's empty message into this year's", async () => {
+  const r = await run(SITES.etrade, etrade({ emptyYears: ["2026"], lateRequestYears: ["2025"] }), { stepMs: 8000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual((await ls(r.inbox)).filter((f) => f.includes("gains-losses")), [
+    `etrade-gains-losses-2024-${D}.xlsx`,
+    `etrade-gains-losses-2025-${D}.xlsx`,
+  ]);
+});
+
+test("etrade: a message that never changes is a gap, not an empty year", async () => {
+  const r = await run(SITES.etrade, etrade({ emptyYears: ["2026", "2025"], stickyEmpty: true }), { stepMs: 6000 });
+  assert.equal(r.result.status, "stopped", JSON.stringify(r.result));
+  assert.equal(r.result.complete, true, JSON.stringify(r.result));
+  assert.deepEqual(r.result.gaps ?? [], [], JSON.stringify(r.result));
+  assert.equal(r.result.step, "gains and losses 2", JSON.stringify(r.result));
+  assert.deepEqual((await ls(r.inbox)).filter((f) => f.includes("gains-losses")), [`etrade-gains-losses-2024-${D}.xlsx`]);
+});
+
+test("etrade: a message that names the picked year is that year's", async () => {
+  const r = await run(SITES.etrade, etrade({ emptyYears: ["2026", "2025"], stickyEmpty: true, namedYear: true }), { stepMs: 6000 });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+});

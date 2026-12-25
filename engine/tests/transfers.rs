@@ -1433,7 +1433,7 @@ fn a_plan_with_a_balance_missing_is_not_called_complete() {
     let text = small(&[("spoke-chequing", 900), ("spoke-visa", 0)]);
     assert!(!text.contains("No transfers needed"), "{text}");
     assert!(
-        text.contains("The plan is not complete: 1 balance is missing. See \"Not checked\" below."),
+        text.contains("The plan is not complete: 1 balance is missing; 1 move could not be planned. See \"Not checked\" and \"Not planned\" below."),
         "{text}"
     );
     let all = small(&[
@@ -1518,4 +1518,33 @@ fn a_short_account_is_named_instead_of_no_transfers_needed() {
         text.contains("No transfer is planned, but Only account ends $900.00 below its keep."),
         "{text}"
     );
+}
+
+/// The web view shows the caveat: without it, no rows reads as "nothing to do".
+fn caveat(profile: &str, given: &[(&str, i64)]) -> (usize, String) {
+    use cashcast_engine::web_reports::{transfer_caveat, transfer_rows};
+    let p = transfers::parse(profile).unwrap();
+    let b = balances(given);
+    let text = transfers::render(&p, &b, &transfers::plan(&p, &b).unwrap());
+    let rows = transfer_rows(&text, chrono::NaiveDate::from_ymd_opt(2026, 12, 6).unwrap());
+    (rows.len(), transfer_caveat(&text).unwrap_or("").to_string())
+}
+
+#[test]
+fn the_caveat_names_a_card_no_account_can_pay() {
+    let profile = format!("{SMALL}\n[[wallet.cards]]\nid = \"lone-visa\"\nname = \"Lone card\"\ntarget = 0\n");
+    let owed = "Lone card owes $42.00 and no account is set to pay it";
+    let (rows, line) = caveat(&profile, &[("hub-chequing", 100), ("spoke-chequing", 105), ("spoke-visa", 0), ("lone-visa", 42)]);
+    assert_eq!(rows, 0);
+    assert!(line.contains(owed), "{line}");
+    let (rows, line) = caveat(&profile, &[("hub-chequing", 5000), ("spoke-chequing", 0), ("spoke-visa", 0), ("lone-visa", 42)]);
+    assert!(rows > 0 && line.contains(owed), "{rows} {line}");
+}
+
+#[test]
+fn the_caveat_counts_what_could_not_be_planned() {
+    // The hub is unread, so the surplus stays: one move not planned, no rows.
+    let (rows, line) = caveat(SMALL, &[("spoke-chequing", 900), ("spoke-visa", 0)]);
+    assert_eq!(rows, 0);
+    assert!(line.contains("1 move could not be planned"), "{line}");
 }
