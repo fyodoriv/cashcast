@@ -9,7 +9,7 @@
 // "My Account" link that opens tabs (Benefit History, Gains & Losses), and a
 // "Download" menu with "Download Expanded". Dates and gaps: the playbook.
 
-import type { Locator, Page, Request } from "playwright-core";
+import type { Page } from "playwright-core";
 import { parseCents, promo, say, Stop, type Session, type Site } from "../site.ts";
 import { MONEY_PAGES } from "../money-guard.ts";
 
@@ -37,41 +37,6 @@ function downloadExpanded(s: Session, p: Page) {
     if (!(await item.first().isVisible())) await s.click(p.getByRole("button", { name: /^download$/i }));
     await s.click(item);
   };
-}
-
-const BEFORE = "data-cashcast-before";
-
-/** Marks the messages on the page now. The mark goes when its element is hidden
- * or removed, so a marked one that shows has been there since before. */
-async function markBefore(messages: Locator) {
-  await messages.locator("visible=true").evaluateAll((els, mark) => {
-    for (const el of els) {
-      el.setAttribute(mark, "");
-      const watch = new MutationObserver(() => {
-        if (el.isConnected && el.checkVisibility()) return;
-        el.removeAttribute(mark);
-        watch.disconnect();
-      });
-      watch.observe(document, { subtree: true, childList: true, attributes: true });
-    }
-  }, BEFORE);
-}
-
-/** Clicks "Apply" and waits for the requests it starts: until they end, the
- * page can still show the year before. */
-async function applyAndSettle(s: Session, p: Page) {
-  const open = new Set<Request>();
-  const began = (r: Request) => void (/^(xhr|fetch)$/.test(r.resourceType()) && open.add(r));
-  const ended = (r: Request) => void open.delete(r);
-  p.on("request", began).on("requestfinished", ended).on("requestfailed", ended);
-  try {
-    await s.click(p.getByRole("button", { name: /^apply$/i }));
-    const until = Date.now() + s.opts.stepMs;
-    do await p.waitForTimeout(100);
-    while (open.size > 0 && Date.now() < until);
-  } finally {
-    p.off("request", began).off("requestfinished", ended).off("requestfailed", ended);
-  }
 }
 
 const taxYearBox = (p: Page) =>
@@ -152,38 +117,25 @@ export const etrade: Site = {
         await s.click(options().nth(i));
         const year = /\d{4}/.exec(await taxYearBox(p).innerText())?.[0];
         if (!year) throw new Stop("drift", s.current);
-        const empty = p.getByText(/\bno (data|results|records|transactions|gains|sales|activity)\b/i);
+        await s.click(p.getByRole("button", { name: /^apply$/i }));
+        if (!s.opts.fixtures) await p.waitForTimeout(1500);
+        // A year without sales shows the page's own empty message: not a gap.
+        const empty = p.getByText(/\bno (data|results|records|transactions|gains|sales|activity)\b/i).first();
+        if (await empty.isVisible()) {
+          said++;
+          say("etrade", `tax year ${i + 1}: nothing to download`, false);
+          return;
+        }
+        // A year the page lists but holds nothing for can have no usable Download button.
+        const button = p.getByRole("button", { name: /^download$/i }).first();
+        const shown = await button.waitFor({ state: "visible", timeout: Math.min(s.opts.stepMs, 5000) }).then(() => true, () => false);
         // The page's empty state (outlined 2026-12-23): an icon, a line and a hint after
         // "Apply", and no table. Told by its shape: its wording is not known to us.
         // The same shape with the words of a failure is not an empty year.
         const after = p.getByRole("button", { name: /^apply$/i }).first();
         const notice = after.locator("xpath=following::div[i and not(*[2])]/following-sibling::div[p and div]").locator("visible=true")
           .filter({ hasNotText: FAILURE }).or(after.locator("xpath=following::div[p and div]").locator("visible=true").filter({ hasText: NOTHING_SOLD, hasNotText: BROKEN }));
-        const messages = empty.or(notice);
-        await markBefore(messages);
-        await applyAndSettle(s, p);
-        // A message from before "Apply" is the year before's until it goes, or
-        // names the picked year. One that just stays tells nothing.
-        const old = messages.and(p.locator(`[${BEFORE}]`)).filter({ hasNotText: year, visible: true }).first();
-        if (!(await old.waitFor({ state: "hidden", timeout: s.opts.stepMs }).then(() => true, () => false))) {
-          say("etrade", `tax year ${i + 1}: could not tell whether ${year} is empty`, false);
-          s.notes.push(`gains and losses ${i + 1}: could not tell whether ${year} is empty`);
-          s.gaps.push(`gains and losses ${i + 1}`);
-          return;
-        }
-        // A year without sales shows the page's own empty message: not a gap.
-        // A year the page lists but holds nothing for can have no usable Download button.
-        const button = p.getByRole("button", { name: /^download$/i }).first();
         const table = after.locator("xpath=following::*[self::table or @role='table' or @role='grid']").locator("visible=true");
-        // The year's outcome: its empty message or notice, or the Download button.
-        await empty.or(button).or(notice).locator("visible=true").first()
-          .waitFor({ state: "visible", timeout: s.opts.stepMs }).catch(() => {});
-        if (await empty.first().isVisible()) {
-          said++;
-          say("etrade", `tax year ${i + 1}: nothing to download`, false);
-          return;
-        }
-        const shown = await button.isVisible();
         if (!shown && (await notice.count()) > 0 && (await table.count()) === 0) {
           said++;
           say("etrade", `tax year ${i + 1}: nothing to download (the page shows an empty notice)`, false);

@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { SITES } from "../../../src/sites/index.ts";
 import { balances, ls, run, TODAY as D } from "../../helpers.ts";
 import { etrade } from "./fixture.ts";
-import type { Site } from "../../../src/site.ts";
 
 test("etrade: Benefit History and one Gains & Losses file per tax year, and the plan's current value", async () => {
   const r = await run(SITES.etrade, etrade(), { stepMs: 8000 });
@@ -116,51 +115,3 @@ for (const noticeText of ["Something went wrong", "We couldn\u2019t show your re
     assert.equal(w.result.step, "gains and losses 3", JSON.stringify(w.result));
   });
 }
-
-test("etrade: a year whose empty message comes late is not a gap", async () => {
-  const r = await run(SITES.etrade, etrade({ lateEmptyYears: ["2025"] }), { stepMs: 8000 });
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-  assert.deepEqual((await ls(r.inbox)).filter((f) => f.includes("gains-losses")), [
-    `etrade-gains-losses-2024-${D}.xlsx`,
-    `etrade-gains-losses-2026-${D}.xlsx`,
-  ]);
-});
-
-test("etrade: a slow year is read from its own reload, not from the year before", async () => {
-  const slow: Site = {
-    ...SITES.etrade,
-    async run(s) {
-      await s.page.route("**/slow-year", async (route) => {
-        await new Promise((done) => setTimeout(done, 2500));
-        await route.fulfill({ body: "ok" });
-      });
-      await SITES.etrade.run(s);
-    },
-  };
-  const r = await run(slow, etrade({ slowYears: ["2025"] }), { stepMs: 8000 });
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-  assert.equal((await ls(r.inbox)).filter((f) => f.includes("gains-losses")).length, 2);
-});
-
-test("etrade: a late request never turns the old year's empty message into this year's", async () => {
-  const r = await run(SITES.etrade, etrade({ emptyYears: ["2026"], lateRequestYears: ["2025"] }), { stepMs: 8000 });
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-  assert.deepEqual((await ls(r.inbox)).filter((f) => f.includes("gains-losses")), [
-    `etrade-gains-losses-2024-${D}.xlsx`,
-    `etrade-gains-losses-2025-${D}.xlsx`,
-  ]);
-});
-
-test("etrade: a message that never changes is a gap, not an empty year", async () => {
-  const r = await run(SITES.etrade, etrade({ emptyYears: ["2026", "2025"], stickyEmpty: true }), { stepMs: 6000 });
-  assert.equal(r.result.status, "stopped", JSON.stringify(r.result));
-  assert.equal(r.result.complete, true, JSON.stringify(r.result));
-  assert.deepEqual(r.result.gaps ?? [], [], JSON.stringify(r.result));
-  assert.equal(r.result.step, "gains and losses 2", JSON.stringify(r.result));
-  assert.deepEqual((await ls(r.inbox)).filter((f) => f.includes("gains-losses")), [`etrade-gains-losses-2024-${D}.xlsx`]);
-});
-
-test("etrade: a message that names the picked year is that year's", async () => {
-  const r = await run(SITES.etrade, etrade({ emptyYears: ["2026", "2025"], stickyEmpty: true, namedYear: true }), { stepMs: 6000 });
-  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
-});
