@@ -459,6 +459,12 @@ pub fn sweep_gain(value: Option<&crate::core::pyjson::Json>) -> (f64, Option<Str
 }
 
 impl Profile {
+    /// An account or card of this profile has this id.
+    pub fn holds(&self, id: &str) -> bool {
+        self.accounts.iter().any(|a| a.id == id)
+            || self.cards.iter().chain(&self.unfunded).any(|c| c.id == id)
+    }
+
     /// Fills a savings account's rate, withdrawal fee and wait from the
     /// catalog (`knowledge/data/savings.toml`) where the profile sets none.
     /// A live promo rate wins over the base rate, as in the reserve section.
@@ -1089,6 +1095,13 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         .map(|a| a.id.as_str())
         .chain(p.cards.iter().map(|c| c.paid_from.as_str()))
         .chain(every_card().map(|c| c.id.as_str()))
+        // A savings account with a refused read leaves the plan open too.
+        .chain(
+            plan.unverified
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .filter(|id| p.holds(id)),
+        )
         .collect();
     let missing = needed
         .iter()

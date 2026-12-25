@@ -47,6 +47,9 @@ used when MoneyWiz agrees to the cent. So import the downloads and sync MoneyWiz
 first (needs the profile entry's `moneywiz` name). Never type a balance into
 MoneyWiz from the same site read to make them agree. A balance of zero also
 needs at least one row in that MoneyWiz account.
+An account whose last read was refused is never filled from a recorded balance of
+that day or older, also when that read was on an earlier day. The plan names it
+under "Not checked" with the reason: read it again, or type it.
 `weekly --status` keeps "Card balances verified" open for each card of a bank in
 `fetch.scripts` that its last run did not read, or read more than 7 days ago
 (35 for a `fetch.monthly` bank). Run `bin/cashcast fetch run` for it. Only

@@ -1548,3 +1548,128 @@ fn the_caveat_counts_what_could_not_be_planned() {
     assert_eq!(rows, 0);
     assert!(line.contains("1 move could not be planned"), "{line}");
 }
+
+/// The plan the CLI prints for a home whose bank run of `read_on` refused the
+/// td read, with a balance for td recorded on `recorded_on`.
+fn plan_with_refused_read(
+    test: &str,
+    extra_profile: &str,
+    read_on: &str,
+    recorded_on: &str,
+    typed: &[&str],
+) -> String {
+    let home = std::env::temp_dir().join(format!("cashcast-{test}-{}", std::process::id()));
+    std::fs::create_dir_all(home.join("data")).unwrap();
+    std::fs::write(
+        home.join("profile.toml"),
+        format!(
+            "[[banking.accounts]]\nid = \"td-chequing\"\nmoneywiz = \"Chequing\"\nkeep = 500\n{extra_profile}"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        home.join("cashcast.toml"),
+        format!("[balances]\n\"Chequing\" = \"9000.00@{recorded_on}\"\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        home.join("data").join("site-balances.json"),
+        format!(
+            r#"{{"td":{{"fetched_on":"{read_on}","accounts":[],"held":[{{"kind":"bank","cents":10000,"signed":true,"why":"mismatch","profile":"td-chequing"}}]}}}}"#
+        ),
+    )
+    .unwrap();
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_cashcast-engine"));
+    cmd.args(["transfers", "--today", "2026-12-20", "--home"])
+        .arg(&home);
+    for b in typed {
+        cmd.args(["--balance", b]);
+    }
+    let out = cmd.output().unwrap();
+    std::fs::remove_dir_all(&home).unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+const WS: &str = "[[banking.accounts]]\nid = \"ws\"\nkeep = 0\n";
+
+#[test]
+fn a_disputed_account_is_never_filled_from_an_old_record() {
+    // Refused today, and refused yesterday: the 4-day-old record is older than both.
+    for (n, read_on) in ["2026-12-20", "2026-12-19"].iter().enumerate() {
+        let text = plan_with_refused_read(
+            &format!("disputed-old-{n}"),
+            WS,
+            read_on,
+            "2026-12-16",
+            &["ws=0.00"],
+        );
+        let not_checked = text.split("## Not checked").nth(1).unwrap_or("");
+        assert!(
+            not_checked
+                .contains("Td chequing: no balance given. The page and the download disagree"),
+            "{text}"
+        );
+        assert_eq!(text.contains("(read 19 Dec)"), n == 1, "{text}");
+        assert!(text.contains("The plan is not complete"), "{text}");
+        assert!(!text.contains("No transfers needed"), "{text}");
+        assert!(!text.contains("9,000"), "{text}");
+    }
+}
+
+#[test]
+fn no_move_is_based_on_a_disputed_accounts_old_record() {
+    let text = plan_with_refused_read(
+        "disputed-move",
+        "[[banking.accounts]]\nid = \"eq-chequing\"\nkeep = 3000\n",
+        "2026-12-20",
+        "2026-12-16",
+        &["eq-chequing=0.00"],
+    );
+    assert!(!text.contains("## Day "), "{text}");
+    assert!(!text.contains("9,000"), "{text}");
+    assert!(text.contains("The plan is not complete"), "{text}");
+}
+
+#[test]
+fn a_disputed_savings_account_leaves_the_plan_not_complete() {
+    let text = plan_with_refused_read(
+        "disputed-savings",
+        "kind = \"savings\"\nuse = \"never\"\n[[banking.accounts]]\nid = \"ws\"\nkeep = 0\n",
+        "2026-12-20",
+        "2026-12-16",
+        &["ws=0.00"],
+    );
+    assert!(text.contains("The plan is not complete"), "{text}");
+    assert!(!text.contains("9,000"), "{text}");
+}
+
+#[test]
+fn a_newer_record_or_a_typed_balance_still_fills_a_disputed_account() {
+    let newer = plan_with_refused_read(
+        "disputed-newer",
+        WS,
+        "2026-12-18",
+        "2026-12-19",
+        &["ws=0.00"],
+    );
+    assert!(
+        newer.contains("recorded 2026-12-19, not read today"),
+        "{newer}"
+    );
+    assert!(newer.contains("9,000.00"), "{newer}");
+    let typed = plan_with_refused_read(
+        "disputed-typed",
+        WS,
+        "2026-12-20",
+        "2026-12-16",
+        &["ws=0.00", "td-chequing=1234.00"],
+    );
+    assert!(typed.contains("1,234.00"), "{typed}");
+    assert!(!typed.contains("## Not checked"), "{typed}");
+    assert!(!typed.contains("9,000"), "{typed}");
+}

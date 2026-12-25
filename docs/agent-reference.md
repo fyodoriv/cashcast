@@ -77,6 +77,7 @@ Run from the repo root.
 
 | Date | Symptom | Fix |
 |---|---|---|
+| 2026-12-24 | `transfers` said "No transfers needed" from a 4-day-old balance for an account whose read that day was refused, and called it "not read today" | A missing balance and a refused one are different. `second_source::refused` blocks every record no newer than the refused read, also one from an earlier run; the plan names the account and the reason |
 | 2026-12-24 | "Card balances verified" passed after a failed bank run and for a months-old read, and `transfers` said "No transfers needed" with a card unread | An empty or old list is not a pass. Start from what is expected: each profile card of a bank in `fetch.scripts`, read in that bank's last run, at most 7 days old (35 for `fetch.monthly`). The plan names every unread card. A page's zero needs a MoneyWiz row in the account |
 | 2026-12-24 | A Wealthsimple balance read only on its page reached the transfer plan as if checked against a file | `site-balances.json` rows carry `page_only`; `verified_for` leaves them out, also old Wealthsimple rows with no flag. A new reader of that file must use `fetch_run::page_only` |
 | 2026-12-24 | `node --test --test-name-pattern=… test/sites.test.ts` passes its test and never exits | It also happens with older tests. Add `--test-force-exit`, or run the file with no pattern |

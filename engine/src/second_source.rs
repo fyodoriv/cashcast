@@ -295,6 +295,32 @@ fn disputes(rows: &Rows) -> BTreeMap<String, (bool, String)> {
     out
 }
 
+/// Each id whose last saved read was refused, with the day of that read and
+/// why. A run that is not from today counts too.
+pub fn refused(home: &Path, today: NaiveDate) -> BTreeMap<String, (NaiveDate, String)> {
+    let Some(Json::Obj(items)) =
+        std::fs::read_to_string(home.join("data").join("site-balances.json"))
+            .ok()
+            .and_then(|t| pyjson::loads(&t))
+    else {
+        return BTreeMap::new();
+    };
+    let days: BTreeSet<NaiveDate> = items
+        .iter()
+        .filter_map(|(_, e)| e.get("fetched_on")?.py_str().parse().ok())
+        .filter(|d| *d <= today)
+        .collect();
+    let mut out = BTreeMap::new();
+    for day in days {
+        for open in resolve(home, day).open {
+            if let Some(id) = open.id {
+                out.insert(id, (day, open.why));
+            }
+        }
+    }
+    out
+}
+
 /// Today's balances, each either verified or open with its reason.
 pub fn resolve(home: &Path, day: NaiveDate) -> Day {
     let rows = rows(home, day);

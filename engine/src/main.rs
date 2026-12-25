@@ -257,10 +257,27 @@ fn run() -> Result<(), String> {
             let summary = std::fs::read_to_string(home.join("data").join("summary.json"))
                 .ok()
                 .and_then(|t| cashcast_engine::core::pyjson::loads(&t));
-            let records = transfers::records_from(&profile, &typed, summary.as_ref(), today);
+            let mut records = transfers::records_from(&profile, &typed, summary.as_ref(), today);
+            // A record no newer than a refused read never fills that account.
+            let refused = cashcast_engine::second_source::refused(&home, today);
+            records.retain(|r| {
+                refused
+                    .get(&r.id)
+                    .is_none_or(|(read, _)| r.date.is_some_and(|d| d > *read))
+            });
             let (dated, record_notes) =
                 transfers::fill_from_records(&profile.labels, &mut balances, &records, today);
-            let unverified = cashcast_engine::fetch_run::unverified_for(&home, today);
+            let mut unverified = cashcast_engine::fetch_run::unverified_for(&home, today);
+            // A read refused by an earlier run still says why it is not filled.
+            for (id, (read, why)) in refused {
+                if read < today
+                    && !balances.contains_key(&id)
+                    && profile.holds(&id)
+                    && !unverified.iter().any(|(x, _)| *x == id)
+                {
+                    unverified.push((id, format!("{why} (read {})", read.format("%-d %b"))));
+                }
+            }
             let unreadable = cashcast_engine::second_source::unreadable(&home);
             if balances.is_empty() {
                 let mut why = String::from("give each balance you read: --balance ID=AMOUNT (ids: your profile's [[banking.accounts]] and [[wallet.cards]])");
