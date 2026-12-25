@@ -96,6 +96,20 @@ struct Rows {
     unlinked: Vec<Open>,
 }
 
+/// What to say when the saved balances file is there but cannot be used.
+/// None: it reads well, or no run has made it yet.
+pub fn unreadable(home: &Path) -> Option<String> {
+    match std::fs::read_to_string(home.join("data").join("site-balances.json")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Ok(t) if matches!(pyjson::loads(&t), Some(Json::Obj(_))) => None,
+        _ => Some(
+            "data/site-balances.json cannot be read, so no balance in it is used. \
+             Run bin/cashcast fetch run to rebuild it."
+                .into(),
+        ),
+    }
+}
+
 fn rows(home: &Path, day: NaiveDate) -> Rows {
     let mut out = Rows::default();
     let Some(Json::Obj(items)) =
@@ -229,12 +243,20 @@ impl<'a> MoneyWiz<'a> {
             return Err("its MoneyWiz account is not in CAD");
         }
         let held = store.balance_on(account.pk, day);
+        // An empty account reads 0 too: that is not a second source.
+        let seen = store
+            .txns
+            .iter()
+            .any(|t| t.account == account.pk && t.date <= day);
         let agreed = match (row.card, row.signed) {
             (false, _) => (held == row.cents).then_some(held),
             (true, true) => (-held == row.cents).then_some(row.cents),
             (true, false) => (held.abs() == row.cents.abs()).then_some(-held),
         };
-        agreed.ok_or("MoneyWiz does not agree")
+        match agreed.ok_or("MoneyWiz does not agree")? {
+            0 if !seen => Err("MoneyWiz has no row in that account"),
+            cents => Ok(cents),
+        }
     }
 }
 

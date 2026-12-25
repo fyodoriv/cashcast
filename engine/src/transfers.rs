@@ -72,6 +72,9 @@ pub struct Profile {
     pub pay_day: Option<NaiveDate>,
     pub accounts: Vec<Account>,
     pub cards: Vec<Card>,
+    /// Cards no account can pay (no `paid_from`, no account at their bank).
+    /// The plan pays none of them, and still says when one is not read.
+    pub unfunded: Vec<Card>,
     /// Config values the plan did not understand and treated the safe way.
     pub warnings: Vec<String>,
     /// The words a person reads for each id (profile name, catalog name, readable id).
@@ -341,6 +344,7 @@ pub fn parse(text: &str) -> Result<Profile, String> {
         }
     }
     let mut cards = Vec::new();
+    let mut unfunded = Vec::new();
     for c in list("wallet", "cards") {
         let Some(id) = c.get("id").and_then(|x| x.as_str()) else {
             continue;
@@ -352,7 +356,7 @@ pub fn parse(text: &str) -> Result<Profile, String> {
                 .find(|a| !a.savings && word(&a.id) == word(id))
             {
                 Some(a) => a.id.clone(),
-                None => continue, // no bank account to fund it from: not this plan's job
+                None => String::new(), // no bank account to fund it from
             },
         };
         if accounts.iter().any(|a| a.savings && a.id == paid_from) {
@@ -360,12 +364,18 @@ pub fn parse(text: &str) -> Result<Profile, String> {
                 "[[wallet.cards]] {id}: paid_from = \"{paid_from}\" is a savings account: pay a card from a chequing account"
             ));
         }
-        cards.push(Card {
+        let funded = !paid_from.is_empty();
+        let card = Card {
             id: id.to_string(),
             target: cents(c.get("target")),
             paid_from,
             pay_by: date_of(c.get("pay_by")),
-        });
+        };
+        if funded {
+            cards.push(card);
+        } else {
+            unfunded.push(card);
+        }
     }
     let t = v.get("transfers");
     let hub = t
@@ -410,7 +420,7 @@ pub fn parse(text: &str) -> Result<Profile, String> {
         let ids: Vec<&str> = accounts
             .iter()
             .map(|a| a.id.as_str())
-            .chain(cards.iter().map(|c| c.id.as_str()))
+            .chain(cards.iter().chain(&unfunded).map(|c| c.id.as_str()))
             .collect();
         crate::labels::Labels::load(text).distinct(&ids)
     };
@@ -423,6 +433,7 @@ pub fn parse(text: &str) -> Result<Profile, String> {
         pay_day: date_of(t.and_then(|t| t.get("pay_day"))),
         accounts,
         cards,
+        unfunded,
         warnings,
         labels,
     })
@@ -758,7 +769,9 @@ impl Schedule {
 /// (one move, not two), else back to the hub.
 pub fn plan(p: &Profile, balances: &BTreeMap<String, i64>) -> Result<Plan, String> {
     for id in balances.keys() {
-        if !p.accounts.iter().any(|a| &a.id == id) && !p.cards.iter().any(|c| &c.id == id) {
+        if !p.accounts.iter().any(|a| &a.id == id)
+            && !p.cards.iter().chain(&p.unfunded).any(|c| &c.id == id)
+        {
             return Err(format!(
                 "{id} is not an account in [[banking.accounts]] or a card in [[wallet.cards]] of your profile"
             ));
@@ -1024,6 +1037,32 @@ fn dollars(d: u32) -> String {
     c.trim_end_matches(".00").to_string()
 }
 
+/// An account's balance after today's moves and card payments.
+fn after_cents(plan: &Plan, id: &str, now: i64) -> i64 {
+    let moves: i64 = plan
+        .moves
+        .iter()
+        .filter(|m| !m.wait)
+        .map(|m| {
+            let c = i64::from(m.dollars) * 100;
+            if m.to == id {
+                c
+            } else if m.from == id {
+                -c
+            } else {
+                0
+            }
+        })
+        .sum();
+    let paid: i64 = plan
+        .payments
+        .iter()
+        .filter(|x| x.from == id && !x.wait)
+        .map(|x| x.cents)
+        .sum();
+    now + moves - paid
+}
+
 /// The plan as Markdown: moves per day, each account after them, and what
 /// was not checked.
 pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> String {
@@ -1041,36 +1080,63 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         }
         s += "\n";
     }
-    if plan.moves.is_empty() {
-        let needed: std::collections::BTreeSet<&str> = p
+    // Every card counts, also one the plan cannot pay: an unread card may owe.
+    let every_card = || p.cards.iter().chain(&p.unfunded);
+    let needed: std::collections::BTreeSet<&str> = p
+        .accounts
+        .iter()
+        .filter(|a| !a.savings)
+        .map(|a| a.id.as_str())
+        .chain(p.cards.iter().map(|c| c.paid_from.as_str()))
+        .chain(every_card().map(|c| c.id.as_str()))
+        .collect();
+    let missing = needed
+        .iter()
+        .filter(|id| !balances.contains_key(**id))
+        .count();
+    let unpayable: Vec<String> = p
+        .unfunded
+        .iter()
+        .filter(|c| payment(c, balances) > 0)
+        .map(|c| {
+            format!(
+                "- {}: ${} is due, and no account is set to pay it (paid_from)",
+                p.labels.label(&c.id),
+                fmt_cents(payment(c, balances))
+            )
+        })
+        .collect();
+    if missing > 0 {
+        let what = if missing == 1 {
+            "balance is"
+        } else {
+            "balances are"
+        };
+        s += &format!(
+            "The plan is not complete: {missing} {what} missing. See \"Not checked\" below.\n\n"
+        );
+    } else if plan.moves.is_empty() && plan.not_planned.is_empty() && unpayable.is_empty() {
+        let short: Vec<String> = p
             .accounts
             .iter()
-            .filter(|a| !a.savings)
-            .map(|a| a.id.as_str())
-            .chain(p.cards.iter().map(|c| c.paid_from.as_str()))
-            .chain(
-                plan.unverified
-                    .iter()
-                    .map(|(id, _)| id)
-                    .filter(|id| p.cards.iter().any(|c| &c.id == *id))
-                    .map(String::as_str),
-            )
+            .filter_map(|a| {
+                let after = after_cents(plan, &a.id, *balances.get(&a.id)?);
+                (after < a.keep).then(|| {
+                    format!(
+                        "{} ends ${} below its keep",
+                        p.labels.label(&a.id),
+                        fmt_cents(a.keep - after)
+                    )
+                })
+            })
             .collect();
-        let missing = needed
-            .iter()
-            .filter(|id| !balances.contains_key(**id))
-            .count();
-        if missing > 0 {
-            let what = if missing == 1 {
-                "balance is"
-            } else {
-                "balances are"
-            };
-            s += &format!(
-                "The plan is not complete: {missing} {what} missing. See \"Not checked\" below.\n\n"
-            );
-        } else if plan.not_planned.is_empty() {
+        if short.is_empty() {
             s += "No transfers needed: every bank is at its keep amount plus its margin (within the minimum move).\n\n";
+        } else {
+            s += &format!(
+                "No transfer is planned, but {}. See \"Check\" below.\n\n",
+                short.join(" and ")
+            );
         }
     }
     if !plan.dated.is_empty() {
@@ -1224,28 +1290,7 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         let Some(now) = balances.get(&a.id) else {
             continue;
         };
-        let net = plan
-            .moves
-            .iter()
-            .filter(|m| !m.wait)
-            .map(|m| {
-                let c = i64::from(m.dollars) * 100;
-                if m.to == a.id {
-                    c
-                } else if m.from == a.id {
-                    -c
-                } else {
-                    0
-                }
-            })
-            .sum::<i64>()
-            - plan
-                .payments
-                .iter()
-                .filter(|x| x.from == a.id && !x.wait)
-                .map(|x| x.cents)
-                .sum::<i64>();
-        let after = now + net;
+        let after = after_cents(plan, &a.id, *now);
         s += &format!(
             "| {} | {} | {} | {} | {} |\n",
             p.labels.label(&a.id),
@@ -1267,12 +1312,13 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         s += &warn.join("\n");
         s += "\n";
     }
-    // A card read today with no second source is missing too, though cards are not listed.
-    let cards = plan
-        .unverified
-        .iter()
-        .map(|(id, _)| id)
-        .filter(|id| !p.accounts.iter().any(|a| &a.id == *id));
+    // Each card with no balance, then any other id read today with no second source.
+    let mut listed: std::collections::BTreeSet<&str> =
+        p.accounts.iter().map(|a| a.id.as_str()).collect();
+    let cards = every_card()
+        .map(|c| &c.id)
+        .chain(plan.unverified.iter().map(|(id, _)| id))
+        .filter(|id| listed.insert(id.as_str()));
     let missing: Vec<String> = p
         .accounts
         .iter()
@@ -1287,6 +1333,7 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         })
         .collect();
     let mut missing = missing;
+    missing.extend(unpayable.iter().cloned());
     missing.extend(p.cards.iter().filter_map(|c| {
         let due = *balances.get(&c.id)?;
         (due > 0 && !balances.contains_key(&c.paid_from)).then(|| {

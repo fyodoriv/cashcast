@@ -100,6 +100,14 @@ pub fn budgets_view(text: &str) -> Value {
     json!({"headers": headers, "rows": rows, "summary": summary, "notes": notes, "empty": empty})
 }
 
+/// The plan's own warning that it is not complete, or that an account stays
+/// short: the web view must not read as "nothing to do" then.
+pub fn transfer_caveat(text: &str) -> Option<&str> {
+    text.lines().find(|l| {
+        l.starts_with("The plan is not complete") || l.starts_with("No transfer is planned, but")
+    })
+}
+
 pub fn transfer_rows(text: &str, today: NaiveDate) -> Vec<Value> {
     let mut rows = Vec::new();
     let mut day = 1_i64;
@@ -501,10 +509,17 @@ pub fn weekly(
         if !crate::fetch_run::unverified_for(&user.home, today).is_empty() {
             why += " Some were read on their site and have no second source yet: type those yourself.";
         }
+        if let Some(line) = crate::second_source::unreadable(&user.home) {
+            why = format!("{why} {line}");
+        }
         json!({"rows": [], "notRead": why})
     } else {
         match status::run_engine(user, &args, token) {
-            Ok(t) => json!({"rows": with_ids(transfer_rows(&t, today), user), "text": t}),
+            Ok(t) => json!({
+                "rows": with_ids(transfer_rows(&t, today), user),
+                "caveat": transfer_caveat(&t),
+                "text": t,
+            }),
             Err(e) => json!({"rows": [], "error": e}),
         }
     };

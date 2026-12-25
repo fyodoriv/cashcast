@@ -2217,3 +2217,150 @@ fn a_matched_card_with_no_link_is_open() {
         "{check}"
     );
 }
+
+// ---------- a card with no fresh balance is never verified ----------
+
+/// A TD run saved on `on` with `entry`, TD scripts on, and a TD card.
+fn carded(env: &Env, on: &str, entry: &str, profile: &str) -> cashcast_engine::core::paths::UserHome {
+    let u = env.user("alex");
+    let (code, _, err) = cli(&["config", "set", "fetch.scripts", "td"]);
+    assert_eq!(code, 0, "{err}");
+    std::fs::create_dir_all(u.data()).unwrap();
+    std::fs::write(
+        u.data().join("site-balances.json"),
+        format!(r#"{{"td":{{"fetched_on":"{on}",{entry}}}}}"#),
+    )
+    .unwrap();
+    std::fs::write(u.profile(), profile).unwrap();
+    u
+}
+
+const TD_CARD: &str = "\n[[wallet.cards]]\nid = \"td-visa\"\nname = \"Green card\"\ntarget = 0\n";
+const NO_ROWS: &str = r#""accounts":[],"held":[],"cards_unverified":[]"#;
+const CARD_ROW: &str = r#""accounts":[{"key":"4321","kind":"card","cents":7510,"profile":"td-visa","page_only":false}],"held":[]"#;
+
+fn check(u: &cashcast_engine::core::paths::UserHome, id: &str) -> Option<serde_json::Value> {
+    let s = cashcast_engine::web_reports::status::build(u, app::d(DAY));
+    s["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id)
+        .cloned()
+}
+
+#[test]
+fn a_failed_bank_never_passes_the_card_check() {
+    let env = Env::new();
+    let u = carded(&env, DAY, NO_ROWS, TD_CARD);
+    let c = check(&u, "card-sign").unwrap();
+    assert_eq!(c["state"], "open", "{c}");
+    assert_eq!(c["why"], "Green card: the last run read no balance for it", "{c}");
+    // No saved file at all reads the same.
+    std::fs::remove_file(u.data().join("site-balances.json")).unwrap();
+    let c = check(&u, "card-sign").unwrap();
+    assert_eq!(c["state"], "open", "{c}");
+}
+
+#[test]
+fn an_old_run_never_passes_the_card_check() {
+    let env = Env::new();
+    let u = carded(&env, "2026-09-01", CARD_ROW, TD_CARD);
+    let c = check(&u, "card-sign").unwrap();
+    assert_eq!(c["state"], "open", "{c}");
+    assert_eq!(c["why"], "Green card: last read on 2026-09-01", "{c}");
+    assert_eq!(c["measuredOn"], "2026-09-01", "{c}");
+    // Seven days old is fresh; a monthly service may be older.
+    drop(env);
+    let env = Env::new();
+    let u = carded(&env, "2026-11-29", CARD_ROW, TD_CARD);
+    let c = check(&u, "card-sign").unwrap();
+    assert_eq!(c["state"], "pass", "{c}");
+    assert_eq!(c["measuredOn"], "2026-11-29", "{c}");
+    drop(env);
+    let env = Env::new();
+    let u = carded(&env, "2026-11-01", CARD_ROW, TD_CARD);
+    assert_eq!(check(&u, "card-sign").unwrap()["state"], "open");
+    cli(&["config", "set", "fetch.monthly", "td"]);
+    let c = check(&u, "card-sign").unwrap();
+    assert_eq!(c["state"], "pass", "{c}");
+}
+
+#[test]
+fn a_card_of_a_bank_with_no_script_is_not_expected() {
+    let env = Env::new();
+    let profile = "\n[[wallet.cards]]\nid = \"cibc-visa\"\ntarget = 0\n";
+    let u = carded(&env, DAY, NO_ROWS, profile);
+    // TD saved a run with no card, and CIBC is off: nothing is expected.
+    std::fs::write(u.data().join("site-balances.json"), "{}").unwrap();
+    assert_eq!(check(&u, "card-sign"), None);
+}
+
+#[test]
+fn a_card_already_open_is_listed_once() {
+    let env = Env::new();
+    let entry = r#""accounts":[],"held":[{"kind":"card","cents":1,"signed":true,"why":"mismatch","profile":"td-visa"}]"#;
+    let u = carded(&env, DAY, entry, TD_CARD);
+    let c = check(&u, "card-sign").unwrap();
+    assert_eq!(c["value"], "1 not verified", "{c}");
+    assert_eq!(c["why"], "Green card: the page and the download disagree", "{c}");
+}
+
+#[test]
+fn an_unreadable_balances_file_is_named_by_status_and_transfers() {
+    let env = Env::new();
+    let u = one_checked_one_page_only(&env);
+    std::fs::write(u.data().join("site-balances.json"), "{ not json").unwrap();
+    let c = check(&u, "card-sign").expect("the check names the file");
+    assert_eq!(c["state"], "unknown", "{c}");
+    let said = "data/site-balances.json cannot be read";
+    for text in [c["why"].to_string(), c["next"]["text"].to_string()] {
+        assert!(!text.is_empty(), "{c}");
+    }
+    assert!(c["why"].as_str().unwrap().contains(said), "{c}");
+    assert!(c.to_string().contains("bin/cashcast fetch run"), "{c}");
+    let (_, out, err) = transfers_cli(&["--balance", "td-chequing=500"]);
+    let all = format!("{out}{err}");
+    assert!(all.contains(said) && all.contains("bin/cashcast fetch run"), "{all}");
+    let (_, out, err) = transfers_cli(&[]);
+    let all = format!("{out}{err}");
+    assert!(all.contains(said) && all.contains("bin/cashcast fetch run"), "{all}");
+}
+
+#[test]
+fn a_zero_balance_needs_a_moneywiz_row_to_agree() {
+    let env = Env::new();
+    let row = r#""accounts":[{"key":"1111","kind":"bank","cents":0,"profile":"td-chequing","page_only":true}]"#;
+    let u = saved(&env, row, PROFILE_ACCOUNTS);
+    let db = u.home.join("synthetic-moneywiz.sqlite");
+    std::fs::remove_file(&db).unwrap();
+    mw_db(&db, &[("Chequing", 11, 0.0)]);
+    assert_eq!(
+        fetch_run::verified_for(&u, app::d(DAY)),
+        Vec::<String>::new()
+    );
+    let open = fetch_run::unverified_for(&u.home, app::d(DAY));
+    assert!(open[0].1.contains("MoneyWiz has no row"), "{open:?}");
+    // One deposit and one withdrawal that net to zero: MoneyWiz has seen it.
+    let c = rusqlite::Connection::open(&db).unwrap();
+    for (pk, ent, amount) in [(100, 38, 5.0), (101, 48, -5.0)] {
+        c.execute(
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZAMOUNT1,ZDATE1,ZACCOUNT2,ZDESC2) VALUES (?1,?2,?3,?4,1,'x')",
+            rusqlite::params![pk, ent, amount, 817_000_000.0_f64],
+        )
+        .unwrap();
+    }
+    drop(c);
+    assert_eq!(
+        fetch_run::verified_for(&u, app::d(DAY)),
+        vec!["td-chequing=0.00".to_string()]
+    );
+}
+
+#[test]
+fn the_web_view_keeps_the_plans_own_warning() {
+    use cashcast_engine::web_reports::transfer_caveat;
+    let warning = "The plan is not complete: 1 balance is missing. See \"Not checked\" below.";
+    assert_eq!(transfer_caveat(&format!("# T\n\n{warning}\n\n")), Some(warning));
+    assert_eq!(transfer_caveat("# T\n\nNo transfers needed: ok.\n"), None);
+}

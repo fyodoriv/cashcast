@@ -205,6 +205,20 @@ describe("other sections", () => {
 });
 
 describe("marks and labels", () => {
+  it("never calls an incomplete transfer plan fine", () => {
+    const caveat = 'The plan is not complete: 1 balance is missing. See "Not checked" below.';
+    const none = render(
+      <TransfersSection data={bigReport({ transfers: { rows: [], caveat } } as Partial<WeeklyData>)} />,
+    );
+    expect(answer(none.container).querySelector(".wd-mark")?.textContent).toMatch(/Look at this/);
+    expect(answer(none.container).textContent).toContain("The plan is not complete: 1 balance is missing.");
+    none.unmount();
+    const d = bigReport();
+    d.transfers.caveat = caveat;
+    render(<TransfersSection data={d} />);
+    expect(screen.getByText("The plan is not complete: 1 balance is missing.")).toBeTruthy();
+  });
+
   it("marks moves that wait as To do, and no moves as Fine", () => {
     const { container, unmount } = render(<TransfersSection data={bigReport()} />);
     expect(answer(container).querySelector(".wd-mark")?.textContent).toMatch(/To do/);

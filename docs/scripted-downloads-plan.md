@@ -302,6 +302,12 @@ script for it behind the same adapter when it does.
 - **A wrong balance steering a transfer.** A layout change can make a script
   read the wrong figure without failing. The balance cross-check refuses to plan
   for that bank.
+- **A second source that is not one.** A balance typed or edited by hand in
+  MoneyWiz to match a site, or a `[moneywiz.balances]` line that was removed
+  after it set a balance, is not seen: it counts as agreement
+  ([issue 318](https://github.com/fyodoriv/cashcast/issues/318)).
+- **Not proven on a bank.** The second-source checks ran on synthetic data only.
+  No real bank site has tried them yet.
 - **Bank terms.** Automated access to online banking may breach a bank's
   customer agreement. Worst case: a locked account, a fraud review, or a weaker
   claim after a fraud loss. The scripts run on the owner's own Mac, for the

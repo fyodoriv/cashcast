@@ -9,6 +9,7 @@ through an exit listed below, and only after that person says yes.
 |---|---|---|
 | `private/users/<name>/inbox/` | raw exports | the engine only |
 | `private/users/<name>/data/` | aggregates (`summary.json`, `holdings.json`), journal, API balances and balances recorded from the browser (`api-balances.json`), market cache | the app; agents never open it |
+| `private/users/<name>/data/site-balances.json` | balances `fetch run` read on bank sites, also the ones it refused, with their amounts. Owner-only (mode 600) | the app; agents never open it |
 | `private/users/<name>/out/` | workbook, `strategy.md`, withheld reports | the owner; agents never open it |
 | `private/users/<name>/profile.toml`, `cashcast.toml` | the person's answers | the owner, and an agent helping them |
 | `private/users/<name>/consent.toml`, `.env` | grants, API tokens | the owner only; agents never edit them |
@@ -24,6 +25,9 @@ through an exit listed below, and only after that person says yes.
 | `private/users/<name>/data/sync-state.json`, `logs/sync.log` | each sync target's last run, result and a hash of what it was sent; the hourly run's output | the app and the owner |
 | `private/users/<name>/paperwork/` | citizenship paperwork and application, sealed (`.sqv`, AES-256-GCM, key in the Keychain); `citizenship/evidence.html` for 10 minutes | the owner, in Terminal (`--reveal`); agents get only the redacted `paperwork` and `citizenship` output and never open the folder. Nothing in it ever leaves the computer; `paperwork sources --live` only reads public canada.ca pages (threat model) |
 | `private/` (no `users/`) | the original single-user layout, the user "default" | as above |
+
+`transfers` and `weekly --status` read the MoneyWiz database on this computer
+to check those balances. This check sends nothing off the computer.
 
 Folders are mode 700, files 600. Git never tracks `private/` (the
 `.gitignore` is an allowlist).

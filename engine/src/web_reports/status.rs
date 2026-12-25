@@ -848,36 +848,55 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
     }
 }
 
-/// Cards whose balance the transfer plan cannot use: no second source agreed
-/// (`second_source.rs`). Only profile ids and fixed words are read, never an
-/// amount. None when no run has saved a card.
+/// Cards with no fresh verified balance: each card of a bank that
+/// `fetch.scripts` turns on needs one from that bank's last saved run, and a
+/// card a run saw and could not verify stays listed. Only profile ids and
+/// fixed words are read, never an amount. None when no card is expected and no
+/// run has saved one.
 fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
     let (id, group, label) = ("card-sign", "Downloads", "Card balances verified");
+    if let Some(why) = crate::second_source::unreadable(&user.home) {
+        return Some(
+            Check::unknown(id, group, label, "all verified", why)
+                .next("Run bin/cashcast fetch run to rebuild the file.", "agent"),
+        );
+    }
     let data: Value = std::fs::read_to_string(user.data().join("site-balances.json"))
         .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())?;
-    let labels = crate::labels::Labels::load(
-        &std::fs::read_to_string(user.profile()).unwrap_or_default(),
-    );
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_else(|| json!({}));
+    let profile_text = std::fs::read_to_string(user.profile()).unwrap_or_default();
+    let profile: toml::Table = profile_text.parse().unwrap_or_default();
+    let labels = crate::labels::Labels::load(&profile_text);
     let name = |id: Option<&str>| id.map_or("a card".to_string(), |i| labels.label(i));
+    let day_of = |entry: &Value| {
+        entry["fetched_on"]
+            .as_str()
+            .and_then(|d| d.parse::<NaiveDate>().ok())
+    };
     let mut bad: Vec<String> = Vec::new();
+    let mut named = std::collections::BTreeSet::new();
     let mut seen = false;
     // Each entry is read for its own day: an older run's card stays listed.
     let mut days = std::collections::BTreeSet::new();
+    // The days of the runs this check rests on: the oldest one dates it.
+    let mut used = std::collections::BTreeSet::new();
     for (_, entry) in data.as_object()? {
-        seen |= entry["cards_unverified"].is_array()
+        let saw_card = entry["cards_unverified"].is_array()
             || entry["accounts"]
                 .as_array()
                 .is_some_and(|a| a.iter().any(|a| a["kind"] == "card"));
-        if let Some(day) = entry["fetched_on"]
-            .as_str()
-            .and_then(|d| d.parse::<NaiveDate>().ok())
-        {
+        seen |= saw_card;
+        if let Some(day) = day_of(entry) {
             days.insert(day);
+            if saw_card {
+                used.insert(day);
+            }
         }
         // A file saved before refused rows were kept names its cards here only.
         if entry["held"].is_null() {
             for c in entry["cards_unverified"].as_array().into_iter().flatten() {
+                named.extend(c["id"].as_str().map(str::to_string));
                 bad.push(format!(
                     "{}: {}",
                     name(c["id"].as_str()),
@@ -890,23 +909,58 @@ fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
         for o in crate::second_source::resolve(&user.home, day).open {
             if o.card {
                 bad.push(format!("{}: {}", name(o.id.as_deref()), o.why));
+                named.extend(o.id);
             }
         }
     }
-    if !seen && bad.is_empty() {
+    let scripts = crate::core::settings::get("fetch.scripts")
+        .ok()
+        .and_then(|v| crate::fetch_run::enabled(&v.py_str()).ok())
+        .unwrap_or_default();
+    let monthly = crate::tasks::monthly::Monthly::load();
+    let mut expected = false;
+    for service in &scripts {
+        let day = day_of(&data[service.as_str()]);
+        let limit = if monthly.has(service) {
+            crate::tasks::monthly::STALE_DAYS
+        } else {
+            crate::forecast::net_worth::STALE_DAYS
+        };
+        for card in crate::fetch_run::cards_of(&profile, service) {
+            expected = true;
+            used.extend(day);
+            if named.contains(&card) {
+                continue;
+            }
+            let read = day.filter(|d| {
+                crate::second_source::resolve(&user.home, *d)
+                    .verified
+                    .iter()
+                    .any(|v| v.id == card)
+            });
+            let why = match read {
+                Some(d) if (today - d).num_days() <= limit => continue,
+                Some(d) => format!("last read on {d}"),
+                None => "the last run read no balance for it".to_string(),
+            };
+            bad.push(format!("{}: {why}", labels.label(&card)));
+        }
+    }
+    if !expected && !seen && bad.is_empty() {
         return None;
     }
+    let on = used.first().copied().unwrap_or(today);
     Some(if bad.is_empty() {
         Check::new(id, group, label, State::Pass)
             .value("all verified", "all verified")
-            .on(today)
+            .on(on)
     } else {
         Check::new(id, group, label, State::Open)
             .value(format!("{} not verified", bad.len()), "all verified")
-            .on(today)
+            .on(on)
             .why(bad.join("; "))
             .next(
-                "Import the downloads and sync MoneyWiz, or compare the card on its site with its download. The transfer plan leaves these cards out until then.",
+                "Run bin/cashcast fetch run for a card with no fresh read. Then import the downloads and sync MoneyWiz, or compare the card on its site with its download. The transfer plan leaves these cards out until then.",
                 "agent",
             )
     })

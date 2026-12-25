@@ -864,7 +864,7 @@ export interface Weekly {
     coverage?: { percent: number; since: string } | null;
     rows?: AccountRow[];
   };
-  transfers: { rows: TransferRow[]; text?: string; error?: string; notRead?: string };
+  transfers: { rows: TransferRow[]; text?: string; error?: string; notRead?: string; caveat?: string | null };
   budgets: BudgetsBlock;
   fiveDay: { allVerified: boolean; rows: FiveDayRow[] };
 }
