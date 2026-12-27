@@ -225,6 +225,8 @@ const wide: FixRows = {
       cents: -5000,
       account: "Acct A",
       text: "out CANARY",
+      suggested: "transfer",
+      matched: row(12, { day: "2026-03-06", account: "Acct B", cents: 5000, text: "in CANARY" }),
       category: "",
     }),
     row(12, {
@@ -233,6 +235,8 @@ const wide: FixRows = {
       cents: 5000,
       account: "Acct B",
       text: "in CANARY",
+      suggested: "transfer",
+      matched: row(11, { day: "2026-03-05", account: "Acct A", cents: -5000, text: "out CANARY" }),
       category: "",
     }),
     row(13, { group: "outlier-month", category: "Food", category_kind: 1, day: "2026-02-03" }),
@@ -305,7 +309,7 @@ describe("group-level decisions", () => {
     ]);
   });
 
-  it("pairs equal and opposite rows: one transfer, or two separate rows", async () => {
+  it("pairs reciprocal matches: one transfer, or two separate rows", async () => {
     const calls = setup({ load: async () => wide });
     await screen.findByRole("status", { name: "progress" });
     open(/Moves/);
@@ -376,7 +380,12 @@ describe("group-level decisions", () => {
     const a = row(1, { cents: -100, account: "A", day: "2026-03-01" });
     const b = row(2, { cents: 100, account: "B", day: "2026-03-05" });
     const c = row(3, { cents: 100, account: "B", day: "2026-04-05" });
-    expect(pairMoves([a, b, c]).map(([x, y]) => [x.pk, y.pk])).toEqual([[1, 2]]);
+    const out = { ...a, suggested: "transfer", matched: b };
+    const inn = { ...b, suggested: "transfer", matched: a };
+    expect(pairMoves([a, b, c])).toEqual([]);
+    expect(pairMoves([out, b])).toEqual([]);
+    expect(pairMoves([out, { ...inn, matched: c }])).toEqual([]);
+    expect(pairMoves([out, inn, c]).map(([x, y]) => [x.pk, y.pk])).toEqual([[1, 2]]);
     expect(monthBuckets([a, b, c]).map((x) => x.rows.length)).toEqual([2, 1]);
   });
 });
@@ -873,7 +882,7 @@ describe("the page leads with the conclusion and handles the writer's refusals",
     expect(counter()).toMatch(/0 done/);
   });
 
-  it("shows a refused link at its row, keeps the row open and forgets the pick", async () => {
+  it.each([0, 1])("keeps refused links open even when preview exits %i", async (exit) => {
     const side = {
       day: "2026-03-08",
       account: "Bank X",
@@ -889,7 +898,7 @@ describe("the page leads with the conclusion and handles the writer's refusals",
       run: async () => ({
         action: "moneywiz",
         argv: [],
-        exit: 1,
+        exit,
         output: "row #1: no equal and opposite row in Bank X within 4 days yet: the row stays open",
       }),
     });
@@ -1158,6 +1167,20 @@ describe("linking over a pick, and refusals that are not links", () => {
     expect(screen.getByText("leave as is")).toBeTruthy();
   });
 
+  it("restores a partner's earlier choice after a refused link", async () => {
+    setup({
+      load: async () => view(),
+      run: async () => ({ action: "moneywiz", argv: [], exit: 0, output: "row #1: excluded account" }),
+    });
+    await table();
+    fireEvent.click(screen.getAllByRole("button", { name: "Leave as is" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /^It is a transfer: link with Chequing/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    await screen.findByText(/Not linked: excluded account/);
+    expect(counter()).toMatch(/1 done/);
+    expect(screen.getByText("leave as is")).toBeTruthy();
+  });
+
   it("shows a refused category pick at its row and keeps the row open", async () => {
     const r = row(40, { group: "uncategorized", category: "", category_kind: null, suggested: "Food/Coffee" });
     const calls = setup({
@@ -1315,6 +1338,25 @@ describe("the category picker order", () => {
     within(screen.getByRole("list", { name: "Matching categories" }))
       .getAllByRole("button")
       .map((b) => b.textContent);
+
+  it("distinguishes shared paths and stages the owner's chosen kind", async () => {
+    const calls = setup({
+      categories: async () =>
+        kinds([
+          ["CANARY", "expense"],
+          ["CANARY", "income"],
+        ]),
+    });
+    await table();
+    fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "c" });
+    await screen.findByRole("combobox", { name: "Category" });
+    expect(options().sort()).toEqual(["CANARY · expense", "CANARY · income"]);
+    fireEvent.click(screen.getByRole("button", { name: "CANARY · expense" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    await waitFor(() =>
+      expect(calls.stage[0].edits[0]).toMatchObject({ category: "CANARY", category_kind: "expense" }),
+    );
+  });
 
   it("offers the right kind first: income for money in, expense for money out", async () => {
     setup({

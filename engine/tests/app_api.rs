@@ -172,6 +172,104 @@ fn kraken_balances_use_plain_symbols_and_save_prices() {
 }
 
 #[test]
+fn kraken_daily_closes_fill_only_missing_reward_prices() {
+    let env = Env::new();
+    let u = env.user("alex");
+    kraken_env();
+    let prices = u.inbox().join("prices");
+    std::fs::create_dir_all(&prices).unwrap();
+    let archive = prices.join("XBTCAD_1440.csv");
+    let original = "1792108800,1,1,1,91,1,1\n";
+    std::fs::write(&archive, original).unwrap();
+    // An exact USD conversion wins over an older CAD price. Existing
+    // exact archive prices also win when a new direct CAD pair appears.
+    std::fs::write(prices.join("XBTUSD_1440.csv"), "1792022400,1,1,1,50,1,1\n").unwrap();
+    std::fs::write(prices.join("USDCAD_1440.csv"), "1792022400,1,1,1,1.2,1,1\n").unwrap();
+    std::fs::write(
+        u.inbox().join("kraken-ledgers.csv"),
+        "txid,refid,time,type,subtype,aclass,asset,amount,fee,balance\n\
+         CANARY0,R0,2026-10-15 10:00:00,earn,reward,currency,XXBT,1,0,1\n\
+         CANARY1,R1,2026-10-16 10:00:00,earn,reward,currency,XXBT,1,0,1\n\
+         CANARY2,R2,2026-10-17 10:00:00,earn,reward,currency,XXBT,2,0,3\n\
+         CANARY3,R3,2026-10-17 11:00:00,earn,reward,currency,ETH.S,3,0,3\n\
+         CANARY4,R4,2026-10-18 10:00:00,earn,reward,currency,XXBT,1,0,4\n",
+    )
+    .unwrap();
+    let value = |symbol: &str, date: &str| {
+        let cfg = cashcast_engine::config::parse("").unwrap();
+        let h = cashcast_engine::ledger::load_dir(&u.inbox(), &cfg).unwrap();
+        h.trades
+            .iter()
+            .find(|t| t.symbol == symbol && t.date == app::d(date))
+            .unwrap()
+            .cad
+    };
+    let candles = |pair: &str, price: &str| {
+        j(serde_json::json!({
+            "error": [], "result": {"last": 1792195200, (pair): [
+                [1792022400,"1","1","1","21","1","1",1],
+                [1792108800,"1","1","1","22","1","1",1],
+                [1792195200,"1","1","1",price,"1","1",1],
+                [1792281600,"1","1","1","999","1","1",1]
+            ]}
+        }))
+    };
+    let unavailable = j(serde_json::json!({"error": ["EQuery:Unknown asset pair"]}));
+    let common = vec![
+        (
+            "private/Balance",
+            j(serde_json::json!({"error": [], "result": {"XXBT": "1","ETH.S":"1"}})),
+        ),
+        (
+            "private/OpenOrders",
+            j(serde_json::json!({"error": [], "result": {"open": {}}})),
+        ),
+        ("public/Ticker", unavailable.clone()),
+    ];
+    let mut routes = common.clone();
+    routes.extend([
+        (
+            "public/OHLC?pair=XBTCAD&interval=1440",
+            candles("XXBTZCAD", "10"),
+        ),
+        ("public/OHLC?pair=ETHCAD&interval=1440", unavailable.clone()),
+        (
+            "public/OHLC?pair=ETHUSD&interval=1440",
+            candles("XETHZUSD", "8"),
+        ),
+        (
+            "public/OHLC?pair=USDCAD&interval=1440",
+            candles("ZUSDZCAD", "1.25"),
+        ),
+    ]);
+    let calls = fake(routes);
+    api::kraken_balances(&u, today()).unwrap();
+    assert!(!calls.borrow().iter().any(|c| c.1.contains("OHLC")));
+    assert_eq!(value("ETH", "2026-10-17"), None);
+    std::fs::write(prices.join("ETHCAD_1440.csv"), "1792108800,1,1,1,5,1,1\n").unwrap();
+    assert_eq!(value("ETH", "2026-10-17"), Some(15.0));
+    grant_by_hand(&u, &["net:market-data"]);
+    api::kraken_balances(&u, today()).unwrap();
+    assert_eq!(value("ETH", "2026-10-17"), Some(30.0));
+    assert_eq!(value("BTC", "2026-10-17"), Some(20.0));
+    assert_eq!(value("BTC", "2026-10-16"), Some(91.0));
+    assert_eq!(value("BTC", "2026-10-15"), Some(60.0));
+    // Today's candle is open. Keep the ledger's last-close rule.
+    assert_eq!(value("BTC", "2026-10-18"), Some(10.0));
+    for (method, url, headers, body) in calls.borrow().iter().filter(|c| c.1.contains("OHLC")) {
+        assert!(method == "GET" && headers.is_empty() && body.is_none());
+        assert!(url.ends_with("&interval=1440"));
+    }
+    let mut failed = common;
+    failed.push(("public/OHLC", unavailable));
+    fake(failed);
+    api::kraken_balances(&u, today()).unwrap();
+    assert_eq!(read(&archive), original);
+    assert_eq!(value("ETH", "2026-10-17"), Some(30.0));
+    http::set_transport(None);
+}
+
+#[test]
 fn kraken_docs_name_the_variables_the_client_reads() {
     for doc in ["connectors/kraken.toml", "connectors/playbooks/kraken.md"] {
         let text = read(&repo().join(doc));

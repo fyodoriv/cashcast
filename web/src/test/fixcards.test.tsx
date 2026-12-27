@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FixChoice, FixRows, FixStageRequest, MoneyWizCategories } from "../types";
-import { FixCategories, type FixCategoriesApi } from "../views/FixCategories";
+import { FixCategories, type FixCategoriesApi, moveMate } from "../views/FixCategories";
 import { CANARY, cardData } from "./fixCardsFixture";
 
 beforeEach(() => localStorage.clear());
@@ -39,6 +39,46 @@ const ready = () => screen.findByRole("group", { name: "Decide one row" });
 const option = (name: RegExp) => screen.getByRole("button", { name });
 
 describe("Fix categories, one card at a time", () => {
+  it("keeps unconfirmed pairs out of the transfer shortcuts in See all rows", async () => {
+    const group = "own-move-candidate";
+    const rows = cardData.rows.slice(0, 2).map((r, i) => {
+      if (!r.story?.card) throw new Error("Missing test card");
+      return {
+        ...r,
+        group,
+        cents: i ? 45600 : -45600,
+        account: `${CANARY} ${i}`,
+        text: i ? "Deposit" : "Purchase",
+        merchant: i ? null : "CANARY MARKET",
+        story: { ...r.story, card: { ...r.story.card, kind: "possible-transfer" } },
+      };
+    });
+    setup({ decisions: 2, groups: [{ ...cardData.groups[0], word: group, count: 2 }], rows });
+    await ready();
+    fireEvent.click(option(/See all rows/));
+    expect(screen.getByRole("table", { name: "Rows to fix" }).textContent).toContain("CANARY MARKET");
+    expect(screen.queryByRole("button", { name: /Yes, one transfer/ })).toBeNull();
+  });
+  it("never offers a shortcut to link an unconfirmed pair", () => {
+    const row = cardData.rows[1];
+    const other = { ...cardData.rows[0], gid: "other", linkable: true };
+    expect(moveMate({ ...row, suggested: "transfer", matched: other })).toBeNull();
+  });
+  it("shows the matched merchant before the recommendation, or says it is missing", async () => {
+    const rows = cardData.rows.map((r) => ({
+      ...r,
+      text: "Purchase",
+      bank_text: "Purchase",
+      merchant: r.pk === 3 ? "CANARY MARKET" : null,
+    }));
+    setup({ ...cardData, rows });
+    await ready();
+    expect(screen.getByText("CANARY MARKET")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(screen.getByText(/Merchant unavailable/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("CANARY MARKET");
+  });
+
   it("is the default view, easiest first, with every deciding fact and no click", async () => {
     setup();
     await ready();
@@ -331,6 +371,27 @@ describe("Fix categories, apply is bound to its preview", () => {
       return done(0, "ok");
     });
     await waitFor(() => expect(sent).toEqual(["d1", "d1"]));
+  });
+
+  it("removes Apply when a second preview fails", async () => {
+    let calls = 0;
+    setup(cardData, { run: async () => (++calls === 1 ? done(0, "ok") : done(1, "Failed preview CANARY")) });
+    await ready();
+    fireEvent.keyDown(box(), { key: "1" });
+    fireEvent.click(option(/Preview changes/));
+    await screen.findByRole("button", { name: "Apply to MoneyWiz" });
+    fireEvent.click(option(/Preview changes/));
+    await screen.findByText(/Failed preview CANARY/);
+    expect(screen.queryByRole("button", { name: "Apply to MoneyWiz" })).toBeNull();
+  });
+
+  it("keeps decisions if Apply leaves out an edit despite exit zero", async () => {
+    await applyOne(async (_u, _n, values) =>
+      values.dry_run ? done(0, "ok") : done(0, "1 problem; those edits are left out:"),
+    );
+    await screen.findByText(/those edits are left out/);
+    expect(batch()).toBe("1 decided, 2 left");
+    expect(screen.queryByRole("button", { name: "Apply to MoneyWiz" })).toBeNull();
   });
 
   it("keeps the picks and asks for a new preview when the apply is refused", async () => {

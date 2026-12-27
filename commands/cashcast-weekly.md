@@ -3,14 +3,20 @@ description: Run the Sunday weekly, fix each failed step immediately and show on
 allowed-tools: Bash(bin/cashcast:*)
 ---
 
-The owner's Sunday weekly. Run routine checks independently. For each category ask in chat
-before applying labels (weekly step 2d). Other owner steps include
+The owner's Sunday weekly. Run routine checks independently. Use Cashcast’s existing Fix categories
+view (`#/fixcategories`) for each category decision (weekly step 2d).
+Use the signed-in tab or start the app on Mac with `bin/cashcast web --open-categories`.
+Show the purchase description and proposed label together for each item.
+Use the matched merchant from the bank file. Mark missing names and tentative
+matches clearly. Never infer a transfer from similar amounts and dates alone.
+Keep private evidence on the owner’s screen. Do not ask from grouped counts
+or build another review page. Other owner steps include
 1Password approvals, 2FA codes, consent grants, closing a MoneyWiz window you cannot close, and every
 money move (cashcast never moves money). Follow `.claude/skills/cashcast/SKILL.md` "Weekly session"
 for the exact commands of each step.
 
 Before asking, identify the seller behind each processor when possible.
-Give merchant context and a private item link. Mark tentative matches clearly.
+Show merchant context in the private view. Mark tentative matches clearly.
 Leave unresolved payments open instead of asking for blind guesses.
 
 When a biller covers multiple services, keep separate manual labels.
@@ -42,7 +48,7 @@ The owner expects exactly these 7 results, in this order:
    For other enabled services use `bin/cashcast fetch run SERVICE` (decision 0018).
 2. **MoneyWiz matches the banks from the last analyzed row on. Write it, do not ask.** Run
    `moneywiz sync`, then preview `moneywiz edit --fixes`. The standing instruction
-   covers routine sync only. Hold category writes until the numbered chat review.
+   covers routine sync only. Hold category writes until the in-app review.
    Done when a dry run shows 0 to add and `moneywiz diagnose` reads "Last day off: none" per account,
    or each exception is named with its cause. Verify with the banks before you finish: each
    account's balance in the dry run must equal its live site balance read today; a difference

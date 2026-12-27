@@ -1576,6 +1576,15 @@
     {
      "choices": null,
      "default": null,
+     "flag": "--park-applied",
+     "help": "categorize: archive a fully applied edits file without staging new suggestions",
+     "kind": "flag",
+     "name": "park_applied",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
      "flag": "--no-download",
      "help": "sync: skip the API downloads",
      "kind": "flag",
@@ -1850,6 +1859,15 @@
   {
    "agent_note": null,
    "args": [
+    {
+     "choices": null,
+     "default": null,
+     "flag": "--open-categories",
+     "help": "open Fix categories in the local browser on Mac",
+     "kind": "flag",
+     "name": "open_categories",
+     "required": false
+    },
     {
      "choices": null,
      "default": null,

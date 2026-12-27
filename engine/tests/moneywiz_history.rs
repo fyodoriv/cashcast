@@ -653,6 +653,44 @@ fn check_hands_the_own_move_candidates_and_the_move_like_outliers_to_the_preview
 }
 
 #[test]
+fn a_card_purchase_and_unrelated_foreign_income_are_not_a_move() {
+    let mut c = ctx();
+    c.bank_proof.proven.insert(1, vec![]);
+    c.bank_proof.proven.insert(2, vec![]);
+    c.bank_proof.text.insert(1, "Purchase".into());
+    let s = store(vec![
+        with_text(txn(1, 1, "2026-05-03", -13500, &["Market"], 1), "Purchase"),
+        txn(2, 3, "2026-05-05", 10000, &["Other"], 2),
+    ]);
+    let r = check(&s, &c, &opts("2026-05-01", By::Year));
+    assert!(
+        r.pair_candidates.is_empty(),
+        "a purchase is not a currency transfer"
+    );
+}
+
+#[test]
+fn generic_purchase_history_is_not_payee_history() {
+    let s = store(vec![
+        with_text(txn(1, 1, "2026-05-03", -1234, &["Market"], 1), "Purchase"),
+        with_text(txn(2, 1, "2026-05-06", -2345, &[], 0), "Purchase"),
+    ]);
+    let r = check(&s, &ctx(), &opts("2026-05-01", By::Year));
+    assert!(story_row(&r, 2).story.before_counts.is_empty());
+    let mut shops = ctx();
+    shops.merchants.insert(1, "CANARY ONE".into());
+    shops.merchants.insert(2, "CANARY TWO".into());
+    let separate = check(&s, &shops, &opts("2026-05-01", By::Year));
+    assert!(story_row(&separate, 2).story.before_counts.is_empty());
+    shops.merchants.insert(2, "CANARY ONE".into());
+    let same = check(&s, &shops, &opts("2026-05-01", By::Year));
+    assert_eq!(
+        story_row(&same, 2).story.before_counts,
+        vec![("Market".to_string(), 1)]
+    );
+}
+
+#[test]
 fn a_pair_in_two_currencies_with_one_bank_row_is_a_one_click_suggestion_on_the_page() {
     // 1,350.00 CAD out, 1,000.00 USD in two days later (rate 1.35): one move.
     let rows = || {
@@ -671,6 +709,9 @@ fn a_pair_in_two_currencies_with_one_bank_row_is_a_one_click_suggestion_on_the_p
     };
     // No bank row: listed, but no click.
     let none = suggested(&ctx());
+    let unproven = check(&store(rows()), &ctx(), &opts("2026-05-01", By::Year));
+    assert_eq!(card_of(&unproven, 1).confidence, Confidence::NotSure);
+    assert_eq!(card_of(&unproven, 1).choices[0].action, "later");
     assert_eq!(none.len(), 2);
     assert!(none.iter().all(|(_, s, _)| s.is_none()), "{none:?}");
     // With no click, the page says which test held the pair.
@@ -712,6 +753,9 @@ fn a_pair_in_two_currencies_with_one_bank_row_is_a_one_click_suggestion_on_the_p
     // text says which side the bank file does not show.
     let mut one = ctx();
     one.bank_proof.proven.insert(2, Vec::new());
+    let uncertain = check(&store(rows()), &one, &opts("2026-05-01", By::Year));
+    assert_eq!(card_of(&uncertain, 1).confidence, Confidence::NotSure);
+    assert_eq!(card_of(&uncertain, 1).choices[0].action, "later");
     let got = suggested(&one);
     assert_eq!(got.len(), 2);
     for (_, s, why) in &got {

@@ -119,3 +119,13 @@ On the grouped overview, **Download Account Activity** has a **Download
 format** menu. Choose **Quicken**, check **Select all** under each
 account group and use the dialog's **Download** button. If a footer covers
 it, enlarge the window. Leave cookie choices unchanged.
+
+For a monthly run, the script uses the statement links on the overview.
+If they are missing, it opens **Statements & Documents** and selects each
+account in turn. It compares dates on rows with the selected account's
+last four digits. An unreadable date or a tie for the newest date stops
+the run. The script opens the newest row and waits for the new PDF
+to appear before using **Download**. The button can still give the previous
+file while the document loads. When TD says **No statements or documents
+to display**, the script continues with the next account. An unexplained
+blank list stops the run. Check the masked outline before retrying.

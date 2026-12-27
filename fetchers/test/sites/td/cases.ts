@@ -83,6 +83,134 @@ test("td: monthly adds the newest e-statement of each account", async () => {
   assert.deepEqual(await readFile(join(r.inbox, `td-statement-1-2026-11-30-${D}.pdf`)), PDF);
 });
 
+test("td: monthly opens Statements & Documents after a skipped activity and saves each account once", async () => {
+  const files = td(true);
+  files["easyweb.td.com/card.html"] = "<h1>Accounts</h1>";
+  const r = await run(SITES.td, files, { monthly: true, stepMs: 1500 });
+  assert.equal(r.result.step, "download activity 2", JSON.stringify(r.result));
+  assert.equal(r.result.complete, true);
+  assert.deepEqual(await ls(r.inbox), [
+    `td-all-accounts-${D}.qfx`,
+    `td-statement-1-2026-11-30-${D}.pdf`,
+    `td-statement-2-2026-12-03-${D}.pdf`,
+  ]);
+  assert.deepEqual(await readFile(join(r.inbox, `td-statement-2-2026-12-03-${D}.pdf`)), PDF);
+});
+
+test("td: monthly chooses the newest date even when the oldest row comes first", async () => {
+  const files = td(true);
+  files["easyweb.td.com/card.html"] = files["easyweb.td.com/empty.html"];
+  const docs = "easyweb.td.com/documents.html";
+  files[docs] = String(files[docs]).replace("}, 180);", "docs.prepend(docs.lastElementChild); }, 180);");
+  const r = await run(SITES.td, files, { monthly: true });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [
+    `td-all-accounts-${D}.qfx`,
+    `td-statement-1-2026-11-30-${D}.pdf`,
+    `td-statement-2-2026-12-03-${D}.pdf`,
+  ]);
+});
+
+test("td: monthly keeps the selected statement when rows move before opening", async () => {
+  const files = td(true);
+  files["easyweb.td.com/card.html"] = files["easyweb.td.com/empty.html"];
+  const docs = "easyweb.td.com/documents.html";
+  files[docs] = String(files[docs]).replace("}, 180);", `
+    const old = document.createElement("div");
+    old.hidden = true;
+    old.setAttribute("role", "dialog");
+    old.innerHTML = '<embed src="blob:old">';
+    document.body.append(old);
+    setTimeout(() => { docs.prepend(docs.lastElementChild); old.remove(); }, 500);
+  }, 180);`);
+  const r = await run(SITES.td, files, { monthly: true });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [
+    `td-all-accounts-${D}.qfx`,
+    `td-statement-1-2026-11-30-${D}.pdf`,
+    `td-statement-2-2026-12-03-${D}.pdf`,
+  ]);
+});
+
+for (const [scenario, date] of [["an invalid date", "Feb 31, 2026"], ["a tie for the latest date", "Nov 30, 2026"]]) {
+  test(`td: monthly refuses to guess the newest statement with ${scenario}`, async () => {
+    const files = td(true);
+    files["easyweb.td.com/card.html"] = files["easyweb.td.com/empty.html"];
+    const docs = "easyweb.td.com/documents.html";
+    files[docs] = String(files[docs]).replace("Oct 1, 2026", date);
+    const r = await run(SITES.td, files, { monthly: true });
+    assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "statements for account 1"]);
+    assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
+  });
+}
+
+test("td: monthly only downloads after the statement viewer loads a new document", async () => {
+  const files = td(true);
+  files["easyweb.td.com/card.html"] = files["easyweb.td.com/empty.html"];
+  const docs = "easyweb.td.com/documents.html";
+  files[docs] = String(files[docs]).replace("overlay.append(viewer);", "");
+  const r = await run(SITES.td, files, { monthly: true, stepMs: 1500 });
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "statements for account 1"]);
+  assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
+});
+
+test("td: monthly never saves a stale row from a different account", async () => {
+  const files = td(true);
+  files["easyweb.td.com/card.html"] = files["easyweb.td.com/empty.html"];
+  const docs = "easyweb.td.com/documents.html";
+  files[docs] = String(files[docs]).replace("choose(this, '4321'", "choose(this, '8901'");
+  const r = await run(SITES.td, files, { monthly: true, stepMs: 1500 });
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "statements for account 2"]);
+  assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`, `td-statement-1-2026-11-30-${D}.pdf`]);
+});
+
+test("td: monthly accepts an explicit empty list and downloads the next account", async () => {
+  const files = td(true);
+  files["easyweb.td.com/card.html"] = files["easyweb.td.com/empty.html"];
+  const docs = "easyweb.td.com/documents.html";
+  files[docs] = String(files[docs]).replace("results.hidden = false;", `
+    results.hidden = false;
+    if (digits.endsWith("8901")) {
+      results.insertAdjacentHTML("beforeend", "<p>No statements or documents to display</p>");
+      return;
+    }
+    results.querySelector("p")?.remove();`);
+  const r = await run(SITES.td, files, { monthly: true });
+  assert.equal(r.result.status, "ok", JSON.stringify(r.result));
+  assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`, `td-statement-2-2026-12-03-${D}.pdf`]);
+});
+
+test("td: monthly stops when the account has no statement row or empty message", async () => {
+  const files = td(true);
+  files["easyweb.td.com/card.html"] = files["easyweb.td.com/empty.html"];
+  const docs = "easyweb.td.com/documents.html";
+  files[docs] = String(files[docs]).replace("results.hidden = false;", "results.hidden = false; return;");
+  const r = await run(SITES.td, files, { monthly: true, stepMs: 1500 });
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "statements for account 1"]);
+  assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
+  const shape = await readFile(join(r.shapes, `td-${D}-statements-for-account-1.txt`), "utf8");
+  assert.match(shape, /no statement row matched the selected account/);
+  assert.doesNotMatch(shape, /CANARY|8901|4321/);
+});
+
+test("td: monthly stops on an unfamiliar documents page", async () => {
+  const files = td(true);
+  files["easyweb.td.com/card.html"] = files["easyweb.td.com/empty.html"];
+  files["easyweb.td.com/documents.html"] = '<h1>Documents</h1><a href="/preferences">Statement preferences</a>';
+  const r = await run(SITES.td, files, { monthly: true, stepMs: 1500 });
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "drift", "list statement accounts"]);
+  assert.equal(r.result.complete, undefined);
+});
+
+test("td: monthly checks the whole documents control before clicking its label", async () => {
+  const files = td(true);
+  files["easyweb.td.com/card.html"] = files["easyweb.td.com/empty.html"];
+  files[HOME] = String(files[HOME]).replace('href="/documents.html"', 'href="/documents.html" aria-label="Pay bills"');
+  const r = await run(SITES.td, files, { monthly: true });
+  assert.deepEqual([r.result.status, r.result.reason, r.result.step], ["stopped", "money-word", "list statement accounts"]);
+  assert.deepEqual(await ls(r.inbox), [`td-all-accounts-${D}.qfx`]);
+});
+
 test("td: choose Quicken and select each group in Download Account Activity", async () => {
   const files = td(true);
   const path = "easyweb.td.com/index.html";

@@ -1134,12 +1134,22 @@ fn run_action(raw: &str, headers: &[(String, String)], body: &[u8], token: &str)
             why.py_str()
         ));
     }
+    let mut argv = match argv_for(action, &values) {
+        Ok(a) => a,
+        Err(m) => return bad(m),
+    };
+    // Only the generated, read-only edit preview can run before confirmation.
+    // Inspect the actual arguments. A write or any other action still needs approval.
+    let edit_preview = matches!(argv.as_slice(), [cmd, flag, extra @ .., verb]
+        if cmd == "moneywiz" && flag == "--dry-run" && verb == "edit"
+        && extra.iter().all(|arg| arg.starts_with("--accounts-file=") || arg.starts_with("--expect-edits=")));
     let why = action
         .get("confirm")
         .filter(|w| w.truthy())
         .or_else(|| py::obj(action, "confirm_choices").get(&choice));
     if let Some(why) = why
         && !confirm
+        && !edit_preview
     {
         return bad(format!("{name} {}: confirm to run it", why.py_str()));
     }
@@ -1152,10 +1162,6 @@ fn run_action(raw: &str, headers: &[(String, String)], body: &[u8], token: &str)
             "{name} with yes changes something hard to undo: confirm to run it"
         ));
     }
-    let mut argv = match argv_for(action, &values) {
-        Ok(a) => a,
-        Err(m) => return bad(m),
-    };
     if let Some(u) = user {
         argv.splice(0..0, ["--user".to_string(), u]);
     }
@@ -1401,17 +1407,77 @@ fn respond(
     stream.flush()
 }
 
+fn category_link(port: u16, token: &str) -> String {
+    format!("http://127.0.0.1:{port}/#/fixcategories&t={token}")
+}
+
+// The browser receives the private fragment through Launch Services. Keep
+// the address off the command line, clipboard, terminal and agent output.
+fn open_categories(port: u16, token: &str) -> std::io::Result<()> {
+    use std::io::Error;
+    use std::process::Command;
+    if !cfg!(target_os = "macos") {
+        return Err(Error::other("--open-categories requires macOS"));
+    }
+    let mut launcher = Command::new("/usr/bin/osascript");
+    launcher.args([
+        "-l",
+        "JavaScript",
+        "-e",
+        r#"
+ObjC.import("AppKit")
+const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile
+const address = $.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)
+const link = $.NSURL.URLWithString(address)
+if (!$.NSWorkspace.sharedWorkspace.openURL(link)) throw Error("Open failed")
+"#,
+    ]);
+    send_category_link(&mut launcher, port, token)
+}
+
+fn send_category_link(
+    launcher: &mut std::process::Command,
+    port: u16,
+    token: &str,
+) -> std::io::Result<()> {
+    use std::io::{Error, Write};
+    use std::process::Stdio;
+    let mut child = launcher
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let written = child
+        .stdin
+        .take()
+        .expect("piped stdin")
+        .write_all(category_link(port, token).as_bytes());
+    let status = child.wait()?;
+    written?;
+    if !status.success() {
+        return Err(Error::other(
+            "Could not open Fix categories in the local browser",
+        ));
+    }
+    Ok(())
+}
+
 /// `serve`: runs until stopped. Writes the state file (with the token link)
 /// that `bin/cashcast` reads, and removes it on the way out.
-pub fn serve(port: u16) -> Result<(), AppError> {
+pub fn serve(port: u16, show_categories: bool) -> Result<(), AppError> {
     use std::net::TcpListener;
     let os = AppError::io;
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(os)?;
     let port = listener.local_addr().map_err(os)?.port();
     let token = new_token()?;
     let url = format!("http://127.0.0.1:{port}/#t={token}");
+    if show_categories {
+        open_categories(port, &token).map_err(os)?;
+    }
     crate::tasks::start::write_state(port, &url).map_err(AppError::io_text)?;
-    if consent::agent_context() {
+    if show_categories {
+        println!("Fix categories opened on port {port}. Press Ctrl+C to stop.");
+    } else if consent::agent_context() {
         // The link holds the token: an agent or a log file never gets it.
         println!(
             "cashcast web app: running on port {port}. Its link holds an access token, so it prints only in a terminal: run `bin/cashcast` there. Press Ctrl+C to stop."
@@ -1486,6 +1552,38 @@ fn clear_on_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn category_handoff_keeps_access_and_route_in_the_fragment() {
+        let link = category_link(43210, "synthetic-example");
+        assert_eq!(
+            link.split_once('#'),
+            Some((
+                "http://127.0.0.1:43210/",
+                "/fixcategories&t=synthetic-example"
+            ))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn handoff_sends_the_link_only_on_stdin_and_hides_launcher_errors() {
+        use std::process::Command;
+        let mut check = Command::new("/bin/sh");
+        check.args([
+            "-c",
+            r#"test "$#" = 0 || exit 1
+               case "$(cat)" in
+                 'http://127.0.0.1:43210/#/fixcategories&t='???????) exit 0 ;;
+                 *) exit 1 ;;
+               esac"#,
+        ]);
+        send_category_link(&mut check, 43210, "example").unwrap();
+        let mut failing = Command::new("/bin/sh");
+        failing.args(["-c", "cat >&2; exit 1"]);
+        let err = send_category_link(&mut failing, 43210, "private-canary").unwrap_err();
+        assert!(!err.to_string().contains("private-canary"));
+    }
 
     #[test]
     fn unquote_and_query_match_parse_qs() {

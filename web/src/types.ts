@@ -533,6 +533,9 @@ export interface FixRow {
   day: string;
   account: string;
   text: string;
+  merchant?: string | null;
+  bank_text?: string | null;
+  processor_hint?: string | null;
   memo: string;
   cents: number;
   currency: string;
@@ -662,6 +665,7 @@ export interface FixEdit {
   text: string;
   /** Empty for a transfer pick. */
   category: string;
+  category_kind?: "expense" | "income";
   /** The other account: `moneywiz edit` joins the row with its equal and opposite row there. */
   transfer_with?: string;
   /** With `transfer_with` or `relink_from`: the exact other row; the edit uses it or is refused. */

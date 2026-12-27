@@ -23,6 +23,14 @@ const r = (pk: number, over: Partial<FixRow> = {}): FixRow => ({
 describe("picks kept on this computer", () => {
   beforeEach(() => localStorage.clear());
 
+  it("requires a new decision when merchant evidence changes and never saves the name", () => {
+    const row = r(1, { text: "Purchase", merchant: "CANARY SHOP" });
+    savePicks("alex", [row], { "1": { kind: "leave", reason: "leave as is" } });
+    expect(JSON.stringify(localStorage)).not.toContain("CANARY SHOP");
+    expect(restorePicks("alex", [row]).restored).toBe(1);
+    expect(restorePicks("alex", [{ ...row, merchant: "OTHER SHOP" }]).dropped).toBe(1);
+  });
+
   it("restores a pick for the same row and counts nothing as dropped", () => {
     const rows = [r(1), r(2)];
     savePicks("alex", rows, {

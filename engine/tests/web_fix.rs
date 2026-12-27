@@ -57,6 +57,20 @@ fn stage_writes_the_edits_file_and_remembers_left_alone_rows() {
 }
 
 #[test]
+fn preview_preserves_an_explicit_income_or_expense_choice() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let mut p = pick("g1", "Shared CANARY");
+    p["category_kind"] = json!("expense");
+    web_fix::stage(&u, &body(vec![p.clone()], vec![]), today()).unwrap();
+    let path = u.inbox().join(moneywiz_edit::EDITS_FILE);
+    let file = moneywiz_edit::load(&path).unwrap();
+    assert_eq!(file.row[0].set_category_kind.as_deref(), Some("expense"));
+    p["category_kind"] = json!("unknown");
+    assert!(web_fix::stage(&u, &body(vec![p], vec![]), today()).is_err());
+}
+
+#[test]
 fn stage_never_overwrites_an_edits_file_the_owner_already_has() {
     let env = Env::new();
     let u = env.person(&[("Chequing", 40000.0)]);
@@ -65,6 +79,8 @@ fn stage_never_overwrites_an_edits_file_the_owner_already_has() {
     std::fs::write(&path, "# mine\n").unwrap();
     let err = web_fix::stage(&u, &body(vec![pick("g1", "Work")], vec![]), today()).unwrap_err();
     assert!(err.contains("moneywiz-edits.toml"), "{err}");
+    let accounts = json!({"accounts":[{"name":"CANARY","net_worth":true}], "replace":true});
+    assert!(web_fix::stage(&u, &accounts.to_string(), today()).is_err());
     assert_eq!(std::fs::read_to_string(path).unwrap(), "# mine\n");
 }
 
@@ -403,14 +419,20 @@ fn a_transfer_pick_without_the_exact_other_row_is_refused() {
     p.as_object_mut().unwrap().remove("other_gid");
     let err = web_fix::stage(&u, &body(vec![p], vec![]), today()).unwrap_err();
     assert!(err.contains("other row"), "{err}");
-    assert!(!u.inbox().join(moneywiz_edit::EDITS_FILE).exists(), "nothing is staged");
+    assert!(
+        !u.inbox().join(moneywiz_edit::EDITS_FILE).exists(),
+        "nothing is staged"
+    );
 }
 
 #[test]
 fn a_transfer_pick_is_staged_as_a_real_link_and_never_remembered_as_accepted() {
     let env = Env::new();
     let u = env.person(&[("Chequing", 40000.0)]);
-    let b = body(vec![transfer_pick("g1", &format!("Other {CANARY}"))], vec![]);
+    let b = body(
+        vec![transfer_pick("g1", &format!("Other {CANARY}"))],
+        vec![],
+    );
     let r = web_fix::stage(&u, &b, today()).unwrap();
     assert_eq!(r["edits"], 1);
     assert_eq!(r["remembered"], 0, "a link is applied, not remembered");
@@ -434,7 +456,11 @@ fn a_transfer_pick_is_staged_with_other_picks_and_a_pick_needs_a_category_or_a_l
     let r = web_fix::stage(&u, &body(picks, vec![]), today()).unwrap();
     assert_eq!(r["edits"], 2);
     let file = moneywiz_edit::load(&u.inbox().join(moneywiz_edit::EDITS_FILE)).unwrap();
-    assert!(file.row.iter().any(|r| r.transfer_with.as_deref() == Some("Other")));
+    assert!(
+        file.row
+            .iter()
+            .any(|r| r.transfer_with.as_deref() == Some("Other"))
+    );
     let none = json!({"gid": "g3", "account": "A", "day": "2026-03-04", "cents": 5, "text": "t"});
     assert!(web_fix::stage(&u, &body(vec![none], vec![]), today()).is_err());
 }
@@ -454,9 +480,11 @@ fn a_link_names_its_exact_other_row_and_a_refused_one_can_be_forgotten() {
         "text": format!("Move {CANARY}"),
     }]});
     web_fix::stage(&u, &forget.to_string(), today()).unwrap();
-    assert!(!path.exists(), "the refused pick is gone, so it is not refused again");
+    assert!(
+        !path.exists(),
+        "the refused pick is gone, so it is not refused again"
+    );
 }
-
 
 #[test]
 fn decided_rows_come_back_as_settled_with_their_reason() {
@@ -510,7 +538,8 @@ fn reopening_a_row_removes_only_its_line_and_keeps_comments_and_other_rows() {
 fn removing_an_account_from_the_totals_is_remembered_in_its_own_table() {
     let env = Env::new();
     let u = env.person(&[("Chequing", 40000.0)]);
-    let b = json!({"not_tracked": [{"account": "Old", "reason": "remove from totals"}]}).to_string();
+    let b =
+        json!({"not_tracked": [{"account": "Old", "reason": "remove from totals"}]}).to_string();
     let r = web_fix::stage(&u, &b, today()).unwrap();
     assert_eq!(r["remembered"], 1);
     let cfg: toml::Table = toml::from_str(&std::fs::read_to_string(u.config()).unwrap()).unwrap();
@@ -547,14 +576,25 @@ fn rows_decided_before_the_read_come_from_the_engine_list_and_accounts_are_liste
     assert_eq!(out["decided_missing"], 2);
     let accounts = out["decided_accounts"].as_array().unwrap();
     assert_eq!(accounts.len(), 2);
-    assert!(accounts.iter().any(|a| a["account"] == "Gift pot" && a["how"] == "removed from totals"));
-    assert!(accounts.iter().any(|a| a["account"] == "Old card" && a["how"] == "stop asking"));
+    assert!(
+        accounts
+            .iter()
+            .any(|a| a["account"] == "Gift pot" && a["how"] == "removed from totals")
+    );
+    assert!(
+        accounts
+            .iter()
+            .any(|a| a["account"] == "Old card" && a["how"] == "stop asking")
+    );
     // Forget an account: its line leaves whichever table holds it.
     let body = json!({"reopen_accounts": ["Gift pot", "Old card"]}).to_string();
     let r = web_fix::stage(&u, &body, today()).unwrap();
     assert_eq!(r["reopened"], 2);
     let text = std::fs::read_to_string(u.config()).unwrap();
-    assert!(!text.contains("Gift pot") && !text.contains("Old card"), "{text}");
+    assert!(
+        !text.contains("Gift pot") && !text.contains("Old card"),
+        "{text}"
+    );
     assert!(text.contains("gA"));
 }
 
@@ -621,5 +661,8 @@ fn stage_returns_a_digest_that_changes_with_the_file() {
     let one = web_fix::stage(&u, &body(vec![pick("g1", "Work")], vec![]), today()).unwrap();
     let two = web_fix::stage(&u, &body(vec![pick("g2", "Food")], vec![]), today()).unwrap();
     let (one, two) = (one["digest"].as_str(), two["digest"].as_str());
-    assert!(one.is_some() && two.is_some() && one != two, "{one:?} {two:?}");
+    assert!(
+        one.is_some() && two.is_some() && one != two,
+        "{one:?} {two:?}"
+    );
 }

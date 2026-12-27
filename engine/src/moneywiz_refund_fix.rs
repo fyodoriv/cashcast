@@ -446,7 +446,10 @@ impl<'a> Evidence<'a> {
     /// payee text have. A row whose category came only from the import does not vote.
     fn same_text(&self, t: &MwTxn, none: &'static str) -> Decision {
         let key = t.text.trim().to_lowercase();
-        if key.is_empty() {
+        if matches!(
+            key.as_str(),
+            "" | "purchase" | "card purchase" | "paypal" | "paypal payment" | "payment to paypal"
+        ) {
             return Decision::Hold(none);
         }
         let mut cats: BTreeMap<(Vec<String>, Option<i64>), usize> = BTreeMap::new();
@@ -552,7 +555,13 @@ pub fn annotate(store: &Store, ctx: &Context, rows: &mut [FixRow]) {
                 r.matched = purchase
                     .and_then(|pk| ev.by_pk.get(&pk))
                     .map(|&i| &store.txns[i])
-                    .map(|p| fix_match(store, p));
+                    .map(|p| {
+                        let mut matched = fix_match(store, p);
+                        if let Some(name) = ctx.merchants.get(&p.pk) {
+                            matched.text.clone_from(name);
+                        }
+                        matched
+                    });
             }
             // `check` sets no suggestion for these groups. One may come from the
             // gift-account rule (a move into a gift account): `gift_edits` applies it.

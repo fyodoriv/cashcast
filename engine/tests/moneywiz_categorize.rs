@@ -156,6 +156,49 @@ fn categorize_list_shows_each_guessed_row_for_the_owner_to_answer() {
 }
 
 #[test]
+fn park_only_keeps_pending_rows_and_never_stages_picks() {
+    let (home, mut store, _, _) = setup("park-only");
+    for row in &mut store.txns {
+        row.gid = format!("CANARY-{}", row.pk);
+    }
+    let inbox = home.join("inbox");
+    let path = inbox.join("moneywiz-edits.toml");
+    let done = "[[row]]\naccount = 'Chequing'\ndate = '2026-08-01'\namount = -30.0\nset_category = 'Food/Groceries'\n";
+    for pending in [
+        "# mine\n",
+        "invalid",
+        "[[row]]\naccount = 'Chequing'\ndate = '2026-09-02'\namount = -40.0\nset_category = 'Food/Groceries'\n",
+    ] {
+        let text = if pending.starts_with("[[") {
+            format!("{done}{pending}")
+        } else {
+            pending.to_owned()
+        };
+        std::fs::write(&path, &text).unwrap();
+        assert!(moneywiz_categorize::park_applied(&store, &path).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+    std::fs::write(&path, done).unwrap();
+    let input = cashcast_engine::moneywiz_edit::load(&path).unwrap();
+    let check = cashcast_engine::moneywiz_edit::resolve(&store, &input, None);
+    assert_eq!(check.rows_already, 1, "{:?}", check.problems);
+    assert!(moneywiz_categorize::park_applied(&store, &path).unwrap());
+    assert!(!path.exists());
+    assert!(!moneywiz_categorize::park_applied(&store, &path).unwrap());
+    let parked = std::fs::read_dir(&inbox)
+        .unwrap()
+        .flatten()
+        .find(|f| {
+            f.file_name()
+                .to_string_lossy()
+                .starts_with("moneywiz-edits-applied-")
+        })
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(parked.path()).unwrap(), done);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
 fn categorize_parks_an_edits_file_moneywiz_already_shows() {
     let (home, store, exports, plan) = setup("applied");
     let (picks, _) = moneywiz_categorize::picks(&store, &exports, &plan);
@@ -633,6 +676,7 @@ fn categorize_list_uses_card_merchant_without_changing_transaction_text() {
         .unwrap()
         .1;
     txn.file = exports.files.len();
+    txn.account.clone_from(&exports.txns[index].account);
     exports.files.push(card);
     exports.txns[index] = txn;
     let (picks, left) = moneywiz_categorize::picks(&store, &exports, &plan);
@@ -640,6 +684,31 @@ fn categorize_list_uses_card_merchant_without_changing_transaction_text() {
         moneywiz_categorize::render_picks(&store, &picks, &exports, &plan, &Default::default());
     assert!(out.contains("CANARYMARKET"));
     assert!(!moneywiz_categorize::render(&picks, &left, None).contains("CANARYMARKET"));
+    use cashcast_engine::{moneywiz_coverage, moneywiz_history as history};
+    let options = history::Options {
+        since: NaiveDate::from_ymd_opt(2026, 8, 1).unwrap(),
+        today: NaiveDate::from_ymd_opt(2026, 10, 1).unwrap(),
+        by: history::By::Year,
+        large_cents: None,
+    };
+    let cov = moneywiz_coverage::coverage(&store, &exports, None, &[], options.today).unwrap();
+    let ctx = history::context(&store, &exports, None, Some("CAD"), &cov).unwrap();
+    let check = history::check(&store, &ctx, &options);
+    let private = history::check_json(&check, true);
+    let row = private["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["pk"] == 201)
+        .unwrap();
+    assert_eq!(row["merchant"], "CANARYMARKET");
+    assert_eq!(row["bank_text"], "Purchase");
+    assert!(
+        !history::check_json(&check, false)
+            .to_string()
+            .contains("CANARYMARKET")
+    );
+    assert!(!history::render_check(&check, &options).contains("CANARYMARKET"));
     let _ = std::fs::remove_dir_all(home);
 }
 

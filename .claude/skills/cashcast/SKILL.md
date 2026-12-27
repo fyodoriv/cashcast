@@ -69,7 +69,7 @@ reads "Monthly cashcast session (full month)": follow
 month to 100 % (statements, history gaps, units, live balances).
 
 The Sunday run on this Mac (a scheduled task, or the owner typing "weekly")
-handles routine checks independently. For category decisions ask in chat. Its standing answer to `fetch-exports`
+handles routine checks independently. Review categories in Cashcast. Its standing answer to `fetch-exports`
 step 2 is "Fetch them for me". Only the 1Password approvals, 2FA codes, the
 consent grant, category choices and money moves stay with the owner.
 
@@ -285,7 +285,7 @@ While each site is open in step 1, collect statement and payment evidence
    MoneyWiz, run `moneywiz sync --resend`, quit, and dry-run again until it
    shows 0 to add. Then preview `moneywiz edit --fixes` and run
    `moneywiz diagnose`. The standing "write away" instruction covers routine
-   sync only. Hold category changes for the chat review below. Before the
+   sync only. Hold category changes for the in-app review below. Before the
    `edit --fixes` write, read the per-account table at the end of its dry
    run: trades to add should equal `diagnose`'s "Broker trades missing", and
    deletes should be few. Hundreds of deletes for a handful of new trades is
@@ -320,19 +320,30 @@ While each site is open in step 1, collect statement and payment evidence
    and negative for the transfer planner. Reconcile signs with the issuer
    and posted activity. An absolute match cannot confirm debt. Hold any
    conflicting correction or transfer. Never infer a settings change from it.
-2d. **Category review in chat.** Before writing, run
-   `bin/cashcast moneywiz categorize --dry-run` and `bin/cashcast moneywiz edit --dry-run`.
-   Keep the owner-only `--dry-run --list` output on the owner's screen.
-   Number the private list once per review, with guesses first. Link it in
-   the private report. Use the same private row number throughout this review.
-   Never print raw rows in chat or logs. If the list is withheld, respect
-   the gate and explain why specific questions are blocked.
+2d. **Category review in Cashcast.** Run `bin/cashcast moneywiz categorize --dry-run`
+   and `bin/cashcast moneywiz edit --dry-run`. Use the existing **Fix categories**
+   view (`#/fixcategories`) for questions. Make no separate HTML list or form.
+   If an older file blocks Preview and the dry run verifies all edits are already
+   complete, run `bin/cashcast moneywiz categorize --park-applied` and retry
+   Preview in the same tab. Never replace a pending file or clear the owner's picks.
+   Reuse the owner's open Cashcast tab. For a new session on Mac, run
+   `bin/cashcast web --open-categories` and keep the server running.
+   The browser receives the private link directly. Never copy it into chat.
+   Show the purchase description and proposed label together for every item.
+   Check the merchant and bank description on the card and in the list.
+   A generic purchase label cannot identify a payee. Similar amounts and
+   dates alone cannot prove a transfer, including across currencies.
+   Keep confirmed purchases in spending and unrelated deposits separate.
+   Leave an unknown label open. Keep merchant details, dates, amounts and
+   bank evidence on the owner's screen. Never print raw rows in chat or logs.
+   Never read the private rows in the owner's view. If access is withheld,
+   explain the gate. Do not substitute a batch question based on totals.
    - First identify the seller from matched bank details. For a processor,
      look for the underlying merchant in its activity. Distinguish a possible
      match from a verified one. Never infer a category from a generic payment
      or purchase label. If evidence is missing, investigate and leave it open.
-   - Give the merchant and useful context with each question when permitted.
-     Link to the private item for date, amount, account and evidence. Explain
+   - Show the merchant and supporting context in the private view.
+     Use the item’s date, amount, account and evidence. Explain
      what remains uncertain. A store name alone cannot identify the product.
      Apply an answer only to the named items unless the owner gives a rule.
    - When a biller covers multiple services, keep separate manual labels.
@@ -342,18 +353,18 @@ While each site is open in step 1, collect statement and payment evidence
      bills and unknowns separately. Ask before creating a new category unless the
      owner already confirmed its exact path. Never silently substitute a parent.
 
-   - For each category ask in chat during the session. Offer a proposed label,
-     a different label or skip. Ask separately about each ambiguous item.
-     Batch a few questions at a time. A shared label alone cannot justify
-     applying an answer to multiple rows. Accept an explicit numbered range
-     with exceptions. Ask about possible transfers before treating them as spending.
+   - For each category, let the owner accept the suggestion, choose another
+     label or skip in Cashcast. Check possible transfers before treating them
+     as spending. A shared label never authorizes a group. Use **Preview changes**
+     before **Apply to MoneyWiz**. The owner confirms with **Back up and apply**.
+     Check the resulting counts. Do not replay changes made through the app.
    - Leave unanswered, skipped and unmatched rows untouched. Continue unrelated
-     checks. On resume, reconcile with the original list before reusing answers.
+     checks. On resume, reconcile with the original review before reusing answers.
      If identity or the proposal changed, ask again. Never overwrite pending edits.
-   - For an authorized batch, use `CASHCAST_MONEYWIZ_EDITS` to select a
+   - Only for a batch the owner explicitly delegates outside the app, use `CASHCAST_MONEYWIZ_EDITS` to select a
      private, mode 600 answers file outside the inbox for each preview, write
      and verification. Keep it under the private root. Build it locally from
-     the same numbered review. Verify one unique identity per choice. Use
+     the same authorized selections. Verify one unique identity per choice. Use
      exact category paths and disambiguate income and expense names.
      Stop on unexpected rows or fields. Never mix in `--fixes`.
    - Diagnose stale edits separately through Cashcast. For a suspected

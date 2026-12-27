@@ -230,6 +230,9 @@ pub struct WriterPlan {
     /// Broker trades to add to MoneyWiz investment accounts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trades: Vec<TradeAdd>,
+    /// Resolve these only after the broker checks have selected the trades.
+    #[serde(skip)]
+    pub pending_openings: HashMap<i64, PendingOpening>,
     /// Holdings whose opening shares change (to 0 when the broker file
     /// holds every trade).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -558,6 +561,30 @@ pub struct RowEdit {
     /// coins moving as a plain buy or sell with no cash, and both sides go.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unlink: bool,
+}
+
+pub struct PendingOpening {
+    day: NaiveDate,
+    cents: i64,
+    legs: Vec<(NaiveDate, i64)>,
+}
+
+impl PendingOpening {
+    // Each pending cash leg needs a distinct buy or sell in this account.
+    fn covered(&self, trades: &[TradeAdd], gid: &str, day: NaiveDate) -> bool {
+        let mut available: Vec<_> = trades.iter().filter(|t| t.account_gid == gid).collect();
+        for &(date, amount) in self.legs.iter().filter(|(d, _)| *d <= day) {
+            let date = date.to_string();
+            let Some(i) = available
+                .iter()
+                .position(|t| t.date == date && cents(t.amount) == amount)
+            else {
+                return false;
+            };
+            available.swap_remove(i);
+        }
+        true
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2061,6 +2088,19 @@ fn fix_edits(
             continue;
         }
         let day = b.as_of.or(ap.to).expect("checked above");
+        // A missing broker trade can still fail the writer's checks.
+        // Let balance_edits count the actual buys and sells in the plan.
+        if ap.trades.iter().any(|(d, _)| *d <= day) {
+            plan.pending_openings.insert(
+                ap.mw,
+                PendingOpening {
+                    day,
+                    cents: b.cents,
+                    legs: ap.trades.clone(),
+                },
+            );
+            continue;
+        }
         let gap = b.cents - (store.balance_on(ap.mw, day) + diff);
         if gap != 0 {
             plan.accounts.push(AccountEdit {
@@ -2248,6 +2288,10 @@ fn fold_edits(
             continue;
         }
         if c.memo.starts_with(crate::moneywiz::BALANCE_MEMO) {
+            // Keep the correction until we know the opening is safe to change.
+            if plan.pending_openings.contains_key(&c.account) {
+                continue;
+            }
             if plan
                 .accounts
                 .iter()
@@ -2370,8 +2414,20 @@ pub fn balance_edits(
     plan: &mut WriterPlan,
 ) -> Vec<String> {
     let mut problems = Vec::new();
-    for (name, value) in balances {
-        let Some((amount, day)) = crate::moneywiz::read_balance(value) else {
+    let pending = &plan.pending_openings;
+    let mut targets: Vec<_> = balances
+        .iter()
+        .map(|(name, value)| (name.as_str(), crate::moneywiz::read_balance(value)))
+        .collect();
+    for account in &store.accounts {
+        if let Some(p) = pending.get(&account.pk)
+            && !balances.keys().any(|name| name.trim() == account.name)
+        {
+            targets.push((&account.name, Some((p.cents, p.day))));
+        }
+    }
+    for (name, target) in targets {
+        let Some((amount, day)) = target else {
             problems.push(format!(
                 "balances \"{name}\": write \"AMOUNT@YYYY-MM-DD\", such as \"0.00@2026-11-08\""
             ));
@@ -2390,6 +2446,18 @@ pub fn balance_edits(
             continue;
         };
         if account.gid.is_empty() {
+            continue;
+        }
+        // Sync may have a newer statement or have carried the site reading
+        // forward through later bank rows.
+        let opening = pending.get(&account.pk);
+        let (amount, day) = opening
+            .filter(|p| p.day > day)
+            .map_or((amount, day), |p| (p.cents, p.day));
+        if opening.is_some_and(|p| !p.covered(&plan.trades, &account.gid, day)) {
+            problems.push(format!(
+                "balances \"{name}\": opening unchanged because a pending trade is missing from the edit plan"
+            ));
             continue;
         }
         if plan.accounts.iter().any(|e| e.gid == account.gid) {

@@ -564,6 +564,9 @@ fn command_args(name: &str) -> Vec<Arg> {
             ),
             Arg::switch("--ui").help("probe: also check the window fallback"),
             Arg::switch("--fixes").help("edit: also apply the fixes a sync found"),
+            Arg::switch("--park-applied").help(
+                "categorize: archive a fully applied edits file without staging new suggestions",
+            ),
             Arg::switch("--no-download").help("sync: skip the API downloads"),
             Arg::option("--account")
                 .help("resync: only this MoneyWiz or export account; edit: the account --archived or --net-worth changes"),
@@ -632,6 +635,7 @@ fn command_args(name: &str) -> Vec<Arg> {
             Arg::switch("--delete-source").help("delete the export after the import"),
         ],
         "web" => vec![
+            Arg::switch("--open-categories").help("open Fix categories in the local browser on Mac"),
             Arg::option("--port")
                 .int()
                 .default(Val::Int(0))

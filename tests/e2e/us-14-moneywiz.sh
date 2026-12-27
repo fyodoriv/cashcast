@@ -170,6 +170,26 @@ us14_error_categories_migrate_needs_consent_and_writes_nothing() {
   ok moneywiz categories rollback; has "No applied migrations to roll back."
 }
 
+us14_happy_park_applied_only_archives_verified_edits() {
+  edit_setup
+  grant alex agent:aggregates
+  local path="$H/inbox/moneywiz-edits.toml"
+  printf '%s' "$EDITS" > "$path"
+  try moneywiz categorize --park-applied
+  code_not0
+  printf '%s' "$EDITS" | cmp -s - "$path" || fail "parking changed pending edits"
+  printf '[[category]]\nadd = "Food"\n' > "$path"
+  try moneywiz categorize --park-applied --dry-run
+  code_not0
+  [ -f "$path" ] || fail "the dry run moved an edit"
+  ok moneywiz categorize --park-applied
+  has "Archived the fully applied edits."
+  [ ! -e "$path" ] || fail "recovery staged new suggestions"
+  ok moneywiz categorize --park-applied
+  has "No edits file to archive."
+  [ ! -e "$LOG" ] || fail "parking called the MoneyWiz writer"
+}
+
 us14_happy_edit_changes_rows_and_categories_in_place() {
   edit_setup
   grant alex agent:aggregates local:moneywiz
@@ -421,6 +441,7 @@ run_test us14_happy_probe_names_the_ways_in_for_edits
 run_test us14_error_probe_without_the_app
 run_test us14_happy_categories_suggest_migrate_and_roll_back
 run_test us14_error_categories_migrate_needs_consent_and_writes_nothing
+run_test us14_happy_park_applied_only_archives_verified_edits
 run_test us14_happy_edit_changes_rows_and_categories_in_place
 run_test us14_happy_edit_copy_only_tests_on_a_copy_and_never_saves
 run_test us14_error_copy_only_is_refused_by_every_command_that_is_not_edit
