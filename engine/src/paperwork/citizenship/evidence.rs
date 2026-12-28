@@ -311,7 +311,7 @@ pub fn evidence_page(x: &EvidenceInput) -> String {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
 <meta name="referrer" content="no-referrer">
 <title>Citizenship evidence</title>
-<style>{STYLE}</style></head>
+{theme}<style>{STYLE}</style></head>
 <body><main>
 <header><h1>Citizenship evidence</h1>
 <p class="muted">Every answer of your draft, where it came from, and a screenshot of the source. Private: this file stays on your Mac. Made {made}.</p></header>
@@ -328,6 +328,7 @@ pub fn evidence_page(x: &EvidenceInput) -> String {
 <p class="foot">Made by <code>bin/cashcast paperwork citizenship report</code> from your answers file. Make it again after each collect.</p>
 </main></body></html>
 "#,
+        theme = crate::web_reports::REPORT_THEME,
         made = day(x.today),
         filled = c.filled,
         facts = c.facts,
@@ -340,13 +341,8 @@ pub fn evidence_page(x: &EvidenceInput) -> String {
 }
 
 const STYLE: &str = r#"
-:root { --bg:#f6f6f2; --surface:#fff; --fg:#1c2320; --muted:#57615b; --line:#dde2dd;
-  --accent:#a3231b; --ok:#1b6440; --fix:#a3231b; --open:#365687; --confirm:#7a5200; color-scheme: light; }
-@media (prefers-color-scheme: dark) { :root { --bg:#121614; --surface:#1a1f1c; --fg:#e7ebe8;
-  --muted:#a4aea8; --line:#2d3430; --accent:#ff8f86; --ok:#72d3a1; --fix:#ff8f86; --open:#9cbaea;
-  --confirm:#efc062; color-scheme: dark; } }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 52rem; margin: 0 auto; padding-block: 28px 64px; padding-inline: max(16px, env(safe-area-inset-left, 0px)); display: grid; gap: 24px; }
 h1 { font-size: 1.9rem; line-height: 1.2; margin: 0; text-wrap: balance; }
 h2 { font-size: 1.3rem; margin: 0 0 8px; }
@@ -360,11 +356,11 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 .stat span { color: var(--muted); font-size: .9rem; }
 .q { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--c, var(--line)); border-radius: 8px; padding: 14px 16px; display: grid; gap: 8px; min-width: 0; }
 .q > header { display: flex; gap: 12px; justify-content: space-between; align-items: start; }
-.s-done { --c: var(--ok); } .s-fix { --c: var(--fix); } .s-open { --c: var(--open); } .s-confirm { --c: var(--confirm); }
+.s-done { --c: var(--pos); } .s-fix { --c: var(--neg); } .s-open { --c: var(--invest); } .s-confirm { --c: var(--warn); }
 .pill { color: var(--c); border: 1px solid currentColor; border-radius: 99px; padding: 0 10px; font-size: .85rem; font-weight: 600; white-space: nowrap; }
 .list { display: grid; gap: 12px; }
 .val { min-width: 0; }
-.note { color: var(--fix); }
+.note { color: var(--neg); }
 .s-open .note, .s-confirm .note { color: var(--muted); }
 .meta { color: var(--muted); font-size: .92rem; margin: 0; }
 .tw { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; }

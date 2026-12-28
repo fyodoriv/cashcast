@@ -6,55 +6,20 @@
 @import url("./tokens.css");
 @import url("./base.css");
 /* Design notes and sources: docs/design.md. Tokens first; every color has a dark twin. */
+@import url("./palette.css");
 :root {
-  --bg: #f6f7f5;
-  --surface: #ffffff;
-  --surface-2: #f1f3f0;
-  --ink: #17191c;
-  --muted: #5c636e;
-  --faint: #666d77;
-  --line: #e4e7e3;
-  --accent: #1f6f5c;
-  --accent-ink: #ffffff;
-  --accent-soft: #e2f0eb;
-  /* Semantic money colors (Copilot-style): in, out, invest, pending. */
-  --pos: #1a7f4b;
-  --neg: #c2352b;
-  --neg-soft: #fdecea;
-  --invest: #2f62d6;
-  --invest-soft: #e7eefc;
-  --warn: #9a5b00;
-  --warn-soft: #fff3df;
+  accent-color: var(--accent);
   --shadow: 0 1px 2px rgb(16 24 20 / 6%), 0 1px 1px rgb(16 24 20 / 4%);
   --radius: 12px;
   --shadow-pop: 0 4px 16px rgb(0 0 0 / 18%);
   --shadow-sheet: 0 -8px 24px rgb(0 0 0 / 18%);
   --sidebar: 232px;
   font-family: var(--font-body);
-  color: var(--ink);
-  background: var(--bg);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   :root {
-    --bg: #101214;
-    --surface: #181b1e;
-    --surface-2: #1f2327;
-    --ink: #e9ecef;
-    --muted: #a3aab4;
-    --faint: #7b838e;
-    --line: #2a2f34;
-    --accent: #58c3a3;
-    --accent-ink: #0d1f1a;
-    --accent-soft: #19332c;
-    --pos: #4fd18b;
-    --neg: #ff6b5e;
-    --neg-soft: #3a1d1a;
-    --invest: #7ea6ff;
-    --invest-soft: #1c2740;
-    --warn: #ffbc5c;
-    --warn-soft: #3a2a14;
     --shadow: none;
   }
 }
@@ -67,9 +32,18 @@ body {
 }
 button,
 select,
+textarea,
 input {
   font: inherit;
   color: inherit;
+}
+::placeholder {
+  color: var(--faint);
+  opacity: 1;
+}
+option {
+  background: var(--surface);
+  color: var(--ink);
 }
 /* Comfort budget: every control is at least 44 px tall (ui-ux-rankings targets). */
 button,
@@ -1080,7 +1054,6 @@ ol.steps li {
   cursor: pointer;
 }
 .action-form button:disabled {
-  opacity: 0.45;
   cursor: not-allowed;
 }
 .action-output {
@@ -1204,7 +1177,6 @@ nav button:active {
   color: var(--accent-ink);
 }
 .cat-btn:disabled {
-  opacity: 0.45;
   cursor: not-allowed;
 }
 .cat-confirm {
@@ -1687,10 +1659,6 @@ ul.tasks li,
   margin-bottom: var(--space-md);
 }
 
-.relocation-form input[type="date"] {
-  color-scheme: light dark;
-}
-
 .relocation-form details {
   margin-top: var(--space-sm);
 }
@@ -1721,7 +1689,6 @@ ul.tasks li,
 }
 
 .relocation-inputs button:disabled {
-  opacity: 0.55;
   cursor: wait;
 }
 
@@ -1845,7 +1812,6 @@ table[aria-labelledby="relocation-results"] th.num {
   color: var(--ink);
 }
 .fix-btn:disabled {
-  opacity: 0.45;
   cursor: not-allowed;
 }
 .fix-btn[aria-busy="true"] {
@@ -1897,7 +1863,7 @@ table[aria-labelledby="relocation-results"] th.num {
   margin: 0.2rem 0;
 }
 .fix-refused {
-  color: #9a1f1f;
+  color: var(--neg);
 }
 .fix-link {
   display: grid;
@@ -1974,7 +1940,7 @@ tr.fix-active > td:first-child {
   box-shadow: inset 4px 0 0 var(--accent);
 }
 tr.fix-done {
-  opacity: 0.75;
+  background: var(--surface-2);
 }
 .fix-explained summary {
   min-height: 44px;
@@ -2116,7 +2082,6 @@ tr.fix-done {
 .fixcard-options kbd {
   min-width: 1.5em;
   font: inherit;
-  opacity: 0.8;
 }
 .fixcard-label,
 .fixcard-effect {
@@ -2245,8 +2210,18 @@ tr.fix-done {
   transform: scale(0.97);
   filter: brightness(0.93);
 }
+/* Keep disabled labels legible even on primary buttons. */
+.action-form button:disabled,
+.cat-btn:disabled,
+.relocation-inputs button:disabled,
+.fix-btn:disabled,
 .report-btn:disabled {
-  opacity: 0.6;
+  color: var(--muted);
+  background: var(--surface-2);
+  border-color: var(--line);
+  opacity: 1;
+}
+.report-btn:disabled {
   cursor: progress;
 }
 .report-spin {

@@ -41,13 +41,13 @@ pub(super) fn escape(s: &str) -> String {
 
 pub(super) fn html(md: &str) -> String {
     let mut page = String::from(
-        r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Investment strategy · Cashcast</title>
-<style>
-*{box-sizing:border-box}body{margin:auto;max-width:1080px;padding:32px 5%;color:#153c39;background:#f4f6f2;font:16px/1.55 system-ui,sans-serif}header{font-weight:700;letter-spacing:.14em;font-size:12px;color:#15695c}h1{font:normal clamp(32px,5vw,54px)/1.1 Georgia,serif;margin:.35em 0 .6em}h2{margin:1.6em 0 .4em;font-size:22px;border-top:1px solid #bccfc9;padding-top:18px}p{margin:.6em 0;max-width:70ch}strong{display:block;padding:18px 22px;border-radius:12px;background:#12483e;color:white;font-size:19px}div{overflow:auto;background:white;border-radius:10px;margin:14px 0}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}td,th{padding:10px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid #e0e8e4}td:first-child,th:first-child{text-align:left}th{background:#dcece5}tr:hover{background:#f0faf5}td.loss{color:#9e3b28}td.gain{color:#116c48}div:focus{outline:3px solid #218471}@media print{body{background:white;padding:0}div{overflow:visible}td,th{white-space:normal;font-size:10px;padding:4px}h2{break-after:avoid}tr{break-inside:avoid}strong{color:black}}
-h3{margin:1.4em 0 .4em;font-size:18px}p{line-height:1.65}td,th{vertical-align:top}td:first-child,th:first-child{white-space:normal;min-width:8em}.advice{table-layout:fixed}.advice td,.advice th{text-align:left;white-space:normal;overflow-wrap:anywhere;line-height:1.6;padding:14px}.advice :first-child:is(td,th){width:23%;font-weight:600}.advice.accounts :nth-child(2):is(td,th){width:19%}@media(max-width:680px){body{padding:18px}.advice,.advice tr,.advice td,.advice th{display:block;width:auto!important}.advice tr:first-child{display:none}.advice td{padding:5px 14px;border:none}.advice td:first-child{background:#dcece5;padding:10px 14px}.advice td:last-child{padding-bottom:16px}.advice.choices td:last-child:before{content:"Trade-off — ";font-weight:600}}
-nav{display:flex;gap:6px 20px;flex-wrap:wrap}nav a{color:#125848;text-underline-offset:4px;padding:6px 0}h2{scroll-margin-top:18px}
-details{background:white;border:1px solid #ccdcd5;border-radius:12px;margin:10px 0;padding:0 18px 8px}summary{cursor:pointer;font-weight:650;padding:14px 0 6px;color:#14574a}summary:hover,summary:focus-visible{color:#0b3872;text-decoration:underline}h4{color:#125848;margin:22px 0 5px;font-size:17px}h4+p{margin-top:0}p{max-width:76ch}details p{font-size:15px}@media print{details::details-content{display:block;content-visibility:visible}summary{break-after:avoid}}
-</style><body><header>CASHCAST &nbsp; / &nbsp; PRIVATE &nbsp; / &nbsp; CAD</header><main>"#,
+        r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Investment strategy · Cashcast</title>"#,
+    );
+    page.push_str(crate::web_reports::REPORT_THEME);
+    page.push_str("<style>");
+    page.push_str(include_str!("document.css"));
+    page.push_str(
+        r#"</style><body><header>CASHCAST &nbsp; / &nbsp; PRIVATE &nbsp; / &nbsp; CAD</header><main>"#,
     );
     let mut table = false;
     let mut folded = false;

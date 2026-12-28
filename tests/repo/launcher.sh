@@ -42,6 +42,14 @@ out="$(PATH="$r/fakebin:$PATH" CASHCAST_HOME="$tmp/data" "$r/bin/cashcast" statu
 [ "$out" = new-engine ] || { echo "FAIL launcher: kept a stale engine after engine/data changed ($out)"; exit 1; }
 echo "ok launcher rebuilds when engine/data changes"
 
+mkdir -p "$r/web/src"
+printf '#!/bin/sh\necho old-engine\n' > "$r/engine/target/release/cashcast-engine"
+sleep 1
+echo "/* canary */" > "$r/web/src/palette.css"
+out="$(PATH="$r/fakebin:$PATH" CASHCAST_HOME="$tmp/data" "$r/bin/cashcast" status 2>/dev/null)"
+[ "$out" = new-engine ] || { echo "FAIL launcher: kept a stale embedded report palette"; exit 1; }
+echo "ok launcher rebuilds when the shared palette changes"
+
 b="$tmp/b"
 fake_root "$b"
 mv "$b/engine/target" "$tmp/shared-target"

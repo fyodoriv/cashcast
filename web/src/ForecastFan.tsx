@@ -13,6 +13,9 @@ import {
 import { compact, money, monthLabel } from "./format";
 import type { ForecastRow, NetWorthMonth } from "./types";
 
+const tooltipStyle = { background: "var(--surface)", border: "1px solid var(--line)", color: "var(--ink)" };
+const axisStyle = { stroke: "var(--faint)" };
+
 // Fan chart (Recharts): the forecast month-end cash as a line, inside a shaded
 // 80 % range that comes from how far past forecasts missed at the same distance ahead.
 
@@ -31,16 +34,31 @@ export function ForecastFan({ rows, floor }: { rows: ForecastRow[]; floor?: numb
       <ResponsiveContainer width="100%" height={320}>
         <ComposedChart data={data} margin={{ top: 12, right: 12, bottom: 4, left: 4 }}>
           <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
-          <XAxis dataKey="month" tick={{ fill: "var(--muted)", fontSize: 14 }} interval="preserveStartEnd" />
-          <YAxis tickFormatter={compact} tick={{ fill: "var(--muted)", fontSize: 14 }} width={60} />
+          <XAxis
+            axisLine={axisStyle}
+            tickLine={axisStyle}
+            dataKey="month"
+            tick={{ fill: "var(--muted)", fontSize: 14 }}
+            interval="preserveStartEnd"
+          />
+          <YAxis
+            axisLine={axisStyle}
+            tickLine={axisStyle}
+            tickFormatter={compact}
+            tick={{ fill: "var(--muted)", fontSize: 14 }}
+            width={60}
+          />
           <Tooltip
-            contentStyle={{ background: "var(--bg)", border: "1px solid var(--line)", color: "var(--fg)" }}
+            contentStyle={tooltipStyle}
+            itemStyle={{ color: "var(--ink)" }}
+            cursor={{ stroke: "var(--muted)" }}
             formatter={(v: number | [number, number], name: string) =>
               Array.isArray(v) ? [`${money(v[0])} to ${money(v[1])}`, "80 % range"] : [money(v), name]
             }
           />
           <Bar dataKey="invest" fill="var(--invest)" name="Forecast to invest" barSize={18} isAnimationActive={false} />
           <Area
+            activeDot={{ stroke: "var(--surface)" }}
             dataKey="range"
             stroke="none"
             fill="var(--accent)"
@@ -49,10 +67,11 @@ export function ForecastFan({ rows, floor }: { rows: ForecastRow[]; floor?: numb
             isAnimationActive={false}
           />
           <Line
+            activeDot={{ stroke: "var(--surface)" }}
             dataKey="end"
             stroke="var(--accent)"
             strokeWidth={2.5}
-            dot={{ r: 3 }}
+            dot={{ r: 3, fill: "var(--surface)" }}
             name="Month-end cash"
             isAnimationActive={false}
           />
@@ -83,21 +102,32 @@ export function NetWorthFan({ months }: { months: NetWorthMonth[] }) {
       <ResponsiveContainer width="100%" height={320}>
         <ComposedChart data={data} margin={{ top: 12, right: 12, bottom: 4, left: 4 }}>
           <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
-          <XAxis dataKey="month" tick={{ fill: "var(--muted)", fontSize: 14 }} interval="preserveStartEnd" />
+          <XAxis
+            axisLine={axisStyle}
+            tickLine={axisStyle}
+            dataKey="month"
+            tick={{ fill: "var(--muted)", fontSize: 14 }}
+            interval="preserveStartEnd"
+          />
           <YAxis
+            axisLine={axisStyle}
+            tickLine={axisStyle}
             tickFormatter={compact}
             tick={{ fill: "var(--muted)", fontSize: 14 }}
             width={60}
             domain={["auto", "auto"]}
           />
           <Tooltip
-            contentStyle={{ background: "var(--bg)", border: "1px solid var(--line)", color: "var(--fg)" }}
+            contentStyle={tooltipStyle}
+            itemStyle={{ color: "var(--ink)" }}
+            cursor={{ stroke: "var(--muted)" }}
             formatter={(v: number | [number, number], name: string) =>
               Array.isArray(v) ? [`${money(v[0])} to ${money(v[1])}`, "Range, not a guarantee"] : [money(v), name]
             }
           />
           {hasRange && (
             <Area
+              activeDot={{ stroke: "var(--surface)" }}
               dataKey="range"
               stroke="none"
               fill="var(--accent)"
@@ -107,6 +137,7 @@ export function NetWorthFan({ months }: { months: NetWorthMonth[] }) {
             />
           )}
           <Line
+            activeDot={{ stroke: "var(--surface)" }}
             dataKey="doNothing"
             stroke="var(--muted)"
             strokeWidth={2}
@@ -116,10 +147,11 @@ export function NetWorthFan({ months }: { months: NetWorthMonth[] }) {
             isAnimationActive={false}
           />
           <Line
+            activeDot={{ stroke: "var(--surface)" }}
             dataKey="expected"
             stroke="var(--accent)"
             strokeWidth={2.5}
-            dot={{ r: 3 }}
+            dot={{ r: 3, fill: "var(--surface)" }}
             name="Expected net worth"
             isAnimationActive={false}
           />

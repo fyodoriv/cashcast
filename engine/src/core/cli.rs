@@ -1727,9 +1727,10 @@ fn weekly(
             .replace('>', "&gt;");
         let html = format!(
             "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">\
-             <title>Weekly cashcast session</title><style>body{{font:16px/1.5 -apple-system,system-ui,sans-serif;\
-             max-width:60rem;margin:2rem auto;padding:0 1rem;color-scheme:light dark}}pre{{white-space:pre-wrap}}</style>\
-             {review_link}<pre>{esc}</pre>"
+             {theme}<title>Weekly cashcast session</title><style>body{{font:16px/1.5 -apple-system,system-ui,sans-serif;\
+             max-width:60rem;margin:2rem auto;padding:0 1rem}}pre{{white-space:pre-wrap;overflow-wrap:anywhere}}</style>\
+             {review_link}<pre>{esc}</pre>",
+            theme = crate::web_reports::REPORT_THEME,
         );
         crate::write_private(&user.out().join("weekly.html"), &html).map_err(fail)?;
     }

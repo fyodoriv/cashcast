@@ -90,11 +90,15 @@ write_report() (
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Cashcast checkup</title>
 <style>
-body { margin: 6vh auto; max-width: 42rem; padding: 0 1rem; font: 1rem/1.55 system-ui; color: #193436; background: #f5faf9 }
+HTML
+    cat web/src/palette.css || return 1
+    cat <<'HTML'
+body { margin: 6vh auto; max-width: 42rem; padding: 0 1rem; font: 1rem/1.55 system-ui }
 h1 { margin-bottom: 0 }
-strong { padding: .25rem .6rem; background: #dcecea; border-radius: .4rem }
+strong { padding: .25rem .6rem; background: var(--accent-soft); border-radius: .4rem }
 h2 { margin-top: 2rem; font-size: 1.25rem }
 ul { padding-left: 1.3rem }
 li { margin-bottom: .8rem }
