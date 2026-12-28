@@ -55,6 +55,14 @@ The weekly and monthly workflows can leave the owner with a separate saved page 
 - **Pivot** — Stop the affected action for one stale decision, lost link or possible disclosure. Keep independent work moving and reproduce the issue with synthetic inputs.
 - **Anchor** — docs/design.md review journeys, commands/cashcast-weekly.md and commands/cashcast-monthly.md.
 
+### Guided category cleanup (#340)
+
+- **Hypothesis** — Asking about each shared parent once, with a choice of the exact branch to rename, removes the need for manual file or database edits.
+- **Measurement** — Run `cargo test --manifest-path engine/Cargo.toml --test moneywiz_categories` and `pnpm --dir web test` with synthetic duplicate parents, children and pending suggestions.
+- **Success** — One question per independent conflict, zero changes to another branch, zero new duplicate paths, all reviewed changes reversible, and zero manual file instructions in Categories.
+- **Pivot** — Refuse a change on one ambiguous identity, stale selection or failed rollback check.
+- **Anchor** — The path collapse in `moneywiz_categories::Tree::from` prevents `Categories.tsx` from selecting a specific entry.
+
 ## Hallmark system (2026-11-01)
 
 The web app follows the Hallmark design skill at **restyle** depth: the layout above stays, the system changed.
