@@ -123,9 +123,9 @@ case "${1:-help}" in
       command -v cargo >/dev/null || { echo "Rust is missing. Install it from https://rustup.rs, then run: bin/cashcast doctor" >&2; exit 1; }
       build >&2
     elif [ ! -L "$ROOT/engine/target" ] && command -v cargo >/dev/null \
-      && [ -n "$(find "$ROOT/engine/src" "$ROOT/engine/data" "$ROOT/engine/Cargo.toml" "$ROOT/engine/Cargo.lock" -newer "$ENGINE" -print -quit 2>/dev/null)" ]; then
+      && [ -n "$(find "$ROOT/engine/src" "$ROOT/engine/data" "$ROOT/engine/Cargo.toml" "$ROOT/engine/Cargo.lock" "$ROOT/web/src/palette.css" -newer "$ENGINE" -print -quit 2>/dev/null)" ]; then
       # Sources changed since the build (a `git pull`): rebuild. engine/data
-      # holds scripts built into the engine. A linked engine/target belongs
+      # holds embedded scripts. Reports embed the web palette. A linked engine/target belongs
       # to another checkout. When the build fails, the previous engine runs.
       echo "… Rebuilding the engine: its sources changed." >&2
       if build >&2; then

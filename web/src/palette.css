@@ -1,0 +1,46 @@
+/* Also embedded in standalone reports. Keep print on the light palette. */
+:root {
+  color-scheme: light;
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --surface-2: #f1f3f0;
+  --ink: #17191c;
+  --muted: #5c636e;
+  --faint: #606771;
+  --line: #e4e7e3;
+  --accent: #1f6f5c;
+  --accent-ink: #ffffff;
+  --accent-soft: #e2f0eb;
+  /* Semantic money colors (Copilot-style): in, out, invest, pending. */
+  --pos: #116c42;
+  --neg: #b22e25;
+  --neg-soft: #fdecea;
+  --invest: #2957bf;
+  --invest-soft: #e7eefc;
+  --warn: #875000;
+  --warn-soft: #fff3df;
+  color: var(--ink);
+  background: var(--bg);
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #101214;
+    --surface: #181b1e;
+    --surface-2: #1f2327;
+    --ink: #e9ecef;
+    --muted: #a3aab4;
+    --faint: #959fa9;
+    --line: #2a2f34;
+    --accent: #58c3a3;
+    --accent-ink: #0d1f1a;
+    --accent-soft: #19332c;
+    --pos: #4fd18b;
+    --neg: #ff8075;
+    --neg-soft: #3a1d1a;
+    --invest: #7ea6ff;
+    --invest-soft: #1c2740;
+    --warn: #ffbc5c;
+    --warn-soft: #3a2a14;
+  }
+}

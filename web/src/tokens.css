@@ -27,8 +27,8 @@
   --dur-micro: 120ms;
   --dur-short: 220ms;
   --dur-long: 420ms;
-  --color-error: oklch(52% 0.19 27);
-  --color-success: oklch(50% 0.12 150);
+  --color-error: var(--neg);
+  --color-success: var(--pos);
   --container: 1440px;
   --gutter: 64px;
   --gap-columns: 32px;
@@ -43,7 +43,7 @@
   --z-modal: 400;
   --z-toast: 500;
   --z-tooltip: 600;
-  /* Brand kept from styles.css (docs/design.md); each name follows its light and dark twin there. */
+  /* Brand kept from palette.css (docs/design.md); each name follows its light and dark twin there. */
   --color-paper: var(--bg);
   --color-paper-2: var(--surface);
   --color-paper-3: var(--surface-2);

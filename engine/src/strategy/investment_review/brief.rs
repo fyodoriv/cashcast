@@ -105,7 +105,13 @@ impl Sunday {
         let link = format!(
             r#"<p><a href="file://{url}.html">Open investment strategy</a> · <a href="file://{url}.md">Markdown</a></p>"#
         );
-        let body = draft.replace(links, &link).replace(slot, &actions);
+        let body = draft
+            .replace(
+                &stamp,
+                &format!("{stamp}{}", crate::web_reports::REPORT_THEME),
+            )
+            .replace(links, &link)
+            .replace(slot, &actions);
         Ok(Self {
             path: dir.join(name),
             body,

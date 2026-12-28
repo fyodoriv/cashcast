@@ -163,6 +163,7 @@ PROFILE
   local sunday="$HOME/.local/state/cashcast/reports/alex/sunday.html"
   publish_sunday 2026-11-17 > "$T/first"
   for file in "$sunday" "$h/out/weekly.html" "$h/out/investment-strategy.html"; do
+    grep -q 'prefers-color-scheme: dark' "$file" || fail "missing report palette"
     grep -q 'class="priorities"' "$file" || fail "missing proposed actions"
     grep -q 'Protect the first payment' "$file" || fail "missing first action"
     grep -q "Refresh before investing" "$file" || fail "missing five-day hold"

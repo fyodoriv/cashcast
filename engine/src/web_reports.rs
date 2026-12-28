@@ -23,6 +23,13 @@ pub use status::{take_baseline, take_weekly_baseline};
 /// An error reply: (HTTP status, message).
 pub type Fail = (u16, String);
 
+/// Standalone reports must still follow the system when opened offline.
+pub(crate) const REPORT_THEME: &str = concat!(
+    r#"<meta name="color-scheme" content="light dark"><style>"#,
+    include_str!("../../web/src/palette.css"),
+    "a { color: var(--accent); } :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }</style>"
+);
+
 /// True while the old standalone Sunday file is still written (setting
 /// `weekly.standalone_file`, off by default; a file written earlier stays on disk).
 pub fn standalone_file_on() -> bool {

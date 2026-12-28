@@ -76,7 +76,9 @@ grid or strategy links into the draft. Cashcast supplies them.
 
 Place the actions just below the short page heading. Put the strategy link
 in the visible investment section. Use a self-contained page with a viewport
-and local styles. Keep the reasons visible on a phone without opening proof.
+and local styles. Put the review marker in the head. Cashcast inserts the
+system palette there. Use the variables from `web/src/palette.css` for all
+colors. Keep the reasons visible on a phone without opening proof.
 
 Validate with `bin/cashcast config`. Pipe the full page on stdin to
 `CASHCAST_PUBLISH_SUNDAY=1 bin/cashcast invest-plan` using a quoted heredoc

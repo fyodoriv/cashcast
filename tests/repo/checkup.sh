@@ -9,6 +9,8 @@ export WRAP_UP_SKILL="$fixture/wrap-up"
 export NEW_PROJECT_SKILL="$fixture/new-project"
 mkdir -p "$fixture/bin" "$fixture/scripts" "$fixture/private/logs" "$WRAP_UP_SKILL/scripts"
 touch "$fixture/private/errors.jsonl" "$fixture/private/logs/errors.jsonl"
+mkdir -p "$fixture/web/src"
+cp web/src/palette.css "$fixture/web/src/"
 cp scripts/checkup.sh "$fixture/scripts/"
 printf '#!/usr/bin/env bash\nexit "${OPEN_WORK_EXIT:-0}"\n' > "$WRAP_UP_SKILL/scripts/open-work.sh"
 printf '#!/usr/bin/env bash\necho "<script>CHECKUP_CANARY</script>"\nexit "${DOCTOR_EXIT:-0}"\n' > "$fixture/scripts/doctor.sh"
@@ -31,6 +33,7 @@ report="$(printf '%s\n' "$output" | sed -n 's/^Report: //p')"
 [ -f "$report" ]
 [ "$report" != "${report#"$fixture"/}" ]
 grep -q 'Healthy' "$report"
+grep -q 'prefers-color-scheme: dark' "$report"
 grep -q 'No blocking checks failed' "$report"
 grep -qxF -- '- #123 CHECKUP_ISSUE_CANARY' <<< "$output"
 if grep -q CHECKUP_ISSUE_CANARY "$report"; then

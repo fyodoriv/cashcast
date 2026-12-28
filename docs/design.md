@@ -10,7 +10,7 @@ this: every element shows data the API already serves.
 |---|---|---|
 | YNAB (2025 remodel) | A **Home** "command center" first: alerts, priorities, month-ahead progress. A grouped, compact sidebar. | Home view, sidebar |
 | Monarch Money | A forward **cash-flow projection** of the balance. Recurring items colored by status: blue upcoming, amber off-plan. | the shared chart; blue date pills, amber when overdue |
-| Copilot Money | A calm canvas with **semantic money colors**: green in, red out or below zero, blue to invest, amber pending. Large tabular numbers. | color tokens in `styles.css`, KPI tiles |
+| Copilot Money | A calm canvas with **semantic money colors**: green in, red out or below zero, blue to invest, amber pending. Large tabular numbers. | color tokens in `web/src/palette.css`, KPI tiles |
 | ProjectionLab | **Milestones on the projection**: dated events marked on the chart itself. | dots on months with tasks (Plan ahead) |
 | Wealthfront Path | **Live what-if**: sliders that redraw the projection at once. | the what-if control redraws the chart, with the plan before the change dashed |
 | Lunch Money | **Hide empty rows**, and show what is over the limit in red. | quiet months collapse to one line; negatives in red |
@@ -21,7 +21,7 @@ this: every element shows data the API already serves.
 - **Keyboard and screen readers.** Every month in a chart is a focus stop, and focus shows the same tooltip as hover. The chart has an `aria-label`.
 - **Honest numbers.** Money is right-aligned with tabular figures. Negatives carry a minus sign and red. A month under the cash floor (but above zero) is amber. Markdown tables right-align columns that hold only amounts or rates.
 - **Phone first-class.** On a phone, a bottom tab bar holds Home, Plan ahead, Forecast and Monthly review, and More opens a sheet with every view. That replaces a scrolling strip of 15 tabs. Tables scroll inside their card, never the page.
-- **Dark mode from the same tokens.** Every color is a token with a dark twin, so contrast holds in both themes.
+- **Follow system appearance.** The app and standalone HTML reports share `web/src/palette.css`. Each color has a light and dark value. Declare both schemes in the head. Native controls, charts and open views switch with the system. Print uses the light palette. Reports embed the CSS so they work offline. Regenerate older reports to update their styles.
 - **No dashboard customization.** That would be a feature (Monarch has movable widgets). Home has a fixed order: alerts, four numbers, the cash ahead, then what to do.
 
 ## Hallmark system (2026-11-01)
