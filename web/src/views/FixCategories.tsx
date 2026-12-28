@@ -19,7 +19,7 @@ import type {
   TransferLine,
   TransferPair,
 } from "../types";
-import { CategoryPicker } from "./CategoryPicker";
+import { type CategoryKind, CategoryPicker, categoryKey } from "./CategoryPicker";
 import { FixCards, PayeeEvidence, reviewPayee } from "./FixCards";
 import { forgetPicks, markStaged, restorePicks, savePicks, takeStaged } from "./fixPicks";
 
@@ -50,7 +50,7 @@ const realApi: FixCategoriesApi = {
  * `partner` marks the second row of a pair: the pair makes one edit, from the first row.
  */
 export type Decision =
-  | { kind: "set"; category: string; categoryKind?: "income" | "expense" }
+  | { kind: "set"; category: string; categoryKind?: CategoryKind; create?: boolean }
   | { kind: "leave"; reason: string }
   | { kind: "delete"; copy_of: string }
   | {
@@ -92,9 +92,18 @@ const BACKUP = /Backup of the database before the change: (.+)/;
 const VERIFIED = /Verified \d+ of \d+[^\n]*/;
 
 /** "2 rows → A/B": what a batch of picks changes, by category, biggest first. */
-export function summarize(picks: { category: string }[]): string[] {
+export function summarize(picks: Pick<FixEdit, "category" | "delete" | "relink_from" | "transfer_with">[]): string[] {
   const counts = new Map<string, number>();
-  for (const p of picks) counts.set(p.category, (counts.get(p.category) ?? 0) + 1);
+  for (const p of picks) {
+    const label =
+      p.category ||
+      (p.delete
+        ? "Remove duplicate"
+        : p.relink_from
+          ? `Correct link with ${p.relink_from}`
+          : `Link with ${p.transfer_with}`);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([category, n]) => `${n} ${n === 1 ? "row" : "rows"} → ${category}`);
@@ -738,9 +747,38 @@ export function FixCategories({
     route: "/api/open-transfers",
   });
   const data = read.data ?? null;
-  const [cats, setCats] = useState<string[]>([]);
-  const [catKinds, setCatKinds] = useState<Record<string, string>>({});
-  const [sharedChoices, setSharedChoices] = useState(new Map<string, Decision>());
+  const categoryRead = useRead(`fix-categories|${user}`, (signal) => api.categories(user, signal));
+  const { storedCats, storedKinds, storedChoices } = useMemo(() => {
+    const c = categoryRead.data;
+    const categories =
+      !c || c.error
+        ? []
+        : c.categories.flatMap((c) => {
+            const kinds = c.kinds?.length ? c.kinds : [c.kind];
+            // Same-type twins cannot be targeted by name. Never choose one arbitrarily.
+            return kinds
+              .filter((k) => kinds.indexOf(k) === kinds.lastIndexOf(k))
+              .map((kind) => ({ path: c.path, kind }));
+          });
+    const paths = new Set(categories.map((x) => x.path));
+    const counts = new Map<string, number>();
+    for (const x of categories) counts.set(x.path, (counts.get(x.path) ?? 0) + 1);
+    const choices = new Map<string, Decision>();
+    const labels = categories.map(({ path, kind }) => {
+      let label = path;
+      if (counts.get(path) !== 1 && kind !== "unknown") {
+        label = `${path} · ${kind}`;
+        while (paths.has(label)) label += " ·";
+        choices.set(label, { kind: "set", category: path, categoryKind: kind });
+      }
+      return [label, kind] as const;
+    });
+    return {
+      storedCats: [...new Set(labels.map(([label]) => label))],
+      storedKinds: Object.fromEntries(labels) as Record<string, string>,
+      storedChoices: choices,
+    };
+  }, [categoryRead.data]);
   const [error, setError] = useState("");
   // A link such as `#/fixcategories?group=transfers-to-check&pair=A%20%2F%20B` opens that group and marks that pair.
   const [group, setGroup] = useState(() => hashParam("group"));
@@ -757,8 +795,6 @@ export function FixCategories({
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [picker, setPicker] = useState<{ pk: number; transfer: boolean } | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [yes, setYes] = useState(false);
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState<ActionResult | null>(null);
   const [accountPicks, setAccountPicks] = useState<Record<string, "count" | "leave" | "remove">>({});
@@ -820,30 +856,6 @@ export function FixCategories({
         "",
     );
   }, [read.data, user, clearStaged]);
-  useEffect(() => {
-    api
-      .categories(user)
-      .then((c) => {
-        const categories = c.error ? [] : c.categories;
-        const paths = new Set(categories.map((x) => x.path));
-        const counts = new Map<string, number>();
-        for (const x of categories) counts.set(x.path, (counts.get(x.path) ?? 0) + 1);
-        const choices = new Map<string, Decision>();
-        const labels = categories.map(({ path, kind }) => {
-          let label = path;
-          if (counts.get(path) !== 1 && kind !== "unknown") {
-            label = `${path} · ${kind}`;
-            while (paths.has(label)) label += " ·";
-            choices.set(label, { kind: "set", category: path, categoryKind: kind });
-          }
-          return [label, kind] as const;
-        });
-        setCats([...new Set(labels.map(([label]) => label))]);
-        setCatKinds(Object.fromEntries(labels));
-        setSharedChoices(choices);
-      })
-      .catch(() => setCats([]));
-  }, [user, api]);
   // Keep the picks on this computer, so a reload does not lose them.
   useEffect(() => {
     if (restoredFor.current === user && data && !data.error) savePicks(user, data.rows, decisions);
@@ -900,7 +912,14 @@ export function FixCategories({
     const d = decisions[key(r)];
     const base = { gid: r.gid, account: r.account, day: r.day, cents: r.cents, text: r.text };
     if (d?.kind === "set")
-      return [{ ...base, category: d.category, ...(d.categoryKind ? { category_kind: d.categoryKind } : {}) }];
+      return [
+        {
+          ...base,
+          category: d.category,
+          ...(d.create ? { create_category: true } : {}),
+          ...(d.categoryKind ? { category_kind: d.categoryKind } : {}),
+        },
+      ];
     if (d?.kind === "delete") return [{ ...base, category: "", delete: true, copy_of: d.copy_of }];
     if (d?.kind === "transfer" && d.false_gid) {
       return [{ ...base, category: "", relink_from: d.account, other_gid: d.other_gid, false_gid: d.false_gid }];
@@ -952,8 +971,6 @@ export function FixCategories({
     version.current += 1;
     clearStaged();
     setPreview(null);
-    setConfirming(false);
-    setYes(false);
     setResult(null);
   };
   /** Takes saved decisions back: the rows or accounts ask again. The list is read again from the server. */
@@ -961,6 +978,7 @@ export function FixCategories({
     if (applying.current) return;
     await api.stage(user, { edits: [], accepted: [], ...req });
     read.reload();
+    categoryRead.reload();
     onChanged?.();
   };
   const pickAccount = (account: string, pick: "count" | "leave" | "remove" | null) => {
@@ -1033,8 +1051,12 @@ export function FixCategories({
     keepFocus();
   };
   // "Same for all" stays inside the group and counts only rows still open. A link is never copied: it names one row.
-  const sameRows = (r: FixRow) =>
-    inGroup.filter((x) => x.pk !== r.pk && payee(r) && payee(x) === payee(r) && !decisions[key(x)]);
+  const sameRows = (r: FixRow) => {
+    const selected = decisions[key(r)];
+    if (selected?.kind === "set" && ["Gift for investing", "Untracked investment transfer"].includes(selected.category))
+      return [];
+    return inGroup.filter((x) => x.pk !== r.pk && payee(r) && payee(x) === payee(r) && !decisions[key(x)]);
+  };
   const sameAll = (r: FixRow) => {
     if (applying.current) return;
     const d = decisions[key(r)];
@@ -1058,6 +1080,89 @@ export function FixCategories({
   const openPicker = (r: FixRow, transfer = false) => {
     setPicker({ pk: r.pk, transfer });
     setActive(shown.indexOf(r));
+  };
+  // Pending categories belong to this person's browser picks. Undoing the last use removes the draft.
+  const sharedChoices = new Map(storedChoices);
+  const catKinds = { ...storedKinds };
+  const cats = [...storedCats];
+  for (const d of Object.values(decisions)) {
+    if (d.kind !== "set" || !d.create || !d.categoryKind || cats.includes(d.category)) continue;
+    cats.push(d.category);
+    catKinds[d.category] = d.categoryKind;
+    sharedChoices.set(d.category, d);
+  }
+  const catalog = cats.map((label) => {
+    const choice = sharedChoices.get(label);
+    return {
+      label,
+      kind: catKinds[label],
+      draft: !storedCats.includes(label),
+      path: choice?.kind === "set" ? choice.category : label,
+    };
+  });
+  const pickCategory = (r: FixRow, label: string) =>
+    decide(r, sharedChoices.get(label) ?? { kind: "set", category: label });
+  const create = (r: FixRow, category: string, categoryKind: CategoryKind) =>
+    decide(r, { kind: "set", category, categoryKind, create: true });
+  const transferPicker = (r: FixRow, cancel: () => void, advance: (gid?: string) => void) => {
+    const others = linkables(r);
+    const incoming = r.cents > 0;
+    const name = incoming ? "Gift for investing" : "Untracked investment transfer";
+    const kind = incoming ? "income" : "expense";
+    const existing = catalog.filter((c) => categoryKey(c.path) === categoryKey(name));
+    const match = existing.find((c) => c.kind === kind && c.path === name);
+    return (
+      <div className="fix-transfer">
+        <strong>{incoming ? "Where did the money come from?" : "Where did the money go?"}</strong>
+        {others.length === 0 ? (
+          <p>
+            No equal and opposite row in your other accounts within 4 days. If you track both accounts, import the other
+            account and check again.
+          </p>
+        ) : (
+          <>
+            <p>Choose the other side of this same move. Applying links both rows and removes their categories.</p>
+            {others.map((o) => (
+              <Btn
+                key={o.gid}
+                onClick={() => {
+                  linkRow(r, o);
+                  advance(o.gid);
+                }}
+              >
+                Link with {o.account}, {dateLabel(o.day)}, {money(o.cents, o.currency)} {o.currency}
+                {o.category && ` · ${o.category}`}
+              </Btn>
+            ))}
+          </>
+        )}
+        <a href="#/banksync">Open Bank sync to check imports</a>
+        <strong>Only one side is tracked</strong>
+        <p>
+          {incoming
+            ? "Choose this only for a gift you received to invest. Record the later investment separately."
+            : "Use this for money you moved to an investment account outside Cashcast. Record any gift separately on the incoming row."}
+        </p>
+        <p>
+          MoneyWiz keeps one row under “{name}”. Cashcast keeps the cash movement out of earned income and spending. No
+          account or linked row is added.
+        </p>
+        {existing.length && !match ? (
+          <p role="alert">Check the existing category type in Categories before using this option.</p>
+        ) : (
+          <Btn
+            onClick={() => {
+              if (match) pickCategory(r, match.label);
+              else create(r, name, kind);
+              advance();
+            }}
+          >
+            {incoming ? "Gift received for investing" : "Sent to an untracked investment account"}
+          </Btn>
+        )}
+        <Btn onClick={cancel}>Cancel</Btn>
+      </div>
+    );
   };
   /** Categories that fit the query. With no query, the kind that fits the sign of the row comes first. */
   const matches = (query: string, forRow?: FixRow) => {
@@ -1260,8 +1365,6 @@ export function FixCategories({
     !applying.current &&
     guard("preview", async () => {
       setPreview(null);
-      setConfirming(false);
-      setYes(false);
       previewed.current = undefined;
       if (changes === 0) {
         setPreview("0 rows will change in MoneyWiz. Your other picks are saved when you apply.");
@@ -1291,6 +1394,8 @@ export function FixCategories({
       setPreview(r.output);
     });
   const doApply = () =>
+    !applying.current &&
+    preview !== null &&
     guard("apply", async () => {
       applying.current = true;
       try {
@@ -1316,8 +1421,6 @@ export function FixCategories({
       if (r.exit !== 0 || partial) {
         // The picks stay; the next apply needs a new preview.
         setPreview(null);
-        setConfirming(false);
-        setYes(false);
         await refuseLinks(r.output);
         return;
       }
@@ -1332,9 +1435,8 @@ export function FixCategories({
     setCardLinks({});
     setCardRefused({});
     setPreview(null);
-    setConfirming(false);
-    setYes(false);
     read.reload();
+    categoryRead.reload();
     onChanged?.();
     tRead.reload();
   };
@@ -1422,6 +1524,34 @@ export function FixCategories({
           failed="Could not read your MoneyWiz rows."
           minHeight="0"
         />
+        {rows.map((r) => {
+          const path = r.proposed_path;
+          if (!path || decisions[key(r)]) return null;
+          const parent = path.split("/").slice(0, -1).join("/");
+          const kind = r.cents > 0 ? "income" : "expense";
+          const existing = catalog.filter((c) => categoryKey(c.path) === categoryKey(path));
+          const match = existing.find((c) => c.kind === kind);
+          const canCreate = !existing.length && catalog.some((c) => c.path === parent && c.kind === kind && !c.draft);
+          return (
+            <section key={r.gid} className="panel cat-panel" aria-label="Proposed category">
+              <h3>{path.replaceAll("/", " › ")}</h3>
+              <p>
+                {dateLabel(r.day)} · {r.account} · {amount(r)} {r.currency}
+              </p>
+              <PayeeEvidence row={r} />
+              <p>Current category · {r.category}</p>
+              {match ? (
+                <Btn onClick={() => pickCategory(r, match.label)}>Use existing category</Btn>
+              ) : canCreate ? (
+                <Btn primary onClick={() => create(r, path, kind)}>
+                  Add this category to my review
+                </Btn>
+              ) : (
+                <p>Check the category name and parent before selecting.</p>
+              )}
+            </section>
+          );
+        })}
         {!cards && (
           <output className="fix-progress" aria-label="progress">
             <strong>{left} left</strong>, {doneAll} done
@@ -1813,9 +1943,11 @@ export function FixCategories({
             catKinds={catKinds}
             matches={matches}
             onChoice={choose}
-            onCategory={(r, category) => decide(r, sharedChoices.get(category) ?? { kind: "set", category })}
+            onCategory={pickCategory}
+            catalog={catalog}
+            onCreate={create}
+            transferPicker={transferPicker}
             onUndo={undo}
-            onFinish={finish}
           />
         )}
         {!cards && (
@@ -1892,7 +2024,7 @@ export function FixCategories({
                                   {d.kind === "leave"
                                     ? "Nothing changes in MoneyWiz. The row counts as before; the check stops asking."
                                     : d.kind === "transfer"
-                                      ? "MoneyWiz links the two rows when you apply. Until then the row still counts."
+                                      ? "MoneyWiz links the two rows when you apply. Until then the row still counts. Choose Preview changes below, then Back up and apply."
                                       : d.kind === "delete"
                                         ? "MoneyWiz removes this row when you apply."
                                         : "MoneyWiz changes the category when you apply."}
@@ -1904,51 +2036,21 @@ export function FixCategories({
                               </div>
                             ) : picker?.pk === r.pk ? (
                               picker.transfer ? (
-                                <div className="fix-pick">
-                                  {linkables(r).length === 0 ? (
-                                    <span className="muted">
-                                      No equal and opposite row in your other accounts within 4 days. The row stays
-                                      open: download the other account, then look again.
-                                    </span>
-                                  ) : (
-                                    <>
-                                      <span className="muted">
-                                        Link with this row. MoneyWiz changes when you apply.
-                                      </span>
-                                      {linkables(r).map((o) => (
-                                        <div key={o.gid} className="fix-link">
-                                          <Btn
-                                            primary
-                                            label={`Link with ${o.account}, ${dateLabel(o.day)}, ${money(o.cents, o.currency)}`}
-                                            onClick={() =>
-                                              decide(r, {
-                                                kind: "transfer",
-                                                account: o.account,
-                                                other_gid: o.gid,
-                                                pair: undefined,
-                                              })
-                                            }
-                                          >
-                                            {`Link with ${o.account}, ${dateLabel(o.day)}`}
-                                          </Btn>
-                                          {o.category && (
-                                            <span className="muted">
-                                              That row's category ({o.category}) goes: a transfer has none.
-                                            </span>
-                                          )}
-                                        </div>
-                                      ))}
-                                    </>
-                                  )}
-                                  <Btn onClick={() => setPicker(null)}>Cancel</Btn>
-                                </div>
+                                transferPicker(
+                                  r,
+                                  () => setPicker(null),
+                                  () => {},
+                                )
                               ) : (
                                 <CategoryPicker
                                   cents={r.cents}
                                   currency={r.currency}
                                   catKinds={catKinds}
                                   matches={(q) => matches(q, r)}
-                                  onPick={(c) => decide(r, sharedChoices.get(c) ?? { kind: "set", category: c })}
+                                  onPick={(c) => pickCategory(r, c)}
+                                  current={r.category}
+                                  catalog={catalog}
+                                  onCreate={(path, kind) => create(r, path, kind)}
                                   onCancel={() => setPicker(null)}
                                 />
                               )
@@ -1994,8 +2096,9 @@ export function FixCategories({
                                         onClick={() => linkRow(r, mate)}
                                         label={`It is a transfer: link with ${mate.account}, ${dateLabel(mate.day)}, ${money(mate.cents, mate.currency)}`}
                                       >
-                                        It is a transfer
+                                        Link with {mate.account}
                                       </Btn>
+                                      <Btn onClick={() => openPicker(r, true)}>Other transfer options</Btn>
                                       <span className="muted fix-detail">
                                         {`Links this row with ${mate.account}, ${dateLabel(mate.day)}. MoneyWiz changes when you apply.`}
                                         {mate.category &&
@@ -2106,16 +2209,6 @@ export function FixCategories({
             </ul>
           )}
           <div className="cat-buttons">
-            {doneAll > 0 && (
-              <Btn onClick={doPreview} busy={busy === "preview"}>
-                Preview changes
-              </Btn>
-            )}
-            {preview !== null && changes > 0 && (
-              <Btn primary onClick={() => setConfirming(true)} disabled={!!busy}>
-                Apply to MoneyWiz
-              </Btn>
-            )}
             {preview !== null && changes === 0 && (
               <Btn primary onClick={doApply} busy={busy === "apply"}>
                 Save decisions
@@ -2127,16 +2220,21 @@ export function FixCategories({
               {preview}
             </pre>
           )}
-          {confirming && changes > 0 && (
+          {preview !== null && changes > 0 && (
             <ConfirmDialog
               label="confirm apply"
               confirmLabel="Back up and apply"
-              tick={{ text: "Yes, change these rows in MoneyWiz", checked: yes, onChange: setYes }}
               busy={busy === "apply"}
               onConfirm={doApply}
-              onCancel={() => setConfirming(false)}
+              onCancel={() => {
+                setPreview(null);
+                void clearStaged();
+              }}
             >
-              <p>This will change MoneyWiz:</p>
+              <p>Review your MoneyWiz changes</p>
+              {[...new Set(edits.filter((e) => e.create_category).map((e) => e.category))].map((path) => (
+                <p key={path}>New category · {path}</p>
+              ))}
               <ul className="cat-list">
                 {summarize(edits).map((l) => (
                   <li key={l}>{l}</li>
@@ -2173,19 +2271,19 @@ export function FixCategories({
             <pre className="action-output">{result.output}</pre>
           </div>
         )}
-        {cards && (
+        {(cards || doneAll > 0) && (
           <div className={doneAll > 0 && preview === null ? "fixcard-bar" : "correction-count"}>
             <output aria-label="batch count">
               {doneAll} decided, {left} left
             </output>
             {doneAll > 0 && preview === null && (
               <Btn primary onClick={finish} busy={busy === "preview"}>
-                Preview and apply
+                Preview changes
               </Btn>
             )}
           </div>
         )}
-        {!doneAll && !busy && !tBusy && !acceptOpen && !picker && !removing && !confirming && (
+        {!doneAll && !busy && !tBusy && !acceptOpen && !picker && !removing && (
           <a className="route-link" href="#/categories">
             Manage category names
           </a>

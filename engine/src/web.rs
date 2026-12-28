@@ -1170,6 +1170,17 @@ fn run_action(raw: &str, headers: &[(String, String)], body: &[u8], token: &str)
     if let Some(u) = user {
         argv.splice(0..0, ["--user".to_string(), u]);
     }
+    // One MoneyWiz action at a time per web server process. Its plan file
+    // must stay unchanged until the writer finishes verification.
+    static MONEYWIZ: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = if name == "moneywiz" {
+        let Ok(lock) = MONEYWIZ.try_lock() else {
+            return bad("MoneyWiz is busy. Wait for the current review to finish.".into());
+        };
+        Some(lock)
+    } else {
+        None
+    };
     let out = std::process::Command::new(front_door())
         .args(&argv)
         .env("CASHCAST_OWNER_UI", token)

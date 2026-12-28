@@ -437,6 +437,7 @@ enum Left {
     Transfer,
     OwnMove,
     Empty,
+    OutsideInvestment,
     Loan,
 }
 
@@ -480,6 +481,16 @@ fn line_of(t: &MwTxn, ctx: &Context) -> Line {
     }
 }
 
+/// Explicit one-sided categories from the transfer picker. Only the expected
+/// direction and type qualify. A nested category with this name stays ordinary.
+pub(crate) fn outside_investment(t: &MwTxn) -> bool {
+    let [name] = t.category.as_slice() else {
+        return false;
+    };
+    (t.cents > 0 && t.category_kind == Some(2) && name == "Gift for investing")
+        || (t.cents < 0 && t.category_kind == Some(1) && name == "Untracked investment transfer")
+}
+
 fn classify(ctx: &Context, pair_pks: &HashSet<i64>, t: &MwTxn) -> Class {
     if ctx.not_tracked.contains(&t.account) {
         return Class::Left(Left::NotTracked);
@@ -492,6 +503,9 @@ fn classify(ctx: &Context, pair_pks: &HashSet<i64>, t: &MwTxn) -> Class {
     }
     if t.entity.contains("Transfer") || t.other_account.is_some() {
         return Class::Left(Left::Transfer);
+    }
+    if outside_investment(t) {
+        return Class::Left(Left::OutsideInvestment);
     }
     if pair_pks.contains(&t.pk) {
         return Class::Left(Left::OwnMove);
@@ -1094,6 +1108,10 @@ pub fn render(store: &Store, ctx: &Context, o: &Options) -> String {
         (Left::NotTracked, "In accounts not tracked"),
         (Left::Empty, "Zero amount"),
         (Left::Loan, "Loans lent and repaid (own table)"),
+        (
+            Left::OutsideInvestment,
+            "Investment gifts and transfers outside tracking",
+        ),
     ];
     out.push_str("## Rows never counted\n\n| Period |");
     for (_, name) in kinds {
@@ -1681,7 +1699,7 @@ pub fn check_with_cap(
     let mut by_payee: BTreeMap<String, Vec<&MwTxn>> = BTreeMap::new();
     for t in &store.txns {
         let key = ctx.review_payee(t).trim().to_lowercase();
-        if !key.is_empty() && !t.entity.starts_with("Transfer") {
+        if !key.is_empty() && !t.entity.starts_with("Transfer") && !outside_investment(t) {
             by_payee.entry(key).or_default().push(t);
         }
     }
@@ -1689,7 +1707,9 @@ pub fn check_with_cap(
     let mut by_amount: HashMap<i64, Vec<&MwTxn>> = HashMap::new();
     let mut last_day: BTreeMap<i64, NaiveDate> = BTreeMap::new();
     for t in &store.txns {
-        by_amount.entry(t.cents).or_default().push(t);
+        if !outside_investment(t) {
+            by_amount.entry(t.cents).or_default().push(t);
+        }
         let e = last_day.entry(t.account).or_insert(t.date);
         *e = (*e).max(t.date);
     }

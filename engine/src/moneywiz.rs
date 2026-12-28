@@ -2464,6 +2464,9 @@ fn link_category(store: &Store, path: &[String], cents: i64) -> Option<String> {
 
 #[derive(Clone)]
 pub struct Link {
+    /// Export account, date and signed amount for a ready correction. Preview
+    /// and hold checks use these fields without parsing the URL or ID.
+    pub(crate) correction: Option<(String, NaiveDate, i64)>,
     pub url: String,
     /// Inbox rows this link adds (two for a transfer).
     pub rows: Vec<usize>,
@@ -3295,6 +3298,7 @@ pub(crate) fn plain_mw_row(t: &MwTxn) -> bool {
         "WithdrawTransaction" | "DepositTransaction"
     ) && !t.gid.is_empty()
         && !t.is_correction()
+        && !crate::moneywiz_history::outside_investment(t)
         && !t.split
         && t.holding.is_none()
         && t.cents != 0
@@ -4311,6 +4315,7 @@ pub fn add_links(store: &Store, inbox: &Inbox, plan: &Plan) -> Vec<Link> {
             // it) in the gift category, never a transfer.
             used[x] = true;
             links.push(Link {
+                correction: None,
                 url: transaction_link(
                     account,
                     t,
@@ -4351,6 +4356,7 @@ pub fn add_links(store: &Store, inbox: &Inbox, plan: &Plan) -> Vec<Link> {
                 ("save", "true".into()),
             ];
             links.push(Link {
+                correction: None,
                 url: format!("moneywiz://transfer?{}", query(&q)),
                 rows: vec![out_row.1, in_row.1],
                 kind: "transfer",
@@ -4360,6 +4366,7 @@ pub fn add_links(store: &Store, inbox: &Inbox, plan: &Plan) -> Vec<Link> {
         }
         used[x] = true;
         links.push(Link {
+            correction: None,
             url: transaction_link(account, t, t.cents, ADDED_MEMO, category(t)),
             rows: vec![i],
             kind: if t.cents < 0 { "expense" } else { "income" },
@@ -4420,6 +4427,7 @@ fn fix_links_where(
             );
             let category = link_category(store, &m.category, diff);
             links.push(Link {
+                correction: Some((row.account.clone(), row.date, diff)),
                 url: transaction_link(account, &row, diff, &format!("{FIX_MEMO}{pk}"), category),
                 rows: vec![i],
                 kind: "correction",
@@ -4500,6 +4508,7 @@ fn balance_link(
     row.text = "Balance correction".into();
     let account = store.account(ap.mw)?;
     Some(Link {
+        correction: Some((ap.export_account.clone(), row.date, gap)),
         url: transaction_link(account, &row, gap, BALANCE_MEMO, None),
         rows: Vec::new(),
         kind: "balance",
@@ -4522,6 +4531,7 @@ pub fn reconcile_links(store: &Store, inbox: &Inbox, plan: &Plan) -> Vec<Link> {
                     "Statement balance correction"
                 };
                 links.push(Link {
+                    correction: Some((ap.export_account.clone(), day, cents)),
                     url: dated_link(account, day, text, cents, SPAN_MEMO, None),
                     rows: Vec::new(),
                     kind: "span",
@@ -4550,6 +4560,7 @@ pub fn reconcile_links(store: &Store, inbox: &Inbox, plan: &Plan) -> Vec<Link> {
             row.text = text.into();
             let diff = -amounts[&pk];
             links.push(Link {
+                correction: Some((ap.export_account.clone(), row.date, diff)),
                 url: transaction_link(account, &row, diff, &format!("{FIX_MEMO}{pk}"), None),
                 rows: Vec::new(),
                 kind: "reconcile",
@@ -4584,6 +4595,7 @@ fn stock_plan_links(
         row.text = "Share move: offset".into();
         let diff = -amounts[&pk];
         links.push(Link {
+            correction: Some((ap.export_account.clone(), row.date, diff)),
             url: transaction_link(account, &row, diff, &format!("{FIX_MEMO}{pk}"), None),
             rows: Vec::new(),
             kind: "share",
@@ -4595,6 +4607,7 @@ fn stock_plan_links(
         row.date = from;
         row.text = "Start cash correction".into();
         links.push(Link {
+            correction: Some((ap.export_account.clone(), row.date, ap.start_fix)),
             url: transaction_link(account, &row, ap.start_fix, START_MEMO, None),
             rows: Vec::new(),
             kind: "start",
@@ -5059,6 +5072,78 @@ fn only_cell(only: usize, offset: usize) -> String {
     }
 }
 
+/// Both the review and the actual send omit the whole transfer when either leg is held.
+pub(crate) fn hold_filter<'a>(
+    held_exports: &'a HashSet<&'a str>,
+    inbox: &'a Inbox,
+    links: &'a [Link],
+) -> impl Fn(&Link) -> bool + 'a {
+    let is_held = move |l: &Link| {
+        l.rows.iter().any(|&i| held_exports.contains(inbox.txns[i].account.as_str()))
+            || l.correction.as_ref().is_some_and(|(account,_,_)| held_exports.contains(account.as_str()))
+    };
+    // An account with a row in a held transfer: its balance correction
+    // counts that row, so it waits with it.
+    let waits_along: HashSet<&str> = links
+        .iter()
+        .filter(|l| is_held(l))
+        .flat_map(|l| l.rows.iter().map(|&i| inbox.txns[i].account.as_str()))
+        .filter(|a| !held_exports.contains(a))
+        .collect();
+    move |l: &Link| {
+        is_held(l)
+            || (l.kind == "balance" && l.correction.as_ref().is_some_and(|(account,_,_)| waits_along.contains(account.as_str())))
+    }
+}
+
+/// Bind the local preview to the exact ready links. Never persist link text.
+pub(crate) fn batch_id(links: &[&Link]) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut rows: Vec<_> = links.iter().map(|l| (&l.id, &l.url)).collect();
+    rows.sort_unstable();
+    let mut h = DefaultHasher::new();
+    rows.hash(&mut h);
+    format!("sync-{:016x}", h.finish())
+}
+
+pub(crate) fn send_batch<'a>(
+    links: &'a [Link],
+    is_held: &impl Fn(&Link) -> bool,
+    inbox: &Inbox,
+    ledger: &crate::moneywiz_ledger::Ledger,
+    sent: &SentList,
+    today: NaiveDate,
+    resend: bool,
+) -> (Vec<&'a Link>, usize, Vec<&'a Link>, usize) {
+    let mut waiting = 0;
+    let mut held_links = 0;
+    let mut gone: Vec<&Link> = Vec::new();
+    let mut to_send: Vec<&Link> = Vec::new();
+    for l in links {
+        if is_held(l) {
+            held_links += 1;
+            continue;
+        }
+        // A resync window sends again what the owner deleted in MoneyWiz.
+        let rechecked = !l.rows.is_empty()
+            && l.rows.iter().all(|&i| {
+                let t = &inbox.txns[i];
+                ledger.rechecks(&t.account, t.date)
+            });
+        match sent.state(l, today) {
+            // `--resend` also retries today's links MoneyWiz lacks now, even
+            // one marked seen: a confirm that ran while MoneyWiz was still
+            // writing can see a link under another amount. The owner runs it
+            // only after a quit and a dry run show the row missing.
+            SentState::Waiting if resend => to_send.push(l),
+            SentState::Waiting => waiting += 1,
+            SentState::Gone if !resend && !rechecked => gone.push(l),
+            _ => to_send.push(l),
+        }
+    }
+    (to_send, waiting, gone, held_links)
+}
+
 /// `moneywiz sync`: the plan, and with `apply` the links sent to MoneyWiz.
 pub fn sync(
     db: &Path,
@@ -5068,6 +5153,21 @@ pub fn sync(
     today: NaiveDate,
     apply: bool,
     resend: bool,
+) -> Result<SyncResult, String> {
+    sync_reviewed(db, inbox, cfg, home, today, apply, resend, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+/// `moneywiz sync`: the plan, and with `apply` the links sent to MoneyWiz.
+pub fn sync_reviewed(
+    db: &Path,
+    inbox: &Inbox,
+    cfg: &Config,
+    home: &Path,
+    today: NaiveDate,
+    apply: bool,
+    resend: bool,
+    expected: Option<&str>,
 ) -> Result<SyncResult, String> {
     let mw = cfg.moneywiz.as_ref();
     let mode = mode(mw)?;
@@ -5129,31 +5229,7 @@ pub fn sync(
         .filter(|ap| held.contains_key(&ap.mw))
         .map(|ap| ap.export_account.as_str())
         .collect();
-    let is_held = |l: &Link| {
-        l.rows
-            .iter()
-            .any(|&i| held_exports.contains(inbox.txns[i].account.as_str()))
-            || (matches!(l.kind, "balance" | "reconcile" | "share" | "start")
-                && held_exports
-                    .iter()
-                    .any(|e| l.id.starts_with(&format!("{}|{e}|", l.kind))))
-    };
-    // An account with a row in a held transfer: its balance correction
-    // counts that row, so it waits with it.
-    let waits_along: HashSet<&str> = links
-        .iter()
-        .filter(|l| is_held(l))
-        .flat_map(|l| l.rows.iter().map(|&i| inbox.txns[i].account.as_str()))
-        .filter(|a| !held_exports.contains(a))
-        .collect();
-    let is_held = |l: &Link| {
-        is_held(l)
-            || (l.kind == "balance"
-                && waits_along
-                    .iter()
-                    .any(|e| l.id.starts_with(&format!("balance|{e}|"))))
-    };
-
+    let is_held = hold_filter(&held_exports, inbox, &links);
     // The real app writes only its own database: links from a sync that read
     // another file would land in the owner's MoneyWiz. A test sets
     // CASHCAST_MONEYWIZ_OPEN to a fake app.
@@ -5181,31 +5257,10 @@ pub fn sync(
     // The key is made on a dry run too: the ledger needs it to name rows.
     let mut sent = SentList::load(&data, today, true)?;
     sent.mark_saved(&links);
-    let mut waiting = 0;
-    let mut held_links = 0;
-    let mut gone: Vec<&Link> = Vec::new();
-    let mut to_send: Vec<&Link> = Vec::new();
-    for l in &links {
-        if is_held(l) {
-            held_links += 1;
-            continue;
-        }
-        // A resync window sends again what the owner deleted in MoneyWiz.
-        let rechecked = !l.rows.is_empty()
-            && l.rows.iter().all(|&i| {
-                let t = &inbox.txns[i];
-                ledger.rechecks(&t.account, t.date)
-            });
-        match sent.state(l, today) {
-            // `--resend` also retries today's links MoneyWiz lacks now, even
-            // one marked seen: a confirm that ran while MoneyWiz was still
-            // writing can see a link under another amount. The owner runs it
-            // only after a quit and a dry run show the row missing.
-            SentState::Waiting if resend => to_send.push(l),
-            SentState::Waiting => waiting += 1,
-            SentState::Gone if !resend && !rechecked => gone.push(l),
-            _ => to_send.push(l),
-        }
+    let (to_send, waiting, gone, held_links) =
+        send_batch(&links, &is_held, inbox, &ledger, &sent, today, resend);
+    if expected.is_some_and(|review| review != batch_id(&to_send)) {
+        return Err("The ready changes have changed. Refresh Bank sync and review them again. Nothing was sent.".into());
     }
     let mut sent_now = 0;
     let mut confirmed = None;
@@ -5956,6 +6011,20 @@ fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn held_statement_correction_stays_out_of_the_ready_batch() {
+        let held = HashSet::from(["CANARY"]);
+        let inbox = Inbox::merge(vec![], vec![]);
+        let links = [Link {
+            correction: Some(("CANARY".into(), NaiveDate::from_ymd_opt(2026,1,1).unwrap(), 10)),
+            url: String::new(),
+            rows: vec![],
+            kind: "span",
+            id: "span|CANARY|day|amount".into(),
+        }];
+        let filter = hold_filter(&held, &inbox, &links);
+        assert!(filter(&links[0]));
+    }
     /// A rebuilt engine (same size, new time) misses the sync report cache.
     #[test]
     fn a_rebuilt_engine_changes_the_build_stamp() {

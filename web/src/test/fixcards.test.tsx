@@ -128,7 +128,7 @@ describe("Fix categories, one card at a time", () => {
     fireEvent.keyDown(box(), { key: "1" });
     expect(position()).toMatch(/3 of 3 decided/);
     expect(screen.getByRole("heading", { name: "You decided every row here" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Preview the picks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     await waitFor(() => expect(screen.getByLabelText("preview").textContent).toContain("preview text"));
     // Enter took the sure category; "1" moved the wrong link and then made the new one.
     expect(staged[0].edits.map((e) => e.category || e.other_gid).sort()).toEqual(["Food/Groceries", "o1", "o2"]);
@@ -140,9 +140,33 @@ describe("Fix categories, one card at a time", () => {
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     fireEvent.click(option(/It is a transfer from Bravo/));
-    fireEvent.click(screen.getByRole("button", { name: "Preview and apply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     await waitFor(() => expect(staged.length).toBe(1));
     expect(staged[0].edits[0]).toMatchObject({ transfer_with: `Bravo ${CANARY}`, other_gid: "o2" });
+  });
+
+  it("records an outgoing investment without adding another side", async () => {
+    const staged: FixStageRequest[] = [];
+    setup(cardData, {
+      stage: async (_u, req) => {
+        staged.push(req);
+        return { edits: 1, remembered: 0 };
+      },
+    });
+    await ready();
+    fireEvent.click(option(/Transfer options/));
+    expect(screen.queryByRole("button", { name: "Gift received for investing" })).toBeNull();
+    fireEvent.click(option(/Sent to an untracked investment account/));
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    await waitFor(() =>
+      expect(staged[0].edits[0]).toMatchObject({
+        category: "Untracked investment transfer",
+        category_kind: "expense",
+        create_category: true,
+      }),
+    );
+    expect(staged[0].edits).toHaveLength(1);
+    expect(staged[0].edits[0].transfer_with).toBeUndefined();
   });
 
   it("offers Another category and Decide later on every card", async () => {
@@ -284,7 +308,7 @@ describe("Fix categories, a row counted wrongly", () => {
     fireEvent.click(option(/Delete this second copy/));
     expect(document.body.textContent).toContain("1 row is deleted from MoneyWiz.");
     expect(document.body.textContent).not.toContain("changes category");
-    fireEvent.click(screen.getByRole("button", { name: "Preview and apply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     await waitFor(() => expect(staged.length).toBe(1));
     expect(staged[0].edits[0]).toMatchObject({ gid: "g1", delete: true, category: "", copy_of: "o1" });
   });
@@ -306,7 +330,7 @@ describe("Fix categories, a row counted wrongly", () => {
     await ready();
     fireEvent.click(option(/Move the link here/));
     expect(document.body.textContent).toContain("1 wrong transfer link moves");
-    fireEvent.click(screen.getByRole("button", { name: "Preview and apply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     await waitFor(() => expect(staged.length).toBe(1));
     expect(staged[0].edits[0]).toMatchObject({
       gid: "g1",
@@ -340,9 +364,7 @@ describe("Fix categories, apply is bound to its preview", () => {
     await ready();
     fireEvent.click(option(/Food > Groceries.*spending/));
     preview();
-    fireEvent.click(await screen.findByRole("button", { name: "Apply to MoneyWiz" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Yes, change these rows in MoneyWiz" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back up and apply" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Back up and apply" }));
     return staged;
   }
 
@@ -356,7 +378,8 @@ describe("Fix categories, apply is bound to its preview", () => {
       return done(0, "ok");
     });
     const off = (name: string) => screen.getByRole("button", { name, hidden: true }).matches(":disabled");
-    expect([off("Preview changes"), off("Undo")]).toEqual([true, true]);
+    expect(screen.queryByRole("button", { name: "Preview changes", hidden: true })).toBeNull();
+    expect(off("Undo")).toBe(true);
     fireEvent.keyDown(box(), { key: "1" });
     fireEvent.click(screen.getByRole("button", { name: "Undo", hidden: true }));
     expect(batch()).toBe("1 decided, 2 left");
@@ -379,10 +402,11 @@ describe("Fix categories, apply is bound to its preview", () => {
     await ready();
     fireEvent.keyDown(box(), { key: "1" });
     fireEvent.click(option(/Preview changes/));
-    await screen.findByRole("button", { name: "Apply to MoneyWiz" });
+    await screen.findByRole("button", { name: "Back up and apply" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(option(/Preview changes/));
     await screen.findByText(/Failed preview CANARY/);
-    expect(screen.queryByRole("button", { name: "Apply to MoneyWiz" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back up and apply" })).toBeNull();
   });
 
   it("keeps decisions if Apply leaves out an edit despite exit zero", async () => {
@@ -391,7 +415,7 @@ describe("Fix categories, apply is bound to its preview", () => {
     );
     await screen.findByText(/those edits are left out/);
     expect(batch()).toBe("1 decided, 2 left");
-    expect(screen.queryByRole("button", { name: "Apply to MoneyWiz" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back up and apply" })).toBeNull();
   });
 
   it("keeps the picks and asks for a new preview when the apply is refused", async () => {
@@ -400,6 +424,6 @@ describe("Fix categories, apply is bound to its preview", () => {
     );
     await screen.findByText(/is not the one you previewed/);
     expect(batch()).toBe("1 decided, 2 left");
-    expect(screen.queryByRole("button", { name: "Apply to MoneyWiz" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back up and apply" })).toBeNull();
   });
 });

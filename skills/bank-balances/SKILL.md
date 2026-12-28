@@ -147,6 +147,11 @@ For each card reconcile these three decisions in order.
    fails, hold optional moves, show the gap and trigger to retry. For a bill
    at risk, show the urgent funding check even when the forecast is blocked.
 
+Treat **Wait for pay** and **Hold** as funding checks. Name the accounts,
+the shortfall and the condition to check next. If the card balance check
+is missing, open or out of date, show **Check** before any manual payment.
+A full-balance estimate can overlap with a scheduled debit.
+
 ### First screen and chat
 
 - **Today** with local date. Lead with the first action. Label manual steps as yours to do.

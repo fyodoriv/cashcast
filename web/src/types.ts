@@ -221,6 +221,7 @@ export interface CategoryOp {
 }
 
 export interface MoneyWizCategory {
+  kinds?: ("income" | "expense" | "unknown")[];
   path: string;
   kind: "income" | "expense" | "unknown";
   rows: number;
@@ -256,6 +257,7 @@ export interface SyncRow {
 }
 
 export interface SyncAccount {
+  readyCorrections?: { label: string; amount: string; date: string }[];
   moneywiz: string;
   kind: "bank" | "card";
   export: string;
@@ -299,7 +301,7 @@ export interface BankSync {
   accounts: SyncAccount[];
   untouched: string[];
   unlinkedExports: string[];
-  links: { toSend: number; waiting: number; gone: number; held?: number };
+  links: { review?: string; toSend: number; waiting: number; gone: number; held?: number };
   runs?: SyncRun[];
   recheck?: { account: string | null; from: string | null; to: string | null }[];
   coverage: {
@@ -543,6 +545,7 @@ export interface FixRow {
   currency: string;
   category: string;
   category_kind: 1 | 2 | null;
+  proposed_path?: string;
   suggested: string | null;
   why: string | null;
   group: string;
@@ -668,6 +671,7 @@ export interface FixEdit {
   /** Empty for a transfer pick. */
   category: string;
   category_kind?: "expense" | "income";
+  create_category?: boolean;
   /** The other account: `moneywiz edit` joins the row with its equal and opposite row there. */
   transfer_with?: string;
   /** With `transfer_with` or `relink_from`: the exact other row; the edit uses it or is refused. */
@@ -767,7 +771,16 @@ export interface WeeklyAction {
   planB: string;
 }
 
+export interface PaymentDecision {
+  status: "Pay" | "Transfer" | "Check" | "Hold" | "Covered" | "No action";
+  subject: string;
+  asOf: string;
+  evidence: string;
+  next: string;
+}
+
 export interface ActionsBlock {
+  payments?: PaymentDecision[];
   asOf: string;
   stale: boolean;
   rows: WeeklyAction[];
@@ -870,7 +883,14 @@ export interface Weekly {
     coverage?: { percent: number; since: string } | null;
     rows?: AccountRow[];
   };
-  transfers: { rows: TransferRow[]; text?: string; error?: string; notRead?: string; caveat?: string | null };
+  transfers: {
+    rows: TransferRow[];
+    holds?: string[];
+    text?: string;
+    error?: string;
+    notRead?: string;
+    caveat?: string | null;
+  };
   budgets: BudgetsBlock;
   fiveDay: { allVerified: boolean; rows: FiveDayRow[] };
 }

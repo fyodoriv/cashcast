@@ -853,7 +853,7 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
 /// card a run saw and could not verify stays listed. Only profile ids and
 /// fixed words are read, never an amount. None when no card is expected and no
 /// run has saved one.
-fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
+pub(crate) fn card_sign_check(user: &UserHome, today: NaiveDate) -> Option<Check> {
     let (id, group, label) = ("card-sign", "Downloads", "Card balances verified");
     if let Some(why) = crate::second_source::unreadable(&user.home) {
         return Some(

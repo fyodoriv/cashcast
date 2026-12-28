@@ -104,7 +104,7 @@ pub fn render(store: &Store, tops: &[String], today: NaiveDate, cut: u32) -> Str
             continue;
         }
         // Only expense categories: income rows are not spending.
-        if t.category_kind == Some(2) {
+        if t.category_kind == Some(2) || crate::moneywiz_history::outside_investment(t) {
             continue;
         }
         if crate::budget_rules::is_food_group(top) {

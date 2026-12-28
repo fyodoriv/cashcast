@@ -37,7 +37,7 @@ describe("every data section opens with one line of answer and a mark", () => {
     ["Cards", <CardsSection key="c" data={d} />, /9 spending categories/],
     ["Forecast", <ForecastSection key="f" data={d} />, /Lowest month end/],
     ["Investing", <InvestingSection key="i" data={d} />, /4 of 4 accounts verified/],
-    ["Transfers", <TransfersSection key="t" data={d} />, /7 moves/],
+    ["Transfers", <TransfersSection key="t" data={d} />, /7 possible moves/],
     ["Budgets", <BudgetsSection key="b" data={d} />, /6 of 6 count every row/],
     ["Open items", <OpenItemsSection key="o" data={d} />, /to do/],
     ["Checked", <CheckedSection key="k" data={d} />, /12 checks ran/],
@@ -186,6 +186,15 @@ describe("other sections", () => {
     expect(answer(container).querySelector(".wd-mark")?.textContent).toMatch(/Look at this/);
   });
 
+  it("names moves waiting for funding even with no ready estimates", () => {
+    const d = bigReport({
+      transfers: { rows: [], holds: ["Wait for pay · CANARY bank → savings"] },
+    } as Partial<WeeklyData>);
+    const { container } = render(<TransfersSection data={d} />);
+    expect(container.textContent).toContain("Wait for pay · CANARY bank → savings");
+    expect(container.textContent).not.toContain("No additional");
+  });
+
   it("shows a blocked transfer plan as blocked", () => {
     const d = bigReport({ transfers: { rows: [], error: "engine failed" } } as Partial<WeeklyData>);
     const { container } = render(<TransfersSection data={d} />);
@@ -238,9 +247,10 @@ describe("marks and labels", () => {
     expect(screen.getByText("The plan is not complete: 1 balance is missing.")).toBeTruthy();
   });
 
-  it("marks moves that wait as To do, and no moves as Fine", () => {
+  it("marks unconfirmed moves for review, and no moves as Fine", () => {
     const { container, unmount } = render(<TransfersSection data={bigReport()} />);
-    expect(answer(container).querySelector(".wd-mark")?.textContent).toMatch(/To do/);
+    expect(answer(container).querySelector(".wd-mark")?.textContent).toMatch(/Look at this/);
+    expect(answer(container).textContent).not.toMatch(/due now|moves to make/);
     unmount();
     const none = render(<TransfersSection data={bigReport({ transfers: { rows: [] } } as Partial<WeeklyData>)} />);
     expect(answer(none.container).querySelector(".wd-mark")?.textContent).toMatch(/Fine/);

@@ -43,6 +43,8 @@ export function accountState(a: SyncAccount): { label: string; tone: "ok" | "war
   const age = ageWarning(a);
   if (age) return { label: age, tone: "warn" };
   if (a.add.length > 0) return { label: `${a.add.length} to add`, tone: "accent" };
+  const count = a.readyCorrections?.length ?? 0;
+  if (count) return { label: count === 1 ? "1 correction ready" : `${count} corrections ready`, tone: "accent" };
   if (a.fix.length > 0)
     return { label: a.fix.length === 1 ? "1 amount differs" : `${a.fix.length} amounts differ`, tone: "accent" };
   return { label: "Up to date", tone: "ok" };
@@ -145,8 +147,6 @@ export function BankSync({
   const data = read.data;
   const task = useTask();
   const [result, setResult] = useState<ActionResult | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [yes, setYes] = useState(false);
   const [busy, setBusy] = useState("");
 
   const act = async (
@@ -166,8 +166,6 @@ export function BankSync({
       if (values.action === "sync") onChanged?.();
     }, `${done} is done.`);
     setBusy("");
-    setConfirming(false);
-    setYes(false);
   };
 
   const line = (
@@ -253,7 +251,7 @@ export function BankSync({
             <>
               {stale.length > 0 && <p>Download a fresh export for {stale.map((a) => a.export).join(", ")}.</p>}
               {undated.length > 0 && <p>Check the export date for {undated.map((a) => a.export).join(", ")}.</p>}
-              {!busy && !confirming && (
+              {!busy && (
                 <a className="route-link" href="#/services">
                   See download steps
                 </a>
@@ -290,7 +288,12 @@ export function BankSync({
                     {a.held}. Nothing is sent for this account.
                   </p>
                 )}
-                <p>{a.balance}</p>
+                <p>After a full sync, including repairs · {a.balance}</p>
+                {a.readyCorrections?.map((c, i) => (
+                  <p key={`${c.label}-${c.amount}-${i}`}>
+                    {day(c.date)} · {c.label} · {cash(c.amount)}
+                  </p>
+                ))}
                 <p className="muted">
                   {day(a.from)} to {day(a.to)}. MoneyWiz has {a.matched} of {a.bankRows} bank rows.
                 </p>
@@ -314,7 +317,9 @@ export function BankSync({
                       ? "Check your fix list."
                       : a.held
                         ? "Corrections are on hold."
-                        : "Sync corrects the difference with the memo “cashcast fix”."}
+                        : data.mode === "edit"
+                          ? "In-place edits need a separate repair. This sends only the ready entries."
+                          : "Only the corrections listed as ready will be sent."}
                   </p>
                 )}
                 <Rows a={a} />
@@ -361,45 +366,29 @@ export function BankSync({
           {data.links.gone > 0 && (
             <p className="muted">{data.links.gone} previously sent but now missing from MoneyWiz. Sync skips them.</p>
           )}
-          {!nothing && !confirming && (
-            <button
-              type="button"
-              className="cat-btn primary"
-              disabled={busy !== ""}
-              onClick={() => setConfirming(true)}
-            >
-              Send to MoneyWiz
-            </button>
-          )}
-          {!nothing && confirming && (
+          {!nothing && (
             <fieldset className="cat-confirm" aria-label="confirm send">
+              {!data.links.review && <p role="alert">Refresh Bank sync to verify this batch before sending.</p>}
               <p>
-                This sends {data.links.toSend} {data.links.toSend === 1 ? "change" : "changes"} to MoneyWiz. To undo,
-                delete the entries in MoneyWiz.
+                Send only the ready entries. This skips new downloads, trade imports and edits to existing rows. To
+                undo, delete the new entries in MoneyWiz.
               </p>
-              <label className="cat-check">
-                <input type="checkbox" checked={yes} onChange={(e) => setYes(e.target.checked)} /> Yes, add them to
-                MoneyWiz
-              </label>
               <button
                 type="button"
                 className="cat-btn primary"
-                disabled={!yes || busy !== ""}
+                disabled={!!busy || read.loading || !data.links.review || !!read.error}
                 aria-busy={busy === "send"}
-                onClick={() => act("send", "Sending to MoneyWiz", "moneywiz", { action: "sync" }, true)}
+                onClick={() =>
+                  act(
+                    "send",
+                    "Sending to MoneyWiz",
+                    "moneywiz",
+                    { action: "sync", expect_edits: data.links.review ?? "", no_download: true },
+                    true,
+                  )
+                }
               >
-                {busy === "send" ? "Sending…" : "Send now"}
-              </button>
-              <button
-                type="button"
-                className="cat-btn"
-                disabled={!!busy}
-                onClick={() => {
-                  setYes(false);
-                  setConfirming(false);
-                }}
-              >
-                Cancel
+                {busy === "send" ? "Sending…" : "Send to MoneyWiz"}
               </button>
             </fieldset>
           )}

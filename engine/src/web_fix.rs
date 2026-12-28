@@ -38,6 +38,9 @@ pub struct EditPick {
     pub category: String,
     #[serde(default)]
     pub category_kind: Option<String>,
+    /// Stage an add in this same reviewed edits file. A plain pick never creates.
+    #[serde(default)]
+    pub create_category: bool,
     /// The other account of a real transfer: `moneywiz edit` joins this row
     /// with its equal and opposite row there, or refuses and leaves it open.
     #[serde(default)]
@@ -163,6 +166,28 @@ pub fn edits_toml(picks: &[EditPick]) -> String {
         })
         .collect();
     let mut top = toml::Table::new();
+    let adds: BTreeSet<_> = picks
+        .iter()
+        .filter(|p| p.create_category)
+        .map(|p| {
+            (
+                p.category.trim(),
+                p.category_kind.as_deref().unwrap_or_default(),
+            )
+        })
+        .collect();
+    if !adds.is_empty() {
+        let categories = adds
+            .into_iter()
+            .map(|(name, kind)| {
+                let mut t = toml::Table::new();
+                t.insert("add".into(), name.into());
+                t.insert("kind".into(), kind.into());
+                toml::Value::Table(t)
+            })
+            .collect();
+        top.insert("category".into(), toml::Value::Array(categories));
+    }
     top.insert("row".into(), toml::Value::Array(rows));
     format!("{MARKER}\n{}", toml::to_string(&top).unwrap_or_default())
 }
@@ -404,6 +429,13 @@ fn earlier_picks(path: &std::path::Path) -> Vec<EditPick> {
         return Vec::new();
     };
     let str_of = |r: &toml::Table, k: &str| r.get(k).and_then(|v| v.as_str()).map(String::from);
+    let additions: BTreeSet<_> = table
+        .get("category")
+        .and_then(|a| a.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|op| op.get("add")?.as_str())
+        .collect();
     table
         .get("row")
         .and_then(|r| r.as_array())
@@ -419,6 +451,10 @@ fn earlier_picks(path: &std::path::Path) -> Vec<EditPick> {
                 text: str_of(r, "text")?,
                 category: str_of(r, "set_category").unwrap_or_default(),
                 category_kind: str_of(r, "set_category_kind"),
+                create_category: r
+                    .get("set_category")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|path| additions.contains(path)),
                 transfer_with: str_of(r, "transfer_with"),
                 other_gid: str_of(r, "other_gid"),
                 delete: r.get("delete").and_then(|v| v.as_bool()).unwrap_or(false),
@@ -450,6 +486,16 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
             && (!kinds[0] || !matches!(kind, "income" | "expense"))
         {
             return Err("choose income or expense for the category".into());
+        }
+        if p.create_category
+            && (p.category_kind.is_none()
+                || p.category.trim().eq_ignore_ascii_case("none")
+                || p.category
+                    .split('/')
+                    .any(|c| c.trim().is_empty() || c.chars().any(char::is_control))
+                || p.category.split('/').count() > 9)
+        {
+            return Err("choose a category type and a valid name under an existing parent".into());
         }
         match kinds.iter().filter(|k| **k).count() {
             0 => return Err("every pick needs a category or an account to link with".into()),
@@ -538,6 +584,14 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
             .collect();
         kept.append(&mut all);
         all = kept;
+    }
+    let mut additions = std::collections::BTreeMap::new();
+    for p in all.iter().filter(|p| p.create_category) {
+        let key = crate::moneywiz_categories::category_key(&p.category);
+        let value = (&p.category, &p.category_kind);
+        if additions.insert(key, value).is_some_and(|old| old != value) {
+            return Err("two new categories have the same name. Use one spelling and type.".into());
+        }
     }
     if !all.is_empty() {
         crate::write_private(&path, &edits_toml(&all))?;
@@ -640,10 +694,53 @@ pub fn cached_read(
     }
 }
 
+/// Owner proposals stay in this person's profile. Attach one only to an
+/// unambiguous, still-open row with the original evidence. Never stage it here.
+fn category_proposals(user: &UserHome, raw: &mut Value) {
+    let Some(rows) = raw.get_mut("rows").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let Ok(profile) = crate::core::users::load_profile(user) else {
+        return;
+    };
+    let Some(proposals) = profile
+        .get("category_proposals")
+        .and_then(toml::Value::as_array)
+    else {
+        return;
+    };
+    for proposal in proposals {
+        let Some(proposal) = proposal.as_table() else {
+            continue;
+        };
+        let field = |k: &str| proposal.get(k).and_then(toml::Value::as_str).unwrap_or("");
+        let path = field("path");
+        let keys = ["day", "account", "text", "currency", "category"];
+        let Some(cents) = proposal.get("cents").and_then(toml::Value::as_integer) else {
+            continue;
+        };
+        if cents == 0
+            || path.split('/').any(|s| s.trim().is_empty())
+            || keys.iter().any(|k| field(k).is_empty())
+        {
+            continue;
+        }
+        let mut matching = rows
+            .iter_mut()
+            .filter(|r| r["cents"] == cents && keys.iter().all(|k| r[*k] == field(k)));
+        if let Some(r) = matching.next()
+            && matching.next().is_none()
+        {
+            r["proposed_path"] = json!(path);
+        }
+    }
+}
+
 /// The list as the view shows it: engine rows minus remembered ones.
 pub fn rows_payload(user: &UserHome, raw: &str) -> Option<Value> {
     let v: Value = serde_json::from_str(raw).ok()?;
     let mut v = visible(v, &accepted_gids(user));
+    category_proposals(user, &mut v);
     // The reason and the day come from the saved line "day: reason".
     let saved = accepted_values(user, ROWS);
     if let Some(list) = v.get_mut("settled").and_then(Value::as_array_mut) {

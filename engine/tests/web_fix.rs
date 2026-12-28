@@ -666,3 +666,46 @@ fn stage_returns_a_digest_that_changes_with_the_file() {
         "{one:?} {two:?}"
     );
 }
+
+#[test]
+fn two_rows_create_one_child_and_retain_it_when_staging_more() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    for gid in ["first", "second"] {
+        let mut p = pick(gid, "CANARY/Child");
+        p["text"] = json!(format!("{CANARY} {gid}"));
+        p["create_category"] = json!(true);
+        p["category_kind"] = json!("expense");
+        web_fix::stage(&u, &body(vec![p], vec![]), today()).unwrap();
+    }
+    web_fix::stage(&u, &body(vec![pick("third", "Work")], vec![]), today()).unwrap();
+    let file = moneywiz_edit::load(&u.inbox().join(moneywiz_edit::EDITS_FILE)).unwrap();
+    assert_eq!(file.category.len(), 1);
+    assert_eq!(file.category[0].add.as_deref(), Some("CANARY/Child"));
+    assert_eq!(file.row.len(), 3);
+}
+
+#[test]
+fn a_private_proposal_is_visible_only_while_its_row_is_unambiguous() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let mut profile = std::fs::read_to_string(u.profile()).unwrap();
+    profile.push_str(
+        r#"
+[[category_proposals]]
+day="2026-03-04"
+account="CANARY"
+text="CANARY example"
+currency="CAD"
+cents=-1234
+category="CANARY/Old"
+path="CANARY/New"
+"#,
+    );
+    std::fs::write(u.profile(), profile).unwrap();
+    let r = json!({"gid":"test","account":"CANARY","day":"2026-03-04","cents":-1234,"text":"CANARY example","currency":"CAD","category":"CANARY/Old"});
+    let load = |rows: Value| web_fix::rows_payload(&u, &json!({"rows":rows}).to_string()).unwrap();
+    assert_eq!(load(json!([r]))["rows"][0]["proposed_path"], "CANARY/New");
+    assert_eq!(load(json!([r, r]))["rows"][0]["proposed_path"], Value::Null);
+    assert!(!u.inbox().join(moneywiz_edit::EDITS_FILE).exists());
+}

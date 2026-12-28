@@ -1314,6 +1314,14 @@ fn a_card_payment_waits_only_when_its_due_date_is_after_the_pay_day() {
     assert!(plan.moves.iter().all(|m| m.wait), "{plan:?}");
     assert!(plan.payments.iter().all(|x| x.wait), "{plan:?}");
     let text = transfers::render(&p, &b, &plan);
+    let held = cashcast_engine::web_reports::transfer_caveat(&text).unwrap_or("");
+    // Missing balances take priority. The waiting routes must still appear.
+    assert!(held.contains("3 balances are missing"), "{held}");
+    let complete = text.lines().filter(|line| !line.starts_with("The plan is not complete")).collect::<Vec<_>>().join("\n");
+    assert!(cashcast_engine::web_reports::transfer_caveat(&complete).unwrap().contains("Wait for pay"));
+    let details = cashcast_engine::web_reports::transfer_holds(&text);
+    assert!(details.iter().any(|d| d.contains("→") && d.contains("Wait for pay")));
+    assert!(details.iter().any(|d| d.contains("Alpha visa") && d.contains("pay by 12 Jan")));
     let wait = text.split("## Wait for pay").nth(1).expect("a wait section");
     assert!(
         wait.contains("Pay the full current balance of Alpha visa") && wait.contains("pay by 12 Jan"),
@@ -1672,4 +1680,20 @@ fn a_newer_record_or_a_typed_balance_still_fills_a_disputed_account() {
     assert!(typed.contains("1,234.00"), "{typed}");
     assert!(!typed.contains("## Not checked"), "{typed}");
     assert!(!typed.contains("9,000"), "{typed}");
+}
+
+#[test]
+fn unfunded_card_estimate_names_the_shortfall_before_payment() {
+    let p = transfers::parse(&SMALL.replace(
+        "paid_from = \"spoke-chequing\"",
+        "paid_from = \"hub-chequing\"",
+    ))
+    .unwrap();
+    let b = balances(&[("hub-chequing", 100), ("spoke-visa", 500)]);
+    let text = transfers::render(&p, &b, &transfers::plan(&p, &b).unwrap());
+    assert!(!text.contains("Pay the full current balance"), "{text}");
+    assert!(
+        text.contains("Blue card") && text.contains("$400.00 short") && text.contains("Fund"),
+        "{text}"
+    );
 }

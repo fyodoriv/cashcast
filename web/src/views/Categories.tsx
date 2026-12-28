@@ -100,8 +100,7 @@ export function Categories({
   const [preview, setPreview] = useState<ActionResult | null>(null);
   const [result, setResult] = useState<ActionResult | null>(null);
   const [backup, setBackup] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<"apply" | "undo" | null>(null);
-  const [yes, setYes] = useState(false);
+  const [confirming, setConfirming] = useState<"undo" | null>(null);
   const [busy, setBusy] = useState(false);
 
   const line = (
@@ -136,7 +135,6 @@ export function Categories({
   const reset = () => {
     setPreview(null);
     setConfirming(null);
-    setYes(false);
   };
   const pick = (path: string, p: Pick) => {
     setPicks({ ...picks, [path]: p });
@@ -162,17 +160,21 @@ export function Categories({
     } finally {
       setBusy(false);
       setConfirming(null);
-      setYes(false);
     }
   };
   const doPreview = () =>
     guard(async () => {
+      setPreview(null);
       await step({ step: "new", name: "Picked in the web app", ops: JSON.stringify(ops) });
-      setPreview(await step({ step: "migrate", dry_run: true }));
+      setPreview(await step({ step: "migrate", dry_run: true, ops: JSON.stringify(ops) }));
     });
   const doApply = (which: "migrate" | "rollback") =>
     guard(async () => {
-      const r = await step({ step: which, yes: true }, true);
+      setPreview(null);
+      const r = await step(
+        { step: which, yes: true, ...(which === "migrate" ? { ops: JSON.stringify(ops) } : {}) },
+        true,
+      );
       setResult(r);
       setBackup(r.output.match(BACKUP)?.[1]?.trim() ?? null);
       setPicks({});
@@ -264,6 +266,7 @@ export function Categories({
                     ) : (
                       <div className="cat-change">
                         <select
+                          disabled={busy}
                           aria-label={`change ${c.path}`}
                           value={p.mode}
                           onChange={(e) => pick(c.path, { mode: e.target.value as Mode, value: "" })}
@@ -275,6 +278,7 @@ export function Categories({
                         </select>
                         {p.mode === "rename" && (
                           <input
+                            disabled={busy}
                             aria-label={`new name for ${c.path}`}
                             value={p.value}
                             placeholder="New name"
@@ -283,6 +287,7 @@ export function Categories({
                         )}
                         {(p.mode === "merge" || p.mode === "map") && (
                           <select
+                            disabled={busy}
                             aria-label={`target for ${c.path}`}
                             value={p.value}
                             onChange={(e) => pick(c.path, { ...p, value: e.target.value })}
@@ -316,6 +321,7 @@ export function Categories({
                 <td>
                   <label className="cat-check">
                     <input
+                      disabled={busy}
                       type="checkbox"
                       checked={adds.includes(m)}
                       onChange={(e) => {
@@ -341,6 +347,7 @@ export function Categories({
                 <li key={s.reason}>
                   <label className="cat-check">
                     <input
+                      disabled={busy}
                       type="checkbox"
                       checked={accepted.includes(i)}
                       onChange={(e) => {
@@ -356,7 +363,6 @@ export function Categories({
           </ul>
         </div>
       )}
-
       <div className="panel cat-panel">
         <h3>Your plan</h3>
         {ops.length === 0 ? (
@@ -369,7 +375,7 @@ export function Categories({
           </ol>
         )}
         <div className="cat-buttons" aria-busy={busy}>
-          {ops.length > 0 && (
+          {ops.length > 0 && !preview && (
             <button
               type="button"
               className="cat-btn"
@@ -380,33 +386,19 @@ export function Categories({
               {busy && !confirming ? "Working…" : "Preview plan"}
             </button>
           )}
-          {preview && (
-            <button type="button" className="cat-btn primary" disabled={busy} onClick={() => setConfirming("apply")}>
-              Apply to MoneyWiz
-            </button>
-          )}
         </div>
         {preview && (
           <pre className="action-output" aria-label="plan preview">
             {preview.output}
           </pre>
         )}
-        {confirming === "apply" && (
+        {preview && !confirming && (
           <fieldset className="cat-confirm" aria-label="confirm apply">
             <p>
               Cashcast makes a backup and tests the plan on a copy. MoneyWiz closes during the update and reopens
               afterward.
             </p>
-            <label className="cat-check">
-              <input type="checkbox" checked={yes} onChange={(e) => setYes(e.target.checked)} /> Yes, change my MoneyWiz
-              categories
-            </label>
-            <button
-              type="button"
-              className="cat-btn primary"
-              disabled={!yes || busy}
-              onClick={() => doApply("migrate")}
-            >
+            <button type="button" className="cat-btn primary" disabled={busy} onClick={() => doApply("migrate")}>
               {busy ? "Applying…" : "Back up and apply"}
             </button>
             <button
@@ -414,8 +406,7 @@ export function Categories({
               className="cat-btn"
               disabled={busy}
               onClick={() => {
-                setConfirming(null);
-                setYes(false);
+                setPreview(null);
               }}
             >
               Cancel

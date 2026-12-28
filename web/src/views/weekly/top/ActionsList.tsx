@@ -24,6 +24,19 @@ export function Reasons({ why, planB }: { why: string; planB: string }) {
 /** Show the stale warning even when all actions are later this week. */
 export function ActionsList({ block, only }: { block: ActionsBlock; only?: (when: string) => boolean }) {
   const rows = only ? block.rows.filter((r) => only(r.when)) : block.rows;
+  const list = (
+    <ol className="wt-actions" aria-label="Proposed actions">
+      {rows.map((r) => (
+        <li key={`${r.when}-${r.action}`} className="wt-action">
+          <div className="wt-action-line">
+            <span className="wt-when">{friendlyDates(r.when)}</span>
+            <b className="wt-action-text">{friendlyDates(r.action)}</b>
+          </div>
+          <Reasons why={r.why} planB={r.planB} />
+        </li>
+      ))}
+    </ol>
+  );
   return (
     <>
       {block.stale && (
@@ -33,17 +46,14 @@ export function ActionsList({ block, only }: { block: ActionsBlock; only?: (when
         </p>
       )}
       {rows.length > 0 ? (
-        <ol className="wt-actions" aria-label="Proposed actions">
-          {rows.map((r) => (
-            <li key={`${r.when}-${r.action}`} className="wt-action">
-              <div className="wt-action-line">
-                <span className="wt-when">{friendlyDates(r.when)}</span>
-                <b className="wt-action-text">{friendlyDates(r.action)}</b>
-              </div>
-              <Reasons why={r.why} planB={r.planB} />
-            </li>
-          ))}
-        </ol>
+        block.stale ? (
+          <details className="wt-fold">
+            <summary>Earlier proposals · review only</summary>
+            {list}
+          </details>
+        ) : (
+          list
+        )
       ) : (
         !only && <p className="muted">No proposed action yet.</p>
       )}

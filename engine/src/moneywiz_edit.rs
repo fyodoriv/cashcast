@@ -785,6 +785,15 @@ pub fn resolve_full(
     let mut already = 0;
     let mut rows_already = 0;
 
+    // Compare whole display paths too. A slash inside a name can look like a subcategory.
+    let collides =
+        |paths: &BTreeSet<Vec<String>>, path: &[String], except: Option<&Vec<String>>| {
+            let key = crate::moneywiz_categories::category_key(&path.join("/"));
+            paths.iter().any(|other| {
+                Some(other) != except
+                    && crate::moneywiz_categories::category_key(&other.join("/")) == key
+            })
+        };
     // Categories first: rows may use a category added or renamed here.
     let mut paths: BTreeSet<Vec<String>> = store.categories.iter().cloned().collect();
     let mut deletes = Vec::new();
@@ -803,22 +812,72 @@ pub fn resolve_full(
             .or_else(|| spec.move_to_path.clone());
         match (&spec.add, &spec.rename, &delete) {
             (Some(add), None, None) => {
-                let path = split_path(add);
+                let mut path = split_path(add);
+                if let Some((parent, leaf)) = add.rsplit_once('/') {
+                    let mut matching = paths.iter().filter(|p| p.join("/") == parent.trim());
+                    if let Some(p) = matching.next() {
+                        if matching.next().is_some() {
+                            problems.push(format!("category #{n}: ambiguous parent name"));
+                            continue;
+                        }
+                        path = p.clone();
+                        path.push(leaf.trim().to_string());
+                    }
+                }
+                let kind = kind_code(spec.kind.as_deref());
+                let ambiguous = |parts: &[String]| {
+                    store.path_kinds.get(parts).is_some_and(|ks| {
+                        kind.map_or(ks.len() != 1, |k| {
+                            ks.iter().filter(|&&x| x == k).count() != 1
+                        })
+                    })
+                };
                 if path.is_empty() {
                     problems.push(format!("category #{n}: empty path"));
+                } else if spec.kind.is_some() && kind.is_none() || ambiguous(&path) {
+                    problems.push(format!("category #{n}: choose one matching category type"));
                 } else if paths.contains(&path) {
                     already += 1;
+                } else if collides(&paths, &path, None) {
+                    problems.push(format!(
+                        "category #{n}: that name already exists. Pick the existing category"
+                    ));
+                } else if path.len() > 1 && ambiguous(&path[..path.len() - 1]) {
+                    problems.push(format!("category #{n}: choose the type of its parent"));
                 } else if path.len() > 1 && !paths.contains(&path[..path.len() - 1]) {
                     problems.push(format!("category #{n}: its parent category does not exist"));
                 } else {
+                    // A root must copy a template of the chosen type. The writer otherwise
+                    // copies the first root, which could reverse income and expense.
+                    let mut like = None;
+                    if path.len() == 1
+                        && let Some(k) = kind
+                    {
+                        like = paths
+                            .iter()
+                            .find(|p| {
+                                p.len() == 1
+                                    && store
+                                        .path_kinds
+                                        .get(*p)
+                                        .is_some_and(|ks| ks.as_slice() == [k])
+                            })
+                            .cloned();
+                        if like.is_none() {
+                            problems.push(format!(
+                                "category #{n}: no unique top-level category of this type to copy"
+                            ));
+                            continue;
+                        }
+                    }
                     paths.insert(path.clone());
                     plan.categories.push(CategoryOp {
                         op: "add".into(),
                         path,
                         to: None,
                         move_to: None,
-                        like: None,
-                        kind: kind_code(spec.kind.as_deref()),
+                        like,
+                        kind,
                         move_kind: None,
                     });
                 }
@@ -833,7 +892,7 @@ pub fn resolve_full(
                     problems.push(format!("category #{n}: no such category"));
                 } else if to.is_empty() || to.contains('/') {
                     problems.push(format!("category #{n}: `to` must be a new name without /"));
-                } else if paths.contains(&new) {
+                } else if collides(&paths, &new, Some(&path)) {
                     problems.push(format!(
                         "category #{n}: a category with the new name exists"
                     ));
@@ -1369,16 +1428,7 @@ fn gift_edits(
             else {
                 continue;
             };
-            if !matches!(
-                t.entity.as_str(),
-                "WithdrawTransaction" | "DepositTransaction"
-            ) || t.gid.is_empty()
-                || t.is_correction()
-                || t.holding.is_some()
-                || t.split
-                || t.cents == 0
-                || t.cents != bank[i].cents
-                || t.category == *path
+            if !crate::moneywiz::plain_mw_row(t) || t.cents != bank[i].cents || t.category == *path
             {
                 continue;
             }
@@ -1392,6 +1442,7 @@ fn gift_edits(
                 Some(&j) => {
                     if let Some(e) = plan.rows.get_mut(j)
                         && !e.delete
+                        && e.category.is_none()
                     {
                         e.category = Some(path.clone());
                         e.category_kind = kind;
@@ -1918,7 +1969,8 @@ fn row_edit_any(
         .cloned()
         .unwrap_or_default();
     let category_kind = match (kinds.len(), want) {
-        (0 | 1, _) => None,
+        (0, _) | (1, None) => None,
+        (1, Some(k)) if kinds[0] == k => None,
         (_, None) => {
             return Err(
                 "set_category names two categories; add set_category_kind = \"expense\" or \"income\""
@@ -2965,6 +3017,8 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
         let ok = moved
             && e.amount.is_none_or(|a| t.cents == cents(a))
             && e.category.as_ref().is_none_or(|c| t.category == *c)
+            && e.category_kind
+                .is_none_or(|kind| t.category_kind == Some(kind))
             && e.memo.as_ref().is_none_or(|m| t.memo == *m)
             && e.date.as_ref().is_none_or(|d| t.date.to_string() == *d)
             && e.payee
@@ -3095,7 +3149,15 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
     for (n, c) in steps.iter().enumerate() {
         let has = |p: &Vec<String>| store.categories.contains(p);
         let ok = match c.op.as_str() {
-            "add" => has(&c.path),
+            "add" => {
+                has(&c.path)
+                    && c.kind.is_none_or(|kind| {
+                        store
+                            .path_kinds
+                            .get(&c.path)
+                            .is_some_and(|ks| ks.as_slice() == [kind])
+                    })
+            }
             "rename" => {
                 let mut new = c.path.clone();
                 new.pop();

@@ -173,6 +173,11 @@ pub fn sync_apply(
             ("sent", Json::Int(sent(&out))),
         ],
     );
+    // A reviewed bank batch authorizes only its links. Automatic repairs are
+    // part of the ordinary weekly sync and have their own review path.
+    if extra.contains(&"--expect-edits") {
+        return Ok(code);
+    }
     if code == 0 && setting(&settings(user)?, "fixes") == Some("edit") {
         let (code, transfers) = edit_run(user, engine, false, true, Default::default(), today)?;
         // The edit deleted plain sides of transfers: a second sync adds
@@ -314,6 +319,12 @@ pub fn categories(
         return Ok(code);
     }
     let rollback = step == "rollback";
+    if step == "migrate"
+        && let Some(expected) = ops
+    {
+        crate::moneywiz_categories::check_review(&user.home, expected)
+            .map_err(|m| AppError::new("moneywiz", m))?;
+    }
     loop {
         let mut args = vec!["moneywiz", "categories", "plan"];
         if rollback {
@@ -350,7 +361,7 @@ pub fn categories(
         };
         let (code, out) = engine(&["moneywiz", "categories", "commit", "--backup", &saved])?;
         say(user, &out, today)?;
-        if code != 0 || rollback {
+        if code != 0 || rollback || ops.is_some() {
             return Ok(code);
         }
     }

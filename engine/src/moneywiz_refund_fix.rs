@@ -185,8 +185,11 @@ impl<'a> Evidence<'a> {
         no_evidence_accounts: &HashSet<i64>,
         skip: &HashSet<i64>,
     ) -> Self {
-        let usable =
-            |t: &MwTxn| !no_evidence_accounts.contains(&t.account) && !skip.contains(&t.pk);
+        let usable = |t: &MwTxn| {
+            !no_evidence_accounts.contains(&t.account)
+                && !skip.contains(&t.pk)
+                && !crate::moneywiz_history::outside_investment(t)
+        };
         let by_pk = store
             .txns
             .iter()
@@ -302,6 +305,9 @@ impl<'a> Evidence<'a> {
     /// cashcast added votes only when its bank category is known and differs
     /// from its category now: the owner changed it.
     fn votes(&self, t: &MwTxn) -> bool {
+        if crate::moneywiz_history::outside_investment(t) {
+            return false;
+        }
         !t.memo.starts_with(ADDED_MEMO)
             || self
                 .bank_category(t)

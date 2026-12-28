@@ -168,6 +168,10 @@ symbols = []                   # tickers you want screened, e.g. ["XEQT.TO", "VF
 
 # sunday_file = "sunday.html"
 # actions_as_of = "2026-11-17"
+# One current decision per card or transfer route. Keep the evidence date.
+# payment_decisions = [
+#   {subject="Example card", status="Check", as_of="2026-11-16", review_on="2026-11-17", evidence="Statement received.", next="Compare the unpaid amount with scheduled payments."},
+# ]
 # weekly_actions = [
 #   { when = "Today", action = "Keep the reserve", why = "Rent is due.", plan_b = "If pay is late, defer purchases." },
 #   { when = "Payday", action = "Cover bills", why = "Avoid fees.", plan_b = "If bills change, update the forecast." },

@@ -1075,7 +1075,7 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
     let mut s = String::from("# Transfers to balance your banks\n\n");
     s += &format!(
         "Each account sends at most ${} a day. Each bank aims for its keep plus {} % as a safety margin. \
-         Amounts are whole dollars that are quick to type. A card that owes more than its target gets its full balance paid. You send each e-Transfer; cashcast never moves money.\n\n",
+         Amounts are whole dollars that are quick to type. A full balance is an estimate. Check the statement and autopay before paying. You send each e-Transfer; cashcast never moves money.\n\n",
         dollars(p.daily_limit),
         p.buffer
     );
@@ -1243,7 +1243,7 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
         s += "\n";
     }
     if plan.moves.iter().any(|m| m.wait) || plan.payments.iter().any(|x| x.wait) {
-        s += "## Wait for pay\n\nNot today: the sender would end below its keep.\n\n";
+        s += "## Wait for pay\n\nWait for pay to clear. The sender would end below its keep.\n\n";
         for m in plan.moves.iter().filter(|m| m.wait) {
             s += &format!(
                 "- {} → {}: ${}\n",
@@ -1295,6 +1295,28 @@ pub fn render(p: &Profile, balances: &BTreeMap<String, i64>, plan: &Plan) -> Str
     if plan.payments.iter().any(|x| !x.wait) {
         s += "## Card payments (once the money is in)\n\n";
         for x in plan.payments.iter().filter(|x| !x.wait) {
+            // Payments from the same account share one funding limit.
+            let card = p.labels.label(&x.card);
+            let source = p.labels.label(&x.from);
+            match balances
+                .get(&x.from)
+                .map(|&now| after_cents(plan, &x.from, now))
+            {
+                None => {
+                    s += &format!(
+                        "- Hold {card} from {source}. Verify the funding balance first.\n"
+                    );
+                    continue;
+                }
+                Some(after) if after < 0 => {
+                    s += &format!(
+                        "- Hold {card} from {source}. The account would be ${} short. Fund it first and recheck scheduled payments.\n",
+                        fmt_cents(-after)
+                    );
+                    continue;
+                }
+                _ => {}
+            }
             s += &format!(
                 "- Pay the full current balance of {} from {}: ${}\n",
                 p.labels.label(&x.card),

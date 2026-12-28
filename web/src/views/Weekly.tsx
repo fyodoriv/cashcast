@@ -73,6 +73,7 @@ function ReadLine({ kept, readAt, busy }: { kept: WeeklyKept["kept"] | null; rea
 }
 
 const SECTIONS = [
+  { id: "payments", group: "Weekly checks", label: "Payments" },
   { id: "status", group: "Weekly checks", label: "Sync status", shortcut: true },
   { id: "today", group: "Weekly checks", label: "Today", shortcut: true },
   { id: "open", group: "Weekly checks", label: "Open items", shortcut: true },
@@ -216,7 +217,7 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
     <section className="report">
       <div className="page-head">
         <h2>Weekly report</h2>
-        <p className="lead">See which checks and tasks need you.</p>
+        <p className="lead">Review bills, transfers and the checks that need you.</p>
         <div className="report-tools">
           {weeks.length > 1 && (
             <label className="report-week">
@@ -326,6 +327,77 @@ function PastBody({ data }: { data: WeeklyData }) {
   );
 }
 
+function localDay() {
+  const now = new Date();
+  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join(
+    "-",
+  );
+}
+
+function PaymentDecisions({
+  report,
+  pending,
+  cardsVerified,
+}: { report: WeeklyText; pending: boolean; cardsVerified: boolean }) {
+  const rows = report.actions.payments ?? [];
+  const actionable = (r: (typeof rows)[number]) => r.status === "Pay" || r.status === "Transfer";
+
+  const [today, setToday] = useState(localDay);
+  useEffect(() => {
+    const update = () => setToday(localDay());
+    const timer = setInterval(update, 30000);
+    window.addEventListener("focus", update);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", update);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
+  const expired = today !== report.today;
+  const allowed = (r: (typeof rows)[number]) =>
+    !pending && !expired && r.asOf === report.today && (r.status !== "Pay" || cardsVerified);
+  const ready = rows.filter((r) => actionable(r) && allowed(r));
+  return (
+    <Block id="payments" title="Pay or transfer now">
+      <div className="money-now">
+        <p className="muted">{dateLabel(report.today)} · Only you can send money.</p>
+        <p aria-live="polite">
+          <strong>
+            {pending
+              ? "Payment checks are incomplete."
+              : expired
+                ? "Refresh this dated review before acting."
+                : ready.length
+                  ? `${ready.length} manual ${ready.length === 1 ? "step" : "steps"} for you today`
+                  : "No manual payment or transfer is confirmed."}
+          </strong>
+          {!ready.length &&
+            " Check remaining statement balances, due dates and scheduled payments before sending money."}
+        </p>
+        {rows.length > 0 && (
+          <ul>
+            {rows.map((r) => {
+              const blocked = expired || (!allowed(r) && r.status !== "Check" && r.status !== "Hold");
+              return (
+                <li key={r.subject}>
+                  <strong>
+                    {blocked ? "Check" : r.status} · {r.subject}
+                  </strong>
+                  <span>{blocked ? "Verify the latest balance, scheduled payments and funding first." : r.next}</span>
+                  <small className="muted">
+                    {r.asOf ? dayLabel(r.asOf) : "Date unknown"} · {r.evidence}
+                  </small>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </Block>
+  );
+}
+
 const isToday = (when: string) => /today/i.test(when);
 const notToday = (when: string) => !isToday(when);
 
@@ -351,6 +423,24 @@ function Body({
   return (
     <KeptAt.Provider value={keptAt ? clock(keptAt) : null}>
       {data && <SectionNav items={SECTIONS} />}
+      <PaymentDecisions
+        report={report}
+        cardsVerified={
+          !!data?.status?.checks.some(
+            (c) => c.id === "card-sign" && c.state === "pass" && c.measuredOn === report.today,
+          )
+        }
+        pending={
+          !data ||
+          !!checkWarning ||
+          !!keptAt ||
+          !data.status ||
+          !!data.transfers?.error ||
+          !!data.transfers?.notRead ||
+          !!data.transfers?.holds?.length ||
+          !!data.transfers?.caveat
+        }
+      />
       {data &&
         (data.status ? (
           <StatusBlock status={data.status} readOn={data.numbersAsOf} today={data.today} keptAt={keptAt} />

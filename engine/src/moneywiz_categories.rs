@@ -46,6 +46,20 @@ fn kind_raw(text: &str) -> Option<i64> {
     }
 }
 
+/// Compare displayed paths without changing their spelling in MoneyWiz.
+/// Plurals and punctuation remain distinct. They are clues for review only.
+pub(crate) fn category_key(text: &str) -> String {
+    text.split('/')
+        .map(|s| {
+            s.split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase()
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 fn split_path(text: &str) -> Vec<String> {
     text.split('/')
         .map(|p| p.trim().to_string())
@@ -246,6 +260,13 @@ impl Tree {
         self.path_by(i, false)
     }
 
+    fn collides(&self, path: &[String], except: Option<usize>) -> bool {
+        let key = category_key(&show(path));
+        (0..self.nodes.len()).any(|i| {
+            Some(i) != except && self.nodes[i].alive && category_key(&show(&self.path(i))) == key
+        })
+    }
+
     fn find(&self, path: &[String]) -> Option<usize> {
         (0..self.nodes.len()).find(|&i| self.nodes[i].alive && self.path(i) == path)
     }
@@ -358,7 +379,7 @@ fn simulate(tree: &mut Tree, ops: &[Op]) -> Result<Vec<Step>, String> {
                 if path.is_empty() {
                     return Err(err("empty path"));
                 }
-                if tree.find_text(add).is_some() {
+                if tree.collides(&path, None) {
                     return Err(err("the category exists already"));
                 }
                 if removed.contains(&path) {
@@ -430,7 +451,7 @@ fn simulate(tree: &mut Tree, ops: &[Op]) -> Result<Vec<Step>, String> {
                 let mut new = path.clone();
                 new.pop();
                 new.push(to.clone());
-                if tree.find(&new).is_some() {
+                if tree.collides(&new, Some(node)) {
                     return Err(err("a category with the new name exists"));
                 }
                 if removed.contains(&new) {
@@ -938,6 +959,26 @@ pub fn render_list(store: &Store, home: &Path) -> Result<String, String> {
     Ok(out)
 }
 
+/// Check the pending file against the actual operations the owner saw, even
+/// when another tab left a different plan for the same category tree.
+pub fn check_review(home: &Path, expected: &str) -> Result<(), String> {
+    let changed =
+        || "The category plan changed. Preview your choices again before applying.".to_string();
+    let (todo, _) = pending(home)?;
+    let [file] = todo.as_slice() else {
+        return Err(changed());
+    };
+    let (m, _) = load_migration(file)?;
+    let reviewed: Vec<Op> = serde_json::from_str(expected).map_err(|_| changed())?;
+    if !file.file.ends_with("-web.toml")
+        || reviewed.is_empty()
+        || serde_json::to_value(&reviewed).ok() != serde_json::to_value(&m.op).ok()
+    {
+        return Err(changed());
+    }
+    Ok(())
+}
+
 /// `moneywiz categories plan [--rollback]`: the next migration (or the
 /// rollback of the last one) as a writer plan, plus the pending record.
 pub fn plan(store: &Store, home: &Path, rollback: bool) -> Result<String, String> {
@@ -1398,7 +1439,7 @@ pub fn suggest(store: &Store, used: &[Vec<String>]) -> Vec<Suggestion> {
         };
         let mut new = tree.path(parent);
         new.push(tree.nodes[i].name.clone());
-        if tree.find(&new).is_some() {
+        if tree.collides(&new, None) {
             continue;
         }
         touched.insert(i);
@@ -1562,6 +1603,7 @@ pub fn view_json(store: &Store, home: &Path) -> Result<String, String> {
             serde_json::json!({
                 "path": shown,
                 "kind": kind_name(tree.nodes[i].kind),
+                "kinds":store.path_kinds.get(&path).into_iter().flatten().map(|k|kind_name(Some(*k))).collect::<Vec<_>>(),
                 "rows": tree.rows_in(i),
                 "incomeRows": tree.rows.iter().filter(|r| r.node == i && r.cents > 0).count(),
                 "subcategories": tree.children(i),

@@ -130,7 +130,8 @@ fn learned(
     let mut payees = HashMap::new();
     let mut guesses = HashMap::new();
     let train = |t: &&MwTxn| {
-        !(t.category.is_empty()
+        !(crate::moneywiz_history::outside_investment(t)
+            || t.category.is_empty()
             || t.other_account.is_some()
             || !t.is_cash()
             || t.is_correction()
@@ -376,7 +377,12 @@ impl BestGuess {
         let mut words = HashMap::new();
         let mut accounts: HashMap<(i64, bool), BTreeMap<Vec<String>, usize>> = HashMap::new();
         for t in &store.txns {
-            if t.category.is_empty() || t.cents == 0 || mine.contains(&t.pk) || !t.is_cash() {
+            if t.category.is_empty()
+                || t.cents == 0
+                || mine.contains(&t.pk)
+                || !t.is_cash()
+                || crate::moneywiz_history::outside_investment(t)
+            {
                 continue;
             }
             let out = t.cents < 0;

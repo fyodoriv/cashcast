@@ -16,8 +16,6 @@ describe("a command that exits non-zero is a failure, and its output stays", () 
     const api: BankSyncApi = { load: async () => fixture.bankSync as unknown as BankSyncData, run: async () => failed };
     render(<BankSync user="sam" api={api} />);
     fireEvent.click(await screen.findByRole("button", { name: "Send to MoneyWiz" }));
-    fireEvent.click(screen.getByLabelText(/Yes, add them/));
-    fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     expect((await screen.findByLabelText("last result")).textContent).toMatch(/refused the send/);
     await waitFor(() =>
       expect(screen.getAllByRole("status").some((s) => /Failed/.test(s.textContent ?? ""))).toBe(true),

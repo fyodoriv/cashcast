@@ -355,8 +355,15 @@ While each site is open in step 1, collect statement and payment evidence
 
    - For each category, let the owner accept the suggestion, choose another
      label or skip in Cashcast. Check possible transfers before treating them
-     as spending. A shared label never authorizes a group. Use **Preview changes**
-     before **Apply to MoneyWiz**. The owner confirms with **Back up and apply**.
+     as spending. A shared label never authorizes a group. Use **Review MoneyWiz changes** or **Preview changes**.
+     The owner confirms once with **Back up and apply**.
+     **New category** accepts a parent and name. Use the existing path if it matches.
+     For a single named row, an optional private `[[category_proposals]]` entry
+     supplies the exact day, account, cents, currency, text, category and desired
+     path. Show it only on a unique match in Fix categories. The owner picks it.
+     Keep an incoming investment gift and an outgoing transfer to an untracked
+     investment account separate. Never infer a gift, ownership or tax status
+     from the outgoing row. Use **Transfer options** for a one-sided record.
      Check the resulting counts. Do not replay changes made through the app.
    - Leave unanswered, skipped and unmatched rows untouched. Continue unrelated
      checks. On resume, reconcile with the original review before reusing answers.

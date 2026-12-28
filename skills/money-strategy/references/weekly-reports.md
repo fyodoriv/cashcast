@@ -41,6 +41,18 @@ pages if evidence stays incomplete. Repeat this after any correction.
    Name a trigger and an alternative in each Plan B. Keep each sentence short.
    No stale instructions, raw rows, duplicate payments or automatic trades.
 
+6. Lead with **Pay or transfer now**. Replace `payment_decisions` under
+   `[investment_strategy]` with one row per card and transfer route, including holds.
+   Use a unique, stable `subject`, the source date `as_of`, factual `evidence`,
+   `status` and a short `next` step. Apply the bank-balances action list.
+   Use Check or Hold with `review_on` today for older evidence. Keep the real
+   source date. Name the remaining bill, issuer deadline, autopay and next check.
+   Only use Pay or Transfer for a verified manual action today. Include
+   positive integer `amount_cents`, `currency`, `source`, ISO `due` and true
+   `scheduled_checked` and `funding_checked` after reconciling both.
+   Use Covered or No action only with fresh proof. Use no payment instructions
+   in the other notes or proposed actions. Keep scenarios separate.
+
 ## The Weekly and Strategy views
 
 The local web app shows both reports from the engine: `#/weekly` and
