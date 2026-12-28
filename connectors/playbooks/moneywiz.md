@@ -461,3 +461,14 @@ and one **OK**. Click **OK** and confirm the alert is gone. Choose MoneyWiz →
 Quit MoneyWiz. Check that the process exited before running
 `bin/cashcast moneywiz sync --dry-run`. Never resend based on a quit error.
 Leave warnings, edit prompts and unrecognized dialogs for the owner.
+## Review changes once
+
+**Hypothesis** Repeated prompts after preview and missing choices in the picker make a correction hard to finish. One explicit write action per reviewed batch will let the owner create or reuse a category and resolve a transfer in place. A dated first step will distinguish confirmed payments from incomplete scenarios.
+
+**Measurement** Run `scripts/check.sh` with synthetic browser and engine cases for category creation, matching, outside accounts, payments and MoneyWiz confirmation.
+
+**Success** One confirmation per preview, zero duplicate paths within a type, zero unverified actions presented as ready, zero writes on cancel and zero failed checks.
+
+**Pivot** Stop the write path on one stale preview, ambiguous category or failed verification. Revise the design if any reviewed batch still requires more than one confirmation.
+
+**Anchor** US-14, US-41, decisions 0007 and 0012, and the bank-balances action list.
