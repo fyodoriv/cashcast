@@ -45,6 +45,16 @@ For a manual pass, run `pnpm --dir web dev --host 127.0.0.1` and append `/harnes
 - **Pivot** — Rework the archive menu if one jump loses focus or a current heading survives the switch.
 - **Anchor** — `PastBody` in `web/src/views/Weekly.tsx` shares live labels even after its warning scrolls off screen.
 
+### Guided session in Cashcast (#340)
+
+The weekly and monthly workflows can leave the owner with a separate saved page and no working route to a decision. Keep the full session inside Cashcast. Keep independent checks moving while a decision needs the owner.
+
+- **Hypothesis** — Opening the live app, keeping decision links near the session summary and separating confirmed actions from checks will let a reader finish the review without losing their place or using stale instructions.
+- **Measurement** — Run the weekly workflow regression, web unit tests, browser session journey and full repository gate. Open a synthetic session through the local app.
+- **Success** — One live session, zero custom HTML handoffs, all fourteen weekly destinations and eight monthly links reachable, zero unverified payment instructions, zero private links in logs. Keep the forecast and strategy reachable throughout.
+- **Pivot** — Stop the affected action for one stale decision, lost link or possible disclosure. Keep independent work moving and reproduce the issue with synthetic inputs.
+- **Anchor** — docs/design.md review journeys, commands/cashcast-weekly.md and commands/cashcast-monthly.md.
+
 ## Hallmark system (2026-11-01)
 
 The web app follows the Hallmark design skill at **restyle** depth: the layout above stays, the system changed.
