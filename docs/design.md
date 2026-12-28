@@ -100,6 +100,14 @@ The weekly and monthly workflows can leave the owner with a separate saved page 
 - **Pivot** — Stop on one wrong match, discarded draft or repeated question. Keep ambiguous older choices open for review.
 - **Anchor** — The owner view identifies each transaction by its MoneyWiz ID. The row resolver can reject indistinguishable edits without an ID.
 
+### Automatic monthly review (#340)
+
+- **Hypothesis** — Reusing current review evidence will eliminate manual checkmarks while keeping genuine gaps visible in both reviews.
+- **Measurement** — Run the Monthly and Weekly view tests and `heavy-run --browser node web/harness/session.mjs` with fresh, incomplete and changed evidence.
+- **Success** — Zero required acknowledgments for the eight standard checks. Zero completed reviews or payment instructions from stale or incomplete records. Both views agree after refresh.
+- **Pivot** — Reject the change on one false completion, actionable dead end or stale result after a revision.
+- **Anchor** — MonthlyReview reads the same current report revision and bank history as Weekly.
+
 ## Hallmark system (2026-11-01)
 
 The web app follows the Hallmark design skill at **restyle** depth: the layout above stays, the system changed.
