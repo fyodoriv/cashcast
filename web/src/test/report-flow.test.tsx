@@ -133,6 +133,32 @@ it("loads a linked week, tracks hash changes and preserves other options when sw
   expect(picker.value).toBe(current);
 });
 
+it("never presents a once-live copy of an archived week during a slow or failed read", async () => {
+  const week = "2026-12-13";
+  const report = bigReport({ week, weeks: ["2026-12-20", week], live: true });
+  history.replaceState(null, "", `#/weekly?week=${week}`);
+  let fail!: () => void;
+  const load = new Promise<never>((_, reject) => {
+    fail = () => reject(new Error("CANARY unavailable"));
+  });
+  render(
+    <Weekly
+      user="alex"
+      api={{
+        kept: async () => ({ report, kept: { older: true, readAt: "2026-12-13T09:00:00Z" } }),
+        text: async () => ({ ...report, live: false }),
+        load: () => load,
+      }}
+    />,
+  );
+  await screen.findByLabelText("week");
+  expect(document.getElementById("report-payments")).toBeNull();
+  await act(async () => fail());
+  await screen.findByRole("button", { name: "Try again" });
+  expect(document.getElementById("report-payments")).toBeNull();
+  expect(document.getElementById("report-today")).toBeNull();
+});
+
 it("retains the week picker across early previews for the same person only", async () => {
   const weeks = ["2026-12-20", "2026-12-13"];
   const api = {
