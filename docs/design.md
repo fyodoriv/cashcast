@@ -79,6 +79,14 @@ The weekly and monthly workflows can leave the owner with a separate saved page 
 - **Pivot** — Stop on one changed balance, false exclusion, stale instruction or request to transcribe a bank fact.
 - **Anchor** — MoneyWiz model 48 defines ReconcileTransaction. The weekly report distinguishes payment decisions from balance reads.
 
+### Outside investment flows and fee labels (#340)
+
+- **Hypothesis** — Explicit outside investment choices should stay out of spending and earnings. Matching whole fee words should stop unrelated categories from becoming fee reminders.
+- **Measurement** — Run `heavy-run cargo test --manifest-path engine/Cargo.toml --locked --lib` and compare the strategy and reminder previews with the category rollup.
+- **Success** — Zero designated outside flows in spending or earned income, zero fee matches inside longer words, all real fee test cases retained, no balance drift.
+- **Pivot** — Reconsider on one incorrect direction, misclassified purchase, missing real fee or altered balance.
+- **Anchor** — The one-sided transfer contract in moneywiz_history::outside_investment and the category rollup in summarize::classify.
+
 ## Hallmark system (2026-11-01)
 
 The web app follows the Hallmark design skill at **restyle** depth: the layout above stays, the system changed.
