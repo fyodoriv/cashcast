@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LoadLine, reading, useRead } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchWeekly, fetchWeeklyKept, fetchWeeklyStatus, fetchWeeklyText } from "../api";
@@ -168,14 +168,17 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
       : reading(read)
         ? "Account checks are pending. Wait for a successful read before acting."
         : undefined;
-  const weeks = data?.weeks ?? text?.weeks ?? (history?.user === user ? history.weeks : []);
+  const availableWeeks = data?.weeks ?? text?.weeks;
+  const weeks = availableWeeks ?? (history?.user === user ? history.weeks : []);
   const busy = reading(read);
   const readAt = read.readAt ? read.readAt.toISOString() : null;
   usePrintOpen();
 
-  useEffect(() => {
-    if (read.data) setHistory({ user, weeks: read.data.weeks });
-  }, [user, read.data]);
+  // Keep this person's options before the first selection clears the preview.
+  // Otherwise the focused picker unmounts while the next week loads.
+  useLayoutEffect(() => {
+    if (availableWeeks) setHistory({ user, weeks: availableWeeks });
+  }, [user, availableWeeks]);
 
   // The best-effort early parts (kept report, text, status). The slow read is `read` above.
   useEffect(() => {
