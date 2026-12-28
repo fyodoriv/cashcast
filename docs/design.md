@@ -26,16 +26,24 @@ this: every element shows data the API already serves.
 
 ## Review journeys
 
-- **Weekly.** One action list serves both the early read and the full report. Keep failed checks and investment holds visible. The phone section picker groups all 13 destinations under four headings. A wide screen moves five common destinations out of the picker into direct links. A past week shows only saved information. Keep the week picker mounted and focused when a user switches weeks, even during the first read. Preserve other link options. Keep the list of weeks only for the person shown in the mounted report.
+- **Weekly.** One action list serves both the early read and the full report. Keep failed checks and investment holds visible. The phone section picker groups all 14 destinations under four headings. A wide screen moves five common destinations out of the picker into direct links. A past week shows only saved information. Date the saved action headings and use archive labels in its menu. Keep the week picker mounted and focused when a user switches weeks, even during the first read. Preserve other link options. Keep the list of weeks only for the person shown in the mounted report.
 - **Monthly.** Check signals first. Each of the eight standard checks links to a supporting page. Use Back to resume at the same link. Opening a check never marks it complete. If the checklist format changes, show the complete source text.
 - **Corrections.** Identify the payee and bank evidence before suggesting a label. Keep uncertain matches explicit. Preserve per-person picks, preview and confirmation. Reload the plan after a successful change.
 - **Forecast.** Look for a cash shortfall first. Use Plan ahead to test changes against the saved forecast. The engine sends a separate `investmentFloor` when it must also protect excluded cash. Apply that floor before reserving later bills. The cash limit is a ceiling. Follow the adjacent link to check holds before acting. A scenario does not change that limit. Keep amounts with missing inputs unknown. Show tasks even when forecast months are missing.
 - **Strategy.** Offer one navigation entry for the report. Net total, cash and investing, and tax still open directly from saved links. Give each section a question and a next step. Check dated evidence and holds before actions. If a refresh fails, label the previous evidence and actions until a successful retry. Repeat the warning at the affected weekly and strategy jump targets. Separate the saved plan and reference comparisons from today's forecast limit. Show cents on a fractional limit. Surplus before future costs is not a spending recommendation.
 - **Print.** Open supporting report details for printing. Restore their previous state afterward.
 
-Install dependencies with `pnpm --dir web install --frozen-lockfile` and `pnpm --dir fetchers install --frozen-lockfile`. Run `pnpm --dir web test` for the route, report, forecast and correction journeys. Run `scripts/browser-queue.sh node web/harness/session.mjs` from the repository root with web and fetcher dependencies installed. It starts a temporary loopback Vite server, supplies synthetic API responses and checks both themes in Chromium. It covers active holds, unavailable reports, failed refreshes, all eight monthly return links, all thirteen weekly jumps and forecast alignment. Count the visible shortcuts and the picker as separate controls.
+Install dependencies with `pnpm --dir web install --frozen-lockfile` and `pnpm --dir fetchers install --frozen-lockfile`. Run `pnpm --dir web test` for the route, report, forecast and correction journeys. Run `scripts/browser-queue.sh node web/harness/session.mjs` from the repository root with web and fetcher dependencies installed. It starts a temporary loopback Vite server, supplies synthetic API responses and checks both themes in Chromium. It covers active holds, unavailable reports, failed refreshes, all eight monthly return links, all fourteen weekly jumps, saved weeks and forecast alignment. Count the visible shortcuts and the picker as separate controls.
 
 For a manual pass, run `pnpm --dir web dev --host 127.0.0.1` and append `/harness/weekly.html` or `/harness/fixcards.html` to the local address. These standalone harnesses use test data. Check both system appearances at 390 and 1440 pixels. Use the automated session check above for Monthly review. In the standalone harnesses, switch sections by keyboard, change appearance with a pick staged, and print with a mix of open and closed sections.
+
+### Saved weeks (#338)
+
+- **Hypothesis** — A reader who jumps past the date banner can still tell which week a saved action belongs to.
+- **Measurement** — Run `scripts/browser-queue.sh node web/harness/session.mjs` and `pnpm --dir web exec vitest run src/test/views.test.tsx`.
+- **Success** — Two dated action headings, six working archive destinations and no live payment block or current action heading. Restore all 14 live destinations on return.
+- **Pivot** — Rework the archive menu if one jump loses focus or a current heading survives the switch.
+- **Anchor** — `PastBody` in `web/src/views/Weekly.tsx` shares live labels even after its warning scrolls off screen.
 
 ## Hallmark system (2026-11-01)
 
