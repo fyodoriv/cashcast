@@ -89,7 +89,7 @@ export function easiest<T extends { word: string }>(groups: T[], rows: FixRow[])
 export const TRANSFERS = "transfers-to-check";
 
 const BACKUP = /Backup of the database before the change: (.+)/;
-const VERIFIED = /Verified \d+ of \d+[^\n]*/;
+const VERIFIED = /^Verified (\d+) of (\d+) (?:changes?|edits?)\b[^\n]*/m;
 
 /** "2 rows → A/B": what a batch of picks changes, by category, biggest first. */
 export function summarize(picks: Pick<FixEdit, "category" | "delete" | "relink_from" | "transfer_with">[]): string[] {
@@ -781,7 +781,7 @@ export function FixCategories({
   }, [categoryRead.data]);
   const [error, setError] = useState("");
   // A link such as `#/fixcategories?group=transfers-to-check&pair=A%20%2F%20B` opens that group and marks that pair.
-  const [group, setGroup] = useState(() => hashParam("group"));
+  const [filter, setGroup] = useState(() => hashParam("group"));
   const [year, setYear] = useState("");
   const [sort, setSort] = useState<"newest" | "oldest">("newest");
   const [limit, setLimit] = useState(PAGE);
@@ -789,6 +789,7 @@ export function FixCategories({
   const [review, setReview] = useState(false);
   /** False: one card at a time. True: the table of every row. */
   const [allRows, setAllRows] = useState(false);
+  const [revision, setRevision] = useState(0);
   const batch = useRef<HTMLDivElement>(null);
   const [acceptOpen, setAcceptOpen] = useState(false);
   const [unticked, setUnticked] = useState<Set<number>>(new Set());
@@ -797,6 +798,8 @@ export function FixCategories({
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState<ActionResult | null>(null);
+  // Once MoneyWiz verifies a write, a retry must only save the review decisions.
+  const [retry, setRetry] = useState<{ request: FixStageRequest; verified: ActionResult } | null>(null);
   const [accountPicks, setAccountPicks] = useState<Record<string, "count" | "leave" | "remove">>({});
   const [removing, setRemoving] = useState("");
   const [accountsFile, setAccountsFile] = useState("");
@@ -822,16 +825,16 @@ export function FixCategories({
     });
   }, [user, api]);
   /** The person whose picks were restored: picks are saved only for that person. */
-  const restoredFor = useRef("");
+  const [restoredFor, setRestoredFor] = useState("");
   const [keptNote, setKeptNote] = useState("");
   const box = useRef<HTMLFieldSetElement>(null);
 
-  // The rows arrived: restore the saved picks once per person, and open the easiest group.
+  // The rows arrived: restore the saved picks once per person before saving any drafts.
   useEffect(() => {
     const d = read.data;
     if (!d) return;
-    if (restoredFor.current !== user && !d.error) {
-      restoredFor.current = user;
+    if (restoredFor !== user && !d.error) {
+      setRestoredFor(user);
       // A file staged before a reload can hold picks this page does not show.
       clearStaged();
       const kept = restorePicks(user, d.rows);
@@ -846,20 +849,39 @@ export function FixCategories({
           .join(" "),
       );
     }
-    setGroup(
-      (g) =>
-        g ||
-        easiest(
-          d.groups.filter((x) => x.status === "needs-decision" && x.count > 0),
-          d.rows,
-        )[0]?.word ||
-        "",
-    );
-  }, [read.data, user, clearStaged]);
+  }, [read.data, user, clearStaged, restoredFor]);
   // Keep the picks on this computer, so a reload does not lose them.
   useEffect(() => {
-    if (restoredFor.current === user && data && !data.error) savePicks(user, data.rows, decisions);
-  }, [user, data, decisions]);
+    if (restoredFor === user && data && !data.error) savePicks(user, data.rows, decisions);
+  }, [user, data, decisions, restoredFor]);
+
+  // Wait for the outcome to render before scrolling. The preview never confirms a write.
+  useEffect(() => {
+    if (preview !== null || result || error) batch.current?.scrollIntoView?.({ block: "center" });
+  }, [preview, result, error]);
+
+  // Keep the current person and the batch mounted while the writer is active.
+  useEffect(() => {
+    if (busy !== "apply") return;
+    const href = location.href;
+    const state = history.state;
+    const nav = document.querySelectorAll<HTMLElement>(
+      ".app > .sidebar:not([inert]), .app > main > .session-return:not([inert])",
+    );
+    for (const control of nav) control.inert = true;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    const stay = (event: HashChangeEvent) => {
+      event.stopImmediatePropagation();
+      history.replaceState(state, "", href);
+    };
+    window.addEventListener("beforeunload", warn);
+    window.addEventListener("hashchange", stay, true);
+    return () => {
+      for (const control of nav) control.inert = false;
+      window.removeEventListener("beforeunload", warn);
+      window.removeEventListener("hashchange", stay, true);
+    };
+  }, [busy]);
   // The pair list follows its own read; the card list stays what the page last knew until it ends.
   useEffect(() => {
     const t = tRead.data;
@@ -868,7 +890,11 @@ export function FixCategories({
   }, [tRead.data, tRead.loading]);
 
   const rows = data?.rows ?? [];
-  const inGroup = useMemo(() => rows.filter((r) => r.group === group), [rows, group]);
+  const shownTransfers = transfers.status === "ready" ? transfers.pairs.filter((p) => p.open || p.accepted).length : 1;
+  const groups = data?.groups.filter((g) => g.status === "needs-decision") ?? [];
+  const chosen = groups.some((g) => g.word === filter) || filter === TRANSFERS;
+  const group = chosen ? filter : groups.length === 1 && !shownTransfers ? groups[0].word : "";
+  const inGroup = useMemo(() => (group ? rows.filter((r) => r.group === group) : rows), [rows, group]);
   const groupYears = useMemo(() => [...new Set(inGroup.map((r) => r.day.slice(0, 4)))].sort().reverse(), [inGroup]);
   // The year filter and the sort apply to the table; the group panels below see the whole group.
   const shown = useMemo(() => {
@@ -969,6 +995,7 @@ export function FixCategories({
   const reveal = (i: number) => setLimit((l) => (i >= l ? Math.ceil((i + 1) / PAGE) * PAGE : l));
   const touch = () => {
     version.current += 1;
+    setError(busy === "preview" ? "Your choices changed. Preview again to include your latest answers." : "");
     clearStaged();
     setPreview(null);
     setResult(null);
@@ -1055,7 +1082,9 @@ export function FixCategories({
     const selected = decisions[key(r)];
     if (selected?.kind === "set" && ["Gift for investing", "Untracked investment transfer"].includes(selected.category))
       return [];
-    return inGroup.filter((x) => x.pk !== r.pk && payee(r) && payee(x) === payee(r) && !decisions[key(x)]);
+    return inGroup.filter(
+      (x) => x.group === r.group && x.pk !== r.pk && payee(r) && payee(x) === payee(r) && !decisions[key(x)],
+    );
   };
   const sameAll = (r: FixRow) => {
     if (applying.current) return;
@@ -1216,7 +1245,6 @@ export function FixCategories({
     return d.reason === "leave as is" ? "Leave as is" : d.reason;
   };
   const finish = () => {
-    batch.current?.scrollIntoView?.({ block: "start" });
     void doPreview();
   };
   const ticked = suggestible.filter((r) => !unticked.has(r.pk));
@@ -1364,6 +1392,7 @@ export function FixCategories({
   const doPreview = () =>
     !applying.current &&
     guard("preview", async () => {
+      setResult(null);
       setPreview(null);
       previewed.current = undefined;
       if (changes === 0) {
@@ -1372,8 +1401,9 @@ export function FixCategories({
       }
       const at = version.current;
       await clearing.current;
-      markStaged(user);
+      if (version.current !== at) return;
       const staged = await api.stage(user, payload(false));
+      markStaged(user);
       // A pick changed while the file was written: the file is stale, so empty it.
       if (version.current !== at) return clearStaged();
       const file = staged.accounts_file ?? "";
@@ -1388,24 +1418,33 @@ export function FixCategories({
       );
       if (version.current !== at) return;
       // A dry run reports skipped edits in the output even when it exits successfully.
-      if (await refuseLinks(r.output)) return;
+      if (await refuseLinks(r.output)) {
+        setError("Some choices could not be previewed. Check the flagged rows and preview again.");
+        return;
+      }
+      if (version.current !== at) return;
       if (/^\d+ problems?; /m.test(r.output)) throw new Error(r.output);
       if (r.exit !== 0) throw new Error(r.output.trim() || `exit ${r.exit}`);
       setPreview(r.output);
     });
   const doApply = () =>
     !applying.current &&
-    preview !== null &&
+    (preview !== null || retry !== null) &&
     guard("apply", async () => {
       applying.current = true;
       try {
         await apply();
+      } catch (e) {
+        setPreview(null);
+        throw e;
       } finally {
         applying.current = false;
       }
     });
   const apply = async () => {
-    if (changes > 0) {
+    let verified = retry?.verified;
+    const request = retry?.request ?? payload(true);
+    if (!retry && changes > 0) {
       const r = await api.run(
         user,
         "moneywiz",
@@ -1417,17 +1456,33 @@ export function FixCategories({
         true,
       );
       const partial = /^\d+ problems?; |^(?:- )?row #\d+:/m.test(r.output);
-      setResult(partial ? { ...r, exit: 1 } : r);
-      if (r.exit !== 0 || partial) {
-        // The picks stay; the next apply needs a new preview.
+      const counts = r.output.match(VERIFIED);
+      if (r.exit !== 0 || partial || !counts || Number(counts[1]) === 0 || counts[1] !== counts[2]) {
         setPreview(null);
+        setResult({ ...r, exit: 1 });
         await refuseLinks(r.output);
         return;
       }
+      verified = r;
+      for (const row of rows) {
+        if (row.gid && decisions[key(row)]?.kind === "set") {
+          request.accepted.push({ gid: row.gid, reason: "Category confirmed in MoneyWiz" });
+        }
+      }
     }
-    if (accepted.length > 0 || leaveAccounts.length > 0 || removeAccounts.length > 0) {
-      await api.stage(user, payload(true));
+    if (request.accepted.length || request.accepted_accounts?.length || request.not_tracked?.length) {
+      try {
+        await api.stage(user, request);
+      } catch (e) {
+        if (verified) setRetry({ verified, request });
+        throw e;
+      }
     }
+    setRetry(null);
+    setRevision((value) => value + 1);
+    setResult(
+      verified ?? { action: "moneywiz", argv: [], exit: 0, output: "Decisions saved. MoneyWiz was not changed." },
+    );
     setDecisions({});
     forgetPicks(user);
     setKeptNote("");
@@ -1480,12 +1535,20 @@ export function FixCategories({
     setCardLinks(({ [g]: _gone, ...rest }) => rest);
   };
 
-  const shownTransfers = transfers.status === "ready" ? transfers.pairs.filter((p) => p.open || p.accepted).length : 1;
   const ranked = [
-    ...easiest(
-      data.groups.filter((g) => g.status === "needs-decision"),
-      rows,
-    ).map((g) => ({ ...g, title: SHORT[g.word] ?? g.title })),
+    ...(groups.length + Number(shownTransfers > 0) > 1
+      ? [
+          {
+            word: "",
+            title: "All groups",
+            note: "",
+            count: rows.length,
+            status: "needs-decision" as const,
+            years: undefined,
+          },
+        ]
+      : []),
+    ...easiest(groups, rows).map((g) => ({ ...g, title: SHORT[g.word] ?? g.title })),
     ...(shownTransfers > 0
       ? [
           {
@@ -1514,10 +1577,12 @@ export function FixCategories({
     <section className={cards ? "fixcats correction-cards" : "fixcats"}>
       <header className="page-head">
         <h2>Fix categories on transactions</h2>
-        <p className="lead">Review each choice. MoneyWiz changes only after confirmation and a backup.</p>
+        <p className="lead">
+          Preview checks your choices without changing MoneyWiz. Choose “Back up and apply” to make the changes.
+        </p>
       </header>
       {/* While Apply writes, the whole batch is locked. */}
-      <fieldset className="fix-lock" disabled={busy === "apply"}>
+      <fieldset className="fix-lock" disabled={busy === "apply" || !!retry || (result?.exit === 0 && read.refreshing)}>
         <LoadLine
           read={read}
           what="Reading your MoneyWiz rows"
@@ -1552,7 +1617,7 @@ export function FixCategories({
             </section>
           );
         })}
-        {!cards && (
+        {!cards && result?.exit !== 0 && (
           <output className="fix-progress" aria-label="progress">
             <strong>{left} left</strong>, {doneAll} done
           </output>
@@ -1588,7 +1653,10 @@ export function FixCategories({
               >
                 {g.title}{" "}
                 <span className="chip">
-                  {Math.max(0, g.count - rows.filter((r) => r.group === g.word && decisions[key(r)]).length)}
+                  {Math.max(
+                    0,
+                    g.count - rows.filter((r) => (!g.word || r.group === g.word) && decisions[key(r)]).length,
+                  )}
                 </span>
                 {spanOf(g, g.word === group ? groupYears : []) && (
                   <span className="muted"> {spanOf(g, g.word === group ? groupYears : [])}</span>
@@ -1611,7 +1679,11 @@ export function FixCategories({
                   {ranked.map((g) => (
                     <option key={g.word} value={g.word}>
                       {g.title} (
-                      {Math.max(0, g.count - rows.filter((r) => r.group === g.word && decisions[key(r)]).length)})
+                      {Math.max(
+                        0,
+                        g.count - rows.filter((r) => (!g.word || r.group === g.word) && decisions[key(r)]).length,
+                      )}
+                      )
                     </option>
                   ))}
                 </select>
@@ -1631,92 +1703,6 @@ export function FixCategories({
               <Btn
                 onClick={openAccept}
               >{`Review ${suggestible.length} sure ${suggestible.length === 1 ? "suggestion" : "suggestions"}`}</Btn>
-            )}
-          </div>
-        )}
-
-        {group === "off-net-worth" && (
-          <div className="panel cat-panel">
-            <h3>Accounts MoneyWiz leaves out of net worth</h3>
-            {offAccounts.length === 0 ? (
-              <p className="muted">No account needs a decision.</p>
-            ) : (
-              <TableWrap>
-                <table aria-label="Accounts left out of net worth">
-                  <thead>
-                    <tr>
-                      <th scope="col">Account</th>
-                      <th scope="col">Kind</th>
-                      <th scope="col" className="num">
-                        Rows
-                      </th>
-                      <th scope="col">Your pick</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {offAccounts.map((a) => {
-                      const p = accountPicks[a.account];
-                      return (
-                        <tr key={a.account} className={p ? "fix-done" : ""}>
-                          <td>{a.account}</td>
-                          <td>{a.kind}</td>
-                          <td className="num">{a.rows}</td>
-                          <td>
-                            {p ? (
-                              <div className="fix-pick">
-                                <span className="chip cat-ok">
-                                  {p === "count"
-                                    ? `Count this account in net worth (${a.rows} rows)`
-                                    : p === "remove"
-                                      ? `Removed from totals (${a.rows} rows)`
-                                      : "Stop asking, keep its rows"}
-                                </span>
-                                <Btn onClick={() => pickAccount(a.account, null)} label="Undo account pick">
-                                  Undo
-                                </Btn>
-                              </div>
-                            ) : (
-                              <div className="fix-pick">
-                                <Btn onClick={() => pickAccount(a.account, "count")}>
-                                  {`Count this account (${a.rows} rows)`}
-                                </Btn>
-                                <Btn onClick={() => pickAccount(a.account, "leave")}>
-                                  {`Stop asking, keep its rows (${a.rows} rows)`}
-                                </Btn>
-                                <Btn
-                                  onClick={() => setRemoving(a.account)}
-                                >{`Remove from totals (${a.rows} rows)`}</Btn>
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                <p className="muted">
-                  These rows already count in earned and spent. “Count this account” adds it to net worth. “Remove from
-                  totals” excludes its rows from earnings and spending in Cashcast. &quot;Stop asking, keep its
-                  rows&quot; changes nothing in MoneyWiz and keeps your totals.
-                </p>
-                {removing && (
-                  <ConfirmDialog
-                    label="confirm remove"
-                    confirmLabel="Yes, remove it"
-                    onConfirm={() => {
-                      pickAccount(removing, "remove");
-                      setRemoving("");
-                    }}
-                    onCancel={() => setRemoving("")}
-                  >
-                    <p>
-                      Remove {removing} from your totals?{" "}
-                      {`${offAccounts.find((x) => x.account === removing)?.rows ?? 0} rows stop counting in earned and spent, in every year.`}{" "}
-                      Nothing changes in MoneyWiz. You can take this pick back before you save.
-                    </p>
-                  </ConfirmDialog>
-                )}
-              </TableWrap>
             )}
           </div>
         )}
@@ -1789,29 +1775,6 @@ export function FixCategories({
             </div>
           )}
 
-        {group === TRANSFERS && (
-          <div className="panel cat-panel">
-            <h3>Transfers to check</h3>
-            {tError && <p role="alert">{tError}</p>}
-            <LoadLine
-              read={tRead}
-              what="Reading your transfer pairs"
-              failed="Could not read the transfer pairs."
-              minHeight="10rem"
-            />
-            <TransferCards
-              state={transfers}
-              busy={tBusy}
-              onLeave={(p) => settleTransfer(p, false)}
-              onUndo={(p) => settleTransfer(p, true)}
-              links={cardLinks}
-              linkRefused={cardRefused}
-              onLink={linkFromCard}
-              onUnlink={unlinkFromCard}
-            />
-          </div>
-        )}
-
         {!cards && pairs.some(([a, b]) => !decisions[key(a)] && !decisions[key(b)]) && (
           <div className="panel cat-panel">
             <h3>Rows that look like one move between your accounts</h3>
@@ -1855,8 +1818,6 @@ export function FixCategories({
             </p>
           </div>
         )}
-
-        {error && <p role="alert">{error}</p>}
 
         {!cards && current && group !== "off-net-worth" && group !== TRANSFERS && (
           <>
@@ -1934,8 +1895,8 @@ export function FixCategories({
         )}
         {cards && (
           <FixCards
-            locked={busy === "apply"}
-            key={group}
+            locked={busy === "apply" || !!retry || (result?.exit === 0 && read.refreshing)}
+            key={`${filter}|${revision}`}
             rows={inGroup}
             groupTitle={current?.title ?? ""}
             picked={picked}
@@ -2140,6 +2101,115 @@ export function FixCategories({
           >{`Show ${Math.min(PAGE, moreLeft)} more (${moreLeft} left)`}</Btn>
         )}
 
+        {(group === "off-net-worth" || (!group && offAccounts.length > 0)) && (
+          <div className="panel cat-panel">
+            <h3>Accounts MoneyWiz leaves out of net worth</h3>
+            {offAccounts.length === 0 ? (
+              <p className="muted">No account needs a decision.</p>
+            ) : (
+              <TableWrap>
+                <table aria-label="Accounts left out of net worth">
+                  <thead>
+                    <tr>
+                      <th scope="col">Account</th>
+                      <th scope="col">Kind</th>
+                      <th scope="col" className="num">
+                        Rows
+                      </th>
+                      <th scope="col">Your pick</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {offAccounts.map((a) => {
+                      const p = accountPicks[a.account];
+                      return (
+                        <tr key={a.account} className={p ? "fix-done" : ""}>
+                          <td>{a.account}</td>
+                          <td>{a.kind}</td>
+                          <td className="num">{a.rows}</td>
+                          <td>
+                            {p ? (
+                              <div className="fix-pick">
+                                <span className="chip cat-ok">
+                                  {p === "count"
+                                    ? `Count this account in net worth (${a.rows} rows)`
+                                    : p === "remove"
+                                      ? `Removed from totals (${a.rows} rows)`
+                                      : "Stop asking, keep its rows"}
+                                </span>
+                                <Btn onClick={() => pickAccount(a.account, null)} label="Undo account pick">
+                                  Undo
+                                </Btn>
+                              </div>
+                            ) : (
+                              <div className="fix-pick">
+                                <Btn onClick={() => pickAccount(a.account, "count")}>
+                                  {`Count this account (${a.rows} rows)`}
+                                </Btn>
+                                <Btn onClick={() => pickAccount(a.account, "leave")}>
+                                  {`Stop asking, keep its rows (${a.rows} rows)`}
+                                </Btn>
+                                <Btn
+                                  onClick={() => setRemoving(a.account)}
+                                >{`Remove from totals (${a.rows} rows)`}</Btn>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <p className="muted">
+                  These rows already count in earned and spent. “Count this account” adds it to net worth. “Remove from
+                  totals” excludes its rows from earnings and spending in Cashcast. &quot;Stop asking, keep its
+                  rows&quot; changes nothing in MoneyWiz and keeps your totals.
+                </p>
+                {removing && (
+                  <ConfirmDialog
+                    label="confirm remove"
+                    confirmLabel="Yes, remove it"
+                    onConfirm={() => {
+                      pickAccount(removing, "remove");
+                      setRemoving("");
+                    }}
+                    onCancel={() => setRemoving("")}
+                  >
+                    <p>
+                      Remove {removing} from your totals?{" "}
+                      {`${offAccounts.find((x) => x.account === removing)?.rows ?? 0} rows stop counting in earned and spent, in every year.`}{" "}
+                      Nothing changes in MoneyWiz. You can take this pick back before you save.
+                    </p>
+                  </ConfirmDialog>
+                )}
+              </TableWrap>
+            )}
+          </div>
+        )}
+
+        {(group === TRANSFERS || (!group && shownTransfers > 0)) && (
+          <div className="panel cat-panel">
+            <h3>Transfers to check</h3>
+            {tError && <p role="alert">{tError}</p>}
+            <LoadLine
+              read={tRead}
+              what="Reading your transfer pairs"
+              failed="Could not read the transfer pairs."
+              minHeight="10rem"
+            />
+            <TransferCards
+              state={transfers}
+              busy={tBusy}
+              onLeave={(p) => settleTransfer(p, false)}
+              onUndo={(p) => settleTransfer(p, true)}
+              links={cardLinks}
+              linkRefused={cardRefused}
+              onLink={linkFromCard}
+              onUnlink={unlinkFromCard}
+            />
+          </div>
+        )}
+
         {explained.length > 0 && (
           <fieldset className="panel cat-panel" aria-label="Settled by the rules">
             <h3>Settled by the rules ({explained.reduce((n, g) => n + g.count, 0)})</h3>
@@ -2159,136 +2229,165 @@ export function FixCategories({
           missing={data.decided_missing ?? 0}
           onForget={forgetDecision}
         />
-
-        <div className="panel cat-panel" ref={batch} hidden={doneAll === 0 && preview === null && !result}>
-          <h3>Your batch</h3>
-          {doneAll === 0 ? (
-            <p className="muted">No picks yet. Pick an answer for a row above.</p>
-          ) : (
-            <ul className="cat-list" aria-label="batch summary">
-              {catEdits > 0 && (
-                <li>{catEdits === 1 ? "1 row changes" : `${catEdits} rows change`} category in MoneyWiz.</li>
-              )}
-              {linkCount > 0 && (
-                <li>
-                  {linkCount === 1 ? "1 transfer link joins" : `${linkCount} transfer links join`} two rows
-                  {linkCount === 1 ? "" : " each"} into one transfer.
-                </li>
-              )}
-              {deleteCount > 0 && (
-                <li>
-                  <strong>
-                    {deleteCount === 1 ? "1 row is deleted" : `${deleteCount} rows are deleted`} from MoneyWiz.
-                  </strong>
-                </li>
-              )}
-              {moveCount > 0 && (
-                <li>
-                  {moveCount === 1 ? "1 wrong transfer link moves" : `${moveCount} wrong transfer links move`}. Each one
-                  removes the false row in the other account.
-                </li>
-              )}
-              {countAccounts.length > 0 && (
-                <li>
-                  {countAccounts.length} {countAccounts.length === 1 ? "account is" : "accounts are"} counted in net
-                  worth in MoneyWiz.
-                </li>
-              )}
-              {accepted.length + leaveAccounts.length > 0 && (
-                <li>
-                  {accepted.length + leaveAccounts.length} decisions are remembered and do not come back. MoneyWiz is
-                  not changed for them.
-                </li>
-              )}
-              {removeAccounts.length > 0 && (
-                <li>
-                  {removeAccounts.length} {removeAccounts.length === 1 ? "account is" : "accounts are"} removed from
-                  your totals. MoneyWiz is not changed for {removeAccounts.length === 1 ? "it" : "them"}.
-                </li>
-              )}
-            </ul>
-          )}
-          <div className="cat-buttons">
-            {preview !== null && changes === 0 && (
-              <Btn primary onClick={doApply} busy={busy === "apply"}>
-                Save decisions
-              </Btn>
-            )}
-          </div>
-          {preview !== null && (
-            <pre className="action-output" aria-label="preview">
-              {preview}
-            </pre>
-          )}
-          {preview !== null && changes > 0 && (
-            <ConfirmDialog
-              label="confirm apply"
-              confirmLabel="Back up and apply"
-              busy={busy === "apply"}
-              onConfirm={doApply}
-              onCancel={() => {
-                setPreview(null);
-                void clearStaged();
-              }}
-            >
-              <p>Review your MoneyWiz changes</p>
-              {[...new Set(edits.filter((e) => e.create_category).map((e) => e.category))].map((path) => (
-                <p key={path}>New category · {path}</p>
-              ))}
-              <ul className="cat-list">
-                {summarize(edits).map((l) => (
-                  <li key={l}>{l}</li>
-                ))}
-                {countAccounts.length > 0 && (
-                  <li>
-                    {countAccounts.length} {countAccounts.length === 1 ? "account" : "accounts"} counted in net worth
-                  </li>
-                )}
-              </ul>
-              <p>
-                Cashcast makes a backup and tests the changes on a copy. MoneyWiz closes for the update and reopens
-                afterward. Cashcast then checks the changes.
-              </p>
-            </ConfirmDialog>
-          )}
-        </div>
-
-        {result && (
-          <div className="panel cat-panel" aria-label="result">
-            {result.exit === 0 ? (
-              <p>
-                <strong>{result.output.match(VERIFIED)?.[0] ?? "Done."}</strong>
-              </p>
-            ) : (
-              <p role="alert">MoneyWiz was not changed, or only in part. Read the output below.</p>
-            )}
-            {result.output.match(BACKUP) && (
-              <p>
-                Undo: the backup is in <code>{result.output.match(BACKUP)?.[1]?.trim()}</code>. Quit MoneyWiz and
-                restore it as step 8 of the <code>edit-in-place</code> playbook says.
-              </p>
-            )}
-            <pre className="action-output">{result.output}</pre>
-          </div>
-        )}
-        {(cards || doneAll > 0) && (
-          <div className={doneAll > 0 && preview === null ? "fixcard-bar" : "correction-count"}>
+      </fieldset>
+      {(cards || doneAll > 0 || error || result || busy) && (
+        <div className={doneAll || error || result || busy ? "fixcard-bar fix-batch" : "correction-count"} ref={batch}>
+          {result?.exit !== 0 && (
             <output aria-label="batch count">
               {doneAll} decided, {left} left
             </output>
-            {doneAll > 0 && preview === null && (
-              <Btn primary onClick={finish} busy={busy === "preview"}>
-                Preview changes
-              </Btn>
-            )}
-          </div>
-        )}
-        {!doneAll && !busy && !tBusy && !acceptOpen && !picker && !removing && (
-          <a className="route-link" href="#/categories">
-            Manage category names
-          </a>
-        )}
-      </fieldset>
+          )}
+          {busy === "preview" && (
+            <output className="fix-batch-status">Preparing your preview… MoneyWiz is unchanged.</output>
+          )}
+          {busy === "apply" && (
+            <output className="fix-batch-status">
+              {retry || !changes ? "Saving your decisions…" : "Backing up, applying and verifying changes…"} Keep this
+              page open.
+            </output>
+          )}
+          {error && (
+            <p className="fix-batch-error" role="alert">
+              <strong>
+                {retry ? "MoneyWiz verified the changes. Cashcast could not save your decisions." : "Review paused."}
+              </strong>{" "}
+              {error}
+            </p>
+          )}
+          {retry && (
+            <Btn primary onClick={doApply} busy={busy === "apply"}>
+              Retry saving decisions
+            </Btn>
+          )}
+          {doneAll > 0 && preview === null && !retry && (
+            <Btn primary onClick={finish} busy={busy === "preview"}>
+              Preview changes
+            </Btn>
+          )}
+          {doneAll > 0 && !retry && (
+            <div className="fix-batch-review">
+              {!busy && preview !== null && (
+                <output className="fix-batch-status">Preview ready. Nothing has changed in MoneyWiz.</output>
+              )}
+              <ul className="cat-list" aria-label="batch summary">
+                {catEdits > 0 && (
+                  <li>{catEdits === 1 ? "1 row changes" : `${catEdits} rows change`} category in MoneyWiz.</li>
+                )}
+                {linkCount > 0 && (
+                  <li>
+                    {linkCount === 1 ? "1 transfer link joins" : `${linkCount} transfer links join`} two rows
+                    {linkCount === 1 ? "" : " each"} into one transfer.
+                  </li>
+                )}
+                {deleteCount > 0 && (
+                  <li>
+                    <strong>
+                      {deleteCount === 1 ? "1 row is deleted" : `${deleteCount} rows are deleted`} from MoneyWiz.
+                    </strong>
+                  </li>
+                )}
+                {moveCount > 0 && (
+                  <li>
+                    {moveCount === 1 ? "1 wrong transfer link moves" : `${moveCount} wrong transfer links move`}. Each
+                    one removes the false row in the other account.
+                  </li>
+                )}
+                {countAccounts.length > 0 && (
+                  <li>
+                    {countAccounts.length} {countAccounts.length === 1 ? "account is" : "accounts are"} counted in net
+                    worth in MoneyWiz.
+                  </li>
+                )}
+                {accepted.length + leaveAccounts.length > 0 && (
+                  <li>
+                    {accepted.length + leaveAccounts.length} decisions are remembered and do not come back. MoneyWiz is
+                    not changed for them.
+                  </li>
+                )}
+                {removeAccounts.length > 0 && (
+                  <li>
+                    {removeAccounts.length} {removeAccounts.length === 1 ? "account is" : "accounts are"} removed from
+                    your totals. MoneyWiz is not changed for {removeAccounts.length === 1 ? "it" : "them"}.
+                  </li>
+                )}
+              </ul>
+              {preview !== null && changes === 0 && (
+                <div className="cat-buttons">
+                  <Btn primary onClick={doApply} busy={busy === "apply"}>
+                    Save decisions
+                  </Btn>
+                </div>
+              )}
+              {preview !== null && changes > 0 && (
+                <ConfirmDialog
+                  label="confirm apply"
+                  confirmLabel="Back up and apply"
+                  busy={busy === "apply"}
+                  onConfirm={doApply}
+                  onCancel={() => {
+                    setPreview(null);
+                    void clearStaged();
+                  }}
+                >
+                  <p>Review your MoneyWiz changes</p>
+                  {[...new Set(edits.filter((e) => e.create_category).map((e) => e.category))].map((path) => (
+                    <p key={path}>New category · {path}</p>
+                  ))}
+                  <ul className="cat-list">
+                    {summarize(edits).map((l) => (
+                      <li key={l}>{l}</li>
+                    ))}
+                    {countAccounts.length > 0 && (
+                      <li>
+                        {countAccounts.length} {countAccounts.length === 1 ? "account" : "accounts"} counted in net
+                        worth
+                      </li>
+                    )}
+                  </ul>
+                  <p>
+                    Cashcast makes a backup and tests the changes on a copy. MoneyWiz closes for the update and reopens
+                    afterward. Cashcast then checks the changes.
+                  </p>
+                </ConfirmDialog>
+              )}
+              {preview !== null && (
+                <details>
+                  <summary>Preview details</summary>
+                  <pre className="action-output" aria-label="preview">
+                    {preview}
+                  </pre>
+                </details>
+              )}
+            </div>
+          )}
+
+          {result && (
+            <div className="fix-batch-review" aria-label="result">
+              {result.exit === 0 ? (
+                <output className="fix-batch-status">
+                  <strong>{result.output.match(VERIFIED) ? "Changes verified and saved." : result.output}</strong>{" "}
+                  {result.output.match(VERIFIED)?.[0]}
+                </output>
+              ) : (
+                <p className="fix-batch-error" role="alert">
+                  Could not verify every change. Check MoneyWiz before trying again. {result.output}
+                </p>
+              )}
+              {result.output.match(BACKUP) && (
+                <p>
+                  Undo: the backup is in <code>{result.output.match(BACKUP)?.[1]?.trim()}</code>. Quit MoneyWiz and
+                  restore it as step 8 of the <code>edit-in-place</code> playbook says.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {!doneAll && !busy && !tBusy && !acceptOpen && !picker && !removing && (
+        <a className="route-link" href="#/categories">
+          Manage category names
+        </a>
+      )}
     </section>
   );
 }

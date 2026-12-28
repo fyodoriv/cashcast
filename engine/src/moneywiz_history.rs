@@ -1697,7 +1697,7 @@ pub fn check_with_cap(
     }
     // Earlier rows by payee text (exact, lower case), for "same payee before".
     let mut by_payee: BTreeMap<String, Vec<&MwTxn>> = BTreeMap::new();
-    for t in &store.txns {
+    for t in store.txns.iter().filter(|t| !t.is_correction()) {
         let key = ctx.review_payee(t).trim().to_lowercase();
         if !key.is_empty() && !t.entity.starts_with("Transfer") && !outside_investment(t) {
             by_payee.entry(key).or_default().push(t);
@@ -1706,7 +1706,7 @@ pub fn check_with_cap(
     // Indexes for the story: rows by amount, the last day of each account.
     let mut by_amount: HashMap<i64, Vec<&MwTxn>> = HashMap::new();
     let mut last_day: BTreeMap<i64, NaiveDate> = BTreeMap::new();
-    for t in &store.txns {
+    for t in store.txns.iter().filter(|t| !t.is_correction()) {
         if !outside_investment(t) {
             by_amount.entry(t.cents).or_default().push(t);
         }
@@ -1955,11 +1955,6 @@ pub fn check_with_cap(
     let mut accounts: BTreeMap<i64, (usize, bool, &'static str)> = BTreeMap::new();
     let mut off_ok = Tally::default();
     let mut off_reasons = outliers::ReasonCounts::default();
-    let mut last_row: std::collections::HashMap<i64, NaiveDate> = std::collections::HashMap::new();
-    for t in &store.txns {
-        let e = last_row.entry(t.account).or_insert(t.date);
-        *e = (*e).max(t.date);
-    }
     let mut owner_decided: HashSet<i64> = HashSet::new();
     let mut decided = Tally::default();
     let mut decided_rows: Vec<DecidedRow> = Vec::new();
@@ -2014,7 +2009,7 @@ pub fn check_with_cap(
             if a.kind.starts_with("Bank") || a.is_card() {
                 let v = outliers::judge_account(
                     ctx.account_notes.get(&a.pk).map(String::as_str),
-                    last_row.get(&a.pk).copied(),
+                    last_day.get(&a.pk).copied(),
                     o.today,
                     store.balance(a.pk),
                 );

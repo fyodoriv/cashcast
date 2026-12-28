@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Weekly as WeeklyData } from "../types";
 import {
   BudgetsSection,
@@ -14,6 +14,7 @@ import {
 import { InvestmentWarnings } from "../views/weekly/data/InvestingSection";
 import { ageDays, ageWords } from "../views/weekly/data/parts";
 import { bigReport } from "./weeklyBig";
+import { readyReport } from "./weeklyTopFixture";
 
 const answer = (c: HTMLElement) => c.querySelector(".wd-answer") as HTMLElement;
 const closedFolds = (c: HTMLElement) =>
@@ -153,14 +154,14 @@ describe("investing", () => {
   });
 
   it("shows the next three dates and folds the later ones", () => {
-    const { container } = render(<InvestingSection data={bigReport()} />);
+    const { container } = render(<InvestingSection data={bigReport({ holds: [] })} />);
     const open = [...container.querySelectorAll(".wd-steps > li")].filter((li) => !li.closest("details.wd-fold"));
     expect(open.map((li) => li.querySelector("b")?.textContent)).toEqual(["Step 1", "Step 2", "Step 3"]);
     expect(screen.getByText("Show 3 later dates")).toBeTruthy();
   });
 
   it("keeps an overdue step visible", () => {
-    const d = bigReport();
+    const d = bigReport({ holds: [] });
     d.calendar[4] = { ...d.calendar[4], by: "2026-12-10" };
     const { container } = render(<InvestingSection data={d} />);
     const open = [...container.querySelectorAll(".wd-steps > li")].filter((li) => !li.closest("details.wd-fold"));
@@ -286,9 +287,12 @@ describe("folds", () => {
 });
 
 describe("the page", () => {
+  afterEach(() => vi.useRealTimers());
   it("renders a report of real size with each transfer plan once", async () => {
     const { Weekly } = await import("../views/Weekly");
-    render(<Weekly user="alex" api={{ load: async () => bigReport() }} />);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-22T12:00:00"));
+    render(<Weekly user="alex" api={{ load: async () => readyReport(bigReport()) }} />);
     await screen.findByRole("heading", { name: "Transfer plan" });
     expect(document.querySelectorAll('[aria-label="Transfer plan"]').length).toBe(1);
     expect(document.querySelectorAll(".wd-answer").length).toBeGreaterThanOrEqual(8);

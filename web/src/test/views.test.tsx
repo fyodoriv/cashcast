@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Shell, VIEWS } from "../App";
 import { ticks } from "../Chart";
 import { EXAM, OFFICE_CHECKED, QUESTIONS, TOPICS, type Topic, changes } from "../citizenship/questions";
@@ -17,7 +17,8 @@ import { type DocsApi, Documents } from "../views/Documents";
 import { Groceries, type GroceriesApi, belowPriciest, parseItems } from "../views/Groceries";
 import { applyWhatIf } from "../views/PlanAhead";
 import { Strategy } from "../views/Strategy";
-import { Weekly, clock } from "../views/Weekly";
+import { StatusBlock, Weekly, clock } from "../views/Weekly";
+import { MoneyWizSection } from "../views/weekly/data";
 
 // jsdom has no ResizeObserver; Recharts' ResponsiveContainer needs one.
 globalThis.ResizeObserver ??= class {
@@ -34,10 +35,9 @@ afterEach(cleanup);
 
 // What each view must show from the synthetic person (see scripts/web-fixture.sh).
 const EXPECT: Record<string, RegExp> = {
-  plan: /Cash limit today[\s\S]*Forecast to invest by/,
   overview: /Net total[\s\S]*Highest ranked option[\s\S]*Net cash back a year/,
   net: /Net total[\s\S]*Options, best first/,
-  forecast: /Month end/,
+  forecast: /Month-end cash/,
   review: /Next review/,
   cashback: /Test Grocery 4%/,
   credit: /Target at close/,
@@ -55,7 +55,6 @@ const EXPECT: Record<string, RegExp> = {
   categories: /Categories/,
   fixcategories: /Fix categories/,
   weekly: /Weekly report/,
-  strategy: /Strategy report/,
   banksync: /Bank sync/,
   groceries: /Groceries/,
   citizenship: /Citizenship test[\s\S]*112 questions[\s\S]*Mock test/,
@@ -63,8 +62,8 @@ const EXPECT: Record<string, RegExp> = {
 };
 
 describe("every view renders the synthetic plan", () => {
-  it("has 26 views, each with an expectation", () => {
-    expect(VIEWS).toHaveLength(26);
+  it("has 24 views, each with an expectation", () => {
+    expect(VIEWS).toHaveLength(24);
     expect(Object.keys(EXPECT).sort()).toEqual(VIEWS.map((v) => v.id).sort());
   });
 
@@ -102,9 +101,11 @@ describe("every view renders the synthetic plan", () => {
 
   it("plans ahead with a what-if", () => {
     render(<Shell plan={plan} users={users} user="alex" setUser={() => {}} initialView="plan" />);
-    const before = screen.getByRole("status").textContent;
+    const before = screen.getByLabelText("one-off cost").closest("fieldset")?.querySelector("output")?.textContent;
     fireEvent.change(screen.getByLabelText("one-off cost"), { target: { value: "5000" } });
-    expect(screen.getByRole("status").textContent).not.toBe(before);
+    expect(screen.getByLabelText("one-off cost").closest("fieldset")?.querySelector("output")?.textContent).not.toBe(
+      before,
+    );
   });
 });
 
@@ -180,8 +181,8 @@ describe("design patterns (docs/design.md)", () => {
       forecastAccuracy: { monthEnd: 0.75, netMonthly: 0.59, netQuarterly: 0.824 },
     };
     render(<Shell plan={p} users={users} user="alex" setUser={() => {}} initialView="forecast" />);
-    expect(screen.getByLabelText(/80 percent range and money to invest each month/)).toBeTruthy();
-    expect(screen.getByText("to invest")).toBeTruthy();
+    expect(screen.getByRole("figure").getAttribute("aria-label")).toMatch(/80 percent range.*invest/);
+    expect(screen.getByRole("button", { name: "To invest" })).toBeTruthy();
     expect(screen.getByText("75%", { selector: "b" })).toBeTruthy();
     expect(screen.getAllByText(/ to /).length).toBeGreaterThan(0);
     // One row per forecast month from now on, plus the header: the same months Plan ahead counts.
@@ -919,7 +920,12 @@ function weeklyData(checks: SyncCheck[], over: Partial<WeeklyData> = {}): Weekly
       checks,
     },
     notes: { today: [], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
-    actions: { asOf: "2026-01-04", stale: false, rows: [] },
+    actions: {
+      asOf: "2026-01-04",
+      stale: false,
+      rows: [],
+      payments: [{ status: "No action", subject: "Test", asOf: "2026-01-04", evidence: "Checked", next: "Covered" }],
+    },
     holds: [],
     calendar: [],
     forecast: { rows: [], low: null, floor: null, accuracy: null },
@@ -942,9 +948,15 @@ const syncLine = async () => {
 };
 
 describe("weekly report view", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-01-04T12:00:00"));
+  });
+  afterEach(() => vi.useRealTimers());
+
   it("shows what is not finished as a card and folds the passed checks into group lines", async () => {
     const data = weeklyData([check("a", "pass"), check("b", "open")]);
-    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    if (data.status) render(<StatusBlock status={data.status} />);
     const left = await screen.findByRole("list", { name: "Checks not finished" });
     expect(within(left).getAllByRole("listitem")).toHaveLength(1); // the open check only
     const fold = screen.getByText("1 of 2 pass, 1 open").closest("details");
@@ -953,42 +965,22 @@ describe("weekly report view", () => {
   });
 
   it("marks the current section in the section menu", async () => {
-    const data = weeklyData([check("a", "open")]);
+    const data = weeklyData([check("a", "pass")]);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
     const nav = await screen.findByRole("navigation", { name: "sections of this report" });
     expect(nav.querySelectorAll('[aria-current="location"]')).toHaveLength(1);
   });
 
-  it("shows payment decisions before status and says not finished while a check is open", async () => {
-    const data = weeklyData([check("a", "pass"), check("b", "open")], {
-      notes: { today: ["Pay the card"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
-    });
-    render(<Weekly user="alex" api={{ load: async () => data }} />);
-    const line = await syncLine();
-    expect(line.textContent).toBe("Weekly sync: not finished, 1 of 2 checks pass");
-    expect(line.className).toContain("sync-warning");
-    expect(line.className).not.toContain("sync-finished");
-    const heads = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(heads.slice(0, 3)).toEqual(["Pay or transfer now", "Weekly sync status", "Today"]);
-  });
-
-  it("paints the status table first while the rest of the report is still loading", async () => {
+  it("shows account progress without action text while one check remains open", async () => {
     const data = weeklyData([check("a", "pass"), check("b", "open")]);
-    let release: (d: WeeklyData) => void = () => {};
-    const slow = new Promise<WeeklyData>((r) => {
-      release = r;
-    });
-    render(
-      <Weekly
-        user="alex"
-        api={{ load: () => slow, status: async () => data.status as NonNullable<WeeklyData["status"]> }}
-      />,
-    );
-    const line = await syncLine();
-    expect(line.textContent).toBe("Weekly sync: not finished, 1 of 2 checks pass");
-    expect(document.querySelector('.load-area[aria-busy="true"]')).toBeTruthy();
-    release(data);
-    await waitFor(() => expect(document.querySelector('.load-area[aria-busy="true"]')).toBeNull());
+    data.notes.today = ["CANARY payment"];
+    render(<Weekly user="alex" api={{ load: async () => data }} />);
+    await screen.findByText("1 of 2 checks passed · 1 open");
+    expect(document.body.textContent).not.toContain("CANARY payment");
+    fireEvent.click(screen.getByRole("button", { name: "Account checks" }));
+    expect(screen.getByText("Check b").closest("section")).toBeTruthy();
+    expect(screen.getByText("1 passed").closest("details")?.open).toBe(false);
+    expect(document.body.textContent).not.toContain("Fix b");
   });
 
   it("says finished only when every check passes", async () => {
@@ -1001,8 +993,7 @@ describe("weekly report view", () => {
 
   it("never shows an unknown check as pass", async () => {
     const data = weeklyData([check("a", "unknown")]);
-    render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await syncLine();
+    if (data.status) render(<StatusBlock status={data.status} />);
     const card = screen.getByText("Check a").closest("li") as HTMLElement;
     expect(within(card).getByText(/Unknown/)).toBeTruthy();
     expect(within(card).queryByText(/^\W*Pass$/)).toBeNull();
@@ -1017,8 +1008,7 @@ describe("weekly report view", () => {
         ] as never,
       }),
     ]);
-    render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await syncLine();
+    if (data.status) render(<StatusBlock status={data.status} />);
     const card = screen.getByText("Check a").closest("li") as HTMLElement;
     const items = within(card).getAllByRole("listitem");
     expect(items).toHaveLength(2);
@@ -1029,8 +1019,7 @@ describe("weekly report view", () => {
 
   it("shows the week start value only when a baseline exists", async () => {
     const data = weeklyData([check("a", "open", { baseline: "7" })]);
-    render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await syncLine();
+    if (data.status) render(<StatusBlock status={data.status} />);
     expect(screen.getByText(/at week start 7/)).toBeTruthy();
   });
 
@@ -1045,7 +1034,7 @@ describe("weekly report view", () => {
     expect(await screen.findByLabelText("week")).toBeTruthy();
   });
 
-  it("flags stale actions and keeps holds visible", async () => {
+  it("withholds the full plan when actions are stale", async () => {
     const data = weeklyData([check("a", "pass")], {
       actions: {
         asOf: "2025-12-28",
@@ -1055,9 +1044,10 @@ describe("weekly report view", () => {
       holds: [{ title: "Held item", text: "Wait for the quote" }],
     });
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await syncLine();
-    expect(screen.getByText("Held item.")).toBeTruthy();
-    expect(screen.getByText("Move money")).toBeTruthy();
+    await screen.findByRole("button", { name: "Questions" });
+    expect(screen.getByText("Payment checks").closest("li")?.textContent).toContain("On hold");
+    expect(screen.queryByText("Held item.")).toBeNull();
+    expect(screen.queryByText("Move money")).toBeNull();
   });
 
   it("prints, and Refresh asks for a fresh read and shows a busy state", async () => {
@@ -1066,7 +1056,7 @@ describe("weekly report view", () => {
     const api = {
       load: (_u: string, _w?: string, refresh?: boolean) => {
         asked.push(refresh);
-        // Long enough that a busy Mac still sees the busy button before the read ends.
+        // Long enough that a busy Mac still sees the busy row before the read ends.
         return new Promise<WeeklyData>((r) => setTimeout(() => r(data), 250));
       },
     };
@@ -1074,8 +1064,10 @@ describe("weekly report view", () => {
     await syncLine();
     expect(screen.getByRole("button", { name: /Print or save as PDF/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
-    const busy = await screen.findByRole("button", { name: /Refreshing/ });
-    expect(busy.getAttribute("aria-busy")).toBe("true");
+    const busy = (await screen.findByText("Loading report…")).closest("li");
+    expect(busy?.getAttribute("aria-busy")).toBe("true");
+    expect(busy?.querySelector("button,a")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Refresh/ })).toBeNull();
     await waitFor(() => expect(asked.length).toBe(2));
     expect(asked[0]).toBeFalsy();
     expect(asked[1]).toBe(true);
@@ -1104,16 +1096,15 @@ describe("weekly report view", () => {
     expect(within(table).getByText("$400")).toBeTruthy();
   });
 
-  it("says a transfer plan was not read, in plain words, when no live balance exists", async () => {
+  it("withholds transfer instructions when no live balance exists", async () => {
     const data = weeklyData([check("a", "pass")], {
       transfers: { rows: [], notRead: "Not read this week: the transfer plan needs live balances. Read each balance." },
     } as unknown as Partial<WeeklyData>);
     render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await syncLine();
-    const block = document.getElementById("report-transfers") as HTMLElement;
-    expect(within(block).getByText(/needs live balances/)).toBeTruthy();
-    expect(screen.queryByText(/Could not read/)).toBeNull();
-    expect(screen.queryByText(/--balance/)).toBeNull();
+    await screen.findByRole("button", { name: "Questions" });
+    expect(screen.getByText("Payment checks").closest("li")?.textContent).toContain("On hold");
+    expect(document.getElementById("report-transfers")).toBeNull();
+    expect(screen.queryByText(/Read each balance/)).toBeNull();
   });
 
   it("names each empty note section once and says what fills it", async () => {
@@ -1195,8 +1186,7 @@ describe("weekly report view", () => {
         },
       } as unknown as Partial<WeeklyData>,
     );
-    render(<Weekly user="alex" api={{ load: async () => data }} />);
-    await syncLine();
+    render(<MoneyWizSection data={data} />);
     const block = document.getElementById("report-moneywiz") as HTMLElement;
     const table = within(block).getByRole("table", { name: /MoneyWiz accounts/ });
     for (const h of ["Account", "MoneyWiz", "Bank", "Difference", "Last export"]) {
@@ -1209,12 +1199,11 @@ describe("weekly report view", () => {
 
   it("says one item needs a decision, and says so when the count is unknown", async () => {
     const one = weeklyData([check("category-decisions", "open", { value: "1", link: "/#/fixcategories" })]);
-    const { unmount } = render(<Weekly user="alex" api={{ load: async () => one }} />);
+    const { unmount } = render(<MoneyWizSection data={one} />);
     expect(await screen.findByRole("link", { name: /1 item needs a category decision/ })).toBeTruthy();
     unmount();
     const none = weeklyData([check("category-decisions", "unknown", { value: "not read" })]);
-    render(<Weekly user="alex" api={{ load: async () => none }} />);
-    await syncLine();
+    render(<MoneyWizSection data={none} />);
     expect(screen.queryByRole("link", { name: /need a decision/ })).toBeNull();
     expect(screen.getByText(/category count was not read/i)).toBeTruthy();
   });
@@ -1271,7 +1260,7 @@ describe("strategy report view", () => {
       fiveDay: { allVerified: true, rows: [] },
     } as unknown as StrategyReport;
     render(<Strategy user="alex" api={{ load: async () => data }} />);
-    expect(await screen.findByText(/Strategy report/)).toBeTruthy();
+    expect(await screen.findByText(/Investment strategy/)).toBeTruthy();
     expect(await screen.findByText(/Keep the reserve/)).toBeTruthy();
   });
 });
@@ -1319,193 +1308,26 @@ describe("investing labels", () => {
     await act(async () => {
       render(<Shell plan={kept} users={users} user="alex" setUser={() => {}} initialView="forecast" />);
     });
-    expect(document.body.textContent).toMatch(/floor plus margin \$8,07/);
+    expect(document.body.textContent).toMatch(/floor plus margin \$8,07/i);
   });
 });
 
-describe("weekly report opens fast", () => {
-  // Today at 09:41 in the reader's zone, so the line shows the time only.
-  const readAt = (() => {
-    const d = new Date();
-    d.setHours(9, 41, 0, 0);
-    return d.toISOString();
-  })();
-  const daysAgo = (n: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() - n);
-    d.setHours(14, 2, 0, 0);
-    return d.toISOString();
-  };
-  const textParts = (data: WeeklyData) => ({
-    today: data.today,
-    week: data.week,
-    weeks: data.weeks,
-    live: true,
-    notes: { ...data.notes, today: ["Text from the profile"] },
-    actions: data.actions,
-    holds: [],
-    calendar: [],
-  });
-
-  it("shows the kept report at once, labelled with its time, then swaps in the fresh one in place", async () => {
-    const old = weeklyData([check("a", "open")], {
-      notes: { today: ["Old note"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
-    });
-    const fresh = weeklyData([check("a", "pass")], {
-      notes: { today: ["New note"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
-    });
-    let release: (d: WeeklyData) => void = () => {};
-    const slow = new Promise<WeeklyData>((r) => {
-      release = r;
-    });
-    render(
-      <Weekly
-        user="alex"
-        api={{ load: () => slow, kept: async () => ({ kept: { readAt, older: false }, report: old }) }}
-      />,
-    );
-    await screen.findByText("Old note");
-    expect(document.body.textContent).toMatch(/Read at \d{1,2}:\d{2}.*, refreshing…/);
-    expect(document.body.textContent).toMatch(/measured at \d{1,2}:\d{2}.*, not now/);
-    const block = document.getElementById("report-today");
-    release(fresh);
-    await screen.findByText("New note");
-    // The page was updated in place: the same block, so the scroll position holds.
-    expect(document.getElementById("report-today")).toBe(block);
-    expect(document.body.textContent).not.toMatch(/refreshing…/);
-    expect(document.body.textContent).not.toMatch(/not now/);
-    expect(document.body.textContent).toMatch(/Read at \d{1,2}:\d{2}/);
-  });
-
-  it("labels a kept report older data when an input changed since", async () => {
-    const old = weeklyData([check("a", "pass")]);
-    render(
-      <Weekly
-        user="alex"
-        api={{ load: () => new Promise(() => {}), kept: async () => ({ kept: { readAt, older: true }, report: old }) }}
-      />,
-    );
-    await screen.findByText(/Older data, read at \d{1,2}:\d{2}/);
-    // The cause can be a new day or a new engine build, so the line names none.
-    expect(document.body.textContent).toMatch(/Older data, read at [^.]*\. Refreshing…/);
-    expect(document.body.textContent).not.toMatch(/your files changed/);
-  });
-
-  it("shows the date too when the kept report was read on another day", async () => {
-    const old = weeklyData([check("a", "pass")]);
-    render(
-      <Weekly
-        user="alex"
-        api={{
-          load: () => new Promise(() => {}),
-          kept: async () => ({ kept: { readAt: daysAgo(2), older: false }, report: old }),
-        }}
-      />,
-    );
-    const day = new Date(daysAgo(2)).toLocaleDateString([], { day: "numeric", month: "short" });
-    await screen.findByText(new RegExp(`Read at ${day}, \\d{1,2}:\\d{2}`));
-    expect(document.body.textContent).toMatch(new RegExp(`measured at ${day}, \\d{1,2}:\\d{2}.*, not now`));
-    expect(clock(readAt)).toMatch(/^\d{1,2}:\d{2}/);
-  });
-
-  it("keeps saying older data when the refresh fails on an older kept report", async () => {
-    const old = weeklyData([check("a", "pass")]);
-    render(
-      <Weekly
-        user="alex"
-        api={{
-          load: async () => {
-            throw new Error("MoneyWiz is locked");
-          },
-          kept: async () => ({ kept: { readAt, older: true }, report: old }),
-        }}
-      />,
-    );
-    await screen.findByText(/The refresh did not finish/);
-    expect(document.body.textContent).toMatch(/Older data, read at [^.]*\. The refresh did not finish/);
-  });
-
-  it("says the refresh did not finish when it fails, and keeps the last good report", async () => {
-    const old = weeklyData([check("a", "pass")], {
-      notes: { today: ["Old note"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
-    });
-    render(
-      <Weekly
-        user="alex"
-        api={{
-          load: async () => {
-            throw new Error("MoneyWiz is locked");
-          },
-          kept: async () => ({ kept: { readAt, older: false }, report: old }),
-        }}
-      />,
-    );
-    await screen.findByText(/The refresh did not finish/);
-    expect(screen.getByText("Old note")).toBeTruthy();
-    expect(screen.getByText(/MoneyWiz is locked/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-  });
-
-  it("shows the profile's text parts first when nothing is kept", async () => {
+describe("weekly progress before a read finishes", () => {
+  it("renders only the timeline for a slow read and never displays preview notes", async () => {
     const data = weeklyData([check("a", "pass")]);
-    let release: (d: WeeklyData) => void = () => {};
-    const slow = new Promise<WeeklyData>((r) => {
-      release = r;
-    });
-    render(
-      <Weekly user="alex" api={{ load: () => slow, kept: async () => null, text: async () => textParts(data) }} />,
-    );
-    await screen.findByText("Text from the profile");
-    for (const h of ["Today", "Rest of this week", "What changed since last week", "Improvements made this week"]) {
-      expect(screen.getByRole("heading", { name: h })).toBeTruthy();
-    }
-    expect(document.querySelector("output.sync-line")).toBeNull();
-    release(data);
-    await syncLine();
-    expect(screen.queryByText("Text from the profile")).toBeNull();
+    data.notes.today = ["CANARY early note"];
+    const text = vi.fn(async () => data);
+    render(<Weekly user="alex" api={{ load: () => new Promise(() => {}), text }} />);
+    await waitFor(() => expect(text).toHaveBeenCalled());
+    const timeline = screen.getByRole("region", { name: "Weekly progress" });
+    expect(timeline.querySelectorAll('[aria-busy="true"]')).toHaveLength(1);
+    expect(timeline.textContent).toMatch(/In progress.*Remaining.*On hold/);
+    expect(document.body.textContent).not.toMatch(/CANARY/);
+    expect(document.querySelector(".report-block")).toBeNull();
   });
-
-  it("puts the early status table under the text parts, so its arrival moves nothing", async () => {
-    const data = weeklyData([check("a", "open")]);
-    render(
-      <Weekly
-        user="alex"
-        api={{
-          load: () => new Promise(() => {}),
-          kept: async () => null,
-          text: async () => textParts(data),
-          status: async () => data.status as NonNullable<WeeklyData["status"]>,
-        }}
-      />,
-    );
-    await screen.findByText("Text from the profile");
-    const line = await syncLine();
-    const text = screen.getByText("Text from the profile");
-    expect(text.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("a fresh read never shows the kept report again after Refresh", async () => {
-    const old = weeklyData([check("a", "open")], {
-      notes: { today: ["Old note"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
-    });
-    const fresh = weeklyData([check("a", "pass")]);
-    let keptCalls = 0;
-    render(
-      <Weekly
-        user="alex"
-        api={{
-          load: async () => fresh,
-          kept: async () => {
-            keptCalls++;
-            return { kept: { readAt, older: false }, report: old };
-          },
-        }}
-      />,
-    );
-    await waitFor(() => expect(screen.getAllByRole("status")).toHaveLength(1));
-    fireEvent.click(await screen.findByRole("button", { name: /^Refresh$/ }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /^Refresh$/ })).toBeTruthy());
-    expect(keptCalls).toBe(1);
-    expect(screen.queryByText("Old note")).toBeNull();
+  it("shows the day on earlier reads and only the time on same-day reads", () => {
+    const day = new Date(2026, 0, 4, 12);
+    expect(clock(day.toISOString(), day)).toMatch(/^\d{1,2}:\d{2}/);
+    expect(clock(day.toISOString(), new Date(2026, 0, 6))).toMatch(/Jan/);
   });
 });

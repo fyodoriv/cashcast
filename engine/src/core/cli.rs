@@ -196,6 +196,7 @@ enum Cmd {
     Web {
         port: i64,
         open_categories: bool,
+        open_weekly_orca: bool,
     },
 }
 
@@ -610,6 +611,7 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
         },
         "web" => Cmd::Web {
             open_categories: ns.flag("open_categories"),
+            open_weekly_orca: ns.flag("open_weekly_orca"),
             port: match ns.get("port") {
                 Val::Int(n) => *n,
                 _ => 0,
@@ -790,7 +792,14 @@ pub fn run(argv: &[String]) -> i32 {
         eprintln!("error: users add needs a NAME");
         return 2;
     }
-    let no_user = NO_USER.contains(&name);
+    let no_user = NO_USER.contains(&name)
+        && !matches!(
+            &cmd,
+            Cmd::Web {
+                open_weekly_orca: true,
+                ..
+            }
+        );
     let user = match paths::resolve(user_arg.as_deref()) {
         Ok(u) => u,
         Err(e) if !no_user => {
@@ -1018,11 +1027,16 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
         Cmd::Web {
             port,
             open_categories,
+            open_weekly_orca,
         } => {
             // Python's socket bind raised OverflowError (a traceback, exit 1).
             let port = u16::try_from(*port)
                 .map_err(|_| AppError::new("crash", "bind(): port must be 0-65535."))?;
-            crate::web::serve(port, *open_categories)?;
+            crate::web::serve(
+                port,
+                *open_categories,
+                open_weekly_orca.then_some(user.name.as_str()),
+            )?;
             return Ok(0);
         }
         Cmd::Connectors(..) | Cmd::Action(..) | Cmd::FetchPlan(_) | Cmd::FetchCollect(_) => {
@@ -1030,7 +1044,23 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
         }
         Cmd::FetchRun(opts) => {
             consent::require(user, "actions:site-fetch", day)?;
-            let (text, code) = crate::fetch_run::run(user, opts, day)?;
+            // A weekly child already runs under its parent's session lock.
+            let progress = (crate::web_reports::guided_ui()
+                && std::env::var_os("CASHCAST_WEEKLY_CHILD").is_none())
+            .then(|| crate::web::session::Run::start(user, day))
+            .transpose()
+            .map_err(AppError::io)?;
+            if let Some(p) = &progress {
+                p.step(&["fetch", "run"]);
+            }
+            let result = crate::fetch_run::run(user, opts, day);
+            if let Some(p) = &progress {
+                p.finish(matches!(&result, Ok((_, 0))));
+                // A new weekly run clears this hold when it takes the lock.
+                p.begin("Report refresh pending");
+                p.finish(false);
+            }
+            let (text, code) = result?;
             print!("{text}");
             return Ok(code);
         }
@@ -1291,6 +1321,16 @@ fn weekly_sync_step(dry_run: bool, sync: bool) -> &'static [&'static str] {
     }
 }
 
+fn weekly_moneywiz(dry_run: bool, downloaded: bool) -> &'static [&'static str] {
+    if dry_run {
+        &["moneywiz", "sync", "--dry-run"]
+    } else if downloaded {
+        &["moneywiz", "weekly", "--no-download"]
+    } else {
+        &["moneywiz", "weekly"]
+    }
+}
+
 fn weekly(
     user: &UserHome,
     day: NaiveDate,
@@ -1301,6 +1341,10 @@ fn weekly(
 ) -> Result<i32, AppError> {
     use crate::tasks::{changes, weekly as wk};
     let back = |e: crate::strategy::situation::Unported| AppError::new("crash", e.0);
+    let progress = (!dry_run)
+        .then(|| crate::web::session::Run::start(user, day))
+        .transpose()
+        .map_err(AppError::io)?;
     let balances = with_site_balances(user, balances, day);
     // The first weekly run of the week stores each check's value: the Weekly
     // view and `weekly --status` show it next to the value now.
@@ -1337,6 +1381,9 @@ fn weekly(
         cmd.env("CASHCAST_WEEKLY_CHILD", "1");
         // Only fixed command names may reach progress output. Arguments can contain balances.
         let name = args[0];
+        if let Some(p) = &progress {
+            p.step(args);
+        }
         if after_fetch {
             eprintln!("weekly: starting {name}");
         }
@@ -1356,13 +1403,16 @@ fn weekly(
         if after_fetch {
             eprintln!("weekly: finished {name} (exit {})", result.0);
         }
+        if let Some(p) = &progress {
+            if args == ["holdings"] && result.0 != 0 && result.1.contains("no ledger files") {
+                p.skip();
+            } else {
+                p.finish(result.0 == 0);
+            }
+        }
         result
     };
-    let mw: &[&str] = if dry_run {
-        &["moneywiz", "sync", "--dry-run"]
-    } else {
-        &["moneywiz", "weekly"]
-    };
+    let mw = weekly_moneywiz(dry_run, after_fetch && crate::web_reports::guided_ui());
     let resolve: &[&str] = if dry_run {
         &["tasks"]
     } else {
@@ -1638,22 +1688,36 @@ fn weekly(
         }
     }
     crate::strategy::plan::finish(user, &ctx, &log).map_err(back)?;
+    if let Some(p) = &progress {
+        p.begin("Investment strategy");
+    }
     let mut review_link = String::new();
     let mut investment_summary = None;
     let blocked = wk::floor_clear(&status) != Some(true) || !failed.is_empty() || !stale.is_empty();
     match crate::strategy::investment_review::refresh(user, &ctx, dry_run, blocked) {
         Ok(Some(review)) => {
-            let markdown = review.file.replace(".html", ".md");
-            review_link = review.weekly_links();
-            page.insert(
-                1,
-                format!(
-                    "\n## Investment strategy\n\nSaved to out/{} and out/{markdown}.",
-                    review.file
-                ),
-            );
-            if !consent::agent_context() || consent::allowed(user, "agent:aggregates", today())? {
-                review_link.insert_str(0, &review.action_cards());
+            let show_summary =
+                !consent::agent_context() || consent::allowed(user, "agent:aggregates", today())?;
+            if crate::web_reports::guided_ui() {
+                page.insert(
+                    1,
+                    "\n## Investment strategy\n\nOpen Investment strategy in Cashcast.".into(),
+                );
+            } else {
+                let markdown = review.file.replace(".html", ".md");
+                review_link = review.weekly_links();
+                page.insert(
+                    1,
+                    format!(
+                        "\n## Investment strategy\n\nSaved to out/{} and out/{markdown}.",
+                        review.file
+                    ),
+                );
+                if show_summary {
+                    review_link.insert_str(0, &review.action_cards());
+                }
+            }
+            if show_summary {
                 investment_summary = Some(review.summary());
             }
             if review.incomplete {
@@ -1661,12 +1725,25 @@ fn weekly(
                     "No current investment ledger. Refresh broker exports before acting.".into(),
                 );
             }
+            if let Some(p) = &progress {
+                p.finish(!review.incomplete);
+            }
         }
-        Ok(None) => {}
+        Ok(None) => {
+            if let Some(p) = &progress {
+                p.skip();
+            }
+        }
         Err(_) => {
+            if let Some(p) = &progress {
+                p.finish(false);
+            }
             failed.push("investment strategy".into());
             page.push("Investment strategy refresh failed. Ignore older reports and check the profile, exports and output folder.".into());
         }
+    }
+    if let Some(p) = &progress {
+        p.begin("Report");
     }
     let found = wk::overlaps(&open);
     let mut tail = vec![format!("\n## Overlaps ({})\n", found.len())];
@@ -1757,6 +1834,9 @@ fn weekly(
         Ok(settings::Value::Int(p)) if p > 0 => p as u16,
         _ => 8765,
     };
+    if let Some(p) = &progress {
+        p.finish(true);
+    }
     println!("{}", crate::web_reports::open_line(port));
     Ok(0)
 }
@@ -3091,6 +3171,19 @@ mod tests {
     }
 
     #[test]
+    fn guided_session_reuses_downloads() {
+        assert_eq!(
+            super::weekly_moneywiz(false, true),
+            ["moneywiz", "weekly", "--no-download"]
+        );
+        assert_eq!(
+            super::weekly_moneywiz(true, true),
+            ["moneywiz", "sync", "--dry-run"]
+        );
+        assert_eq!(super::weekly_moneywiz(false, false), ["moneywiz", "weekly"]);
+    }
+
+    #[test]
     fn weekly_writes_reminders_only_after_the_owner_confirms() {
         assert_eq!(weekly_sync_step(false, false), ["sync", "status"]);
         assert_eq!(weekly_sync_step(true, true), ["sync", "status"]);
@@ -3191,7 +3284,7 @@ fn notion(user: &UserHome, source: &str, delete: bool) -> Result<i32, AppError> 
 
 /// The tasks the synced targets get: weekly and monthly ones fold into one
 /// weekly session reminder (setting `reminders.weekly`; `off` keeps them apart).
-fn weekly_fold(
+pub(crate) fn weekly_fold(
     open: Vec<crate::strategy::Task>,
     on: chrono::NaiveDate,
     finished: &[(String, Json)],

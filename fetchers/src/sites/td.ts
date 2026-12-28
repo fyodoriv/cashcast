@@ -363,6 +363,16 @@ export const td: Site = {
               await p.goto(framed.url(), { timeout: s.opts.stepMs });
               break;
             }
+            // TD can ask for an account type instead of opening the card.
+            // Choosing or confirming a setting belongs to the owner.
+            for (const frame of p.frames()) {
+              const prompt = frame.locator("select").filter({
+                has: frame.locator("option", { hasText: /^select an account type$/i }),
+              });
+              if (await prompt.first().isVisible().catch(() => false)) {
+                throw new Stop("drift", `account type prompt ${i + 1}`);
+              }
+            }
             if (Date.now() > end) throw new Stop("drift", s.current);
             await p.waitForTimeout(250);
           }
@@ -399,10 +409,11 @@ export const td: Site = {
         // Something lying over one account's controls costs that account only. A
         // dialog nobody listed still stops the run (`unknownPopup`).
         const cause = e instanceof Stop && e.reason === "unknown-popup" && !s.unknownPopup ? new Stop("drift", e.step) : e;
-        if (!s.skip(`download activity ${i + 1}`, cause)) throw cause;
+        const step = cause instanceof Stop ? cause.step : s.current;
+        if (!s.skip(step, cause)) throw cause;
         skipped(i);
-        say("td", `skipped download activity ${i + 1} (${(cause as Stop).reason}); the other accounts continue`, false);
-        await s.outline(`download activity ${i + 1}`).catch(() => {});
+        say("td", `skipped ${step} (${(cause as Stop).reason}); the other accounts continue`, false);
+        await s.outline(step).catch(() => {});
         // Back to the overview once; if that fails too, stop trying more accounts.
         const back = p.locator(`${summary} ${accountRow}`).first();
         if (!(await back.isVisible().catch(() => false))) {

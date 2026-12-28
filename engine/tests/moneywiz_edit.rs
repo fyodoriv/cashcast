@@ -1154,6 +1154,7 @@ fn a_typed_delete_is_done_while_the_twin_of_the_other_type_stays() {
     s.path_kinds.insert(food.clone(), vec![1]);
     let plan = moneywiz_edit::WriterPlan {
         categories: vec![moneywiz_edit::CategoryOp {
+            source_id: None,
             op: "delete".into(),
             path: food.clone(),
             to: None,
@@ -1997,6 +1998,7 @@ mod payroll {
             txns,
             categories: Vec::new(),
             category_types: Default::default(),
+            category_nodes: Default::default(),
             path_kinds: Default::default(),
             category_links: Default::default(),
             trades: Default::default(),
@@ -2378,6 +2380,7 @@ mod transfer_join {
             txns,
             categories: Vec::new(),
             category_types: Default::default(),
+            category_nodes: Default::default(),
             path_kinds: Default::default(),
             category_links: Default::default(),
             trades: Default::default(),

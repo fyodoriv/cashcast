@@ -124,7 +124,7 @@ th.num {
   font-size: var(--text-sm);
   color: var(--ink);
 }
-nav {
+.sidebar nav {
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
@@ -844,7 +844,7 @@ article + article {
   .person select {
     width: auto;
   }
-  nav {
+  .sidebar nav {
     position: fixed;
     left: 0;
     right: 0;
@@ -2224,7 +2224,6 @@ tr.fix-done {
 }
 
 /* Weekly and strategy reports (US-42) */
-/* The app menu styles every `nav` (a column; fixed to the bottom on a phone), so undo that here. */
 .report-nav {
   position: sticky;
   inset: 0 auto auto auto;
@@ -3261,6 +3260,33 @@ main :is(a, summary, button:not(:disabled)):active {
   color: var(--ink);
   font-weight: 600;
 }
+.review-progress,
+.review-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+.review-progress {
+  margin-bottom: var(--space-sm);
+}
+.review-progress .muted,
+.review-controls label {
+  font-size: var(--text-sm);
+}
+.review-controls label {
+  padding-inline: var(--space-xs);
+  border-radius: 8px;
+  transition: background-color var(--dur-micro), color var(--dur-micro);
+}
+.review-controls label:is(:hover, :focus-within, :has(:checked)) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.review-controls label:active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
 .review-list {
   margin: 0 0 var(--space-md);
   padding: 0 var(--space-lg);
@@ -3338,9 +3364,9 @@ main :is(.action-field, .cat-confirm, label):has(input[type="checkbox"]) {
     gap: var(--space-2xs) var(--space-sm);
     padding: var(--space-sm) 0 var(--space-2xs);
   }
-  .review-list .route-link {
+  .review-controls {
     grid-column: 2;
-    justify-self: start;
+    justify-content: space-between;
     margin-left: calc(-1 * var(--space-xs));
   }
 }
@@ -3355,9 +3381,12 @@ main :is(.action-field, .cat-confirm, label):has(input[type="checkbox"]) {
   }
 }
 
+.money-now h4 {
+  margin: var(--space-sm) 0 var(--space-2xs);
+}
 .money-now ul {
   padding: 0;
-  margin-bottom: 0;
+  margin: 0;
   list-style: none;
 }
 .money-now li {

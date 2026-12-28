@@ -636,6 +636,7 @@ fn command_args(name: &str) -> Vec<Arg> {
         ],
         "web" => vec![
             Arg::switch("--open-categories").help("open Fix categories in the local browser on Mac"),
+            Arg::switch("--open-weekly-orca").help("open the weekly session in Orca on this Mac"),
             Arg::option("--port")
                 .int()
                 .default(Val::Int(0))

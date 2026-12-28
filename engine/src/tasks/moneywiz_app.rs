@@ -230,6 +230,27 @@ pub fn edit(
     Ok(edit_run(user, engine, dry_run, fixes, flags, today)?.0)
 }
 
+/// Edits and category migrations share one writer plan per profile.
+/// Hold this across planning, the copy check, live verification and recording.
+/// Closing the file releases the lock, including on a process exit.
+/// Keep the process lock beside the profile, outside report snapshots.
+fn lock_plan(user: &UserHome) -> Result<std::fs::File, AppError> {
+    std::fs::create_dir_all(&user.home).map_err(os_err)?;
+    let file = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(user.home.join("moneywiz-plan.lock"))
+        .map_err(os_err)?;
+    file.try_lock().map_err(|_| {
+        runtime(
+            "A MoneyWiz review is using the plan. Your choices are unchanged. Try Preview again.",
+        )
+    })?;
+    Ok(file)
+}
+
 /// `edit`, and whether the plan it wrote deleted plain sides of transfers.
 fn edit_run(
     user: &UserHome,
@@ -239,6 +260,7 @@ fn edit_run(
     flags: AccountFlags,
     today: NaiveDate,
 ) -> Result<(i32, bool), AppError> {
+    let _plan = lock_plan(user)?;
     let mut args = vec!["moneywiz", "edits"];
     if fixes {
         args.push("--fixes");
@@ -287,6 +309,7 @@ pub fn categories(
     yes: bool,
     today: NaiveDate,
 ) -> Result<i32, AppError> {
+    let _plan = (step != "list").then(|| lock_plan(user)).transpose()?;
     if matches!(step, "list" | "suggest" | "new") {
         let mut args = vec!["moneywiz", "categories", step];
         let day = today.to_string();
@@ -1243,6 +1266,23 @@ mod tests {
         assert!(menu_match("rules", "Edit Rules…"));
         assert!(menu_match("new transaction", "New Expense"));
         assert!(role_ok("AXButton") && !role_ok("AX") && !role_ok("button"));
+    }
+
+    #[test]
+    fn category_and_edit_cannot_overwrite_the_same_plan() {
+        let tmp = TempDir(
+            std::env::temp_dir().join(format!("cashcast-cats-lock-{}", std::process::id())),
+        );
+        let user = UserHome::new("canary", tmp.0.clone());
+        let today = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        let nested = |_: &[&str]| panic!("a concurrent edit reached the shared writer plan");
+        let preview = |_: &[&str]| {
+            assert!(edit(&user, &nested, true, false, Default::default(), today).is_err());
+            Err(runtime("synthetic preview"))
+        };
+        assert!(categories(&user, &preview, "migrate", true, None, None, false, today).is_err());
+        assert!(!user.data().join("moneywiz-plan.lock").exists());
+        assert!(lock_plan(&user).is_ok());
     }
 
     #[test]

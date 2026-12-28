@@ -213,6 +213,8 @@ export interface CategoryOp {
   add?: string;
   kind?: "income" | "expense";
   rename?: string;
+  /** Identifies the exact category to rename when several share one path. */
+  source_id?: string;
   to?: string;
   move?: string;
   only?: string;
@@ -221,6 +223,16 @@ export interface CategoryOp {
 }
 
 export interface MoneyWizCategory {
+  variants?: {
+    id: string;
+    kind: "income" | "expense" | "unknown";
+    rows: number;
+    subcategories: number;
+    /** Total transactions here and in all nested categories. */
+    totalRows?: number;
+    /** Examples of direct children. */
+    childNames?: string[];
+  }[];
   kinds?: ("income" | "expense" | "unknown")[];
   path: string;
   kind: "income" | "expense" | "unknown";
@@ -229,13 +241,39 @@ export interface MoneyWizCategory {
   subcategories: number;
   /** The cashcast category ("Parent > Child") this one matches, if any. */
   cashcast: string | null;
-  /** Two MoneyWiz categories share this path: cashcast leaves it alone. */
+  /** A name at this level or above is shared. Only a direct duplicate has variants. */
   shared: boolean;
   /** Indexes into `suggestions` that touch this category. */
   suggested: number[];
 }
 
+/** Visible in the owner's open review only. Never include in drafts or category changes. */
+export interface CategoryEvidence {
+  date: string;
+  account: string;
+  currency: string;
+  cents: number;
+  description: string;
+  path: string;
+  split: boolean;
+}
+
+/** Creation evidence is for the open review, never for drafts or settings. */
+export interface CategoryOrigin {
+  status: "cashcast" | "likely" | "unknown";
+  imported: number;
+  rows: number;
+  splits: number;
+  kind: string;
+  path: string;
+  reason: string;
+  suggestedFix?: string;
+}
+
 export interface MoneyWizCategories {
+  origins?: Record<string, CategoryOrigin>;
+  /** Keyed by the exact duplicate id or by path:<unique category>. */
+  transactions?: Record<string, CategoryEvidence[]>;
   error?: string;
   tree: string;
   categories: MoneyWizCategory[];
@@ -245,6 +283,8 @@ export interface MoneyWizCategories {
   applied: number;
   lastApplied: { file: string; backup: string | null } | null;
   pending: string[];
+  /** Exact operations in the first saved plan, in review order. */
+  pendingOps?: CategoryOp[];
 }
 
 /** One row a bank sync adds to MoneyWiz. Owner's eyes only. */
@@ -842,7 +882,25 @@ export interface TransferRow {
   why: string;
 }
 
+export interface BankFact<T> {
+  value: T | null;
+  source: string | null;
+  asOf: string | null;
+  reason: string | null;
+}
+
+export interface AutomaticCheck {
+  provider: "td" | "cibc" | "wealthsimple" | "scotiabank";
+  kind: "card" | "chequing";
+  balance: BankFact<number>;
+  funding: BankFact<number>;
+  payment: BankFact<"Covered" | "No action">;
+  scheduled: BankFact<boolean>;
+}
+
 export interface Weekly {
+  automatic?: AutomaticCheck[] | null;
+  syncPreview?: { reminders: number; calendar: number } | null;
   user: { name: string; display: string; province: string };
   today: string;
   week: string;

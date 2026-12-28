@@ -47,7 +47,9 @@ The agent does not do this. It creates a reminder for you with the amount and da
 
 The grouped Home page shows **Deposit accounts** and **Download
 Transactions**. On a digital offer use **Remind me later**. Check each
-balance separately when there is no reliable account identifier. For each
+balance separately when there is no reliable account identifier. On this
+layout, the script saves a masked outline for `bin/cashcast fetch shape cibc`.
+It never pairs balances with accounts by their order. For each
 account in the menu choose **All available**, **Quicken**, then **Download
 Transactions**. Verify the selected period before saving.
 

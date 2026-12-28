@@ -17,7 +17,8 @@ use crate::money::fmt_cents;
 use crate::text::Hint;
 
 mod statistics;
-use statistics::{Left, join_and, parse_accepted};
+pub(crate) use statistics::parse_accepted;
+use statistics::{Left, join_and};
 pub use statistics::{PairItem, rows_text};
 
 #[derive(Serialize)]
@@ -239,6 +240,7 @@ enum Kind {
     Spend(String),
     IncomeTax,
     Invested,
+    OutsideInvestment,
     Internal { counterpart: Option<String> },
     UnknownTransfer,
     UncategorizedIn,
@@ -444,6 +446,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         .iter()
         .map(|t| {
             t.transfer.is_empty()
+                && t.hint != Hint::OutsideInvestment
                 && (!t.category_from_file || matches!(lookup_role(&ctx, t), Some(Rule::Internal)))
         })
         .collect();
@@ -699,6 +702,8 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             }
             Kind::IncomeTax => add(&mut flows, "income_tax", i, cents),
             Kind::Invested => add(&mut flows, "invested", i, -cents),
+            // The cash balance already includes this row. Neither side is available income.
+            Kind::OutsideInvestment => {}
             Kind::Internal { counterpart } => {
                 let from_cash = counterpart
                     .as_deref()
@@ -879,7 +884,10 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let plain: Vec<bool> = txns
         .iter()
         .enumerate()
-        .map(|(i, t)| t.transfer.is_empty() && !matches!(kinds_of[i], Kind::Internal { .. }))
+        .map(|(i, t)| {
+            t.transfer.is_empty()
+                && !matches!(kinds_of[i], Kind::Internal { .. } | Kind::OutsideInvestment)
+        })
         .collect();
     let no_aliases = BTreeMap::new();
     let aliases = cfg
@@ -1537,6 +1545,9 @@ fn cycle_of(
 }
 
 fn classify(t: &Txn, class: Class, partner: Option<&Txn>, ctx: &Ctx) -> Kind {
+    if t.hint == Hint::OutsideInvestment {
+        return Kind::OutsideInvestment;
+    }
     let counterpart = if !t.transfer.is_empty() {
         Some(t.transfer.as_str())
     } else {
@@ -1612,7 +1623,7 @@ fn classify(t: &Txn, class: Class, partner: Option<&Txn>, ctx: &Ctx) -> Kind {
                     source: "Cashback and interest".into(),
                 };
             }
-            Hint::Payroll | Hint::None => {}
+            Hint::Payroll | Hint::None | Hint::OutsideInvestment => {}
         }
         if t.cents > 0 && t.category.is_empty() {
             return Kind::UncategorizedIn;
@@ -1996,6 +2007,7 @@ fn auto_roles(
     let mut tops: HashMap<String, i64> = HashMap::new();
     for t in txns {
         if !t.category_from_file
+            || t.hint == Hint::OutsideInvestment
             || !t.transfer.is_empty()
             || t.category.is_empty()
             || classes[t.account.as_str()] == Class::Excluded

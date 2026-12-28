@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "node:test";
 import { namesMoney } from "../../../src/money-guard.ts";
 import { SITES } from "../../../src/sites/index.ts";
@@ -55,9 +57,16 @@ test("wealthsimple: Home without a Home heading or the account landmark is signe
 });
 
 test("wealthsimple: fewer files than account boxes keeps the files and names the gap", async () => {
-  const r = await run(site, wealthsimple({ dialogAccounts: ["A", "B", "C", "D", "E"], files: 3 }), OK);
+  const r = await run(site, wealthsimple({ dialogAccounts: ["CANARY-ACCOUNT", "B", "C", "D", "E"], files: 3 }), OK);
   assert.equal((await ls(r.inbox)).length, 3, JSON.stringify(r.result));
-  assert.ok(r.result.files.length === 3);
+  assert.equal(r.result.files.length, 3);
+  assert.equal(r.result.step, "export activity");
+  assert.equal(r.result.complete, true);
+  assert.deepEqual(r.result.gaps, ["name activity files"]);
+  const shape = await readFile(join(r.shapes, `wealthsimple-${D}-export-activity.txt`), "utf8");
+  assert.match(shape, /account boxes: 5, files: 3, unidentified: 1, duplicate names: 0/);
+  assert.match(shape, /checkbox/);
+  assert.doesNotMatch(shape, /CANARY|5678|9012|XXXX0000/i);
 });
 
 test("wealthsimple: a nicknamed non-registered account is never counted as Personal", async () => {
@@ -135,6 +144,8 @@ test("wealthsimple: two files for one account keep both, the second under a plai
   const r = await run(site, wealthsimple({ exports: ["chequing", "chequing"] }), OK);
   assert.deepEqual(await ls(r.inbox), [`wealthsimple-activity-2-${D}.csv`, NAMES(D)[0]].sort());
   assert.equal(r.result.step, "name activity files", JSON.stringify(r.result));
+  const shape = await readFile(join(r.shapes, `wealthsimple-${D}-name-activity-files.txt`), "utf8");
+  assert.match(shape, /account boxes: 2, files: 2, unidentified: 0, duplicate names: 1/);
 });
 
 test("wealthsimple: no digits read for the chequing page means its file is not guessed", async () => {

@@ -427,3 +427,141 @@ describe("Fix categories, apply is bound to its preview", () => {
     expect(screen.queryByRole("button", { name: "Back up and apply" })).toBeNull();
   });
 });
+
+describe("guided category review", () => {
+  const mixed: FixRows = {
+    ...cardData,
+    groups: [
+      { ...cardData.groups[0], count: 2 },
+      { ...cardData.groups[0], word: "outlier-row", count: 1 },
+    ],
+    rows: cardData.rows.map((r, i) => (i ? r : { ...r, group: "outlier-row" })),
+  };
+  const reply = (output: string) => ({ action: "moneywiz", argv: [], exit: 0, output });
+
+  it("starts with every group, restores picks after reload and respects a group link", async () => {
+    setup(mixed);
+    await ready();
+    expect(position()).toMatch(/1 of 3/);
+    fireEvent.keyDown(box(), { key: "Enter" });
+    view.unmount();
+    setup(mixed);
+    await screen.findByText(/Restored 1 pick/);
+    expect(batch()).toBe("1 decided, 2 left");
+    expect(position()).toMatch(/2 of 3/);
+    view.unmount();
+    window.history.replaceState(null, "", "#/fixcategories?group=outlier-row");
+    try {
+      setup(mixed);
+      await ready();
+      expect(position()).toMatch(/1 of 1/);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("shows a slow preview, discards stale results and keeps the newer answer", async () => {
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    setup(cardData, {
+      run: async () => {
+        await held;
+        return reply("Old preview");
+      },
+    });
+    await ready();
+    fireEvent.keyDown(box(), { key: "Enter" });
+    preview();
+    expect(await screen.findByText(/Preparing your preview/)).toBeTruthy();
+    fireEvent.keyDown(box(), { key: "1" });
+    finish();
+    await screen.findByText(/Your choices changed/);
+    expect(batch()).toBe("2 decided, 1 left");
+    expect(screen.queryByText("Old preview")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Back up and apply" })).toBeNull();
+  });
+
+  it.each(["Verified 0 of 1 changes.", "No verification available"])(
+    "does not settle a row without complete verification: %s",
+    async (output) => {
+      const staged = setup(cardData, { run: async (_u, _n, v) => reply(v.dry_run ? "Preview" : output) });
+      await ready();
+      fireEvent.keyDown(box(), { key: "Enter" });
+      preview();
+      fireEvent.click(await screen.findByRole("button", { name: "Back up and apply" }));
+      await screen.findByText(/Could not verify every change/);
+      expect(batch()).toBe("1 decided, 2 left");
+      expect(staged.flatMap((s) => s.accepted)).toEqual([]);
+    },
+  );
+
+  it("retries saving the confirmed category without applying the edits twice", async () => {
+    let writes = 0;
+    let saves = 0;
+    setup(cardData, {
+      run: async (_u, _n, v) => {
+        if (v.dry_run) return reply("Preview");
+        writes++;
+        return reply("Verified 1 of 1 changes.");
+      },
+      stage: async (_u, req) => {
+        if (req.accepted.length && ++saves === 1) throw Error("CANARY save failed");
+        return { edits: req.edits.length, remembered: req.accepted.length };
+      },
+    });
+    await ready();
+    fireEvent.keyDown(box(), { key: "Enter" });
+    preview();
+    fireEvent.click(await screen.findByRole("button", { name: "Back up and apply" }));
+    await screen.findByText(/CANARY save failed/);
+    expect(batch()).toBe("1 decided, 2 left");
+    expect(screen.queryByRole("button", { name: "Back up and apply" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry saving decisions" }));
+    await screen.findByText(/Changes verified and saved/);
+    expect(saves).toBe(2);
+    expect(writes).toBe(1);
+  });
+
+  it("remembers only confirmed categories after verification, never during preview", async () => {
+    let rows = cardData;
+    const staged = setup(cardData, {
+      load: async () => rows,
+      run: async (_u, _n, v) => {
+        if (v.dry_run) return reply("Preview");
+        rows = { ...cardData, rows: cardData.rows.filter((r) => r.pk !== 3) };
+        return reply("Verified 1 of 1 changes.");
+      },
+    });
+    await ready();
+    fireEvent.keyDown(box(), { key: "Enter" });
+    preview();
+    const confirm = await screen.findByRole("button", { name: "Back up and apply" });
+    expect(staged.flatMap((s) => s.accepted)).toEqual([]);
+    expect(screen.getByText(/Preview ready/)).toBeTruthy();
+    fireEvent.click(confirm);
+    await screen.findByText(/Changes verified and saved/);
+    expect(staged.flatMap((s) => s.accepted)).toEqual([{ gid: "g3", reason: "Category confirmed in MoneyWiz" }]);
+    await waitFor(() => expect(position()).toMatch(/1 of 2/));
+  });
+
+  it("keeps the current card when transfer checks arrive after the review starts", async () => {
+    let release = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    setup(cardData, {
+      transfers: async () => {
+        await waiting;
+        return { pairs: [] };
+      },
+    });
+    await ready();
+    fireEvent.click(option(/^Skip$/));
+    expect(position()).toMatch(/2 of 3/);
+    release();
+    await waitFor(() => expect(position()).toMatch(/No category/));
+    expect(position()).toMatch(/2 of 3/);
+  });
+});

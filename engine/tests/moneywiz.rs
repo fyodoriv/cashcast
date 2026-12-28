@@ -105,6 +105,13 @@ fn reads_accounts_and_rows_by_entity_name() {
 #[test]
 fn plans_adds_fixes_and_leaves_cash_alone() {
     let (home, db, cfg) = setup("plan");
+    Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZTYPE2 INTEGER;
+             UPDATE ZSYNCOBJECT SET ZTYPE2=1 WHERE Z_ENT=20;",
+        )
+        .unwrap();
     let store = moneywiz::open(&db).unwrap();
     let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
     let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
@@ -207,6 +214,49 @@ fn import_brings_in_only_the_accounts_recorded_by_hand() {
         "bank rows come from the export only"
     );
     let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn balance_adjustments_stay_in_balances_but_not_imports_or_bank_coverage() {
+    let (home, db, cfg) = setup("balance-adjustments");
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch(
+        "INSERT INTO Z_PRIMARYKEY VALUES (49,'ReconcileTransaction',37,0);
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZRECONCILED INTEGER;
+         UPDATE ZSYNCOBJECT SET ZDESC2='New balance', ZRECONCILED=1 WHERE Z_PK=103;",
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2,ZNOTES1) VALUES
+         (320,49,3,-11.0,?1,'New balance',NULL),(321,49,3,6.0,?1,'CANARY ADJUST',NULL),
+         (322,49,1,15.0,?1,'',NULL),(323,49,3,4.0,?1,'',NULL),
+         (324,48,3,-4.0,?1,'','cashcast fix #323')",
+        [ts("2026-09-20")],
+    )
+    .unwrap();
+    drop(c);
+    let store = moneywiz::open(&db).unwrap();
+    assert_eq!(store.balance(3), 7_500);
+    assert_eq!(
+        store.balance_on(3, NaiveDate::from_ymd_opt(2026, 9, 19).unwrap()),
+        8_000
+    );
+    let imported = moneywiz::import_source(&cfg, &mut vec![]).unwrap().unwrap();
+    assert_eq!(imported.balances["Cash"].cents, 7_500);
+    assert_eq!(imported.txns.len(), 1);
+    assert_eq!(imported.txns[0].cents, -2_000);
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let cov = cashcast_engine::moneywiz_coverage::coverage(
+        &store,
+        &exports,
+        cfg.moneywiz.as_ref(),
+        &[],
+        NaiveDate::from_ymd_opt(2026, 9, 30).unwrap(),
+    )
+    .unwrap();
+    let chequing = cov.accounts.iter().find(|a| a.name == "Chequing").unwrap();
+    assert_eq!(chequing.rows, 3);
+    std::fs::remove_dir_all(home).unwrap();
 }
 
 #[test]
@@ -4975,7 +5025,9 @@ fn gift_setup(name: &str, gift_setting: bool) -> (PathBuf, PathBuf, config::Conf
     let (home, db, _) = setup(name);
     let c = Connection::open(&db).unwrap();
     c.execute_batch(
-        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME2,ZPARENTCATEGORY) VALUES (20,20,'People',NULL),(21,20,'Gifts',20);",
+        "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZTYPE2 INTEGER;
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME2,ZPARENTCATEGORY,ZTYPE2)
+           VALUES (20,20,'People',NULL,1),(21,20,'Gifts',20,1);",
     )
     .unwrap();
     drop(c);
@@ -5035,12 +5087,54 @@ fn money_into_a_gift_account_is_a_gifts_expense_and_money_back_an_income() {
         .find(|l| l.url.contains("amount=30.00") && l.url.contains("CANARYG2"))
         .expect("the move back is sent");
     assert_eq!(back.kind, "income");
-    assert!(back.url.contains("category=People%2FGifts"), "{}", back.url);
+    assert!(!back.url.contains("category="), "{}", back.url);
     assert!(
         links
             .iter()
             .all(|l| l.kind != "transfer" || !l.url.contains("CANARYG"))
     );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn gift_links_need_an_existing_category_of_the_right_type_at_every_level() {
+    let (home, db, cfg) = gift_setup("gift-types", true);
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let c = Connection::open(&db).unwrap();
+    let check = |sql: &str, expect_income: bool| {
+        c.execute_batch(sql).unwrap();
+        let store = moneywiz::open(&db).unwrap();
+        let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+        let links = moneywiz::add_links(&store, &exports, &plan);
+        let sent = |tag: &str| {
+            links
+                .iter()
+                .find(|l| l.url.contains(tag))
+                .expect("the gift row is still sent")
+                .url
+                .contains("category=")
+        };
+        assert!(!sent("CANARYG1"), "expense: {sql}");
+        assert_eq!(sent("CANARYG2"), expect_income, "income: {sql}");
+    };
+    check("UPDATE ZSYNCOBJECT SET ZTYPE2=NULL WHERE Z_PK=21", false);
+    check("UPDATE ZSYNCOBJECT SET ZTYPE2=2 WHERE Z_PK=21", false);
+    // A namesake income parent does not own this child.
+    check(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME2,ZTYPE2) VALUES (22,20,'People',2)",
+        false,
+    );
+    check(
+        "UPDATE ZSYNCOBJECT SET ZPARENTCATEGORY=22 WHERE Z_PK=21",
+        true,
+    );
+    check(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME2,ZTYPE2) VALUES (23,20,'People',2)",
+        false,
+    );
+    check("DELETE FROM ZSYNCOBJECT WHERE Z_PK=23", true);
+    check("DELETE FROM ZSYNCOBJECT WHERE Z_PK=21", false);
+    drop(c);
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -7413,5 +7507,43 @@ fn edits_refuses_a_file_that_is_not_the_previewed_one() {
     let digest = cashcast_engine::moneywiz_edit::file_digest(&file, None);
     let o = engine_output(&home, &["moneywiz", "edits", "--expect-edits", &digest]);
     assert!(o.status.success(), "{o:?}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn outside_investment_does_not_inflate_forecast_or_fee_totals() {
+    let (home, db, cfg) = setup("outside-summary");
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch(
+        "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZTYPE2 INTEGER;
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME2,ZTYPE2) VALUES
+           (30,20,'Untracked investment transfer',1),(31,20,'Gift for investing',2);
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1)
+           SELECT 340,48,3,-37.0,ZDATE1 FROM ZSYNCOBJECT WHERE Z_PK=103;
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1)
+           SELECT 341,38,3,40.0,ZDATE1 FROM ZSYNCOBJECT WHERE Z_PK=103;
+         INSERT INTO ZCATEGORYASSIGMENT VALUES (30,340,30,-37.0),(31,341,31,40.0);",
+    )
+    .unwrap();
+    let all = inbox::load_dir(&home.join("inbox"), &cfg).unwrap();
+    assert_eq!(all.txns.iter().filter(|t| t.account == "Cash").count(), 3);
+    let s = summarize::summarize(&all, &cfg, "2026-10-01".parse().unwrap()).unwrap();
+    assert!(
+        !s.spending_cents
+            .contains_key("Untracked investment transfer")
+    );
+    assert!(
+        !s.income_by_category_cents
+            .contains_key("Gift for investing")
+    );
+    assert_eq!(
+        s.accounts
+            .iter()
+            .find(|a| a.name == "Cash")
+            .unwrap()
+            .balance_cents,
+        Some(8300)
+    );
+    assert_eq!(s.charges.iter().filter(|r| r.account == "Cash").count(), 1);
     let _ = std::fs::remove_dir_all(home);
 }

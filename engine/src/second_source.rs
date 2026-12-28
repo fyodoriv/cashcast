@@ -17,6 +17,8 @@ use crate::core::pyjson::{self, Json};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verified {
     pub id: String,
+    /// The service that supplied the verified read.
+    pub service: String,
     /// A card's value is what it owes.
     pub cents: i64,
     pub card: bool,
@@ -141,6 +143,7 @@ fn rows(home: &Path, day: NaiveDate) -> Rows {
                     match profile {
                         Some(id) => out.matched.push(Verified {
                             id,
+                            service: service.clone(),
                             cents: *cents,
                             card,
                             by_moneywiz: false,
@@ -171,88 +174,125 @@ fn rows(home: &Path, day: NaiveDate) -> Rows {
     out
 }
 
+/// Reverse only explicit MoneyWiz-to-export links. Neither an account's
+/// spelling nor an equal balance is enough to identify a card.
+fn card_name<'a>(
+    card: &toml::Value,
+    cards: &[toml::Value],
+    links: &'a BTreeMap<String, String>,
+) -> Option<&'a String> {
+    let uses = |c: &toml::Value, export: &str| {
+        c.get("accounts")
+            .and_then(|v| v.as_array())
+            .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(export)))
+    };
+    let mut matches = links.iter().filter(|(_, export)| uses(card, export));
+    let (name, export) = matches.next()?;
+    if name.trim().is_empty()
+        || export.trim().is_empty()
+        || matches.next().is_some()
+        || cards.iter().filter(|c| uses(c, export)).count() != 1
+    {
+        return None;
+    }
+    Some(name)
+}
+
 /// What MoneyWiz is asked with: each profile id's `moneywiz` name, the
 /// accounts whose balance `[moneywiz.balances]` set from a site read, and the
 /// database, opened once and only when a row needs it.
-struct MoneyWiz<'a> {
-    home: &'a Path,
+struct MoneyWiz {
     names: BTreeMap<String, String>,
+    inferred: BTreeSet<String>,
     from_site: BTreeSet<String>,
-    store: Option<Option<crate::moneywiz::Store>>,
+    store: Option<crate::moneywiz::Store>,
 }
 
-impl<'a> MoneyWiz<'a> {
-    fn new(home: &'a Path) -> Self {
+impl MoneyWiz {
+    fn new(home: &Path) -> Self {
         let profile: toml::Table = std::fs::read_to_string(home.join("profile.toml"))
             .unwrap_or_default()
             .parse()
             .unwrap_or_default();
+        let config = std::fs::read_to_string(home.join("cashcast.toml"))
+            .ok()
+            .and_then(|t| crate::config::parse(&t).ok());
+        let settings = config.as_ref().and_then(|c| c.moneywiz.as_ref());
         let mut names = BTreeMap::new();
+        let mut inferred = BTreeSet::new();
+        let mut ids = BTreeSet::new();
         for (table, key) in [("banking", "accounts"), ("wallet", "cards")] {
             let entries = profile
                 .get(table)
                 .and_then(|t| t.get(key))
-                .and_then(|l| l.as_array());
-            for e in entries.into_iter().flatten() {
+                .and_then(|l| l.as_array())
+                .map_or(&[][..], Vec::as_slice);
+            for e in entries {
                 let s = |k: &str| e.get(k).and_then(|x| x.as_str());
-                if let (Some(id), Some(name)) = (s("id"), s("moneywiz")) {
+                let Some(id) = s("id") else { continue };
+                if !ids.insert(id) {
+                    names.remove(id);
+                } else if let Some(name) = s("moneywiz") {
                     names.insert(id.to_string(), name.to_string());
+                } else if table == "wallet"
+                    && e.get("moneywiz").is_none()
+                    && let Some(m) = settings
+                    && let Some(name) = card_name(e, entries, &m.accounts)
+                {
+                    names.insert(id.to_string(), name.clone());
+                    inferred.insert(id.to_string());
                 }
             }
         }
         MoneyWiz {
-            home,
-            names,
-            from_site: BTreeSet::new(),
-            store: None,
-        }
-    }
-
-    fn open(&mut self) -> Option<&crate::moneywiz::Store> {
-        if self.store.is_none() {
-            let config = std::fs::read_to_string(self.home.join("cashcast.toml"))
-                .ok()
-                .and_then(|t| crate::config::parse(&t).ok());
-            let store = config.and_then(|c| {
-                if let Some(m) = &c.moneywiz {
-                    self.from_site = m.balances.keys().map(|k| k.trim().to_string()).collect();
-                }
+            from_site: settings
+                .into_iter()
+                .flat_map(|m| m.balances.keys().map(|k| k.trim().to_string()))
+                .collect(),
+            store: config.filter(|_| !names.is_empty()).and_then(|c| {
                 let db = crate::moneywiz::find_db(c.moneywiz.as_ref()).ok()?;
                 crate::moneywiz::open(&db).ok()
-            });
-            self.store = Some(store);
+            }),
+            names,
+            inferred,
         }
-        self.store.as_ref().and_then(Option::as_ref)
     }
 
     /// The balance both sources agree on (a card: what it owes), or why not.
-    fn agrees(&mut self, id: &str, row: &Pending, day: NaiveDate) -> Result<i64, &'static str> {
+    fn agrees(&self, id: &str, row: &Pending, day: NaiveDate) -> Result<i64, &'static str> {
+        let inferred = self.inferred.contains(id);
         let name = self
             .names
             .get(id)
-            .cloned()
+            .filter(|_| row.card || !inferred)
             .ok_or("its profile entry names no MoneyWiz account")?;
         if self.names.values().filter(|n| n.trim() == name.trim()).count() > 1 {
             return Err("its MoneyWiz account is named by more than one profile entry");
         }
-        self.open();
         if self.from_site.contains(name.trim()) {
             return Err("its MoneyWiz balance was set from a balance read on a site");
         }
-        let store = self.open().ok_or("MoneyWiz could not be read")?;
-        let found: Vec<_> = store.accounts.iter().filter(|a| a.name == name).collect();
+        let store = self.store.as_ref().ok_or("MoneyWiz could not be read")?;
+        let found: Vec<_> = store.accounts.iter().filter(|a| a.name == *name).collect();
         let [account] = found[..] else {
             return Err("MoneyWiz has no single account of that name");
         };
-        if !matches!(account.currency.as_str(), "" | "CAD") {
+        if inferred && (!account.is_card() || account.archived) {
+            return Err("its linked MoneyWiz account is not an active card");
+        }
+        if account.currency != "CAD" && (inferred || !account.currency.is_empty()) {
             return Err("its MoneyWiz account is not in CAD");
         }
         let held = store.balance_on(account.pk, day);
         // An empty account reads 0 too: that is not a second source.
-        let seen = store
-            .txns
-            .iter()
-            .any(|t| t.account == account.pk && t.date <= day);
+        let seen = store.txns.iter().any(|t| {
+            t.account == account.pk
+                && t.date <= day
+                && (!inferred || (t.is_cash() && !t.pending && !t.is_correction()))
+        });
+        if inferred && !seen {
+            return Err("MoneyWiz has no posted card transaction in that account");
+        }
         let agreed = match (row.card, row.signed) {
             (false, _) => (held == row.cents).then_some(held),
             (true, true) => (-held == row.cents).then_some(row.cents),
@@ -295,21 +335,36 @@ pub(crate) fn ids_in(entry: &Json) -> BTreeSet<String> {
 
 /// The ids no balance of today can be trusted for, each with why: a download
 /// disagrees, or two downloads of one id give different amounts.
-fn disputes(rows: &Rows) -> BTreeMap<String, (bool, String)> {
+fn disputes(rows: &Rows) -> BTreeMap<String, Open> {
     let mut out = BTreeMap::new();
     for row in &rows.pending {
         let (said, may_settle) = words(&row.why);
         if let Some(id) = id_of(row).filter(|_| !may_settle) {
-            out.insert(id.clone(), (row.card, said.to_string()));
+            out.insert(
+                id.clone(),
+                Open {
+                    id: Some(id.clone()),
+                    service: row.service.clone(),
+                    card: row.card,
+                    why: said.to_string(),
+                },
+            );
         }
     }
     let mut amounts = BTreeMap::new();
     for v in &rows.matched {
-        if *amounts.entry(&v.id).or_insert(v.cents) != v.cents {
-            out.entry(v.id.clone()).or_insert((
-                v.card,
-                "its downloads give different amounts for it".to_string(),
-            ));
+        let first = amounts.entry(&v.id).or_insert(v);
+        if first.cents != v.cents {
+            out.entry(v.id.clone()).or_insert_with(|| Open {
+                id: Some(v.id.clone()),
+                service: if first.service == v.service {
+                    v.service.clone()
+                } else {
+                    String::new()
+                },
+                card: v.card,
+                why: "its downloads give different amounts for it".to_string(),
+            });
         }
     }
     out
@@ -364,16 +419,8 @@ pub fn resolve(home: &Path, day: NaiveDate) -> Day {
             out.verified.push(v);
         }
     }
-    let mut open: Vec<Open> = disputed
-        .iter()
-        .map(|(id, (card, why))| Open {
-            id: Some(id.clone()),
-            service: String::new(),
-            card: *card,
-            why: why.clone(),
-        })
-        .collect();
-    let mut moneywiz = MoneyWiz::new(home);
+    let mut open: Vec<Open> = disputed.values().cloned().collect();
+    let mut moneywiz = None;
     for row in &rows.pending {
         let (said, may_settle) = words(&row.why);
         let id = id_of(row);
@@ -383,11 +430,15 @@ pub fn resolve(home: &Path, day: NaiveDate) -> Day {
         let why = match id {
             _ if !may_settle => said.to_string(),
             None => format!("{said}, and it is not linked to a profile"),
-            Some(id) => match moneywiz.agrees(id, row, day) {
+            Some(id) => match moneywiz
+                .get_or_insert_with(|| MoneyWiz::new(home))
+                .agrees(id, row, day)
+            {
                 Ok(cents) => {
                     done.insert(id.clone());
                     out.verified.push(Verified {
                         id: id.clone(),
+                        service: row.service.clone(),
                         cents,
                         card: row.card,
                         by_moneywiz: true,

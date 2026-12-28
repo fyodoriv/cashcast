@@ -524,6 +524,28 @@ test("td card: a card page shown in a frame of the hand-over page is opened as t
   assert.deepEqual(await ls(r.inbox), ALL);
 });
 
+test("td card: name the account type prompt without choosing or confirming it", async () => {
+  const files = cardWithServlet("");
+  const path = "/waw/ezw/servlet/TransferInFromNorthStarServlet.html";
+  files[HOME] = String(files[HOME]).replace('href="/waw/webui/acct/card.html"', `href="${path}"`);
+  files["easyweb.td.com" + path] = '<frameset><frame src="/prompt.html"></frameset>';
+  files["easyweb.td.com/prompt.html"] = `<main><h1>Accounts</h1>
+    <select onchange="location.href='/changed.html'"><option>Select an Account Type</option>
+      <option>Chequing</option><option>Credit Card</option></select>
+    <button onclick="location.href='/changed.html'">Confirm</button></main>`;
+  let changed = false;
+  const r = await run({ ...SITES.td, async run(s) {
+    s.page.on("request", (req) => { if (req.url().endsWith("/changed.html")) changed = true; });
+    await SITES.td.run(s);
+  } }, files);
+  assert.equal(changed, false);
+  assert.equal(r.result.step, "account type prompt 2");
+  assert.equal(r.result.status, "stopped");
+  const rows: { key: string; skipped?: boolean }[] = await balances(r.balances);
+  assert.deepEqual(rows.filter((b) => b.skipped).map((b) => b.key), ["4321"]);
+  assert.deepEqual(await ls(r.inbox), ALL.filter((file) => !file.includes("activity-2")));
+});
+
 test("td: a page that goes empty right after the sign-in is loaded once more", async () => {
   const files = td(true);
   const home = "easyweb.td.com/index.html";

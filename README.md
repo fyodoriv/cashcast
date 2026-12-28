@@ -78,10 +78,12 @@ From your exports, cashcast works out:
 
 **The web app** is the main view. **Home** shows your net total first (its trend, its parts and the best next
 step inside your boundaries), then the four numbers that matter,
-the cash ahead and what to do next. **Plan ahead** shows month by month what
-comes in, what goes out, what you can invest and what to do, with a "what if"
-control for spending changes and one-off costs; the chart redraws as you
-change it. The other views are Net total (every option, refused ones with the reason), Forecast, Monthly review, Where to pay, Credit,
+the cash ahead and what to do next. **Forecast** brings together monthly cash,
+net worth and the amount available to invest on one chart. Use **Plan ahead**
+there to test spending changes and one-off costs. Scenarios leave the
+report unchanged. The same view includes **Investment strategy**. Find
+**Holdings** under **Records**. Other views include Net total,
+Monthly review, Where to pay, Credit,
 Cash & investing, Tax, [Relocation](docs/relocation.md), Payments, Budget, Alternatives, Documents (your notes,
 for example moved from Notion), Bank sync (collect fresh exports, see every bank and card row MoneyWiz lacks, then send them with one confirmed click; you record only cash), Groceries (compare stores for the items you type, spend per month, store fees, your grocery rules), Categories (each MoneyWiz category beside its cashcast match; pick changes, preview, apply with a backup, undo), Fix categories (every MoneyWiz row that needs a category decision, one pick each, applied in one confirmed batch with a backup), Weekly report (the Sunday report from your data: the weekly sync status first, then today, the rest of the week, MoneyWiz, cards, forecast, investments and open items, with a week picker and a print or save as PDF page) and Strategy report (the strategy sections and your saved investment plan, warnings kept visible), at `#/weekly` and `#/strategy`, Citizenship test (a timed 20-question mock test, practice by topic with reasons, and the questions you missed; public study facts only), Holdings, Services, Knowledge, Privacy and Actions (every command, with a form; hard-to-undo ones ask to confirm). Each person in the household picks themselves in the
 sidebar. On a phone, the main views sit in a bottom tab bar and the rest under
@@ -167,10 +169,10 @@ Full detail: [docs/privacy.md](docs/privacy.md).
 |---|---|
 | `bin/cashcast` (or `cashcast` after `scripts/setup.sh`) | One command: first fast-forwards a clean checkout to the latest `origin/main` (at most once an hour; never with local changes or commits; off with `CASHCAST_AUTO_UPDATE=0`), then sets up what is missing, starts the web app in the background (or reuses it), reads new exports, and prints your net total and its trend first, then what is coming up, what it needs from you and the next step. `bin/cashcast stop` stops the web app |
 | `bin/cashcast weekly --status [--json]` | The status of the latest weekly sync, read from your data: one line ("Weekly sync: finished" only when every check passes, else "not finished, N of M checks pass") and one row per check with its value against its target, when it was measured and the next step. A value that cannot be read says unknown, never pass. The Weekly view shows the same status first (`GET /api/weekly`, field `status`). The first weekly run of a week stores each value (`data/weekly-baseline.json`) so the view shows the start of the week beside now |
-| `bin/cashcast weekly [--after-fetch] [--dry-run] [--sync] [--balance ID=AMOUNT ...]` | The private weekly page opens with **Pay or transfer now**. Each dated decision shows the next step and its evidence. Transfer estimates stay separate. It separates statement bills, optional card targets and transfers. You get a decision and reason per account. **Fix categories** shows the merchant from the matched bank file alongside each suggested label. If the name is missing, check the original purchase. A possible payment processor match stays unconfirmed. Preview your choices before applying them to MoneyWiz. The forecast, category repairs and open decisions stay visible. Only supporting evidence and technical details fold away. Missing payment details get a check instead of a zero. In an attended `/cashcast-weekly` session with browser consent and your approval, Cashcast opens all pending sign-ins together as tabs of that one kept window on Mac. Sign in in any order. The agent checks each ready tab independently. After site checks, use `--after-fetch` to skip repeat browser downloads. Cashcast prints each command name and exit code to stderr. Freshness checks and today’s verified balances still apply. The Sunday session in one run (or `/cashcast-weekly` in Claude, [command](commands/cashcast-weekly.md): the 7 results, then one results page; on the last Sunday of a month the reminder reads "Monthly cashcast session (full month)" and `/cashcast-monthly`, [command](commands/cashcast-monthly.md), adds the full-month sync to 100 %): fetch plan, the forecast (it imports first), MoneyWiz, transfers, `cards now`, `cards missed`, `charges`, holdings, `optimize` and `invest-plan` (both only when the forecast ran and no month dips below the cash floor), `tasks resolve` and `sync status` (`sync all` only with `--sync`, once you confirm the week's direction). Then the overlaps (two tasks asking for the same work, or a task the weekly run already does), this week's money moves and other things for you, and your `[weekly] notes`. A "Not up to date" list names what still needs a refresh: exports whose newest row and newest download are both older than `fetch.stale_days` (an account with no activity since a recent download is current), MoneyWiz accounts behind their bank or with no MoneyWiz account, a forecast `start_month` pinned before this month, and a `[window] last_month` that ends the history before last month (the week is done when it is empty). Transfers need the balances read today (`--balance`: all go to `transfers`, the card ids also to `cards now`); without them that step says so. Saves `out/weekly.html` and prints the link to open the Weekly view of the web app; it writes no new standalone Sunday file (`weekly.standalone_file` is off by default; `config set weekly.standalone_file true` brings it back; files written earlier stay). A step that fails says why; the rest still run, and the command still exits 0 (the page ends with "Steps that stopped"). A real run writes MoneyWiz and the task list; Reminders, Calendar and Notion only with `--sync`; `--dry-run` changes none of them |
+| `bin/cashcast weekly [--after-fetch] [--dry-run] [--sync] [--balance ID=AMOUNT ...]` | The weekly timeline shows active checks, finished results and remaining questions. Open **Payment checks** for automatic bank checks and a local Reminders and Calendar preview. Missing bank evidence stays on hold. MoneyWiz balance adjustments stay in account balances and never count as purchases. **Pay or transfer now** opens only after payment checks pass. Transfer estimates stay separate. It separates statement bills, optional card targets and transfers. You get a decision and reason per account. **Fix categories** shows the merchant from the matched bank file alongside each suggested label. If the name is missing, check the original purchase. A possible payment processor match stays unconfirmed. Preview your choices before applying them to MoneyWiz. Open finished sections from the timeline. Missing payment details keep instructions hidden. In an attended `/cashcast-weekly` session with browser consent and your approval, Cashcast opens all pending sign-ins together as tabs of that one kept window on Mac. Sign in in any order. The agent checks each ready tab independently. After site checks, use `--after-fetch` to skip repeat browser downloads. Cashcast prints each command name and exit code to stderr. Freshness checks and today’s verified balances still apply. The Sunday session in one run (or `/cashcast-weekly` in Claude, [command](commands/cashcast-weekly.md): the 7 results, then one results page; on the last Sunday of a month the reminder reads "Monthly cashcast session (full month)" and `/cashcast-monthly`, [command](commands/cashcast-monthly.md), adds the full-month sync to 100 %): fetch plan, the forecast (it imports first), MoneyWiz, transfers, `cards now`, `cards missed`, `charges`, holdings, `optimize` and `invest-plan` (both only when the forecast ran and no month dips below the cash floor), `tasks resolve` and `sync status` (`sync all` only with `--sync`, once you confirm the week's direction). Then the overlaps (two tasks asking for the same work, or a task the weekly run already does), this week's money moves and other things for you, and your `[weekly] notes`. A "Not up to date" list names what still needs a refresh: exports whose newest row and newest download are both older than `fetch.stale_days` (an account with no activity since a recent download is current), MoneyWiz accounts behind their bank or with no MoneyWiz account, a forecast `start_month` pinned before this month, and a `[window] last_month` that ends the history before last month (the week is done when it is empty). Transfers need the balances read today (`--balance`: all go to `transfers`, the card ids also to `cards now`); without them that step says so. Saves `out/weekly.html` and prints the link to open the Weekly view of the web app; it writes no new standalone Sunday file (`weekly.standalone_file` is off by default; `config set weekly.standalone_file true` brings it back; files written earlier stay). A step that fails says why; the rest still run, and the command still exits 0 (the page ends with "Steps that stopped"). A real run writes MoneyWiz and the task list; Reminders, Calendar and Notion only with `--sync`; `--dry-run` changes none of them |
 | `bin/cashcast actions [--json]` | Every action with its arguments; the web app's Actions view and agents (`cashcast actions --json`) run the same list |
 | `bin/cashcast config` / `config set KEY VALUE` | The settings (web port, autostart, refresh, live rates, net total line, tasks shown, stale-export days, Downloads folder), each with its source; overrides go to `private/settings.toml` |
-| `bin/cashcast web [--port N] [--open-categories]` | Run the local web app. On Mac, `--open-categories` opens Fix categories in your browser and keeps the private link off the terminal. Elsewhere, open the link printed in your terminal and select Fix categories. |
+| `bin/cashcast web [--port N] [--open-categories or --open-weekly-orca]` | On Mac, `--open-weekly-orca` opens the interactive Weekly timeline in a new local Orca tab. Choose Monthly review for the month-end timeline. Run the local web app. On Mac, `--open-categories` opens Fix categories in your browser and keeps the private link off the terminal. Elsewhere, open the link printed in your terminal and select Fix categories. |
 | `bin/cashcast doctor` | Checks tools, builds the engine, checks users, knowledge and connectors |
 | `bin/cashcast update` | Checks for a new version now and fast-forwards a clean checkout |
 | `bin/cashcast users add NAME --province XX` | Adds a person (Canadian provinces and territories only) |
@@ -448,11 +450,22 @@ explains how the guided session refreshes positions, balances, orders and FX.
 Missing or expired account checks exclude that account from current values.
 Unverified prices suppress valuation and gains. Trade sizes stay on hold.
 
-The guided weekly session opens both pages with the same three proposed actions.
-Each shows when to act, why and what to do if circumstances change.
-Follow [the weekly publishing guide](skills/money-strategy/references/weekly-reports.md)
-to refresh the existing Sunday page and strategy together. The guide covers
-corrections and month-end runs. The weekly CLI alone produces a separate summary.
+Ask your agent to **run a weekly session** or **run a monthly session**.
+It checks independent sources in parallel and investigates missing transactions
+and categories. It asks you about decisions the evidence cannot settle.
+Review each private row in **Fix categories**. After you answer, the agent
+checks the result and continues. Month-end adds the **Monthly review**
+checklist and checks statements, history, balances and investment units.
+
+The [guided review](skills/money-strategy/references/weekly-reports.md) uses
+the **Weekly report** and **Monthly review** timelines. During a read,
+the active row shows the current step and elapsed time. It opens when ready.
+**Needs input** opens a question or review. Passed checks are collapsed.
+The payment section stays hidden while checks are incomplete.
+**Forecast** includes **Plan ahead** and **Investment strategy**.
+You get dated steps for today and the rest of the week once verified. Each verified transfer
+lists the source, destination, amount and deadline. If evidence is missing,
+you get a specific check and a safe next step. Only you move money.
 
 When newer statements contradict the forecast, the guided review records
 the evidence and pauses new allocations. A standalone refresh retains that
@@ -464,8 +477,7 @@ it can do from available records and flags anything it cannot verify.
 
 When Cashcast has a calendar and can estimate the deduction, the report
 opens with the cost of waiting, making a smaller deposit when available,
-or funding the full proposal. Expand the supporting figures in HTML.
-The Markdown version includes the same figures in reading order.
+or funding the full proposal. Find the supporting figures in Investment strategy.
 
 Ask Cashcast to revise a plan by describing the decision that is missing.
 For example, “I sold a fund inside my TFSA. What should I do at settlement,
@@ -485,8 +497,8 @@ positions stay separate. Exclusions apply before the review calculates realized
 gains and income. Check unmapped activity and ownership when accounts share a
 ticker. The full holdings report still reconciles every imported account.
 
-- `bin/cashcast weekly` refreshes and links **out/investment-strategy.html**
-  even if the forecast blocks new investing. Use `weekly --dry-run` for a separate
+- `bin/cashcast weekly` refreshes the strategy even if the forecast blocks
+  new investing. Use `weekly --dry-run` for a separate
   preview. A preview never advances investment history. The report explains the
   decision first, separates examples from available cash and shows each account’s
   next step before the detailed holdings. Set `roadmap_start` in the investment
@@ -502,9 +514,10 @@ ticker. The full holdings report still reconciles every imported account.
   without future payroll deductions before deciding how much to contribute.
 - `bin/cashcast invest-plan` refreshes the same document and prints the review
   without running bank downloads, transfers or the rest of the weekly session.
-- Weekly result 5 links the same **out/investment-strategy.html** and
-  **out/investment-strategy.md** each week. Corrections replace both files.
-  Existing archives stay untouched. For comparisons Cashcast keeps one private
+- Guided sessions show weekly result 5 in **Investment strategy**. Outside a
+  guided session, the CLI also links the local **out/investment-strategy.html**
+  and **out/investment-strategy.md** exports. Existing archives stay untouched.
+  For comparisons Cashcast keeps one private
   aggregate snapshot per date in `data/investment-history/`. A rerun replaces that
   date and compares to the preceding date. Account changes include cash flows.
   Investment values exclude uninvested cash. Check prices and missing cost flags.

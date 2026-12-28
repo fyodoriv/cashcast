@@ -5,6 +5,14 @@ description: Starts a cashcast money session for one person. Picks the user, che
 
 # Start a session
 
+For a weekly session, follow `commands/cashcast-weekly.md`. For a monthly session
+or monthly review, follow `commands/cashcast-monthly.md`. Complete the full
+interactive session in Cashcast. The one-step check-in below applies only
+to a general start.
+
+For both full reviews, carry any confidence threshold the owner supplied
+into the session. Follow the per-decision rule in `.claude/skills/cashcast/SKILL.md`.
+
 1. Run `bin/cashcast users list`. If several users exist, ask which one, and
    pass `--user NAME` to every later command.
 2. Run `bin/cashcast consent list`. If `agent:strategy` is not granted, say

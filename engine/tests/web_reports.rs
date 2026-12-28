@@ -1254,9 +1254,64 @@ fn a_savings_sweep_is_a_transfer_row_with_its_yearly_gain_in_the_reason() {
 }
 
 #[test]
+fn statistics_pairs_follow_current_decisions_and_undo_without_reimport() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let read = || find(&status::build(&u, today()), "data-check-items").clone();
+    let snapshot = |open: bool| {
+        app::write_json(
+            &app::summary_path(&u),
+            &serde_json::json!({
+                "checks": [
+                    {"name":"possible duplicate groups inside one file","count":1},
+                    {"name":"own-account transfer pairs that do not net to zero","count":usize::from(open)}
+                ],
+                "transfer_pairs":[
+                    {"key":["Bank A","Card B"],"gap_cents":5000,"rows":2,"months":["2026-03"],"open":open}
+                ]
+            }),
+        );
+    };
+    let decision = |facts: &str| {
+        std::fs::write(
+            u.config(),
+            format!("[statistics.accepted]\n\"Bank A / Card B\" = \"2026-04-01: {facts} left as it is\"\n"),
+        )
+        .unwrap();
+    };
+    snapshot(true);
+    decision("gap=50.00 rows=2 months=2026-03");
+    let left = read();
+    assert_eq!(left["value"], "1", "only the duplicate should remain");
+    assert_eq!(left["items"][0]["kind"], "duplicate-group");
+
+    snapshot(false);
+    std::fs::write(u.config(), "").unwrap();
+    assert_eq!(read()["value"], "2", "undo reopens the pair");
+    for facts in [
+        "gap=51.00 rows=2 months=2026-03",
+        "gap=50.00 rows=3 months=2026-03",
+        "gap=50.00 rows=2 months=2026-04",
+        "malformed",
+    ] {
+        decision(facts);
+        assert_eq!(read()["value"], "2", "reopen on {facts}");
+    }
+    std::fs::write(u.config(), "CANARY = [").unwrap();
+    let unknown = read();
+    assert_eq!(unknown["state"], "unknown");
+    assert!(!unknown.to_string().contains("CANARY"));
+}
+
+#[test]
 fn the_statistics_check_lists_each_open_pair_as_data_and_says_the_rest_in_one_sentence() {
     let env = Env::new();
     let u = env.person(&[("Chequing", 40000.0)]);
+    std::fs::write(
+        u.config(),
+        "[statistics.accepted]\n\"Bank A / Done\" = \"2026-04-01: gap=1.00 rows=1 months=2026-02 left as it is\"\n",
+    )
+    .unwrap();
     std::fs::create_dir_all(u.data()).unwrap();
     std::fs::write(
         u.data().join("summary.json"),

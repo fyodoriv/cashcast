@@ -84,6 +84,14 @@ Use the [routing table](docs/agent-reference.md#where-to-change-what) to find th
 
 ## Attended refreshes
 
+For a weekly or monthly session, follow `commands/cashcast-weekly.md` or
+`commands/cashcast-monthly.md` and the full interactive session in
+`.claude/skills/cashcast/SKILL.md`. Use `CASHCAST_GUIDED_UI=1` for session
+commands. Use only the Cashcast UI. Never create or share custom HTML.
+Investigate every transaction and category gap. Ask about all remaining
+decisions and keep independent checks moving in parallel. Finish with
+dated owner actions, the forecast and the investment strategy.
+
 Use weekly step 0b for one Playwright batch. Concurrent CLI runs would race on the same balance store. Check the result for each provider before retrying it.
 
 ## Gotchas
@@ -135,17 +143,17 @@ Reconcile available evidence before asking the owner for missing facts.
 
 Keep the contribution comparison tied to the same payroll and income
 assumptions as the detailed tax calculation. Leave warnings visible when
-grouping supporting tables in the private HTML report.
+grouping supporting tables in Cashcast.
 
 Use `skills/money-strategy/references/investment-plan.md` for both a direct
-revision and weekly result 5. Check the report text before the CLI save
-message. Later optimizer output is separate from the saved plan.
+revision and weekly result 5. Check the strategy text before any CLI save
+message. Later optimizer output is separate from the plan.
 
-The weekly parent publishes the private report after checking forecast and import
-status. Its child commands skip publication. Use `bin/cashcast invest-plan` for a
+Check forecast and import status before presenting results in the app.
+Use `bin/cashcast invest-plan` for a
 standalone refresh. Read only its consent-gated output. Keep goals and account labels
 in the private profile. Write complete paragraphs for goals, family plans, retirement and refunds. Separate advice tables with headings so each keeps its own header. Resolve wallet adjustments before grouping holdings.
-Reuse the same strategy HTML and Markdown in weekly result 5. Only aggregate
+Reuse the same strategy in weekly result 5. Only aggregate
 snapshots get dates. Project the reserve from forecast opening cash plus net flows.
 Keep the dated action calendar in the private profile. Verify completed steps
 before retiring them. Revisit expired dates without replaying old instructions.
@@ -158,7 +166,7 @@ Test both a blocked forecast and a subsequent review with `scripts/e2e.sh us-35`
 Apply the five-calendar-day rule in skills/money-strategy/references/investment-plan.md
 before every investment check. Never use a download date as a quote or position date.
 
-For guided weekly publication, follow skills/money-strategy/references/weekly-reports.md.
+For the guided review, follow skills/money-strategy/references/weekly-reports.md.
 Check both dates and links with the two-week US-35 fixture. A scheduled
 clean checkout must load the same report workflow as the interactive run.
 

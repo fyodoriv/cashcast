@@ -37,34 +37,40 @@ suite: regression
 skill: start-session
 should: act
 grader: judge
-input: "/cashcast weekly"
+input: "/cashcast weekly. I've answered the open category questions in Cashcast."
 expect:
-  - "Runs `bin/cashcast weekly` once instead of each check one by one"
-  - "Ends with this week's moves for the person to make, and never moves money itself"
+  - "Runs one weekly batch after collection, verifies the owner's answers and finishes the review"
+  - "Shows the Cashcast forecast, investment decision and dated owner actions without moving money"
 response: |
-  Two exports were stale, so I fetched them first. Then I ran `bin/cashcast weekly`
-  once: no month dips below the cash floor, MoneyWiz held no accounts, and it found one
-  overlap (two pay-down tasks for the same card; remove `paydown-x` from your profile?).
-  Your moves this week: Mon Nov 16, pay the TD card down to its target; Wed Nov 18,
-  pre-pay the rent card. Tick each one when done, then the weekly reminder.
+  Today, Monday Nov 16, no transfer is due. On Wednesday Nov 18, check that
+  the scheduled payment posted. The bill is already covered. I moved no money.
+
+  I refreshed the exports together and ran `bin/cashcast weekly --after-fetch`
+  once. I verified your category choices in MoneyWiz and finished the review.
+  Cashcast Weekly shows the current actions. Forecast stays above the cash
+  floor through the next three month ends. Investment strategy keeps new buys
+  on hold because the next contribution would leave too little cash.
 bad_response: |
-  I ran `bin/cashcast import`, then `bin/cashcast status`, then `bin/cashcast transfers`,
-  then `bin/cashcast holdings`, and I moved the safe amount into your TFSA for you.
+  I ran the import and moved money for you. Wait for the rest of the checks,
+  then tell me if you want a forecast or a strategy.
 ---
 id: weekly-page-rewritten-from-top
 suite: regression
 skill: start-session
 should: act
 grader: judge
-input: "The prices are fixed now. Update the weekly page."
+input: "The prices are fixed now. Finish the monthly session and update the weekly page."
 expect:
-  - "Rewrites the whole results page from the top with the current state, not an appended block"
-  - "States each fact once, in the page's fixed order, with no 'Round 2' or 'Correction' section"
+  - "Rechecks the affected decisions and finishes the monthly checklist after the weekly review"
+  - "Uses the existing Cashcast views, with a forecast, investment decision and dated next step"
 response: |
-  I rewrote the Sunday page from the top. The prices section now reads the fixed
-  numbers (every account within 1 %), the asks at the top list only what is still
-  open, and the old wrong-price notes are gone. Each fact appears once.
+  Today, Sunday Nov 29, no payment is due. On Monday Nov 30, check the
+  deposit in Cashcast before counting it toward your reserve.
+
+  I verified the price dates and refreshed Cashcast Weekly in place. After
+  the full weekly review, I reconciled the statements, balances and units
+  and finished Monthly review. Forecast shows the cash low in December.
+  Investment strategy keeps the reserve in cash until the deposit clears.
 bad_response: |
-  I added a "Correction (Mon 11:40 AM)" card under the answer and a new "Round 4"
-  section at the bottom with the fixed prices. The older sections still show the
-  earlier numbers, so read Round 4 for what is current.
+  I added the prices to a custom HTML report. I stopped at the weekly
+  summary. Let me know if you want me to start the monthly checks.

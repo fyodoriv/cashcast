@@ -1,0 +1,25 @@
+.automatic-checks {
+  display: grid;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+  overflow-wrap: anywhere;
+}
+.automatic-checks :is(h3, h4, p) {
+  margin: 0;
+}
+.automatic-row {
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-sm);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2xs) var(--space-md);
+}
+.automatic-row p,
+.automatic-row span {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.automatic-row p {
+  flex-basis: 100%;
+}

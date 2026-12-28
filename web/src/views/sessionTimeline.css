@@ -1,0 +1,78 @@
+.session-timeline > h3 {
+  margin: 0 0 var(--space-xs);
+}
+.session-timeline > p {
+  margin: 0 0 var(--space-sm);
+  color: var(--muted);
+}
+.session-timeline > ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: stage;
+}
+.session-timeline li {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 44px;
+  font-size: var(--text-sm);
+  counter-increment: stage;
+  overflow-wrap: anywhere;
+}
+.session-timeline li + li {
+  border-top: 1px solid var(--line);
+}
+.session-timeline li::before {
+  content: counter(stage);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  height: 1.5rem;
+  color: var(--muted);
+  background: var(--surface-2);
+}
+.session-timeline li > span {
+  color: var(--muted);
+}
+.session-timeline li[data-state="running"] > span,
+.session-timeline li[data-state="input"] > span {
+  color: var(--warn);
+  font-weight: 600;
+}
+.session-timeline li[data-state="done"] > span {
+  color: var(--accent);
+}
+.session-timeline li[data-state="running"]::before {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+.session-timeline li .report-btn,
+.session-timeline li a.route-link {
+  font-size: var(--text-sm);
+  padding-inline: var(--space-xs);
+  margin-left: calc(-1 * var(--space-xs));
+  text-decoration: underline;
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+}
+.session-timeline li .report-btn:is(:hover, :focus-visible, :active) {
+  background: var(--accent-soft);
+}
+.session-timeline li .muted {
+  display: block;
+  margin-bottom: var(--space-xs);
+}
+
+.session-active {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-variant-numeric: tabular-nums;
+}
+.session-timeline li[data-state="input"] > :is(a, button) {
+  color: var(--warn);
+  font-weight: 600;
+}

@@ -72,7 +72,7 @@ pub fn render(store: &Store, top: &str, today: NaiveDate, months: u32) -> String
         let Some(first) = t.category.first() else {
             continue;
         };
-        if !first.eq_ignore_ascii_case(top) {
+        if !first.eq_ignore_ascii_case(top) || crate::moneywiz_history::outside_investment(t) {
             continue;
         }
         if t.is_correction() {

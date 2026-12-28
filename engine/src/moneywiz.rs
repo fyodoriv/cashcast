@@ -132,6 +132,11 @@ pub struct MwTxn {
 }
 
 impl MwTxn {
+    pub(crate) fn added_by_cashcast(&self) -> bool {
+        self.memo.starts_with(ADDED_MEMO)
+    }
+
+
     pub fn is_cash(&self) -> bool {
         CASH_ENTITIES.contains(&self.entity.as_str())
     }
@@ -139,17 +144,125 @@ impl MwTxn {
     fn fixes(&self) -> Option<i64> {
         self.memo.strip_prefix(FIX_MEMO)?.trim().parse().ok()
     }
-    /// A correction cashcast added: it never matches a bank row.
-    pub fn is_correction(&self) -> bool {
+    /// MoneyWiz's Adjust Balance operation has its own Core Data entity.
+    /// Ordinary purchases can have the same label or be marked reconciled.
+    fn is_balance_adjustment(&self) -> bool {
+        self.entity == "ReconcileTransaction"
+    }
+    pub(crate) fn is_cashcast_correction(&self) -> bool {
         self.fixes().is_some()
             || self.memo.starts_with(BALANCE_MEMO)
             || self.memo.starts_with(START_MEMO)
             || self.memo.starts_with(SPAN_MEMO)
     }
+    /// Corrections affect the ledger balance but never match bank activity.
+    pub fn is_correction(&self) -> bool {
+        self.is_balance_adjustment() || self.is_cashcast_correction()
+    }
+}
+
+/// The Categories page only. Keep transaction text out of the migration
+/// summary and the CLI. Derive both names and examples from the same read.
+pub(crate) fn owner_category_review(home: &Path, today: NaiveDate) -> Result<String, String> {
+    let cfg = match std::fs::read_to_string(home.join("cashcast.toml")) {
+        Ok(text) => crate::config::parse(&text)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => crate::config::Config::default(),
+        Err(_) => return Err("Could not read the settings for this profile.".into()),
+    };
+    let store = open(&find_db(cfg.moneywiz.as_ref())?)?;
+    let raw = crate::moneywiz_categories::view_json(&store, home)?;
+    let mut view: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|_| "Could not prepare category examples.")?;
+    // Matching bank files can identify merchants behind generic labels.
+    // A missing export must not hide the original MoneyWiz description.
+    let context = || -> Option<crate::moneywiz_history::Context> {
+        let connectors = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../connectors"));
+        let exports = crate::shared_reads::exports(home, &cfg, today).ok()?;
+        let coverage = crate::shared_reads::coverage(home, &cfg, &store, connectors, today).ok()?;
+        crate::moneywiz_history::context(
+            &store,
+            &exports,
+            cfg.moneywiz.as_ref(),
+            cfg.currencies.base.as_deref(),
+            &coverage,
+        )
+        .ok()
+    };
+    let matched = context();
+    let mut branches = HashSet::new();
+    let mut paths = HashSet::new();
+    for c in view["categories"].as_array().into_iter().flatten() {
+        for variant in c["variants"].as_array().into_iter().flatten() {
+            if let Some(id) = variant["id"].as_str() {
+                branches.insert(id);
+            }
+        }
+        if c["shared"] == false
+            && (c["cashcast"].is_null()
+                || c["suggested"].as_array().is_some_and(|ops| !ops.is_empty()))
+            && let Some(path) = c["path"].as_str()
+        {
+            paths.insert(path);
+        }
+    }
+    let by_row: HashMap<_, _> = store
+        .category_nodes
+        .values()
+        .flat_map(|c| c.rows.iter().map(move |pk| (*pk, c)))
+        .collect();
+    let mut examples = BTreeMap::<String, Vec<serde_json::Value>>::new();
+    for t in store.txns.iter().rev().filter(|t| !t.is_correction()) {
+        let Some(&node) = by_row.get(&t.pk) else {
+            continue;
+        };
+        let path = node.path.join("/");
+        // Follow actual parent references. A path prefix would put both
+        // copies of the same subcategory under both names.
+        let branch = std::iter::successors(Some(node), |n| {
+            n.parent.and_then(|pk| store.category_nodes.get(&pk))
+        })
+        .take(node.path.len())
+        .find(|n| branches.contains(n.gid.as_str()));
+        let key = if let Some(parent) = branch {
+            parent.gid.clone()
+        } else if paths.contains(path.as_str()) {
+            format!("path:{path}")
+        } else {
+            continue;
+        };
+        let Some(account) = store.accounts.iter().find(|a| a.pk == t.account) else {
+            continue;
+        };
+        let label = matched
+            .as_ref()
+            .map(|ctx| ctx.review_payee(t))
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&t.text);
+        examples.entry(key).or_default().push(serde_json::json!({
+            "date": t.date.to_string(), "account":account.name, "currency":account.currency,
+            "cents":t.cents, "description":label.trim(), "path":path, "split":t.split
+        }));
+    }
+    view["transactions"] = serde_json::json!(examples);
+    Ok(view.to_string())
+}
+
+/// Exact parent and assignment links within one read of the category tree.
+/// The path alone cannot distinguish two branches with the same name.
+#[derive(Clone, Default)]
+pub struct CategoryNode {
+    pub(crate) created_with_import: bool,
+    pub(crate) gid: String,
+    pub(crate) parent: Option<i64>,
+    pub(crate) path: Vec<String>,
+    pub(crate) kind: Option<i64>,
+    pub(crate) links: usize,
+    pub(crate) rows: Vec<i64>,
 }
 
 #[derive(Clone)]
 pub struct Store {
+    pub category_nodes: BTreeMap<i64, CategoryNode>,
     pub file_name: String,
     /// Which columns were read, for `status` (column names, no values).
     pub layout: String,
@@ -740,6 +853,76 @@ pub fn read_budgets(conn: &Connection) -> Result<Vec<Budget>, String> {
     Ok(out)
 }
 
+/// Compare the two creation events, never the date printed on the statement.
+/// A close match supports an inference, not a claim of confirmed creation.
+fn link_creation_times(
+    conn: &Connection,
+    schema: &Schema,
+    cat_ids: &[i64],
+    txn_ids: &[i64],
+    nodes: &mut BTreeMap<i64, CategoryNode>,
+    txns: &[MwTxn],
+) -> Result<(), String> {
+    let times = |ids: &[i64]| -> Result<HashMap<i64, f64>, String> {
+        let mut result = HashMap::new();
+        let Some(column) =
+            schema.column(conn, ids, &["ZOBJECTCREATIONDATE"], "ZOBJECTCREATIONDATE")?
+        else {
+            return Ok(result);
+        };
+        let sql = format!(
+            "SELECT Z_PK, {column} FROM ZSYNCOBJECT WHERE Z_ENT IN ({}) AND typeof({column}) IN ('real','integer') AND {column}>0",
+            join_ids(ids)
+        );
+        let mut stmt = conn.prepare(&sql).map_err(sql_err)?;
+        let pairs = stmt
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)))
+            .map_err(sql_err)?;
+        for pair in pairs {
+            let (pk, t) = pair.map_err(sql_err)?;
+            result.insert(pk, t);
+        }
+        Ok(result)
+    };
+    let categories = times(cat_ids)?;
+    if categories.is_empty() {
+        return Ok(());
+    }
+    let rows = times(txn_ids)?;
+    let imported: HashSet<_> = txns
+        .iter()
+        .filter(|t| t.memo.starts_with(ADDED_MEMO))
+        .map(|t| t.pk)
+        .collect();
+    let checks = nodes
+        .iter()
+        .flat_map(|(&pk, n)| {
+            n.rows
+                .iter()
+                .filter_map(|row| {
+                    if imported.contains(row) {
+                        rows.get(row).copied()
+                    } else {
+                        None
+                    }
+                })
+                .map(move |time| (pk, time))
+        })
+        .collect::<Vec<_>>();
+    for (pk, time) in checks {
+        let mut next = Some(pk);
+        for _ in 0..9 {
+            let Some(i) = next else { break };
+            let Some(node) = nodes.get_mut(&i) else { break };
+            if categories.get(&i).is_some_and(|t| (t - time).abs() <= 2.0) {
+                node.created_with_import = true;
+            }
+            next = node.parent;
+        }
+    }
+    Ok(())
+}
+
 fn read(conn: &Connection) -> Result<Store, String> {
     let schema = schema_of(conn)?;
 
@@ -806,13 +989,16 @@ fn read(conn: &Connection) -> Result<Store, String> {
     let category_ids = schema.ids(|n| n == "Category");
     let mut categories_by_pk: HashMap<i64, (String, Option<i64>)> = HashMap::new();
     let mut type_by_pk: HashMap<i64, i64> = HashMap::new();
+    let mut category_nodes = BTreeMap::new();
     if let Some(cname) = schema.column(conn, &category_ids, &["ZNAME2", "ZNAME"], "ZNAME")? {
         let parent = schema.column(conn, &category_ids, &["ZPARENTCATEGORY"], "ZPARENTCATEGORY")?;
         let kind = schema.column(conn, &category_ids, &["ZTYPE2", "ZTYPE"], "ZTYPE")?;
+        let gid = gid_col(&category_ids)?;
         let sql = format!(
-            "SELECT Z_PK, {cname}, {}, {} FROM ZSYNCOBJECT WHERE Z_ENT IN ({})",
+            "SELECT Z_PK, {cname}, {}, {}, {} FROM ZSYNCOBJECT WHERE Z_ENT IN ({})",
             parent.as_deref().unwrap_or("NULL"),
             kind.as_deref().unwrap_or("NULL"),
+            gid.as_deref().unwrap_or("NULL"),
             join_ids(&category_ids)
         );
         let mut stmt = conn.prepare(&sql).map_err(sql_err)?;
@@ -823,11 +1009,21 @@ fn read(conn: &Connection) -> Result<Store, String> {
                     r.get::<_, Option<String>>(1)?,
                     r.get::<_, Option<i64>>(2)?,
                     r.get::<_, Option<i64>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
                 ))
             })
             .map_err(sql_err)?;
         for row in rows {
-            let (pk, name, parent, kind) = row.map_err(sql_err)?;
+            let (pk, name, parent, kind, gid) = row.map_err(sql_err)?;
+            category_nodes.insert(
+                pk,
+                CategoryNode {
+                    gid: gid.unwrap_or_default(),
+                    parent,
+                    kind,
+                    ..Default::default()
+                },
+            );
             categories_by_pk.insert(pk, (name.unwrap_or_default(), parent));
             if let Some(k) = kind {
                 type_by_pk.insert(pk, k);
@@ -1085,6 +1281,16 @@ fn read(conn: &Connection) -> Result<Store, String> {
             *category_links.entry(path_of(pk)).or_default() += n;
         }
     }
+    for (&pk, node) in &mut category_nodes {
+        node.path = path_of(pk);
+        node.links = links_by_pk.get(&pk).copied().unwrap_or_default();
+    }
+    for (row, (_, category)) in txn_category {
+        if let Some(node) = category_nodes.get_mut(&category) {
+            node.rows.push(row);
+        }
+    }
+    link_creation_times(conn, &schema, &category_ids, &txn_ids, &mut category_nodes, &txns)?;
     // Investment rows: symbol, shares and price.
     let inv_ids = schema.ids(|n| n.starts_with("Investment") && n.ends_with("Transaction"));
     let icol = |p: &[&str], prefix: &str| schema.column(conn, &inv_ids, p, prefix);
@@ -1128,6 +1334,7 @@ fn read(conn: &Connection) -> Result<Store, String> {
         txns,
         categories,
         category_types,
+        category_nodes,
         path_kinds,
         category_links,
         trades,
@@ -1829,7 +2036,7 @@ fn stock_plan(
             }
             t.date < from
                 && !ap.matched_mw.contains(&t.pk)
-                && (t.memo.starts_with(BALANCE_MEMO) || !t.is_correction())
+                && (t.memo.starts_with(BALANCE_MEMO) || !t.is_cashcast_correction())
         })
         .map(|t| amounts[&t.pk])
         .sum();
@@ -2329,7 +2536,7 @@ pub fn plan_unchecked(
             .iter()
             .filter(|t| {
                 t.account == mw
-                    && t.entity == "ReconcileTransaction"
+                    && t.is_balance_adjustment()
                     && t.date >= from
                     && t.date <= to
                     && amounts[&t.pk] != 0
@@ -2425,41 +2632,66 @@ fn clean_text(text: &str) -> String {
         .collect()
 }
 
-/// A MoneyWiz category for an inbox row: its own category or the engine's
-/// guess, when MoneyWiz has a category of that name.
-fn category_for(store: &Store, t: &Txn) -> Option<String> {
+/// A rejected path stays off the link. Only a single name can stand for a
+/// longer path, and only when it identifies one branch.
+fn category_for(
+    store: &Store,
+    t: &Txn,
+    learned: &crate::moneywiz_categorize::Learned<'_>,
+) -> Option<String> {
     let wanted: Vec<String> = t.category.iter().map(|c| c.to_lowercase()).collect();
-    if wanted.is_empty() {
-        return None;
-    }
-    let full = store
-        .categories
-        .iter()
-        .find(|c| c.iter().map(|x| x.to_lowercase()).collect::<Vec<_>>() == wanted);
-    let leaf = || {
-        store
+    if !wanted.is_empty() {
+        let mut exact = store.categories.iter().filter(|p| {
+            p.len() == wanted.len() && p.iter().zip(&wanted).all(|(s, w)| s.to_lowercase() == *w)
+        });
+        if let Some(path) = exact.next() {
+            if exact.any(|p| p != path) {
+                return None;
+            }
+            return link_category(store, path, t.cents);
+        }
+        let [name] = wanted.as_slice() else {
+            return None;
+        };
+        let mut leaves = store
             .categories
             .iter()
-            .find(|c| c.last().map(|x| x.to_lowercase()) == wanted.last().cloned())
-    };
-    full.and_then(|c| link_category(store, c, t.cents))
-        .or_else(|| leaf().and_then(|c| link_category(store, c, t.cents)))
+            .filter(|p| p.last().is_some_and(|s| s.to_lowercase() == *name));
+        if let Some(path) = leaves.next() {
+            if leaves.any(|p| p != path) {
+                return None;
+            }
+            return link_category(store, path, t.cents);
+        }
+    }
+    // Learn only for a missing category or an unfamiliar bank label.
+    let path = learned.for_bank(t)?;
+    link_category(store, &path, t.cents)
 }
 
-/// A category path as a link names it, or none. MoneyWiz reads each "/" in
-/// a link's category as a level and makes any category it lacks, so a name
-/// that holds a slash, or a type that does not fit the row's sign (an
-/// expense category on a deposit), would add a new category. Such a row
-/// stays uncategorized; `moneywiz categorize` sets it with exact parts.
+/// MoneyWiz creates missing levels of a slash-separated link for the row's
+/// type. Follow the actual parent IDs so an income parent with the same
+/// name as an expense parent cannot stand in for it.
 fn link_category(store: &Store, path: &[String], cents: i64) -> Option<String> {
-    if path.is_empty() || path.iter().any(|p| p.contains('/')) {
+    if path.is_empty() {
         return None;
     }
     let want = if cents < 0 { 1 } else { 2 };
-    match store.path_kinds.get(path) {
-        Some(kinds) if !kinds.is_empty() && !kinds.contains(&want) => None,
-        _ => Some(path.join("/")),
+    let mut parent = None;
+    for (i, name) in path.iter().enumerate() {
+        if name.is_empty() || name.trim() != name || name.contains('/') {
+            return None;
+        }
+        let mut matches = store.category_nodes.iter().filter(|(_, node)| {
+            node.parent == parent && node.kind == Some(want) && node.path == path[..=i]
+        });
+        let (&pk, _) = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        parent = Some(pk);
     }
+    Some(path.join("/"))
 }
 
 #[derive(Clone)]
@@ -4258,13 +4490,6 @@ pub fn add_links(store: &Store, inbox: &Inbox, plan: &Plan) -> Vec<Link> {
         })
         .collect();
     let learned = crate::moneywiz_categorize::learn(store, inbox, plan);
-    let category = |t: &Txn| {
-        category_for(store, t).or_else(|| {
-            learned
-                .for_bank(t)
-                .and_then(|p| link_category(store, &p, t.cents))
-        })
-    };
     let mut rows: Vec<(i64, usize)> = plan
         .accounts
         .iter()
@@ -4367,7 +4592,13 @@ pub fn add_links(store: &Store, inbox: &Inbox, plan: &Plan) -> Vec<Link> {
         used[x] = true;
         links.push(Link {
             correction: None,
-            url: transaction_link(account, t, t.cents, ADDED_MEMO, category(t)),
+            url: transaction_link(
+                account,
+                t,
+                t.cents,
+                ADDED_MEMO,
+                category_for(store, t, &learned),
+            ),
             rows: vec![i],
             kind: if t.cents < 0 { "expense" } else { "income" },
             id: format!("add|{}", row_id(t)),
@@ -5949,7 +6180,18 @@ fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
         .filter(|a| include(a))
         .map(|a| (a.pk, a))
         .collect();
+    // Exclude both the adjustment and any offset from an earlier sync.
+    // The closing balance below still uses the complete ledger.
+    let adjustments: HashSet<_> = store
+        .txns
+        .iter()
+        .filter(|t| t.is_balance_adjustment())
+        .map(|t| t.pk)
+        .collect();
     for t in &store.txns {
+        if t.is_balance_adjustment() || t.fixes().is_some_and(|pk| adjustments.contains(&pk)) {
+            continue;
+        }
         let Some(a) = keep.get(&t.account) else {
             continue;
         };
@@ -5972,7 +6214,11 @@ fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
             transfer,
             category_from_file: !t.category.is_empty(),
             category,
-            hint: derived.hint,
+            hint: if t.other_account.is_none() && crate::moneywiz_history::outside_investment(t) {
+                crate::text::Hint::OutsideInvestment
+            } else {
+                derived.hint
+            },
             payee_key: derived.payee_key,
             date: t.date,
             cents: t.cents,
@@ -6182,6 +6428,7 @@ mod tests {
             trades: HashMap::new(),
             categories: Vec::new(),
             category_types: HashMap::new(),
+            category_nodes: Default::default(),
             path_kinds: HashMap::new(),
             category_links: HashMap::new(),
             holdings: Vec::new(),

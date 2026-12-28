@@ -28,9 +28,31 @@ import type {
 // Fragments never reach a server log; we keep it for this tab only.
 const KEY = "cashcast-token";
 
+/** The launch file is created for one new local Orca tab. Keep the same
+ * tab-scoped lifetime as the ordinary launch and discard it on tab close. */
+export async function startWeekly(file: File): Promise<void> {
+  const expected = `${location.origin}/#/weekly?open=orca`;
+  if (location.hostname !== "127.0.0.1" || location.href !== expected || file.size < 34 || file.size > 65) {
+    throw new Error("Start the weekly session from Cashcast.");
+  }
+  const [value, person, extra] = (await file.text()).split("\n");
+  if (
+    location.href !== expected ||
+    extra !== undefined ||
+    !/^[\w-]{32}$/.test(value) ||
+    !person ||
+    !/^[a-z0-9][a-z0-9-]{0,31}$/.test(person)
+  )
+    throw new Error("Invalid launch file.");
+  sessionStorage.setItem("cashcast-person", person);
+  sessionStorage.setItem(KEY, value);
+  history.replaceState(null, "", "/#/weekly");
+}
+
 export function token(): string {
   const match = window.location.hash.match(/t=([\w-]+)/);
   if (match) {
+    sessionStorage.removeItem("cashcast-person");
     sessionStorage.setItem(KEY, match[1]);
     // Keep a deep link such as #/weekly; only the token leaves the address bar.
     const route = window.location.hash.replace(/&?t=[\w-]+/, "").replace(/^#?\/?$/, "");

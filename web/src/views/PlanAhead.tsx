@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { Chart } from "../Chart";
+import { type ReactNode, useState } from "react";
 import { TaskList } from "../Tasks";
 import { friendlyDates, investmentLimit, money, monthLabel, monthOf } from "../format";
 import type { ForecastRow, Plan, PlanTask } from "../types";
@@ -57,7 +56,8 @@ export function applyWhatIf(rows: ForecastRow[], w: WhatIf, floor?: number | nul
   return { months, canInvest: allocated / 100, firstShortfall };
 }
 
-export function PlanAhead({ plan }: { plan: Plan }) {
+type Props = { plan: Plan; children?: (controls: ReactNode, scenario?: PlannedMonth[]) => ReactNode };
+export function PlanAhead({ plan, children }: Props) {
   const rows = plan.forecast.filter((row) => row.month >= monthOf(plan.today));
   const first = rows[0]?.month ?? monthOf(plan.today);
   const defaults = { spendingChange: 0, oneOff: 0, oneOffMonth: first };
@@ -69,7 +69,8 @@ export function PlanAhead({ plan }: { plan: Plan }) {
   const result = applyWhatIf(rows, w, floor);
   const short = result.months.find((m) => m.month === result.firstShortfall);
   const firstNegative = rows.find((row) => row.end < 0);
-  const base = Math.max(0, result.months.at(-1)?.baseline ?? 0);
+  // Preserve the engine's scheduled amounts. Recompute only the hypothetical change.
+  const base = rows.reduce((cents, row) => cents + Math.round((row.toInvest ?? 0) * 100), 0) / 100;
   const changed = w.spendingChange !== 0 || w.oneOff !== 0;
   const byMonth = new Map<string, PlanTask[]>();
   const undated: PlanTask[] = [];
@@ -81,227 +82,197 @@ export function PlanAhead({ plan }: { plan: Plan }) {
   const outside = [...byMonth.keys()].filter((month) => !covered.has(month)).sort();
   const diff = Math.round(result.canInvest) - Math.round(base);
   // Round cumulative totals so the displayed whole dollars also add up.
+  let allocated = 0;
   const monthly = result.months.map((month, i) => {
-    const previous = result.months[i - 1]?.headroom ?? 0;
-    return Math.round(Math.max(0, month.headroom)) - Math.round(Math.max(0, previous));
+    const before = allocated;
+    allocated += Math.round((changed ? month.toInvest : (rows[i].toInvest ?? 0)) * 100);
+    return Math.round(allocated / 100) - Math.round(before / 100);
   });
-  return (
-    <section className="scenario">
-      <div className="page-head">
-        <h2>Plan ahead</h2>
-        <a className="route-link" href="#/forecast">
-          Open forecast
+  const controls = (
+    <div className="scenario">
+      <p>
+        Cash limit today <strong>{investNote ? "unknown" : investmentLimit(investToday)}</strong> as of{" "}
+        {friendlyDates(plan.today)}.{" "}
+        <a className="route-link" href="#/forecast?section=strategy">
+          Check investment holds before acting.
         </a>
-        <p className="lead">Try a spending change. Your saved forecast and tasks stay the same.</p>
-        <p>
-          Cash limit today <strong>{investNote ? "unknown" : investmentLimit(investToday)}</strong> as of{" "}
-          {friendlyDates(plan.today)}. This stays fixed.{" "}
-          <a className="route-link" href="#/strategy">
-            Check investment holds before acting.
-          </a>
-        </p>
-      </div>
-      {investNote && <p className="banner">{friendlyDates(investNote)}</p>}
-      {forecastFloor == null && <p className="banner">The cash floor is unknown. A shortfall cannot be ruled out.</p>}
-      {firstNegative && (
-        <p className="banner">
-          The original forecast goes below zero in {monthLabel(firstNegative.month)}. Cover this gap before investing.
-        </p>
-      )}
-      {rows.length > 0 && rows.every((row) => row.income === 0) && (
-        <p className="banner">No pay is included in this forecast.</p>
-      )}
-      {rows.length > 0 && (
-        <fieldset className="whatif">
-          <legend>Spending scenario</legend>
-          <label>
-            Monthly spending{" "}
-            <b className="num">
-              {w.spendingChange >= 0 ? "+" : ""}
-              {Math.round(w.spendingChange * 100)}%
-            </b>
-            <input
-              type="range"
-              min={-30}
-              max={30}
-              step={5}
-              value={Math.round(w.spendingChange * 100)}
-              onChange={(e) => setW({ ...w, spendingChange: Number(e.target.value) / 100 })}
-              aria-label="monthly spending change"
-            />
-          </label>
-          <label>
-            One-off cost
-            <input
-              type="number"
-              step="0.01"
-              value={w.oneOff}
-              onChange={(e) => setW({ ...w, oneOff: Number(e.target.value) || 0 })}
-              aria-label="one-off cost"
-            />
-          </label>
-          <label>
-            Month
-            <select
-              value={w.oneOffMonth}
-              onChange={(e) => setW({ ...w, oneOffMonth: e.target.value })}
-              aria-label="one-off month"
-            >
-              {rows.map((r) => (
-                <option key={r.month} value={r.month}>
-                  {monthLabel(r.month)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {changed && (
-            <button type="button" className="link" onClick={() => setW(defaults)}>
-              Reset
-            </button>
-          )}
-          <p className="muted">Use a negative cost for extra income.</p>
-          <output className="whatif-result" aria-live="polite">
-            <span>{changed ? "Scenario" : "Current forecast"}</span>
-            <span>
-              Forecast to invest by {monthLabel(rows[rows.length - 1].month)} over {rows.length}{" "}
-              {rows.length === 1 ? "month" : "months"} if the income arrives
-            </span>
-            <strong>{known ? money(result.canInvest) : "unknown"}</strong>
-            {changed && known && (
+      </p>
+      <details open={children ? undefined : true}>
+        <summary id="forecast-plan">Plan ahead{changed ? " · Unsaved scenario" : ""}</summary>
+        <p className="muted">Changes here leave today's limit, saved forecast and tasks unchanged.</p>
+        {!children && (
+          <>
+            {investNote && <p className="banner">{friendlyDates(investNote)}</p>}
+            {forecastFloor == null && (
+              <p className="banner">The cash floor is unknown. A shortfall cannot be ruled out.</p>
+            )}
+            {firstNegative && (
+              <p className="banner">
+                The original forecast goes below zero in {monthLabel(firstNegative.month)}. Cover this gap before
+                investing.
+              </p>
+            )}
+            {rows.length > 0 && rows.every((row) => row.income === 0) && (
+              <p className="banner">No pay is included in this forecast.</p>
+            )}
+          </>
+        )}
+        {rows.length > 0 && (
+          <fieldset className="whatif">
+            <legend>Spending scenario</legend>
+            <label>
+              Monthly spending{" "}
+              <b className="num">
+                {w.spendingChange >= 0 ? "+" : ""}
+                {Math.round(w.spendingChange * 100)}%
+              </b>
+              <input
+                type="range"
+                min={-30}
+                max={30}
+                step={5}
+                value={Math.round(w.spendingChange * 100)}
+                onChange={(e) => setW({ ...w, spendingChange: Number(e.target.value) / 100 })}
+                aria-label="monthly spending change"
+              />
+            </label>
+            <label>
+              One-off cost
+              <input
+                type="number"
+                step="0.01"
+                value={w.oneOff}
+                onChange={(e) => setW({ ...w, oneOff: Number(e.target.value) || 0 })}
+                aria-label="one-off cost"
+              />
+            </label>
+            <label>
+              Month
+              <select
+                value={w.oneOffMonth}
+                onChange={(e) => setW({ ...w, oneOffMonth: e.target.value })}
+                aria-label="one-off month"
+              >
+                {rows.map((r) => (
+                  <option key={r.month} value={r.month}>
+                    {monthLabel(r.month)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {changed && (
+              <button type="button" className="link" onClick={() => setW(defaults)}>
+                Reset
+              </button>
+            )}
+            <p className="muted">Use a negative cost for extra income.</p>
+            <output className="whatif-result" aria-live="polite">
+              <span>{changed ? "Scenario" : "Current forecast"}</span>
               <span>
-                Without changes <b>{money(base)}</b>
-                {diff !== 0 && (
-                  <span className={`delta${diff > 0 ? " up" : ""}`}>
-                    {money(Math.abs(diff))} {diff > 0 ? "more" : "less"}
-                  </span>
-                )}
+                Forecast to invest by {monthLabel(rows[rows.length - 1].month)} over {rows.length}{" "}
+                {rows.length === 1 ? "month" : "months"} if the income arrives
               </span>
-            )}
-            {known && short && (
-              <span className="neg">
-                {monthLabel(short.month)} is {short.headroom > -0.5 ? "less than $1" : money(-short.headroom)} short of
-                the plan. Cover the gap before investing.
-              </span>
-            )}
-            {!known && <span>Check missing amounts in the forecast before investing.</span>}
-          </output>
-        </fieldset>
-      )}
-      {known && rows.length > 0 && (
-        <div className="panel">
-          <div className="panel-head">
-            <h3>Room to invest so far</h3>
-          </div>
+              <strong>{known ? money(changed ? result.canInvest : base) : "unknown"}</strong>
+              {changed && known && (
+                <span>
+                  Without changes <b>{money(base)}</b>
+                  {diff !== 0 && (
+                    <span className={`delta${diff > 0 ? " up" : ""}`}>
+                      {money(Math.abs(diff))} {diff > 0 ? "more" : "less"}
+                    </span>
+                  )}
+                </span>
+              )}
+              {known && short && (
+                <span className="neg">
+                  {monthLabel(short.month)} is {short.headroom > -0.5 ? "less than $1" : money(-short.headroom)} short
+                  of the plan. Cover the gap before investing.
+                </span>
+              )}
+              {!known && <span>Check missing amounts in the forecast before investing.</span>}
+            </output>
+          </fieldset>
+        )}
+        {known && rows.length > 0 && (
           <p className="muted">
             The cash floor plus margin is {money(forecastFloor)}.{" "}
             {floor !== forecastFloor && <>Including protected cash, the plan keeps {money(floor)} before investing. </>}
-            Both the chart and monthly estimates set aside money for later costs.
+            Estimates set aside money for later costs.
           </p>
-          <Chart
-            months={result.months.map((m) => m.month)}
-            line={result.months.map((m) => m.headroom)}
-            base={changed ? result.months.map((m) => m.baseline) : undefined}
-            markers={result.months.map((m) => (byMonth.get(m.month) ?? []).length > 0)}
-            label="Cumulative room to invest and months with tasks"
-            height={190}
-            tooltip={(i) => {
-              const m = result.months[i];
-              const n = (byMonth.get(m.month) ?? []).length;
-              return (
-                <>
-                  <b>{monthLabel(m.month)}</b>
-                  Room so far {money(m.headroom)}
-                  {changed && (
-                    <>
-                      <br />
-                      Without the change {money(m.baseline)}
-                    </>
-                  )}
-                  {n > 0 && (
-                    <>
-                      <br />
-                      {n} {n === 1 ? "task" : "tasks"}
-                    </>
-                  )}
-                </>
-              );
-            }}
-          />
-          <p className="legend">
-            <span>
-              <span className="swatch end" />
-              room so far{short ? " (red shows a shortfall)" : ""}
-            </span>
-            {changed && (
-              <span>
-                <span className="swatch base" />
-                without the change
-              </span>
-            )}
-            <span>
-              <span className="swatch task" />
-              month with existing tasks
-            </span>
-          </p>
-        </div>
-      )}
-      {rows.length > 0 && (
-        <div className="page-head">
-          <h3>{changed ? "Scenario by month" : "Forecast by month"}</h3>
-          <p className="muted">Tasks and dates come from the original plan.</p>
-        </div>
-      )}
-      {rows.length === 0 && (
-        <p className="banner">No forecast yet. Add exports to your inbox and run bin/cashcast import.</p>
-      )}
-      {outside.length > 0 && (
-        <div className="panel">
-          <h3>{rows.length ? "Tasks outside the forecast" : "Scheduled tasks"}</h3>
-          {outside.map((month) => (
-            <div key={month}>
-              <b>{monthLabel(month)}</b>
-              <TaskList tasks={byMonth.get(month) ?? []} today={plan.today} />
-            </div>
-          ))}
-        </div>
-      )}
-      <ol className="timeline">
-        {result.months.map((m, i) => {
-          const tasks = byMonth.get(m.month) ?? [];
-          const cls = [known && m.headroom < 0 ? "short" : "", tasks.length === 0 ? "quiet" : ""]
-            .filter(Boolean)
-            .join(" ");
-          return (
-            <li key={m.month} className={cls || undefined}>
-              <div className="tl-head">
-                <h3>{monthLabel(m.month)}</h3>
-                <span className="tl-figures">
-                  <span className="tl-in">
-                    in <b>{money(m.income)}</b>
-                  </span>
-                  <span className="tl-out">
-                    out <b>{money(m.expenses)}</b>
-                  </span>
-                  <span className="tl-invest">
-                    to invest <b>{known ? money(monthly[i]) : "unknown"}</b>
-                  </span>
-                </span>
+        )}
+      </details>
+    </div>
+  );
+  return (
+    <>
+      {children ? children(controls, changed && known ? result.months : undefined) : controls}
+      <details className="panel scenario cash-forecast" open={children ? undefined : true}>
+        <summary>
+          {changed ? "Scenario and tasks by month" : "Tasks by month"} · {plan.tasks.length}{" "}
+          {plan.tasks.length === 1 ? "task" : "tasks"}
+        </summary>
+        {rows.length > 0 && (
+          <div className="page-head">
+            <p className="muted">Tasks and dates come from the original plan.</p>
+          </div>
+        )}
+        {rows.length === 0 && (
+          <p className="banner">No forecast yet. Add exports to your inbox and run bin/cashcast import.</p>
+        )}
+        {outside.length > 0 && (
+          <div className="panel">
+            <h3>{rows.length ? "Tasks outside the forecast" : "Scheduled tasks"}</h3>
+            {outside.map((month) => (
+              <div key={month}>
+                <b>{monthLabel(month)}</b>
+                <TaskList tasks={byMonth.get(month) ?? []} today={plan.today} />
               </div>
-              {tasks.length > 0 && (
-                <div className="tl-tasks">
-                  <TaskList tasks={tasks} today={plan.today} />
+            ))}
+          </div>
+        )}
+        <ol className="timeline">
+          {result.months.map((m, i) => {
+            const tasks = byMonth.get(m.month) ?? [];
+            const cls = [known && m.headroom < 0 ? "short" : "", tasks.length === 0 ? "quiet" : ""]
+              .filter(Boolean)
+              .join(" ");
+            return (
+              <li key={m.month} className={cls || undefined}>
+                <div className="tl-head">
+                  <h3>{monthLabel(m.month)}</h3>
+                  <span className="tl-figures">
+                    <span className="tl-in">
+                      in <b>{money(m.income)}</b>
+                    </span>
+                    <span className="tl-out">
+                      out <b>{money(m.expenses)}</b>
+                    </span>
+                    <span className="tl-invest">
+                      to invest <b>{known ? money(monthly[i]) : "unknown"}</b>
+                    </span>
+                  </span>
                 </div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-      {undated.length > 0 && (
-        <div className="panel">
-          <h3>When the date is known</h3>
-          <TaskList tasks={undated} today={plan.today} />
-        </div>
-      )}
-    </section>
+                {known && changed && (
+                  <p className="muted">
+                    Room so far {money(m.headroom)} · Without the change {money(m.baseline)}
+                  </p>
+                )}
+                {tasks.length > 0 && (
+                  <div className="tl-tasks">
+                    <TaskList tasks={tasks} today={plan.today} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        {undated.length > 0 && (
+          <div className="panel">
+            <h3>When the date is known</h3>
+            <TaskList tasks={undated} today={plan.today} />
+          </div>
+        )}
+      </details>
+    </>
   );
 }

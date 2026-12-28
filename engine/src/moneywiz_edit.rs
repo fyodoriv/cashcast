@@ -597,6 +597,9 @@ pub struct AccountEdit {
 /// Applied in this order: add, rename, then (after the row edits) delete.
 #[derive(Serialize, Deserialize)]
 pub struct CategoryOp {
+    /// A rename of one particular branch, also checked by path and user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
     pub op: String,
     pub path: Vec<String>,
     pub to: Option<String>,
@@ -872,6 +875,7 @@ pub fn resolve_full(
                     }
                     paths.insert(path.clone());
                     plan.categories.push(CategoryOp {
+                        source_id: None,
                         op: "add".into(),
                         path,
                         to: None,
@@ -909,6 +913,7 @@ pub fn resolve_full(
                         paths.insert(q);
                     }
                     plan.categories.push(CategoryOp {
+                        source_id: None,
                         op: "rename".into(),
                         path,
                         to: Some(to),
@@ -1314,6 +1319,7 @@ pub fn resolve_full(
                 paths.remove(&path);
             }
             plan.categories.push(CategoryOp {
+                source_id: None,
                 op: "delete".into(),
                 path,
                 to: None,
@@ -1341,6 +1347,7 @@ pub fn resolve_full(
         } else {
             paths.remove(&path);
             plan.categories.push(CategoryOp {
+                source_id: None,
                 op: "delete".into(),
                 path,
                 to: None,
@@ -3175,6 +3182,18 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
         };
         if !ok {
             missing.push(format!("category change #{}: not done", n + 1));
+        }
+    }
+    // The tree alone cannot tell which same-kind branch was renamed.
+    for change in &plan.categories {
+        if let Some(id) = &change.source_id {
+            let mut named = store.category_nodes.values().filter(|node| &node.gid == id);
+            let mut path = change.path.clone();
+            path.pop();
+            path.push(change.to.clone().unwrap_or_default());
+            if !named.next().is_some_and(|node| node.path == path) || named.next().is_some() {
+                missing.push("the selected category branch was not renamed".into());
+            }
         }
     }
     if let Some(want) = &plan.expect_tree

@@ -1,0 +1,19 @@
+.monthly .session-timeline {
+  margin-bottom: var(--space-sm);
+}
+
+.monthly-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.monthly-loading::after {
+  content: "";
+  width: clamp(2rem, 12vw, 8rem);
+  height: 0.5rem;
+  border-radius: 1rem;
+  background: var(--line);
+}

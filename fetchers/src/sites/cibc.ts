@@ -29,7 +29,11 @@ export const cibc: Site = {
     const account = p.getByRole("combobox", { name: /^account:?$/i });
     await s.soft("read balances", async () => {
       // Grouped cards need a separate live check. Never infer IDs from order.
-      if (await grouped(p).isVisible()) return;
+      if (await grouped(p).isVisible()) {
+        // Keep only the masked layout so the next reader can check what identifies each row.
+        await s.outline("read balances").catch(() => {});
+        return;
+      }
       await readAccounts(s, p.getByRole("table", { name: /bank accounts/i }), "bank", /^account$/i, /^balance$/i);
       await readAccounts(s, p.getByRole("table", { name: /credit cards/i }), "card", /^account$/i, /^balance$/i);
     });

@@ -86,6 +86,9 @@ pub struct Op {
     pub like: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rename: Option<String>,
+    /// Stable identity for a selected branch with a shared name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
     /// rename: the new name; move: the category the rows go to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
@@ -116,6 +119,9 @@ pub struct Migration {
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct AppliedMigration {
+    /// Exact identities from the verified store, absent in older records.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub created_ids: Vec<String>,
     pub id: String,
     pub file: String,
     pub file_hash: String,
@@ -143,6 +149,7 @@ pub struct Pending {
 
 #[derive(Clone)]
 struct Node {
+    gid: Option<String>,
     name: String,
     /// The name when the writer adds categories (before any rename).
     name0: String,
@@ -155,6 +162,7 @@ struct Node {
 
 #[derive(Clone)]
 struct Row {
+    split: bool,
     gid: String,
     entity: String,
     cents: i64,
@@ -168,15 +176,14 @@ struct Tree {
     nodes: Vec<Node>,
     rows: Vec<Row>,
     typed: bool,
-    /// Paths that two or more MoneyWiz categories share. Cashcast cannot
-    /// tell them apart, so it leaves them and everything under them alone.
+    /// Only explicit, identity-checked renames may touch a shared path.
     shared: Vec<Vec<String>>,
 }
 
 impl Tree {
     fn from(store: &Store) -> Tree {
         let mut cats = store.categories.clone();
-        cats.sort_by_key(|p| p.len());
+        cats.sort_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)));
         let mut seen: HashSet<&Vec<String>> = HashSet::new();
         let mut shared: Vec<Vec<String>> = Vec::new();
         for p in &store.categories {
@@ -184,37 +191,63 @@ impl Tree {
                 shared.push(p.clone());
             }
         }
-        let mut by_path: HashMap<Vec<String>, usize> = HashMap::new();
+        // Retain object identity across parent renames. Path-only stores
+        // (including older test fixtures) cannot offer a branch choice.
+        let mut exact: Vec<_> = store.category_nodes.iter().collect();
+        exact.sort_by_key(|&(_, n)| (n.path.len(), &n.path));
+        let mut by_pk = HashMap::new();
+        let mut by_row = HashMap::new();
+        let mut by_path = HashMap::new();
         let mut nodes = Vec::new();
-        for p in cats {
-            if p.is_empty() || by_path.contains_key(&p) {
-                continue;
-            }
+        for (n, p) in cats.iter().enumerate() {
+            let Some(name) = p.last() else { continue };
+            let detail = exact.get(n).filter(|(_, cat)| cat.path == *p);
             let parent = if p.len() > 1 {
-                match by_path.get(&p[..p.len() - 1]) {
-                    Some(&i) => Some(i),
-                    None => continue,
-                }
+                let parent = match detail {
+                    Some((_, cat)) => cat.parent.and_then(|pk| by_pk.get(&pk).copied()),
+                    None => by_path.get(&p[..p.len() - 1]).copied(),
+                };
+                let Some(parent) = parent else { continue };
+                Some(parent)
             } else {
                 None
             };
-            let name = p.last().cloned().unwrap_or_default();
+            let index = nodes.len();
+            let (gid, kind, links) = if let Some(&(pk, cat)) = detail {
+                by_pk.insert(*pk, index);
+                for row in &cat.rows {
+                    by_row.insert(*row, index);
+                }
+                (
+                    (!cat.gid.is_empty()).then(|| cat.gid.clone()),
+                    cat.kind,
+                    cat.links,
+                )
+            } else {
+                (
+                    None,
+                    store.category_types.get(p).copied(),
+                    store.category_links.get(p).copied().unwrap_or(0),
+                )
+            };
             nodes.push(Node {
+                gid,
                 name0: name.clone(),
-                name,
+                name: name.clone(),
                 parent,
-                kind: store.category_types.get(&p).copied(),
+                kind,
                 alive: true,
-                links: store.category_links.get(&p).copied().unwrap_or(0),
+                links,
             });
-            by_path.insert(p, nodes.len() - 1);
+            by_path.entry(p.clone()).or_insert(index);
         }
         let rows = store
             .txns
             .iter()
             .filter_map(|t| {
-                let &node = by_path.get(&t.category)?;
+                let &node = by_row.get(&t.pk).or_else(|| by_path.get(&t.category))?;
                 Some(Row {
+                    split: t.split,
                     gid: t.gid.clone(),
                     entity: t.entity.clone(),
                     cents: t.cents,
@@ -299,6 +332,38 @@ impl Tree {
             .count()
     }
 
+    /// Counts beneath one actual branch. A same-name sibling may have
+    /// entirely different children, even when their labels also match.
+    fn branch_details(&self, i: usize) -> Option<serde_json::Value> {
+        let node = &self.nodes[i];
+        let id = node.gid.as_ref()?;
+        let children: Vec<_> = self
+            .nodes
+            .iter()
+            .filter(|n| n.alive && n.parent == Some(i))
+            .map(|n| &n.name)
+            .collect();
+        let total = self
+            .rows
+            .iter()
+            .filter(|r| {
+                let mut current = Some(r.node);
+                while let Some(j) = current {
+                    if j == i {
+                        return true;
+                    }
+                    current = self.nodes[j].parent;
+                }
+                false
+            })
+            .count();
+        Some(serde_json::json!({
+            "id":id, "kind":kind_name(node.kind),
+            "rows":self.rows_in(i), "totalRows":total,
+            "subcategories":children.len(), "childNames":children
+        }))
+    }
+
     fn rows_in(&self, i: usize) -> usize {
         self.rows.iter().filter(|r| r.node == i).count()
     }
@@ -312,15 +377,24 @@ impl Tree {
     }
 
     fn fingerprint(&self) -> String {
+        format!("v2-{}", self.tree_hash(false))
+    }
+
+    // Old plans kept the first category at each path. Read that format
+    // only for old plans. All new plans and writer checks count every twin.
+    fn tree_hash(&self, legacy: bool) -> String {
+        let mut seen = HashSet::new();
         let mut lines: Vec<String> = (0..self.nodes.len())
-            .filter(|&i| self.nodes[i].alive)
+            .filter(|&i| self.nodes[i].alive && (!legacy || seen.insert(self.path(i))))
             .map(|i| {
                 let k = self.nodes[i].kind.map_or(String::new(), |k| k.to_string());
                 format!("{}\t{k}", show(&self.path(i)))
             })
             .collect();
         lines.sort();
-        lines.dedup();
+        if legacy {
+            lines.dedup();
+        }
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         for b in lines.join("\n").bytes() {
             h ^= u64::from(b);
@@ -345,6 +419,7 @@ enum Step {
         path: Vec<String>,
     },
     Rename {
+        source_id: Option<String>,
         path: Vec<String>,
         new: Vec<String>,
         old: String,
@@ -366,13 +441,18 @@ enum Step {
 }
 
 /// Runs the ops in order on the tree. Errors name the op by number.
-fn simulate(tree: &mut Tree, ops: &[Op]) -> Result<Vec<Step>, String> {
+fn simulate(tree: &mut Tree, ops: &[Op], restoring: bool) -> Result<Vec<Step>, String> {
     let mut steps = Vec::new();
     let mut removed: HashSet<Vec<String>> = HashSet::new();
     let split_rule = "a name this migration removes earlier cannot come back in the same migration; split it into two migrations";
     for (n, op) in ops.iter().enumerate() {
         let n = n + 1;
         let err = |m: &str| format!("op #{n}: {m}");
+        if op.source_id.is_some() && op.rename.is_none() {
+            return Err(err(
+                "a branch selection is only valid for renaming a category",
+            ));
+        }
         match (&op.add, &op.rename, &op.mv, &op.delete) {
             (Some(add), None, None, None) => {
                 let (parent, path) = tree.locate(add);
@@ -414,7 +494,9 @@ fn simulate(tree: &mut Tree, ops: &[Op]) -> Result<Vec<Step>, String> {
                     // Any category the writer has when it adds: every one so far.
                     let l = (0..tree.nodes.len())
                         .find(|&i| {
-                            tree.nodes[i].parent.is_none() && tree.nodes[i].kind == Some(want)
+                            tree.nodes[i].parent.is_none()
+                                && tree.nodes[i].kind == Some(want)
+                                && tree.shared_at(&tree.path_by(i, true)).is_none()
                         })
                         .ok_or_else(|| {
                             err(&format!(
@@ -428,6 +510,7 @@ fn simulate(tree: &mut Tree, ops: &[Op]) -> Result<Vec<Step>, String> {
                 };
                 let name = path.last().cloned().unwrap_or_default();
                 tree.nodes.push(Node {
+                    gid: None,
                     name0: name.clone(),
                     name,
                     parent,
@@ -442,7 +525,31 @@ fn simulate(tree: &mut Tree, ops: &[Op]) -> Result<Vec<Step>, String> {
                 });
             }
             (None, Some(old), None, None) => {
-                let node = tree.find_text(old).ok_or_else(|| err("no such category"))?;
+                let node = if let Some(id) = &op.source_id {
+                    let mut matches = tree
+                        .nodes
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, node)| node.alive && node.gid.as_ref() == Some(id));
+                    let stale = || err("The selected branch changed. Review the categories again.");
+                    let (i, _) = matches.next().ok_or_else(stale)?;
+                    let path = tree.path(i);
+                    if matches.next().is_some()
+                        || show(&path) != *old
+                        || (!restoring
+                            && !tree.nodes.iter().enumerate().any(|(j, other)| {
+                                i != j
+                                    && other.alive
+                                    && tree.path(j) == path
+                                    && other.parent == tree.nodes[i].parent
+                            }))
+                    {
+                        return Err(stale());
+                    }
+                    i
+                } else {
+                    tree.find_text(old).ok_or_else(|| err("no such category"))?
+                };
                 let path = tree.path(node);
                 let to = op.to.as_deref().unwrap_or("").trim().to_string();
                 if to.is_empty() || to.contains('/') {
@@ -451,7 +558,7 @@ fn simulate(tree: &mut Tree, ops: &[Op]) -> Result<Vec<Step>, String> {
                 let mut new = path.clone();
                 new.pop();
                 new.push(to.clone());
-                if tree.collides(&new, Some(node)) {
+                if tree.collides(&new, Some(node)) && !(restoring && op.source_id.is_some()) {
                     return Err(err("a category with the new name exists"));
                 }
                 if removed.contains(&new) {
@@ -463,7 +570,12 @@ fn simulate(tree: &mut Tree, ops: &[Op]) -> Result<Vec<Step>, String> {
                     }
                 }
                 let old = std::mem::replace(&mut tree.nodes[node].name, to);
-                steps.push(Step::Rename { path, new, old });
+                steps.push(Step::Rename {
+                    path,
+                    new,
+                    old,
+                    source_id: op.source_id.clone(),
+                });
             }
             (None, None, Some(from), None) => {
                 let a = tree
@@ -507,6 +619,11 @@ fn simulate(tree: &mut Tree, ops: &[Op]) -> Result<Vec<Step>, String> {
                     if !pick {
                         continue;
                     }
+                    if r.split {
+                        return Err(err(
+                            "A split transaction uses this category. Review the transaction before moving or merging it.",
+                        ));
+                    }
                     if r.gid.is_empty() {
                         return Err(err("this MoneyWiz database has no GID for a row"));
                     }
@@ -541,6 +658,11 @@ fn simulate(tree: &mut Tree, ops: &[Op]) -> Result<Vec<Step>, String> {
                 }
                 let mut gids = Vec::new();
                 for r in tree.rows.iter_mut().filter(|r| r.node == node) {
+                    if r.split {
+                        return Err(err(
+                            "A split transaction uses this category. Review the transaction before moving or merging it.",
+                        ));
+                    }
                     if r.gid.is_empty() {
                         return Err(err("this MoneyWiz database has no GID for a row"));
                     }
@@ -574,7 +696,13 @@ fn inverse(steps: &[Step]) -> Result<Vec<Op>, String> {
                 delete: Some(show(path)),
                 ..Default::default()
             }),
-            Step::Rename { new, old, .. } => out.push(Op {
+            Step::Rename {
+                new,
+                old,
+                source_id,
+                ..
+            } => out.push(Op {
+                source_id: source_id.clone(),
                 rename: Some(show(new)),
                 to: Some(old.clone()),
                 ..Default::default()
@@ -631,6 +759,7 @@ fn inverse(steps: &[Step]) -> Result<Vec<Op>, String> {
 
 pub struct Compiled {
     pub plan: WriterPlan,
+    legacy_after: Option<String>,
     pub inverse: Vec<Op>,
     pub before: String,
     pub after: String,
@@ -646,9 +775,16 @@ pub struct Compiled {
 /// and its inverse. Refuses a tree that drifted, and a migration whose
 /// rollback does not bring the tree back.
 pub fn compile(store: &Store, m: &Migration) -> Result<Compiled, String> {
+    compile_checked(store, m, false)
+}
+
+fn compile_checked(store: &Store, m: &Migration, restoring: bool) -> Result<Compiled, String> {
     let start = Tree::from(store);
     let before = start.fingerprint();
-    if m.expect_tree.trim() != before {
+    let legacy = m.expect_tree.trim().len() == 16
+        && m.op.iter().all(|op| op.source_id.is_none())
+        && start.tree_hash(true) == m.expect_tree.trim();
+    if !legacy && m.expect_tree.trim() != before {
         return Err(format!(
             "the MoneyWiz categories changed since this migration was written (tree {before}, the file expects {}). Write a new one: `bin/cashcast moneywiz categories suggest` or `new`",
             m.expect_tree.trim()
@@ -668,9 +804,13 @@ pub fn compile(store: &Store, m: &Migration) -> Result<Compiled, String> {
         .flatten()
         .chain(to)
         {
-            if let Some(p) = start.shared_at(&split_path(text)) {
+            if let Some(p) = start.shared_at(&split_path(text))
+                && !(op.source_id.is_some()
+                    && op.rename.as_ref() == Some(text)
+                    && *p == split_path(text))
+            {
                 return Err(format!(
-                    "op #{}: two MoneyWiz categories are named \"{}\": rename one in MoneyWiz first, then write the migration again",
+                    "op #{}: two MoneyWiz categories are named \"{}\": choose a branch to rename in Cashcast Categories",
                     n + 1,
                     show(p)
                 ));
@@ -678,8 +818,26 @@ pub fn compile(store: &Store, m: &Migration) -> Result<Compiled, String> {
         }
     }
     let mut tree = start.clone();
-    let steps = simulate(&mut tree, &m.op)?;
+    let steps = simulate(&mut tree, &m.op, restoring)?;
     let after = tree.fingerprint();
+    for step in &steps {
+        if let Step::Rename {
+            source_id: Some(id),
+            new,
+            ..
+        } = step
+        {
+            let renamed = tree
+                .nodes
+                .iter()
+                .position(|n| n.alive && n.gid.as_ref() == Some(id));
+            if !renamed.is_some_and(|i| tree.path(i) == *new) {
+                return Err(
+                    "Finish the shared name first, then review changes to that branch.".into(),
+                );
+            }
+        }
+    }
 
     // The writer runs adds, renames, row edits, then deletes. Adds use the
     // names before any rename, row edits and deletes the final names.
@@ -694,6 +852,7 @@ pub fn compile(store: &Store, m: &Migration) -> Result<Compiled, String> {
             Step::Add { node, like, .. } => {
                 adds += 1;
                 plan.categories.push(CategoryOp {
+                    source_id: None,
                     op: "add".into(),
                     path: tree.path_by(*node, true),
                     to: None,
@@ -703,9 +862,15 @@ pub fn compile(store: &Store, m: &Migration) -> Result<Compiled, String> {
                     move_kind: None,
                 });
             }
-            Step::Rename { path, new, .. } => {
+            Step::Rename {
+                path,
+                new,
+                source_id,
+                ..
+            } => {
                 renames += 1;
                 plan.categories.push(CategoryOp {
+                    source_id: source_id.clone(),
                     op: "rename".into(),
                     path: path.clone(),
                     to: new.last().cloned(),
@@ -758,6 +923,7 @@ pub fn compile(store: &Store, m: &Migration) -> Result<Compiled, String> {
     }
     for &(node, move_to) in &delete_steps {
         plan.categories.push(CategoryOp {
+            source_id: None,
             op: "delete".into(),
             path: tree.path(node),
             to: None,
@@ -771,7 +937,7 @@ pub fn compile(store: &Store, m: &Migration) -> Result<Compiled, String> {
     // The rollback must bring back the same tree, with every row where it was.
     let inverse = inverse(&steps)?;
     let mut back = tree.clone();
-    simulate(&mut back, &inverse).map_err(|e| format!("cannot compute a rollback: {e}"))?;
+    simulate(&mut back, &inverse, true).map_err(|e| format!("cannot compute a rollback: {e}"))?;
     let rows_back = back
         .rows
         .iter()
@@ -782,6 +948,7 @@ pub fn compile(store: &Store, m: &Migration) -> Result<Compiled, String> {
         );
     }
     Ok(Compiled {
+        legacy_after: legacy.then(|| tree.tree_hash(true)),
         plan,
         inverse,
         before,
@@ -892,6 +1059,137 @@ fn pending(home: &Path) -> Result<(Vec<MigrationFile>, Applied), String> {
     Ok((todo, applied))
 }
 
+#[derive(Serialize)]
+struct Origin {
+    status: &'static str,
+    path: String,
+    kind: &'static str,
+    rows: usize,
+    imported: usize,
+    splits: usize,
+    reason: &'static str,
+    #[serde(rename = "suggestedFix", skip_serializing_if = "Option::is_none")]
+    suggested_fix: Option<&'static str>,
+}
+
+/// Count each category separately, including its descendants. A Cashcast
+/// memo proves who imported a transaction, never who created its category.
+fn origins(store: &Store, applied: &Applied) -> std::collections::BTreeMap<String, Origin> {
+    let mut result = std::collections::BTreeMap::new();
+    let mut count = HashMap::new();
+    let mut groups = HashMap::new();
+    let mut ids = HashMap::new();
+    for node in store.category_nodes.values() {
+        *groups.entry(&node.path).or_insert(0) += 1;
+        *ids.entry(&node.gid).or_insert(0) += 1;
+    }
+    let by_pk: HashMap<_, _> = store.txns.iter().map(|t| (t.pk, t)).collect();
+    for (&pk, cat) in &store.category_nodes {
+        for t in cat.rows.iter().filter_map(|id| by_pk.get(id)) {
+            let mut at = Some(pk);
+            for _ in 0..cat.path.len() {
+                let Some(i) = at else { break };
+                let entry = count.entry(i).or_insert((0usize, 0usize, 0usize));
+                entry.0 += 1;
+                entry.1 += usize::from(t.added_by_cashcast());
+                entry.2 += usize::from(t.split);
+                at = store.category_nodes.get(&i).and_then(|n| n.parent);
+            }
+        }
+    }
+    for (&pk, cat) in &store.category_nodes {
+        let path = show(&cat.path);
+        let (rows, imported, splits) = count.get(&pk).copied().unwrap_or_default();
+        let shared = groups[&cat.path] > 1;
+        let unique_id = !cat.gid.is_empty() && ids[&cat.gid] == 1;
+        let exact = unique_id
+            && applied
+                .migrations
+                .iter()
+                .any(|m| m.created_ids.contains(&cat.gid));
+        let historical = !shared
+            && applied.migrations.iter().any(|m| {
+                m.created_ids.is_empty()
+                    && m.inverse
+                        .iter()
+                        .any(|op| op.delete.as_deref() == Some(&path))
+            });
+        let (status, reason) = if exact {
+            (
+                "cashcast",
+                "The verified Cashcast change recorded this exact category.",
+            )
+        } else if cat.created_with_import {
+            (
+                "likely",
+                "MoneyWiz created this category within two seconds of a Cashcast import now filed under it.",
+            )
+        } else if historical {
+            (
+                "likely",
+                "Cashcast added a category with this name. The older record has no category ID.",
+            )
+        } else if imported > 0 {
+            (
+                "unknown",
+                "Some transactions here came from Cashcast. That alone cannot identify who created the category.",
+            )
+        } else {
+            (
+                "unknown",
+                "No saved change identifies who created this category.",
+            )
+        };
+        let key = if shared && unique_id {
+            cat.gid.clone()
+        } else if shared {
+            format!("node:{pk}")
+        } else {
+            format!("path:{path}")
+        };
+        let suggested_fix = if splits > 0 {
+            Some("Review split transactions individually before changing any assignments.")
+        } else if shared && rows > 0 {
+            Some(
+                "Compare the transactions before renaming. A refund can belong with the original purchase.",
+            )
+        } else if status != "unknown" && rows == 0 {
+            Some("Check whether a budget or scheduled transaction still uses this name.")
+        } else {
+            None
+        };
+        result.insert(
+            key,
+            Origin {
+                path,
+                kind: kind_name(cat.kind),
+                status,
+                reason,
+                rows,
+                imported,
+                splits,
+                suggested_fix,
+            },
+        );
+    }
+    result
+}
+
+fn record_additions(store: &Store, record: &mut AppliedMigration) {
+    for path in record.inverse.iter().filter_map(|op| op.delete.as_ref()) {
+        let mut found = store
+            .category_nodes
+            .values()
+            .filter(|node| show(&node.path) == *path);
+        if let Some(node) = found.next()
+            && found.next().is_none()
+            && !node.gid.is_empty()
+        {
+            record.created_ids.push(node.gid.clone());
+        }
+    }
+}
+
 // --- Commands ----------------------------------------------------------------
 
 /// `moneywiz categories`: the tree with counts, and the migrations.
@@ -935,6 +1233,19 @@ pub fn render_list(store: &Store, home: &Path) -> Result<String, String> {
         ));
     }
     let (todo, applied) = pending(home)?;
+    let audit = origins(store, &applied);
+    out.push_str("\n## Category creation history\n\nA transaction import does not prove category creation. Counts include subcategories.\n\n| Name | Type | Origin | Imported | Rows | Splits |\n|---|---|---|---|---|---|\n");
+    for item in audit.values() {
+        out.push_str(&format!(
+            "| {} | {} | {} | {} | {} | {} |\n",
+            item.path.replace('|', "/"),
+            item.kind,
+            item.status,
+            item.imported,
+            item.rows,
+            item.splits
+        ));
+    }
     out.push_str(&format!("\nTree: {}\n", tree.fingerprint()));
     out.push_str(&format!(
         "Migrations: {} applied{}, {} pending{}.\n",
@@ -965,13 +1276,12 @@ pub fn check_review(home: &Path, expected: &str) -> Result<(), String> {
     let changed =
         || "The category plan changed. Preview your choices again before applying.".to_string();
     let (todo, _) = pending(home)?;
-    let [file] = todo.as_slice() else {
+    let Some(file) = todo.first() else {
         return Err(changed());
     };
     let (m, _) = load_migration(file)?;
     let reviewed: Vec<Op> = serde_json::from_str(expected).map_err(|_| changed())?;
-    if !file.file.ends_with("-web.toml")
-        || reviewed.is_empty()
+    if reviewed.is_empty()
         || serde_json::to_value(&reviewed).ok() != serde_json::to_value(&m.op).ok()
     {
         return Err(changed());
@@ -987,7 +1297,7 @@ pub fn plan(store: &Store, home: &Path, rollback: bool) -> Result<String, String
     let _ = std::fs::remove_file(data.join(PENDING_FILE));
     let (todo, mut applied) = pending(home)?;
     let (title, m, record, action) = if rollback {
-        let Some(last) = applied.migrations.pop() else {
+        let Some(mut last) = applied.migrations.pop() else {
             return Ok("No applied migrations to roll back.\n".into());
         };
         let m = Migration {
@@ -998,8 +1308,12 @@ pub fn plan(store: &Store, home: &Path, rollback: bool) -> Result<String, String
         let restore = last.backup.as_deref().map_or(String::new(), |b| {
             format!("\nLast resort: restore the backup {b} (connectors/playbooks/moneywiz.md, edit-in-place, step 8).")
         });
-        let c = compile(store, &m)
+        let c = compile_checked(store, &m, true)
             .map_err(|e| format!("cannot roll back {}: {e}{restore}", last.file))?;
+        if c.after != last.before && c.legacy_after.as_ref() != Some(&last.before) {
+            return Err("The recorded undo would not restore the previous tree.".into());
+        }
+        last.before = c.after.clone();
         (format!("Rollback of {}", last.file), c, last, "rollback")
     } else {
         let Some(f) = todo.first() else {
@@ -1008,6 +1322,7 @@ pub fn plan(store: &Store, home: &Path, rollback: bool) -> Result<String, String
         let (m, file_hash) = load_migration(f)?;
         let c = compile(store, &m).map_err(|e| format!("{}: {e}", f.file))?;
         let record = AppliedMigration {
+            created_ids: Vec::new(),
             id: f.id.clone(),
             file: f.file.clone(),
             file_hash,
@@ -1077,6 +1392,7 @@ pub fn commit(store: &Store, home: &Path, backup: Option<String>) -> Result<Stri
             p.record.file
         )
     } else {
+        record_additions(store, &mut p.record);
         p.record.backup = backup;
         let file = p.record.file.clone();
         applied.migrations.push(p.record);
@@ -1095,11 +1411,12 @@ fn q(s: &str) -> String {
 
 fn render_op(op: &Op) -> String {
     let mut out = String::from("[[op]]\n");
-    let fields: [(&str, Option<String>); 9] = [
+    let fields: [(&str, Option<String>); 10] = [
         ("add", op.add.clone()),
         ("kind", op.kind.clone()),
         ("like", op.like.clone()),
         ("rename", op.rename.clone()),
+        ("source_id", op.source_id.clone()),
         ("move", op.mv.clone()),
         ("to", op.to.clone()),
         ("only", op.only.clone()),
@@ -1235,7 +1552,7 @@ pub fn suggest(store: &Store, used: &[Vec<String>]) -> Vec<Suggestion> {
         .iter()
         .map(|p| Suggestion {
             reason: format!(
-                "Two MoneyWiz categories are named \"{}\": rename one in MoneyWiz, then suggest again. Until then cashcast leaves it alone.",
+                "Two MoneyWiz categories are named \"{}\": choose a branch to rename in Cashcast Categories.",
                 show(p)
             ),
             ops: Vec::new(),
@@ -1497,7 +1814,7 @@ pub fn suggest(store: &Store, used: &[Vec<String>]) -> Vec<Suggestion> {
     for s in out {
         let mut trial = ops.clone();
         trial.extend(s.ops.iter().cloned());
-        if simulate(&mut tree.clone(), &trial).is_ok() {
+        if simulate(&mut tree.clone(), &trial, false).is_ok() {
             ops = trial;
             kept.push(s);
         }
@@ -1585,6 +1902,7 @@ pub fn view_json(store: &Store, home: &Path) -> Result<String, String> {
         .filter(|&i| tree.nodes[i].alive)
         .collect();
     idx.sort_by_key(|&i| tree.path(i));
+    idx.dedup_by_key(|i| tree.path(*i));
     let categories: Vec<serde_json::Value> = idx
         .iter()
         .map(|&i| {
@@ -1594,6 +1912,19 @@ pub fn view_json(store: &Store, home: &Path) -> Result<String, String> {
                 .find(|u| lower(u) == lower(&path))
                 .map(|u| u.join(" > "));
             let shown = show(&path);
+            let group = if tree.shared.contains(&path) {
+                (0..tree.nodes.len()).filter(|&j| tree.path(j) == path).collect::<Vec<_>>()
+            } else {
+                vec![i]
+            };
+            let shared_parent = tree.shared.iter()
+                .any(|other| other.len() < path.len() && path.starts_with(other));
+            let variants = if group.len() > 1 && !shared_parent {
+                group.iter().map(|&j| tree.branch_details(j))
+                    .collect::<Option<Vec<_>>>().unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             let suggested: Vec<usize> = suggestions
                 .iter()
                 .enumerate()
@@ -1604,11 +1935,12 @@ pub fn view_json(store: &Store, home: &Path) -> Result<String, String> {
                 "path": shown,
                 "kind": kind_name(tree.nodes[i].kind),
                 "kinds":store.path_kinds.get(&path).into_iter().flatten().map(|k|kind_name(Some(*k))).collect::<Vec<_>>(),
-                "rows": tree.rows_in(i),
-                "incomeRows": tree.rows.iter().filter(|r| r.node == i && r.cents > 0).count(),
-                "subcategories": tree.children(i),
+                "rows": group.iter().map(|&j|tree.rows_in(j)).sum::<usize>(),
+                "incomeRows": tree.rows.iter().filter(|r| group.contains(&r.node) && r.cents > 0).count(),
+                "subcategories": group.iter().map(|&j|tree.children(j)).sum::<usize>(),
                 "cashcast": cashcast,
                 "shared": tree.shared_at(&path).is_some(),
+                "variants":variants,
                 "suggested": suggested,
             })
         })
@@ -1620,9 +1952,18 @@ pub fn view_json(store: &Store, home: &Path) -> Result<String, String> {
         .collect();
     let (todo, applied) = pending(home)?;
     let last = applied.migrations.last();
+    // A row-specific migration may contain transaction identifiers.
+    // Never show these or turn the move into an unrestricted operation.
+    let pending_ops = todo
+        .first()
+        .and_then(|f| load_migration(f).ok())
+        .filter(|(m, _)| m.op.iter().all(|op| op.rows.is_none()))
+        .map(|(m, _)| m.op)
+        .unwrap_or_default();
     let out = serde_json::json!({
         "tree": tree.fingerprint(),
         "categories": categories,
+        "origins": origins(store,&applied),
         "missing": missing,
         "suggestions": suggestions
             .iter()
@@ -1630,6 +1971,7 @@ pub fn view_json(store: &Store, home: &Path) -> Result<String, String> {
             .collect::<Vec<_>>(),
         "applied": applied.migrations.len(),
         "lastApplied": last.map(|m| serde_json::json!({"file": m.file, "backup": m.backup})),
+        "pendingOps": pending_ops,
         "pending": todo.iter().map(|f| f.file.clone()).collect::<Vec<_>>(),
     });
     serde_json::to_string(&out).map_err(|e| e.to_string())
@@ -1645,10 +1987,20 @@ pub fn write_ops(
     name: Option<&str>,
     ops: &[Op],
 ) -> Result<String, String> {
+    if ops.iter().any(|op| op.rows.is_some()) {
+        return Err("Choose specific transactions in Fix categories.".into());
+    }
     if ops.is_empty() {
         return Err("Pick at least one change".into());
     }
-    simulate(&mut Tree::from(store), ops)?;
+    compile(
+        store,
+        &Migration {
+            description: None,
+            expect_tree: fingerprint(store),
+            op: ops.to_vec(),
+        },
+    )?;
     let dir = home.join("inbox").join(DIR);
     let (todo, _) = pending(home)?;
     if let Some(f) = todo

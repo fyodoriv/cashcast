@@ -198,7 +198,7 @@ struct Index<'a> {
 impl<'a> Index<'a> {
     fn new(store: &'a Store, ctx: &Context) -> Self {
         let mut out = Index::default();
-        for t in &store.txns {
+        for t in store.txns.iter().filter(|t| !t.is_correction()) {
             if t.entity.starts_with("Transfer") {
                 out.transfers
                     .entry((t.account, t.cents))

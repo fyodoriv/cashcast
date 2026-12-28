@@ -1871,6 +1871,15 @@
     {
      "choices": null,
      "default": null,
+     "flag": "--open-weekly-orca",
+     "help": "open the weekly session in Orca on this Mac",
+     "kind": "flag",
+     "name": "open_weekly_orca",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
      "flag": "--port",
      "help": "0 picks a free port",
      "kind": "int",
@@ -2128,7 +2137,8 @@
     "rows": 0,
     "shared": false,
     "subcategories": 1,
-    "suggested": []
+    "suggested": [],
+    "variants": []
    },
    {
     "cashcast": "Food > Groceries",
@@ -2141,7 +2151,8 @@
     "rows": 1,
     "shared": false,
     "subcategories": 0,
-    "suggested": []
+    "suggested": [],
+    "variants": []
    },
    {
     "cashcast": null,
@@ -2154,7 +2165,8 @@
     "rows": 1,
     "shared": false,
     "subcategories": 0,
-    "suggested": []
+    "suggested": [],
+    "variants": []
    },
    {
     "cashcast": null,
@@ -2169,7 +2181,8 @@
     "subcategories": 0,
     "suggested": [
      2
-    ]
+    ],
+    "variants": []
    },
    {
     "cashcast": "Transport",
@@ -2182,7 +2195,8 @@
     "rows": 0,
     "shared": false,
     "subcategories": 0,
-    "suggested": []
+    "suggested": [],
+    "variants": []
    },
    {
     "cashcast": null,
@@ -2197,14 +2211,72 @@
     "subcategories": 0,
     "suggested": [
      1
-    ]
+    ],
+    "variants": []
    }
   ],
   "lastApplied": null,
   "missing": [
    "Food/Coffee"
   ],
+  "origins": {
+   "path:Food": {
+    "imported": 0,
+    "kind": "expense",
+    "path": "Food",
+    "reason": "No saved change identifies who created this category.",
+    "rows": 1,
+    "splits": 0,
+    "status": "unknown"
+   },
+   "path:Food/Groceries": {
+    "imported": 0,
+    "kind": "expense",
+    "path": "Food/Groceries",
+    "reason": "No saved change identifies who created this category.",
+    "rows": 1,
+    "splits": 0,
+    "status": "unknown"
+   },
+   "path:Old": {
+    "imported": 0,
+    "kind": "expense",
+    "path": "Old",
+    "reason": "No saved change identifies who created this category.",
+    "rows": 1,
+    "splits": 0,
+    "status": "unknown"
+   },
+   "path:Salary": {
+    "imported": 0,
+    "kind": "income",
+    "path": "Salary",
+    "reason": "No saved change identifies who created this category.",
+    "rows": 0,
+    "splits": 0,
+    "status": "unknown"
+   },
+   "path:Transport": {
+    "imported": 0,
+    "kind": "expense",
+    "path": "Transport",
+    "reason": "No saved change identifies who created this category.",
+    "rows": 0,
+    "splits": 0,
+    "status": "unknown"
+   },
+   "path:groceries": {
+    "imported": 0,
+    "kind": "expense",
+    "path": "groceries",
+    "reason": "No saved change identifies who created this category.",
+    "rows": 0,
+    "splits": 0,
+    "status": "unknown"
+   }
+  },
   "pending": [],
+  "pendingOps": [],
   "suggestions": [
    {
     "ops": [
@@ -2231,7 +2303,7 @@
     "reason": "\"Salary\" has no rows."
    }
   ],
-  "tree": "f78d1fc6790ba7d1"
+  "tree": "v2-f78d1fc6790ba7d1"
  },
  "plan": {
   "cashback": {

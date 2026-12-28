@@ -9,6 +9,7 @@
 //! Nothing here uploads anything: the routes sit behind the same loopback host
 //! and token check as every other route in `web.rs`.
 
+pub mod automatic;
 pub mod status;
 
 use crate::core::paths::UserHome;
@@ -30,15 +31,23 @@ pub(crate) const REPORT_THEME: &str = concat!(
     "a { color: var(--accent); } :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }</style>"
 );
 
+/// Process scope. A guided run uses the same UI as a browser review.
+pub fn guided_ui() -> bool {
+    std::env::var("CASHCAST_GUIDED_UI").as_deref() == Ok("1")
+}
+
 /// True while the old standalone Sunday file is still written (setting
 /// `weekly.standalone_file`, off by default; a file written earlier stays on disk).
 pub fn standalone_file_on() -> bool {
-    crate::core::settings::get("weekly.standalone_file").is_ok_and(|v| v.truthy())
+    !guided_ui() && crate::core::settings::get("weekly.standalone_file").is_ok_and(|v| v.truthy())
 }
 
 /// The line the weekly prints so the owner can open the report. It holds no
 /// token: the page keeps the token from the link `bin/cashcast` printed.
 pub fn open_line(port: u16) -> String {
+    if guided_ui() {
+        return "Open the Weekly report in Cashcast. Forecast and Investment strategy are in the same app.".into();
+    }
     format!(
         "Open this week's report: http://127.0.0.1:{port}/#/weekly (run bin/cashcast first if it is closed). \
          No standalone Sunday file is written. To write the old one too: bin/cashcast config set weekly.standalone_file true"
@@ -386,12 +395,23 @@ fn five_day(user: &UserHome, policy: &Value, today: NaiveDate) -> Value {
     })
 }
 
-fn plan_json(user: &UserHome, today: NaiveDate) -> Result<Value, Fail> {
+fn plan_json(
+    user: &UserHome,
+    today: NaiveDate,
+    preview_token: Option<&str>,
+) -> Result<(Value, Option<Value>), Fail> {
+    let mut preview = None;
     let plan = crate::profile::timed("plan (forecast, cards)", || {
-        crate::web::plan_payload(user, today)
+        crate::web::plan_payload_with_tasks(user, today, |profile, tasks, day| {
+            if let Some(token) = preview_token {
+                preview = automatic::sync_preview(user, day, profile, tasks, token);
+            }
+        })
     })
     .map_err(|e| (500, format!("not ported yet: {}", e.0)))?;
-    serde_json::from_str(&pyjson::dumps(&plan, None, false)).map_err(|e| (500, e.to_string()))
+    let data = serde_json::from_str(&pyjson::dumps(&plan, None, false))
+        .map_err(|e| (500, e.to_string()))?;
+    Ok((data, preview))
 }
 
 /// The week list, the asked week, its note and the investment policy: the
@@ -449,7 +469,7 @@ pub fn weekly(
     let inputs = crate::web_fix::weekly_inputs_key(user, today);
     let live_week = current_week(today);
     let (weeks, asked, note, policy) = week_parts(user, today, week)?;
-    let plan = plan_json(user, today)?;
+    let (plan, preview) = plan_json(user, today, token.filter(|_| asked == live_week))?;
     if asked != live_week {
         // A past week keeps its notes and the numbers stored when its run started.
         // Live numbers are not kept for past weeks, so none are shown.
@@ -533,7 +553,12 @@ pub fn weekly(
         }),
         Err(e) => json!({"error": e}),
     };
-    let balances = crate::fetch_run::verified_for(user, today);
+    let checks = crate::second_source::resolve(&user.home, today);
+    let balances: Vec<_> = checks
+        .verified
+        .iter()
+        .map(|v| format!("{}={}", v.id, crate::fetch_run::dollars(v.cents)))
+        .collect();
     let mut args = vec!["transfers"];
     for b in &balances {
         args.extend(["--balance", b.as_str()]);
@@ -563,7 +588,7 @@ pub fn weekly(
         Err(e) => json!({"error": e}),
     };
     let st = status::build_with(user, today, token, Some(&view));
-    let report = json!({
+    let mut report = json!({
         "user": plan["user"],
         "today": today.to_string(),
         "week": asked.to_string(),
@@ -599,6 +624,9 @@ pub fn weekly(
     if report["moneywiz"]["error"].is_null() {
         let _ = cache::keep_report(&user.home, &user.name, &asked.to_string(), &inputs, &report);
     }
+    // Only live reports carry today's decision and balance checks.
+    report["automatic"] = automatic::summarize(user, today, &checks);
+    report["syncPreview"] = preview.unwrap_or(Value::Null);
     Ok(report)
 }
 
@@ -639,7 +667,7 @@ pub fn weekly_text(user: &UserHome, today: NaiveDate, week: Option<&str>) -> Res
 /// `GET /api/strategy?user=`: the strategy sections and the saved investment plan.
 pub fn strategy(user: &UserHome, today: NaiveDate) -> Result<Value, Fail> {
     let policy = profile_value(user, "investment_strategy");
-    let plan = plan_json(user, today)?;
+    let (plan, _) = plan_json(user, today, None)?;
     let wanted = [
         "net_total",
         "reserve",

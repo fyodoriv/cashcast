@@ -5,21 +5,35 @@ allowed-tools: Bash(bin/cashcast:*)
 
 The owner's month-end session. It runs on the last Sunday of each month (a week later is in the
 next month), in place of the weekly; the "Monthly cashcast session (full month)" reminder marks
-that day. Do every step without asking questions. The same things stay with the owner as in the
-weekly: 1Password approvals, 2FA codes, consent grants, closing a MoneyWiz window you cannot close,
-and every money move (cashcast never moves money).
+that day. An explicit request starts the same full interactive session on any day.
+Set `CASHCAST_GUIDED_UI=1` for all session commands. Use only the Cashcast UI.
+Show the Monthly review timeline above the checklist. Hide unfinished results
+and any unverified instructions.
+Run independent checks in parallel. Keep one writer at a time for shared stores.
+Investigate all gaps with approved evidence and current provider reads.
+Never ask the owner to look up or enter bank facts. Retry missing reads,
+keep the hold if evidence is incomplete and continue other work.
+Ask only for necessary sign-ins, access, owner decisions and approvals.
+Only the owner enters credentials and codes, grants consent and moves money.
 
-1. **Run the whole weekly first**: follow `commands/cashcast-weekly.md` for its 7 results, in order.
-2. **Then close the month to 100 %.** The weekly may stop at "matches the bank"; the month-end
-   session goes on until all of these hold, or each exception is named with its cause:
+When the owner sets a 95% minimum, automatically resolve each supported decision
+in the approved scope with documented confidence of at least 95%. Check the
+evidence and verify before and after each change. Never assign a percentage
+to “Sure”. Ask the remaining questions in Cashcast, one owner decision at a time.
+Keep all approvals and require the full reconciliation below to close the month.
+
+1. **Run the whole weekly first** and follow `commands/cashcast-weekly.md` for its 7 results.
+   Include monthly statements in the same attended batch. Continue directly into
+   the month-end checks before giving the owner one final action list.
+2. **Then close the month to 100 %.** Check every condition and explain any exception.
    - `bin/cashcast moneywiz sync --dry-run` shows 0 to add.
    - `bin/cashcast moneywiz diagnose` "Balance over time" reads "Last day off: none" for every
      account, investments included.
    - `bin/cashcast moneywiz coverage` reads "History gaps since …: none".
    - Each bank and card balance in the dry run equals its live site balance read today.
-3. **Statements for the month that just closed.** When `fetch.scripts` is on, run
-   `bin/cashcast fetch run --monthly` first: a script saves each covered account's newest
-   statement, with no AI on the page (decision 0018). For a service it does not cover, download
+3. **Statements for the month that just closed.** Reuse verified downloads from step 1.
+   For a missing statement from an enabled provider, retry only that service with
+   `bin/cashcast fetch run SERVICE --monthly` (decision 0018). For a service it does not cover, download
    the statement (bank PDFs, card statements, E*TRADE, Sun Life, Wealthsimple monthly) with its
    playbook `download-statements` action in `connectors/playbooks/`. Leave out a service in `fetch.monthly` unless
    `fetch plan` says it is due (`fetch run --monthly` with no service names skips it too; name the service to run it).
@@ -29,22 +43,30 @@ and every money move (cashcast never moves money).
 4. **Investments to the unit.** `bin/cashcast holdings` and `moneywiz diagnose` "Statements
    against MoneyWiz units": every fund and share count agrees. Read each investment account's
    cash on its site and compare it with MoneyWiz.
-5. **Stop rule.** When two or more accounts stay off after a fresh download and a resync, stop
-   resending. Read "Gap by month" and "Statement chain", find the cause, and fix it in code (a
-   failing test first) or file a GitHub issue with the cause, using public-safe details.
-6. **One results page** for the month: everything the weekly page holds, plus a "Month closed"
-   table (each account, last day off, statement chain, units, live balance against MoneyWiz).
-   Save it in `~/.local/state/cashcast/reports/` (private, never published), send it to the
-   owner, then ask which next actions to take. Each update rewrites the whole page from the top,
-   with no appended rounds and no fact twice (owner rule, 2026-11-30).
+5. **Avoid duplicate writes.** When two or more accounts stay off after a fresh download and a resync,
+   stop resending and continue the review. Read "Gap by month" and "Statement chain".
+   Investigate the cause. Fix code with a failing test first or follow the repo's issue rules.
+6. **Complete the checklist.** Run `bin/cashcast review`. Open Monthly review
+   (`#/review`) and check each item against evidence. Review marks track this
+   session only. They never confirm a payment or authorize a change.
+   Resolve missing facts with the relevant provider. Keep unresolved checks open.
+   Review statements, minimums, rent card counts, credit, cash sweep, rewards
+   and budget. Run `bin/cashcast strategy` for a Pivot and explain what changed.
+7. **Finish in Cashcast Weekly** (`#/weekly`). Give each account's close status,
+   last day off, statement chain, units and balance reconciliation. Mark the
+   month closed only if verified. Recheck the forecast and investment strategy
+   after corrections. Give dated actions and the next review date. Never create
+   a custom HTML report.
 
 Every gap is a bug to fix in this session, and the forecast learns from the month just closed
 (owner rule, 2026-12-06): follow the weekly's "Every gap is a bug" and result 5, and on the page
 compare the month's forecast with what happened (income, spending, month-end cash).
 
-Results first, improvements second (owner rule, 2026-11-22). Put nothing into Reminders or
-Calendar until the owner confirms the direction; then run `bin/cashcast sync all`.
+Results first, improvements second (owner rule, 2026-11-22). Refresh the local
+`bin/cashcast reminders preview` and `bin/cashcast calendar preview` after
+month-end changes without asking for a preference. Show the proposed changes.
+Put nothing into Reminders or
+Calendar until the owner confirms the exact sync. Only after explicit approval
+in chat may `bin/cashcast sync all` run for both apps.
 
-After the last correction, repeat the paired publication in
-skills/money-strategy/references/weekly-reports.md for enabled reviews.
-Include the close results and keep the same two links.
+Use skills/money-strategy/references/weekly-reports.md for the final checks.

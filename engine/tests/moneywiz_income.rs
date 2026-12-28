@@ -45,6 +45,7 @@ fn store(txns: Vec<MwTxn>) -> Store {
         txns,
         categories: Vec::new(),
         category_types: Default::default(),
+        category_nodes: Default::default(),
         path_kinds: Default::default(),
         category_links: Default::default(),
         trades: Default::default(),
@@ -150,4 +151,12 @@ fn income_skips_a_currency_with_no_row_in_the_window() {
     let out = render(&s, "Employer", day("2026-11-20"), 2);
     assert!(!out.contains("RUB"), "{out}");
     assert!(out.contains("(CAD)"), "{out}");
+}
+
+#[test]
+fn outside_investment_gift_is_not_earned_income() {
+    let top = "Gift for investing";
+    let s = store(vec![txn(1, "2026-10-17", 20_000, &[top], "")]);
+    let out = render(&s, top, day("2026-11-20"), 2);
+    assert!(out.contains("No rows under"), "{out}");
 }

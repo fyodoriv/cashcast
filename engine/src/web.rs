@@ -17,6 +17,8 @@ use crate::core::consent;
 use crate::core::paths::{self, AppError, UserHome};
 use crate::core::pyjson::{self, Json};
 use crate::strategy::py;
+mod orca;
+pub(crate) mod session;
 use crate::strategy::{self, DISCLAIMER, Data, plan};
 use chrono::NaiveDate;
 use std::path::{Path, PathBuf};
@@ -78,6 +80,15 @@ impl From<strategy::situation::Unported> for Unported {
 
 /// `plan_payload`: everything the UI shows for one person, as plain JSON.
 pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported> {
+    plan_payload_with_tasks(user, today, |_, _, _| {})
+}
+
+/// The weekly report can inspect the same tasks before presentation sorting.
+pub(crate) fn plan_payload_with_tasks(
+    user: &UserHome,
+    today: NaiveDate,
+    inspect: impl FnOnce(&Json, &[strategy::Task], NaiveDate),
+) -> Result<Json, Unported> {
     let (ctx, log) = plan::run(user, today)?;
     plan::finish(user, &ctx, &log)?;
     let sit = &ctx.sit;
@@ -285,6 +296,7 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
         })
         .collect();
     let mut tasks = plan::tasks(&ctx)?;
+    inspect(&sit.profile, &tasks, sit.today);
     tasks.sort_by(|a, b| {
         (a.due.unwrap_or(NaiveDate::MAX), &a.id).cmp(&(b.due.unwrap_or(NaiveDate::MAX), &b.id))
     });
@@ -783,6 +795,7 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
     let unported = |e: Unported| error_json(500, &format!("not ported yet: {}", e.0));
     let run = crate::web_progress::begin(path);
     match path {
+        "/api/session-run" => Ok(session::payload(&who()?, today)),
         "/api/progress" => Ok(crate::web_progress::payload(
             &query(q, "route").unwrap_or_default(),
         )),
@@ -870,8 +883,18 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
         }
         "/api/moneywiz-categories" => {
             let u = who()?;
-            run.step(1, 1, "Reading the MoneyWiz categories");
-            Ok(engine_json(&u, &["moneywiz", "categories", "json"], None))
+            // The CLI fixture reader gets only the names and counts.
+            // Transaction descriptions belong to the current local owner tab.
+            let in_root = std::fs::canonicalize(&u.home).is_ok_and(|home| {
+                std::fs::canonicalize(paths::private_root()).is_ok_and(|root| home.starts_with(root))
+            });
+            if !in_root || !crate::tasks::start::owner_token_ok(token) {
+                return Ok(engine_json(&u, &["moneywiz", "categories", "json"], None));
+            }
+            run.step(1, 1, "Matching transactions to their categories");
+            let raw = crate::moneywiz::owner_category_review(&u.home, today)
+                .map_err(|_| error_json(500, "Could not read categories and their transactions."))?;
+            pyjson::loads(&raw).ok_or_else(|| error_json(500, "Could not prepare category examples."))
         }
         "/api/fix-categories" => {
             let u = who()?;
@@ -1480,7 +1503,12 @@ fn send_category_link(
 
 /// `serve`: runs until stopped. Writes the state file (with the token link)
 /// that `bin/cashcast` reads, and removes it on the way out.
-pub fn serve(port: u16, show_categories: bool) -> Result<(), AppError> {
+pub fn serve(port: u16, show_categories: bool, weekly_orca: Option<&str>) -> Result<(), AppError> {
+    if show_categories && weekly_orca.is_some() {
+        return Err(AppError::io_text(
+            "Choose one Cashcast view to open.".to_string(),
+        ));
+    }
     use std::net::TcpListener;
     let os = AppError::io;
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(os)?;
@@ -1491,7 +1519,15 @@ pub fn serve(port: u16, show_categories: bool) -> Result<(), AppError> {
         open_categories(port, &token).map_err(os)?;
     }
     crate::tasks::start::write_state(port, &url).map_err(AppError::io_text)?;
-    if show_categories {
+    if let Some(person) = weekly_orca {
+        let launch = format!("{token}\n{person}");
+        std::thread::spawn(move || match orca::open(port, &launch) {
+            Ok(()) => println!("Weekly session opened in Orca on port {port}."),
+            Err(_) => {
+                eprintln!("Could not open the weekly session. Check that Orca is running locally.")
+            }
+        });
+    } else if show_categories {
         println!("Fix categories opened on port {port}. Press Ctrl+C to stop.");
     } else if consent::agent_context() {
         // The link holds the token: an agent or a log file never gets it.

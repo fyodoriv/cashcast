@@ -5,7 +5,9 @@ description: Gets fresh exports from the person's banks, cards, brokers and cryp
 
 # Fetch exports
 
-The person always picks how data comes in. Ask every time; never assume.
+For a guided weekly or monthly session, follow the standing "Fetch them for me"
+choice in `.claude/skills/cashcast/SKILL.md` and skip the menu in step 2.
+Check consent first. For other requests ask how to get the exports.
 
 ## 1. See what is stale
 
@@ -17,7 +19,7 @@ service, its newest export date, and its route:
 - **browser**: a login URL and the playbook action that downloads.
 - **human**: the person exports it (no browser route).
 
-Outside a weekly review, stop when nothing is stale. During a weekly review,
+Outside a guided review, stop when nothing is stale. During weekly and monthly sessions,
 check every active account against its live source, even with recent files.
 
 ## 1b. Attended weekly sign-ins
@@ -51,7 +53,8 @@ service: done, waiting or stopped, with a count of files and balances.
 - **not downloaded** (a named account): export that account by hand.
 - **Chrome did not allow the connection**: ask the person to click Allow in
   Chrome, then run the printed command once.
-- **waiting** (sign-in needed): give the person the exact
+- **waiting** (sign-in needed): during a guided session, use 1b and keep
+  checking ready services. Otherwise give the person the exact
   `bin/cashcast fetch run SERVICE --headed` line for their own Terminal, so
   they approve the passkey or code in the window. Never sign in for them.
 - **stopped**: the line names the step and reason. `bin/cashcast fetch shape

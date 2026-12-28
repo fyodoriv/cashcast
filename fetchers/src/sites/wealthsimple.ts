@@ -162,19 +162,27 @@ export const wealthsimple: Site = {
       // The import finds an account by its file name, so each file is named for its account,
       // told from the file itself, never from the order the site gives them in.
       const used = new Set<string>();
-      let unnamed = false;
+      let unidentified = 0;
+      let duplicates = 0;
       const name = (bytes: Buffer, i: number) => {
         const account = accountOf(bytes, lastFour);
         if (account && !used.has(account)) {
           used.add(account);
           return `${account}-activities`;
         }
-        unnamed = true;
+        if (account) duplicates++;
+        else unidentified++;
         return names[i];
       };
       const got = await s.downloads(names, "csv", () => s.click(scope.getByRole("button", { name: /^download csv$/i })), { settleMs: 2500, name });
       if (got < count) s.gaps.push("export activity");
-      if (unnamed) s.gaps.push("name activity files");
+      if (unidentified || duplicates) s.gaps.push("name activity files");
+      // A partial download returns normally, so the step error handler never
+      // captures it. Keep only counts and the same masked outline as for drift.
+      if (got < count || unidentified || duplicates) {
+        s.notes.push(`account boxes: ${count}, files: ${got}, unidentified: ${unidentified}, duplicate names: ${duplicates}`);
+        await s.outline(got < count ? "export activity" : "name activity files").catch(() => {});
+      }
     });
     if (!s.opts.monthly) return;
     await s.soft("monthly statements", async () => {

@@ -196,6 +196,9 @@ pub(super) fn publish(
         )?;
     }
     save(&out.join(format!("{stem}.md")), md)?;
+    if crate::web_reports::guided_ui() {
+        return Ok(format!("{stem}.md"));
+    }
     save(&out.join(format!("{stem}.html")), &html(md))?;
     Ok(format!("{stem}.html"))
 }

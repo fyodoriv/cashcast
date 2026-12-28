@@ -215,3 +215,32 @@ us35_investment_requires_both_scopes() {
 }
 run_test us35_investment_review_refreshes_without_a_clear_forecast
 run_test us35_investment_requires_both_scopes
+
+us35_guided_review_stays_in_cashcast() {
+  person agent:aggregates agent:strategy
+  ok config set weekly.standalone_file true
+  CASHCAST_GUIDED_UI=1 ok weekly --dry-run --today 2026-11-17 --after-fetch
+  has "Open the Weekly report in Cashcast."
+  [ -s "$(home alex)/out/weekly.md" ] || fail "missing review"
+  [ ! -e "$(home alex)/out/weekly.html" ] || fail "unexpected standalone report"
+}
+run_test us35_guided_review_stays_in_cashcast
+
+us35_guided_fetch_waits_for_a_fresh_report() {
+  person actions:site-fetch agent:aggregates agent:strategy
+  local state generation
+  state="$(home alex)/data/session.json"
+  ok config set fetch.scripts none
+  CASHCAST_GUIDED_UI=1 CASHCAST_WEEKLY_CHILD=1 ok fetch run
+  [ ! -e "$state" ] || fail "child replaced the parent run"
+  CASHCAST_GUIDED_UI=1 ok fetch run
+  jq -e '(.running == false) and (.failed | index("Report refresh pending"))' "$state" >/dev/null || fail "old report still usable"
+  generation="$(jq -er '.generation | select(length > 0)' "$state")" || fail "no run identifier"
+  export HOME="$T"
+  CASHCAST_GUIDED_UI=1 ok weekly --after-fetch
+  jq -e --arg prev "$generation" '(.running == false) and (.generation != $prev)
+    and (.failed | index("Report refresh pending") == null)
+    and (.done | index("Investment strategy") == null)
+    and (.done | index("Investment holdings") == null)' "$state" >/dev/null || fail "incorrect report progress"
+}
+run_test us35_guided_fetch_waits_for_a_fresh_report

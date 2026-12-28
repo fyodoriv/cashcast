@@ -2140,6 +2140,114 @@ fn card_check(u: &cashcast_engine::core::paths::UserHome) -> serde_json::Value {
         .clone()
 }
 
+const EXPORT_CARD: &str = "[[wallet.cards]]\nid = \"td-visa\"\naccounts = [\"CANARY-CARD\"]\n";
+const EXPORT_LINK: &str = "\n[moneywiz.accounts]\nVisa = \"CANARY-CARD\"\n";
+const HELD_CARD: &str =
+    r#""held":[{"kind":"card","cents":7510,"signed":false,"why":"no-sign","profile":"td-visa"}]"#;
+
+fn posted_card_row(u: &cashcast_engine::core::paths::UserHome) -> rusqlite::Connection {
+    let db = rusqlite::Connection::open(u.home.join("synthetic-moneywiz.sqlite")).unwrap();
+    db.execute_batch(
+        "UPDATE ZSYNCOBJECT SET ZOPENINGBALANCE=0 WHERE Z_PK=2;
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZAMOUNT1,ZDATE1,ZACCOUNT2,ZDESC2)
+         VALUES (100,48,-75.10,817000000,2,'CANARY-POSTED');",
+    )
+    .unwrap();
+    db
+}
+
+#[test]
+fn card_export_link_checks_the_balance_and_sign_without_changing_settings() {
+    let env = Env::new();
+    let u = saved(&env, HELD_CARD, EXPORT_CARD);
+    let (code, _, err) = cli(&["config", "set", "fetch.scripts", "td"]);
+    assert_eq!(code, 0, "{err}");
+    app::append(&u.config(), EXPORT_LINK);
+    let config = read(&u.config());
+    let verified = || fetch_run::verified_for(&u, app::d(DAY));
+    assert!(verified().is_empty(), "opening balance alone");
+    let db = posted_card_row(&u);
+    assert_eq!(verified(), ["td-visa=75.10"]);
+    assert_eq!(card_check(&u)["state"], "pass");
+    db.execute_batch("UPDATE ZSYNCOBJECT SET Z_ENT=38, ZAMOUNT1=75.10 WHERE Z_PK=100")
+        .unwrap();
+    assert_eq!(verified(), ["td-visa=-75.10"]);
+    assert_eq!(read(&u.profile()), EXPORT_CARD);
+    assert_eq!(read(&u.config()), config);
+}
+
+#[test]
+fn card_export_link_requires_one_independent_cad_card() {
+    let env = Env::new();
+    let u = saved(&env, HELD_CARD, EXPORT_CARD);
+    let db = posted_card_row(&u);
+    let config = read(&u.config());
+    let held = || assert!(fetch_run::verified_for(&u, app::d(DAY)).is_empty());
+    held();
+    for extra in [
+        "\nOther = \"CANARY-CARD\"",
+        "\n[moneywiz.balances]\nVisa = \"-75.10@2026-12-06\"",
+    ] {
+        std::fs::write(u.config(), format!("{config}{EXPORT_LINK}{extra}")).unwrap();
+        held();
+    }
+    std::fs::write(u.config(), format!("{config}{EXPORT_LINK}")).unwrap();
+    for extra in [
+        "moneywiz = \"Missing\"",
+        "[[wallet.cards]]\nid = \"td-other\"\naccounts = [\"CANARY-CARD\"]",
+        "[[banking.accounts]]\nid = \"td-bank\"\nmoneywiz = \"Visa\"",
+        "[[wallet.cards]]\nid = \"td-visa\"",
+    ] {
+        std::fs::write(u.profile(), format!("{EXPORT_CARD}{extra}")).unwrap();
+        held();
+    }
+    let lower = EXPORT_CARD.replace("CANARY-CARD", "canary-card");
+    std::fs::write(u.profile(), lower).unwrap();
+    held();
+    std::fs::write(u.profile(), EXPORT_CARD).unwrap();
+    db.execute_batch("DELETE FROM ZSYNCOBJECT WHERE Z_PK=100")
+        .unwrap();
+    let site = u.data().join("site-balances.json");
+    std::fs::write(&site, read(&site).replace("7510", "0")).unwrap();
+    held();
+    drop(db);
+    drop(env);
+
+    for sql in [
+        "UPDATE ZSYNCOBJECT SET ZCURRENCYNAME='USD' WHERE Z_PK=2",
+        "UPDATE ZSYNCOBJECT SET ZCURRENCYNAME='' WHERE Z_PK=2",
+        "UPDATE ZSYNCOBJECT SET Z_ENT=11 WHERE Z_PK=2",
+        "UPDATE ZSYNCOBJECT SET ZNAME='Visa' WHERE Z_PK=1",
+        "ALTER TABLE ZSYNCOBJECT ADD ZARCHIVED INTEGER; UPDATE ZSYNCOBJECT SET ZARCHIVED=1 WHERE Z_PK=2",
+        "ALTER TABLE ZSYNCOBJECT ADD ZSTATUS1 INTEGER; UPDATE ZSYNCOBJECT SET ZSTATUS1=1 WHERE Z_PK=100",
+        "UPDATE ZSYNCOBJECT SET ZOPENINGBALANCE=-75.10 WHERE Z_PK=2; UPDATE ZSYNCOBJECT SET ZDATE1=900000000 WHERE Z_PK=100",
+        "UPDATE ZSYNCOBJECT SET ZAMOUNT1=-75.11 WHERE Z_PK=100",
+        "UPDATE ZSYNCOBJECT SET ZNOTES1='cashcast fix #1' WHERE Z_PK=100",
+    ] {
+        let env = Env::new();
+        let u = saved(&env, HELD_CARD, EXPORT_CARD);
+        app::append(&u.config(), EXPORT_LINK);
+        posted_card_row(&u).execute_batch(sql).unwrap();
+        assert!(fetch_run::verified_for(&u, app::d(DAY)).is_empty(), "{sql}");
+    }
+}
+
+#[test]
+fn card_export_link_never_overrides_a_dispute_or_claims_a_bank_balance() {
+    for row in [
+        HELD_CARD.replace("no-sign", "mismatch"),
+        HELD_CARD.replace("no-sign", "sign"),
+        HELD_CARD.replace("false", "true").replace("7510", "-7510"),
+        HELD_CARD.replace("card", "bank").replace("7510", "-7510"),
+    ] {
+        let env = Env::new();
+        let u = saved(&env, &row, EXPORT_CARD);
+        app::append(&u.config(), EXPORT_LINK);
+        posted_card_row(&u);
+        assert!(fetch_run::verified_for(&u, app::d(DAY)).is_empty(), "{row}");
+    }
+}
+
 #[test]
 fn a_dispute_blocks_the_whole_profile_id() {
     let matched = |key: &str, cents: i64| {

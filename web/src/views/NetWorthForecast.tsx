@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { NetWorthFan } from "../ForecastFan";
 import { TableWrap } from "../TableWrap";
 import { dateLabel, friendlyDates, methodLabel, money, monthLabel, pct, plainMethods, sign } from "../format";
 import type { NetWorthAssumption, NetWorthForecast, NetWorthLearning, NetWorthMiss } from "../types";
@@ -90,10 +89,8 @@ export function NetWorthForecastView({ data }: { data: NetWorthForecast }) {
   const warnings = data.warnings.filter((w) => w.trim());
   return (
     <div className="networth">
-      <div className="page-head">
-        <h2 id="net-worth-forecast" tabIndex={-1}>
-          Net worth by month
-        </h2>
+      <div>
+        <h3>Net worth by month</h3>
         <span className="muted">As of {dateLabel(data.asOf)}</span>
         {data.status === "no-net-total" && (
           <p className="lead">
@@ -122,30 +119,7 @@ export function NetWorthForecastView({ data }: { data: NetWorthForecast }) {
           </div>
         )}
       </div>
-      {data.status === "ok" && data.months.length > 0 && (
-        <>
-          <div className="panel">
-            <NetWorthFan months={data.months} />
-            <p className="legend">
-              <span>
-                <span className="swatch end" />
-                expected net worth (solid line)
-              </span>
-              {!noRange && (
-                <span>
-                  <span className="swatch range" />
-                  range from past misses and market swings
-                </span>
-              )}
-              <span>
-                <span className="swatch base" />
-                do nothing (dashed line): {data.doNothingNote ?? DO_NOTHING_NOTE}
-              </span>
-            </p>
-          </div>
-          <MonthTable data={data} noRange={noRange} />
-        </>
-      )}
+      {data.status === "ok" && data.months.length > 0 && <MonthTable data={data} noRange={noRange} />}
       <Assumptions items={data.assumptions} />
       {data.learning && <Learning learning={data.learning} firstMonth={data.months[0]?.month ?? null} />}
     </div>
@@ -204,7 +178,7 @@ function investSentence(data: NetWorthForecast): ReactNode {
 function Assumptions({ items }: { items: NetWorthAssumption[] }) {
   if (items.length === 0) return null;
   return (
-    <details className="panel assumptions">
+    <details className="assumptions">
       <summary>
         <h3>Assumptions and sources ({items.length})</h3>
       </summary>
@@ -257,7 +231,7 @@ function MonthTable({ data, noRange }: { data: NetWorthForecast; noRange: boolea
   const notes = data.months.filter((m) => m.toInvestNote);
   return (
     <>
-      <details className="panel">
+      <details>
         <summary>Monthly balances, growth and contributions ({data.months.length})</summary>
         <TableWrap>
           <table>
@@ -379,7 +353,7 @@ function Learning({ learning: l, firstMonth }: { learning: NetWorthLearning; fir
   const rolledBack = l.history.filter((h) => /roll/i.test(h.action));
   const lastRollback = l.lastDecision != null && /roll/i.test(l.lastDecision.action);
   return (
-    <section className="panel learning" aria-labelledby="nw-learning">
+    <section className="learning" aria-labelledby="nw-learning">
       <h3 id="nw-learning">How the forecast is learning</h3>
       <p>
         Method in use: <b>{methodLabel(l.champion)}</b>

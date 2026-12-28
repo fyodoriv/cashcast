@@ -15,6 +15,8 @@ pub enum Hint {
     OwnTransfer,
     /// Money into or out of an investment account.
     Invest,
+    /// Explicit one-sided category from MoneyWiz. Never inferred from bank text.
+    OutsideInvestment,
     /// Income tax paid.
     IncomeTax,
     /// A tax refund or government credit.

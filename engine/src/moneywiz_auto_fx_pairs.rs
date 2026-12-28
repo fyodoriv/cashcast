@@ -447,6 +447,7 @@ mod tests {
             txns: rows,
             categories: Vec::new(),
             category_types: HashMap::new(),
+            category_nodes: Default::default(),
             path_kinds: HashMap::new(),
             category_links: HashMap::new(),
             trades: HashMap::new(),
