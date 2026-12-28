@@ -8,15 +8,15 @@ export function SectionText({ plan, id, lift = 0 }: { plan: Plan; id: string; li
   return <Markdown text={sessionMarkdown(id, s.markdown, plan.headline)} skipTitle lift={lift} />;
 }
 
-const next: Record<string, [string, string]> = {
-  net_total: ["forecast", "See the forecast"],
-  cashback: ["credit", "Check card targets"],
-  credit: ["weekly", "Check balances"],
-  reserve: ["strategy", "Check investment holds"],
-  tax: ["holdings", "Review holdings"],
-  payments: ["budget", "Compare with budget"],
-  budget: ["fixcategories", "Check category decisions"],
-  alternatives: ["payments", "Review payments"],
+const next: Record<string, [string, string, string]> = {
+  net_total: ["What do you own after debts, and what could change that total?", "forecast", "See the forecast"],
+  cashback: ["Which card earns the most for each kind of purchase?", "credit", "Check card targets"],
+  credit: ["How close are your cards to their targets?", "weekly", "Check balances"],
+  reserve: ["How much cash do you need to keep for later bills?", "strategy", "Check investment holds"],
+  tax: ["Which tax estimates need a closer look?", "holdings", "Review holdings"],
+  payments: ["Which payments are coming up?", "budget", "Compare with budget"],
+  budget: ["Where has spending moved away from your budget?", "fixcategories", "Check category decisions"],
+  alternatives: ["Which changes could save you money?", "payments", "Review payments"],
 };
 
 /** Keep related evidence with each decision and avoid a second full strategy page. */
@@ -27,9 +27,12 @@ export function SectionView({ plan, title, ids }: { plan: Plan; title: string; i
       <div className="page-head">
         <h2>{title}</h2>
         {related && (
-          <a className="route-link" href={`#/${related[0]}`}>
-            {related[1]}
-          </a>
+          <>
+            <p className="lead">{related[0]}</p>
+            <a className="route-link" href={`#/${related[1]}`}>
+              {related[2]}
+            </a>
+          </>
         )}
       </div>
       {ids.map((id) => {

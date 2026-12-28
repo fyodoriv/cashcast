@@ -163,10 +163,10 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
   const data = read.data ?? (saved?.report.live && text?.live ? { ...saved.report, ...text } : saved?.report);
   const checkWarning = read.error
     ? "Account checks did not refresh. Wait for a successful read before acting."
-    : read.refreshing
-      ? "Account checks are pending. Wait for a successful read before acting."
-      : saved?.kept.older
-        ? "Account checks are outdated. Wait for the new report before acting."
+    : saved?.kept.older
+      ? "Account checks are outdated. Wait for the new report before acting."
+      : reading(read)
+        ? "Account checks are pending. Wait for a successful read before acting."
         : undefined;
   const weeks = data?.weeks ?? text?.weeks ?? (history?.user === user ? history.weeks : []);
   const busy = reading(read);
@@ -373,14 +373,19 @@ function Body({
       {data && <OpenItemsSection data={data} />}
       {data && <TransfersSection data={data} />}
       <Block id="rest" title="Rest of this week">
-        <ActionsList block={{ ...actions, stale: false }} only={notToday} />
+        {data && checkWarning && (
+          <p className="banner" role="note">
+            {checkWarning}
+          </p>
+        )}
+        {actions.rows.some((row) => notToday(row.when)) && <ActionsList block={actions} only={notToday} />}
         {(rest.length > 0 || !actions.rows.some((row) => notToday(row.when))) && (
           <Lines items={rest} empty={EMPTY.rest} />
         )}
       </Block>
       {data && (
         <>
-          <ForecastSection data={data} />
+          <ForecastSection data={data} checkWarning={checkWarning} />
           <InvestingSection data={data} />
           <MoneyWizSection data={data} />
           <BudgetsSection data={data} />

@@ -3,7 +3,7 @@ import type { Plan } from "../types";
 
 // The reserve calculation runs before the forecast. Its surplus includes money
 // needed in later months. Use the engine's final limit everywhere we show it.
-export function sessionMarkdown(id: string, text: string, headline?: Plan["headline"]) {
+export function sessionMarkdown(id: string, text: string, headline?: Plan["headline"], previous = false) {
   if (id === "review") {
     return text
       .replace("Statements: every card", "Statements: Check that every card")
@@ -40,7 +40,9 @@ export function sessionMarkdown(id: string, text: string, headline?: Plan["headl
   }
   if (id !== "reserve") return text;
   const value = headline?.investNote ? "unknown" : investmentLimit(headline?.investToday);
-  const limit = `**Cash limit today: ${value}.** ${headline?.investNote || "Check the dated evidence and any holds before acting."}`;
+  const limit = previous
+    ? `**Previous cash limit: ${value}.** Wait for a successful refresh before acting.`
+    : `**Cash limit today: ${value}.** ${headline?.investNote || "Check the dated evidence and any holds before acting."}`;
   const body = text
     .replace("- Invest anything above **", "- Cash threshold: **")
     .replace(/^(\- Cash now: .*? → \*\*.*?) can be invested\*\*/m, "$1 above the threshold before the forecast**")

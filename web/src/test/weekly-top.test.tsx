@@ -401,8 +401,10 @@ describe("weekly top: Today and This week", () => {
 
   it("keeps the stale warning visible, never folded", async () => {
     await open(weeklyData([check("a", "Data", "pass")], { actions: { asOf: "2025-12-28", stale: true, rows } }));
-    const note = screen.getByText(/not today/);
-    expect(note.closest("details")).toBeNull();
+    for (const id of ["report-today", "report-rest"]) {
+      const note = within(document.getElementById(id) as HTMLElement).getByText(/not today/);
+      expect(note.closest("details")).toBeNull();
+    }
   });
 
   it("folds only the entries past six in Changes, and counts them", async () => {

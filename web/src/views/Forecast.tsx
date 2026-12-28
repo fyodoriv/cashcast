@@ -123,6 +123,14 @@ export function Forecast({ plan }: { plan: Plan }) {
               </span>
             )}
           </p>
+          {chartRows.some((r) => r.toInvest != null) && (
+            <p className="muted">
+              Projected investments depend on the forecast income arriving.{" "}
+              <a className="route-link" href="#/strategy">
+                Check investment holds
+              </a>
+            </p>
+          )}
           <p className="muted">
             {hasRange
               ? "The band uses past misses. Actual cash fell inside a band this wide 8 times out of 10."

@@ -3,6 +3,7 @@ import { afterEach, expect, it } from "vitest";
 import type { StrategyReport } from "../types";
 import { Strategy } from "../views/Strategy";
 import { Weekly } from "../views/Weekly";
+import fixture from "./fixture.json";
 import { bigReport } from "./weeklyBig";
 
 afterEach(() => history.replaceState(null, "", "/"));
@@ -228,7 +229,9 @@ it("keeps comparisons separate from current decisions and warnings", async () =>
   expect(screen.getByText("CANARY comparison").closest("details")?.open).toBe(false);
   expect(screen.getByText("CANARY missing quote.").closest("details")).toBeNull();
   expect(screen.getByText("CANARY risk.").closest("details")).toBeNull();
-  expect(screen.getByText(/Check the forecast limit/).closest("details")).toBeNull();
+  const warnings = screen.getAllByText(/Check the forecast limit/);
+  expect(warnings).toHaveLength(2);
+  for (const warning of warnings) expect(warning.closest("details")).toBeNull();
 });
 
 it.each(["text first", "kept first"])(
@@ -313,6 +316,10 @@ it("groups the thirteen weekly destinations without hiding a section", async () 
 });
 
 it("keeps the old strategy labelled as stale until a successful retry", async () => {
+  const report = strategy();
+  report.headline = fixture.plan.headline as StrategyReport["headline"];
+  report.sections = [{ id: "reserve", title: "Reserve", markdown: "## Reserve\n\nCANARY reserve" }];
+  const reserve = () => document.getElementById("report-reserve")?.textContent;
   let attempt = 0;
   let resolveRetry = (_result: StrategyReport) => {};
   const retry = new Promise<StrategyReport>((resolve) => {
@@ -324,7 +331,7 @@ it("keeps the old strategy labelled as stale until a successful retry", async ()
       api={{
         load: async () => {
           attempt += 1;
-          if (attempt === 1) return strategy();
+          if (attempt === 1) return report;
           if (attempt === 2) throw new Error("CANARY unavailable");
           return retry;
         },
@@ -334,13 +341,84 @@ it("keeps the old strategy labelled as stale until a successful retry", async ()
   await screen.findByText("CANARY proposal");
   fireEvent.click(screen.getByRole("button", { name: "Read again" }));
   const alert = await screen.findByText(/Wait for a successful read before acting/);
+  expect(reserve()).toContain("Previous cash limit");
+  expect(reserve()).not.toContain("Cash limit today");
   expect(
     alert.compareDocumentPosition(screen.getByText("CANARY proposal")) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Read again" }));
   expect(screen.getByText(/Wait for a successful read before acting/)).toBeTruthy();
   expect(screen.getByText(/Previous actions/)).toBeTruthy();
-  await act(async () => resolveRetry(strategy()));
+  expect(reserve()).toContain("Previous cash limit");
+  await act(async () => resolveRetry(report));
+  expect(reserve()).toMatch(/Cash limit today: \$[1-9]/);
   await waitFor(() => expect(screen.queryByText(/Wait for a successful read before acting/)).toBeNull());
   expect(screen.queryByText(/Previous actions/)).toBeNull();
+});
+
+it("marks retained weekly actions and forecast at both jump targets until a successful retry", async () => {
+  const data = pending();
+  data.actions.rows.push({ when: "Friday", action: "CANARY later", why: "", planB: "" });
+  let calls = 0;
+  let finish!: (value: typeof data) => void;
+  const retry = new Promise<typeof data>((resolve) => {
+    finish = resolve;
+  });
+  render(
+    <Weekly
+      user="alex"
+      api={{
+        load: async () => {
+          if (++calls === 1) return data;
+          if (calls === 2) throw new Error("CANARY unavailable");
+          return retry;
+        },
+      }}
+    />,
+  );
+  await screen.findByText("CANARY later");
+  const block = (id: string) => document.getElementById(`report-${id}`)?.textContent;
+  expect(block("rest")).toContain("not today");
+  expect(block("forecast")).toContain("Cash limit today");
+  const refresh = () => fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  refresh();
+  await waitFor(() => expect(block("rest")).toContain("did not refresh"));
+  expect(block("forecast")).toContain("Previous cash limit");
+  expect(block("forecast")).not.toContain("Cash limit today");
+  refresh();
+  expect(block("rest")).toContain("pending");
+  expect(block("forecast")).toContain("Previous cash limit");
+  await act(async () => finish({ ...data, actions: { ...data.actions, stale: false } }));
+  expect(block("rest")).not.toMatch(/not today|pending|did not refresh/);
+  expect(block("forecast")).toContain("Cash limit today");
+  expect(block("forecast")).not.toContain("Previous cash limit");
+});
+
+it("keeps a recent weekly preview labelled through the first failed load and retry", async () => {
+  const data = pending();
+  let calls = 0;
+  let finish!: (value: typeof data) => void;
+  const retry = new Promise<typeof data>((resolve) => {
+    finish = resolve;
+  });
+  render(
+    <Weekly
+      user="alex"
+      api={{
+        kept: async () => ({ report: data, kept: { readAt: "2026-12-21T09:00:00Z", older: false } }),
+        load: async () => {
+          if (++calls === 1) throw new Error("CANARY offline");
+          return retry;
+        },
+      }}
+    />,
+  );
+  const forecast = () => document.getElementById("report-forecast")?.textContent;
+  await screen.findByText("CANARY proposal");
+  await waitFor(() => expect(forecast()).toContain("Previous cash limit"));
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(forecast()).toContain("Previous cash limit");
+  expect(document.getElementById("report-rest")?.textContent).toContain("pending");
+  await act(async () => finish(data));
+  expect(forecast()).toContain("Cash limit today");
 });

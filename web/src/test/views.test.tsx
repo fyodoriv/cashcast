@@ -90,8 +90,8 @@ describe("every view renders the synthetic plan", () => {
 
   it("switches views from the navigation", () => {
     render(<Shell plan={plan} users={users} user="alex" setUser={() => {}} initialView="plan" />);
-    fireEvent.click(screen.getByRole("button", { name: "Tax" }));
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Tax");
+    fireEvent.click(screen.getByRole("button", { name: "Budget" }));
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Budget");
   });
 
   it("opens the net total's options from home", () => {

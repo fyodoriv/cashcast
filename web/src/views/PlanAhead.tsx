@@ -97,9 +97,8 @@ export function PlanAhead({ plan }: { plan: Plan }) {
           Cash limit today <strong>{investNote ? "unknown" : investmentLimit(investToday)}</strong> as of{" "}
           {friendlyDates(plan.today)}. This stays fixed.{" "}
           <a className="route-link" href="#/strategy">
-            Check investment holds
-          </a>{" "}
-          before acting.
+            Check investment holds before acting.
+          </a>
         </p>
       </div>
       {investNote && <p className="banner">{friendlyDates(investNote)}</p>}

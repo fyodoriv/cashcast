@@ -39,7 +39,16 @@ async function check(browser, url, width, colorScheme) {
   await page.goto(new URL("harness/weekly.html", url).href);
   const report = await page.evaluate(async () => (await import("/harness/data.ts")).realSizeReport());
   const { today, actions, calendar, holds, fiveDay } = report;
-  const strategy = { today, actions, calendar, holds, fiveDay, headline: plan.headline, saved: null, sections: [] };
+  const strategy = {
+    today,
+    actions,
+    calendar,
+    holds,
+    fiveDay,
+    headline: plan.headline,
+    saved: null,
+    sections: plan.sections.filter((section) => section.id === "reserve"),
+  };
   responses.strategy = strategy;
   responses.weekly = report;
   assert.ok(holds.length && plan.headline.investToday > 0);
@@ -67,13 +76,34 @@ async function check(browser, url, width, colorScheme) {
     .getByText(/Previous actions/)
     .first()
     .waitFor();
+  await page
+    .locator("#report-reserve")
+    .getByText(/Previous cash limit/)
+    .waitFor();
   responses.strategy = strategy;
   await refresh.click();
   await wait.waitFor({ state: "detached" });
+  await page
+    .locator("#report-reserve")
+    .getByText(/Cash limit today/)
+    .waitFor();
   await open("forecast");
+  await page.getByText(/Projected investments depend/).waitFor();
+  await page.getByRole("link", { name: "Check investment holds" }).waitFor();
   const label = await page.locator(".cash-low p").boundingBox();
   const number = await page.locator(".cash-low > strong").boundingBox();
   assert.ok(number.y >= label.y + label.height && Math.abs(number.x - label.x) < 2, "forecast headline split");
+  await open("review");
+  const steps = page.locator(".review-list a");
+  assert.equal(await steps.count(), 8);
+  for (let i = 0; i < 8; i++) {
+    await steps.nth(i).click();
+    await page.locator(".session-return").click();
+    await page.waitForFunction(
+      (index) => document.activeElement === document.querySelectorAll(".review-list a")[index],
+      i,
+    );
+  }
   await open("weekly");
   const nav = page.locator(".report-nav");
   await nav.waitFor();
@@ -83,9 +113,31 @@ async function check(browser, url, width, colorScheme) {
   assert.equal(new Set([...options, ...links]).size, 13);
   const groups = await nav.locator("optgroup").count();
   assert.ok(groups > 1 && groups <= 7);
+  const controls = links.length + (await nav.locator("select:visible").count());
+  assert.ok(controls <= 7);
+  for (const id of [...links, ...options]) {
+    if (links.includes(id)) await nav.locator(`a[data-id="${id}"]`).click();
+    else await nav.locator("select").selectOption(id);
+    assert.equal(await page.evaluate(() => document.activeElement.id), `report-${id}`);
+  }
   responses.weekly = undefined;
   await page.getByRole("button", { name: "Refresh" }).click();
-  await page.getByText(/Account checks did not refresh/).waitFor();
+  for (const id of ["today", "rest", "forecast"])
+    await page
+      .locator(`#report-${id}`)
+      .getByText(/Account checks did not refresh/)
+      .waitFor();
+  await page
+    .locator("#report-forecast")
+    .getByText(/Previous cash limit/)
+    .waitFor();
+  responses.weekly = report;
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await page
+    .locator("#report-forecast")
+    .getByText(/Cash limit today/)
+    .waitFor();
+  assert.equal(await page.getByText(/Account checks did not refresh/).count(), 0);
   await page.getByText(holds[0].title, { exact: false }).first().waitFor();
   responses.weekly = { ...report, status: null, forecast: { rows: [], low: null, floor: null, accuracy: null } };
   await page.reload();
@@ -94,7 +146,7 @@ async function check(browser, url, width, colorScheme) {
   assert.deepEqual(errors, []);
   await page.close();
   console.log(
-    `${width} ${colorScheme} passed. Verified holds, stale and empty reports, ${groups} section groups and forecast alignment.`,
+    `${width} ${colorScheme} passed. Verified holds, stale and empty reports, 13 section jumps, ${controls} visible controls, ${groups} section groups and forecast alignment.`,
   );
 }
 

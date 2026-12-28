@@ -157,7 +157,7 @@ nav button:hover {
   color: var(--ink);
 }
 nav button[aria-current="page"],
-.nav-more[aria-current="location"] {
+nav button[aria-current="location"] {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;

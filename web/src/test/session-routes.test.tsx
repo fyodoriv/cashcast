@@ -204,3 +204,30 @@ it.each([false, true])("reports a floor gap only for a month below the floor (be
   const message = page.getByText(/No pay in the forecast/);
   expect(message.textContent?.includes("below the cash floor")).toBe(below);
 });
+
+it.each([
+  ["net", "Net total", "net_total"],
+  ["reserve", "Cash & investing", "reserve"],
+  ["tax", "Tax", "tax"],
+])("strategy duplicates stay out of navigation while #/%s opens its details", (id, label, section) => {
+  const sections = plan.sections.map((s) =>
+    s.id === section ? { ...s, markdown: `${s.markdown}\n\nCANARY detail` } : s,
+  );
+  const main = open(id, { ...plan, sections });
+  const nav = within(screen.getByRole("navigation", { name: "views" }));
+  expect(nav.queryByRole("button", { name: label })).toBeNull();
+  expect(nav.getByRole("button", { name: "Investment strategy" }).getAttribute("aria-current")).toBe("location");
+  expect(main.getByRole("heading", { level: 2, name: label })).toBeTruthy();
+  expect(main.getByText("CANARY detail")).toBeTruthy();
+});
+
+it.each(["net", "reserve", "tax", "cashback", "credit", "payments", "budget", "alternatives"])(
+  "section lead explains the decision and links to the next step on %s",
+  (id) => {
+    open(id);
+    const head = document.querySelector("main .page-head");
+    expect(head?.querySelector(".lead")?.textContent).toMatch(/\?$/);
+    const target = head?.querySelector("a")?.getAttribute("href");
+    expect(VIEWS.some((v) => target === `#/${v.id}`)).toBe(true);
+  },
+);

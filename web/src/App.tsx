@@ -90,6 +90,9 @@ export const VIEWS: View[] = [
   { id: "actions", label: "Actions", group: "Reference", render: (plan) => <Actions user={plan.user.name} /> },
 ];
 
+// Strategy already includes these sections. Keep direct links from reviews and bookmarks.
+const STRATEGY_DETAILS = new Set(["net", "reserve", "tax"]);
+
 /** The views in the mobile tab bar; the rest sit behind "More". */
 const PRIMARY = new Set(["overview", "weekly", "review", "forecast"]);
 /** One-line tab bar labels on a phone; the full label stays the button's name. */
@@ -316,12 +319,18 @@ export function Shell({
           {groups.map((g) => (
             <div key={g} className="nav-group">
               <span className="nav-title">{g}</span>
-              {VIEWS.filter((v) => v.group === g).map((v) => (
+              {VIEWS.filter((v) => v.group === g && !STRATEGY_DETAILS.has(v.id)).map((v) => (
                 <button
                   type="button"
                   key={v.id}
                   className={PRIMARY.has(v.id) ? "primary" : undefined}
-                  aria-current={v.id === current.id ? "page" : undefined}
+                  aria-current={
+                    v.id === current.id
+                      ? "page"
+                      : v.id === "strategy" && STRATEGY_DETAILS.has(current.id)
+                        ? "location"
+                        : undefined
+                  }
                   onClick={() => go(v.id, undefined, false)}
                 >
                   <Icon id={v.id} />

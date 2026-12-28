@@ -79,6 +79,9 @@ export function Strategy({ user, api = realApi }: { user: string; api?: Strategy
           </Block>
           {data.saved && (
             <Block id="plan" title={`Investment plan, saved ${dateLabel(data.saved.savedOn)}`}>
+              <p className="banner" role="note">
+                Check the forecast limit and current holds before using this saved plan.
+              </p>
               <StrategyMarkdown text={data.saved.markdown} />
             </Block>
           )}
@@ -89,7 +92,7 @@ export function Strategy({ user, api = realApi }: { user: string; api?: Strategy
                   These comparisons use the reserve surplus. Check the forecast limit and current holds before you act.
                 </p>
               )}
-              <StrategyMarkdown text={sessionMarkdown(s.id, s.markdown, data.headline)} />
+              <StrategyMarkdown text={sessionMarkdown(s.id, s.markdown, data.headline, previous)} />
               {s.id === "review" && (
                 <a className="route-link" href="#/review">
                   Open monthly review
