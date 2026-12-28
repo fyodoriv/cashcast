@@ -104,12 +104,24 @@ it("loads a linked week, tracks hash changes and preserves other options when sw
   const load = async (_: string, week?: string) =>
     bigReport({ week: week ?? current, weeks: [current, past], live: !week });
   render(<Weekly user="alex" api={{ load }} />);
-  const picker = (await screen.findByLabelText("week")) as HTMLSelectElement;
+  // Select as soon as the control appears, before a passive effect can save the weeks.
+  const picker = await new Promise<HTMLSelectElement>((resolve) => {
+    const watch = new MutationObserver(() => {
+      const menu = screen.queryByLabelText("week");
+      if (menu instanceof HTMLSelectElement) {
+        watch.disconnect();
+        resolve(menu);
+      }
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+  });
+  picker.focus();
   expect(picker.value).toBe(past);
   expect(screen.queryByText("Hold A.")).toBeNull();
   fireEvent.change(picker, { target: { value: current } });
   await screen.findByText(/^Weekly sync:/);
   expect(location.hash).toBe("#/weekly?from=review");
+  expect(document.activeElement === picker).toBe(true);
   fireEvent.change(picker, { target: { value: past } });
   await waitFor(() => expect(location.hash).toBe(`#/weekly?from=review&week=${past}`));
   await screen.findByText(/Live numbers are not kept/);
@@ -117,6 +129,23 @@ it("loads a linked week, tracks hash changes and preserves other options when sw
   fireEvent(window, new Event("hashchange"));
   await screen.findByText(/^Weekly sync:/);
   expect(picker.value).toBe(current);
+});
+
+it("retains the week picker across early previews for the same person only", async () => {
+  const weeks = ["2026-12-20", "2026-12-13"];
+  const api = {
+    load: () => new Promise<never>(() => {}),
+    text: (user: string, week?: string) =>
+      user === "alex" && !week ? Promise.resolve(bigReport({ weeks })) : new Promise<never>(() => {}),
+  };
+  const { rerender } = render(<Weekly user="alex" api={api} />);
+  const picker = await screen.findByLabelText("week");
+  picker.focus();
+  fireEvent.change(picker, { target: { value: weeks[1] } });
+  expect(screen.queryByLabelText("week")).toBe(picker);
+  expect(document.activeElement === picker).toBe(true);
+  rerender(<Weekly user="CANARY" api={api} />);
+  expect(screen.queryByLabelText("week")).toBeNull();
 });
 
 it("prints all Strategy evidence and restores folds, including those already open", async () => {
