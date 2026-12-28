@@ -71,6 +71,14 @@ The weekly and monthly workflows can leave the owner with a separate saved page 
 - **Pivot** — Keep an item open on one uncertain creator, conflicting assignment, split or missing undo. Use a verified exact category or leave a new row for classification.
 - **Anchor** — The MoneyWiz link contract in `moneywiz::link_category` and the applied category migration record in decision 0012.
 
+### Balance adjustments and automatic checks (#340)
+
+- **Hypothesis** — Using the MoneyWiz transaction type will remove balance corrections from spending and questions. Current bank facts will remove manual status prompts.
+- **Measurement** — Run `heavy-run cargo test --manifest-path engine/Cargo.toml --locked --test moneywiz --test moneywiz_history balance_adjustment`, the weekly automatic route tests and the weekly UI tests.
+- **Success** — Zero corrections counted as purchases, income, transfers or category evidence. Preserve every balance and same-name purchase. Zero manual bank questions and zero instructions based on missing evidence.
+- **Pivot** — Stop on one changed balance, false exclusion, stale instruction or request to transcribe a bank fact.
+- **Anchor** — MoneyWiz model 48 defines ReconcileTransaction. The weekly report distinguishes payment decisions from balance reads.
+
 ## Hallmark system (2026-11-01)
 
 The web app follows the Hallmark design skill at **restyle** depth: the layout above stays, the system changed.
