@@ -63,6 +63,14 @@ The weekly and monthly workflows can leave the owner with a separate saved page 
 - **Pivot** — Refuse a change on one ambiguous identity, stale selection or failed rollback check.
 - **Anchor** — The path collapse in `moneywiz_categories::Tree::from` prevents `Categories.tsx` from selecting a specific entry.
 
+### Category origins and safe links (#340)
+
+- **Hypothesis** — Requiring every path segment and type to exist before sending a link will stop new accidental income or expense copies. Creation history and transaction examples will distinguish imports from an intentional category.
+- **Measurement** — Run the MoneyWiz link and category tests, the US-14 browser story and the guided category tests. Count evidenced additions and unresolved copies in the local category report.
+- **Success** — Zero links with missing or ambiguous type evidence, zero raw transaction examples in the CLI, zero assignments to the wrong branch and zero unverified deletions.
+- **Pivot** — Keep an item open on one uncertain creator, conflicting assignment, split or missing undo. Use a verified exact category or leave a new row for classification.
+- **Anchor** — The MoneyWiz link contract in `moneywiz::link_category` and the applied category migration record in decision 0012.
+
 ## Hallmark system (2026-11-01)
 
 The web app follows the Hallmark design skill at **restyle** depth: the layout above stays, the system changed.
