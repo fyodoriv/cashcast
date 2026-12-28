@@ -92,6 +92,14 @@ The weekly and monthly workflows can leave the owner with a separate saved page 
 - **Pivot** — Reconsider on one incorrect direction, misclassified purchase, missing real fee or altered balance.
 - **Anchor** — The one-sided transfer contract in moneywiz_history::outside_investment and the category rollup in summarize::classify.
 
+### Repeated category decisions (#340)
+
+- **Hypothesis** — Preserving the MoneyWiz row ID through preview, apply and undo keeps separate purchases with identical descriptions, dates and amounts independent.
+- **Measurement** — Run `cargo test --manifest-path engine/Cargo.toml --locked --test web_fix`, the Fix categories view tests and a fresh category review after applying a choice.
+- **Success** — Two identical looking purchases keep both decisions. Replacing or forgetting one changes exactly one. Zero verified choices return after reload.
+- **Pivot** — Stop on one wrong match, discarded draft or repeated question. Keep ambiguous older choices open for review.
+- **Anchor** — The owner view identifies each transaction by its MoneyWiz ID. The row resolver can reject indistinguishable edits without an ID.
+
 ## Hallmark system (2026-11-01)
 
 The web app follows the Hallmark design skill at **restyle** depth: the layout above stays, the system changed.
