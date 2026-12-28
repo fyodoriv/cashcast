@@ -160,7 +160,7 @@ describe("Fix categories, one card at a time", () => {
   it("accepts all the sure ones only after the preview list", async () => {
     setup();
     await ready();
-    fireEvent.click(screen.getByRole("button", { name: "Accept all 1 sure one" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review 1 sure suggestion" }));
     expect(screen.getByRole("list", { name: "accept rows" }).textContent).toContain("Food > Groceries");
     expect(screen.getByRole("status", { name: "batch count" }).textContent).toBe("0 decided, 3 left");
     fireEvent.click(screen.getByRole("button", { name: "Use the 1 suggestion" }));
@@ -246,7 +246,7 @@ describe("Fix categories, the edits file holds only what the page shows", () => 
     setup({ ...data, rows: [{ ...data.rows[0], suggested: "Food/Groceries" }] });
     await ready();
     fireEvent.click(screen.getByRole("button", { name: "See all rows" }));
-    expect(screen.queryByRole("button", { name: /Accept all/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Accept all|Review .* sure suggestion/ })).toBeNull();
   });
 });
 
@@ -280,7 +280,7 @@ describe("Fix categories, a row counted wrongly", () => {
   it("shows a second copy as a delete and stages it as a delete", async () => {
     const staged = setup(oneCard(secondCopy, later));
     await ready();
-    expect(screen.queryByRole("button", { name: /Accept all/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Accept all|Review .* sure suggestion/ })).toBeNull();
     fireEvent.click(option(/Delete this second copy/));
     expect(document.body.textContent).toContain("1 row is deleted from MoneyWiz.");
     expect(document.body.textContent).not.toContain("changes category");

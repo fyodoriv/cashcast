@@ -3,7 +3,7 @@ import type { Weekly as WeeklyData } from "../../../types";
 import { Block, Lines } from "../../reportParts";
 import { Answer, Fold } from "./parts";
 
-const EMPTY = "How it was checked has no note yet. The weekly run lists the checks it ran (key checked).";
+const EMPTY = "The weekly review has no checks to list yet.";
 
 export function CheckedSection({ data }: { data: WeeklyData }) {
   const items = data.notes.checked;

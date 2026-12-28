@@ -47,7 +47,7 @@ export function Dated({ iso, today, after = 7 }: { iso: string; today: string; a
   return (
     <>
       {dayLabel(iso)}
-      {days > after && <b className="wd-old"> · old, {ageWords(days)}</b>}
+      {days > after && <b className="wd-old">, old, {ageWords(days)}</b>}
     </>
   );
 }
@@ -90,13 +90,13 @@ export function Answer({
     <p className="wd-answer">
       <Mark kind={mark} /> <span className="wd-answer-text">{children}</span>
       {keptAt ? (
-        <span className="wd-asof"> · measured at {keptAt}, not now</span>
+        <span className="wd-asof"> measured at {keptAt}, not now</span>
       ) : (
         asOf &&
         today && (
           <span className="wd-asof">
             {" "}
-            · read <Dated iso={asOf} today={today} />
+            Read <Dated iso={asOf} today={today} />
           </span>
         )
       )}
@@ -234,7 +234,7 @@ export function DataTable<T>({
           {same
             .filter((c) => !c.quiet)
             .map((c) => `${c.label} ${c.text(rows[0])}`)
-            .join(" · ")}
+            .join(", ")}
         </p>
       )}
       {visible.length > 0 && table(visible, label)}

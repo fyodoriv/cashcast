@@ -260,7 +260,12 @@ pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported>
     let mut headline = headline;
     if let Json::Obj(fields) = &mut headline {
         let today = match ctx.result("forecast").map(|x| &x.data) {
-            Some(Data::Forecast(fc)) => fc.today,
+            Some(Data::Forecast(fc)) => {
+                if fc.investment_floor > fc.keep && fc.invest_unknown.is_none() {
+                    fields.push(("investmentFloor".into(), num(Some(fc.investment_floor))));
+                }
+                fc.today
+            }
             _ => None,
         };
         fields.push(("investToday".into(), num(today)));

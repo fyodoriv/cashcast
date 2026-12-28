@@ -11,6 +11,7 @@ import {
   OpenItemsSection,
   TransfersSection,
 } from "../views/weekly/data";
+import { InvestmentWarnings } from "../views/weekly/data/InvestingSection";
 import { ageDays, ageWords } from "../views/weekly/data/parts";
 import { bigReport } from "./weeklyBig";
 
@@ -138,16 +139,17 @@ describe("budgets", () => {
 });
 
 describe("investing", () => {
-  it("shows each hold as a title and one sentence, with the full text folded", () => {
-    const { container } = render(<InvestingSection data={bigReport()} />);
+  it("shows each hold in full before investment decisions", () => {
+    const { container } = render(<InvestmentWarnings data={bigReport()} />);
     const holds = container.querySelectorAll(".wd-hold");
     expect(holds.length).toBe(2);
     expect(holds[0].textContent).toContain("Hold A");
     expect(holds[0].textContent).toContain("First sentence of A.");
-    expect(holds[0].querySelector("details")).not.toBeNull();
-    expect(holds[1].querySelector("details")).toBeNull();
-    // the hold is in view even though its full text is folded
-    expect(holds[0].querySelector("details")?.hasAttribute("open")).toBe(false);
+    expect(holds[0].textContent).toContain("Second sentence of A");
+    for (const hold of holds) {
+      expect(hold.closest("details")).toBeNull();
+      expect(hold.querySelector("details")).toBeNull();
+    }
   });
 
   it("shows the next three dates and folds the later ones", () => {

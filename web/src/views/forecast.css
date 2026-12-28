@@ -1,0 +1,191 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: restyle
+ * paper: oklch(97.4% 0.004 145) · accent: oklch(47% 0.08 170) · display: system-ui · body: system-ui
+ * nav: kept (sidebar, phone tab bar) · signature: kept (the shared cash chart) · states: default hover active focus-visible disabled
+ * axes: light/grotesk-sans/chromatic-green · posture: kept · contrast: pass · v2.0.0 */
+.cash-forecast > .page-head {
+  display: grid;
+  justify-content: stretch;
+  gap: var(--space-xs);
+}
+.cash-low {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+  padding-top: var(--space-xs);
+  font-variant-numeric: tabular-nums;
+}
+.cash-forecast .cash-low p {
+  max-width: none;
+  flex-basis: 100%;
+}
+.cash-low strong {
+  font-size: var(--text-3xl);
+  line-height: 1.2;
+}
+.forecast-links {
+  display: flex;
+  gap: 0 var(--space-md);
+  flex-wrap: wrap;
+}
+.forecast-links .link {
+  margin-block: 0;
+  padding-inline: var(--space-xs);
+  border-radius: var(--space-xs);
+  text-decoration: underline;
+  text-underline-offset: var(--space-2xs);
+}
+.cash-forecast .panel > .muted,
+.cash-forecast .lead > span,
+.cash-forecast .learning > p {
+  display: block;
+  margin-top: var(--space-xs);
+}
+.cash-forecast .networth {
+  margin-top: var(--space-xl);
+}
+.forecast-warnings {
+  flex-basis: 100%;
+  color: var(--warn);
+  background: var(--warn-soft);
+  padding: var(--space-md);
+  margin-top: var(--space-sm);
+  border-radius: var(--radius);
+}
+.forecast-warnings ul {
+  padding-left: var(--space-md);
+  margin: 0;
+}
+.forecast-warnings .banner {
+  display: list-item;
+  padding: 0;
+  margin: var(--space-xs) 0 0;
+  overflow-wrap: anywhere;
+}
+.cash-forecast details.panel {
+  padding-block: var(--space-xs);
+}
+.cash-forecast .panel > details {
+  border-top: 1px solid var(--line);
+  margin-top: var(--space-sm);
+}
+.cash-forecast summary {
+  min-height: 44px;
+  line-height: 1.5;
+  padding-block: var(--space-sm);
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+.cash-forecast summary:hover {
+  background: var(--accent-soft);
+}
+.cash-forecast summary:active {
+  background: var(--surface-2);
+}
+.cash-forecast summary:focus-visible,
+.scenario .whatif :is(button, input, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: var(--space-2xs);
+}
+.scenario .whatif {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  min-width: 0;
+  gap: var(--space-xs) var(--space-md);
+}
+.scenario .whatif label {
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-xs);
+  min-width: 0;
+}
+.scenario .whatif label :is(input, select),
+.scenario .whatif button {
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+.scenario .whatif :is(input, select, button):hover {
+  background-color: var(--accent-soft);
+}
+.scenario .whatif :is(input, select, button):active {
+  background-color: var(--line);
+}
+.scenario .whatif button {
+  grid-row: 2;
+  grid-column: -2;
+  justify-content: center;
+  color: var(--accent);
+  cursor: pointer;
+}
+.scenario .whatif > .muted {
+  grid-row: 2;
+  grid-column: 1 / -2;
+}
+.scenario .whatif-result {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-2xs);
+}
+.scenario .whatif-result > span:first-child {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.scenario .whatif-result strong {
+  font-size: var(--text-2xl);
+}
+.scenario .page-head h3 {
+  font-size: var(--text-lg);
+}
+@media (max-width: 700px) {
+  .scenario .whatif {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: var(--space-sm);
+  }
+  .scenario .whatif label:first-of-type {
+    grid-column: 1 / -1;
+  }
+  .scenario .whatif button,
+  .scenario .whatif > .muted {
+    grid-row: 3;
+  }
+  .scenario .whatif input,
+  .scenario .whatif select {
+    font-size: var(--text-md);
+  }
+  .cash-forecast .networth .assumptions td:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cash-forecast summary,
+  .scenario .whatif :is(input, select, button) {
+    transition: none;
+  }
+}
+@media print {
+  .forecast-links {
+    display: none;
+  }
+  .cash-forecast .table-wrap {
+    overflow: visible;
+  }
+  .cash-forecast .panel {
+    break-inside: auto;
+    padding: 0;
+  }
+  .cash-forecast tr {
+    break-inside: avoid;
+  }
+  .cash-forecast .table-wrap :is(th, td) {
+    white-space: normal;
+    padding: var(--space-2xs);
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+}

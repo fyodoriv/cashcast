@@ -2,6 +2,7 @@ import { type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from "
 import { dateLabel } from "../format";
 import type { FixChoice, FixConfidence, FixRow } from "../types";
 import { CategoryPicker } from "./CategoryPicker";
+import "./corrections.css";
 
 export const CONFIDENCE: Record<FixConfidence, string> = { sure: "Sure", likely: "Likely", "not-sure": "Not sure" };
 const RANK: Record<FixConfidence, number> = { sure: 0, likely: 1, "not-sure": 2 };
@@ -25,12 +26,15 @@ export function PayeeEvidence({ row }: { row: FixRow }) {
     <div className="fix-payee">
       {name ? (
         <>
-          <span>{row.merchant?.trim() === name ? "Merchant" : "Description"}</span> <strong>{name}</strong>
+          <span>
+            {row.merchant?.trim() === name ? "Merchant" : row.text?.trim() === name ? "MoneyWiz" : "Description"}
+          </span>{" "}
+          <strong>{name}</strong>
         </>
       ) : (
         <strong>Merchant unavailable. Check the original transaction before deciding.</strong>
       )}
-      {row.processor_hint && <div>Possible PayPal match · {row.processor_hint} · Unconfirmed</div>}
+      {row.processor_hint && <div className="correction-risk">Unconfirmed PayPal match, {row.processor_hint}</div>}
     </div>
   );
 }
@@ -132,6 +136,10 @@ export function FixCards(props: FixCardsProps) {
   const lastRow = order.find((r) => r.pk === last && picked(r));
 
   const card = current?.story?.card;
+  const history = current?.story?.before_counts ?? [];
+  const suggested = card?.choices[0]?.category;
+  const conflicting = !!suggested && history.some((c) => c.category !== suggested);
+  const priorCategories = history.map((c) => `${path(c.category)} (${c.count})`).join(", ");
   const options: Option[] = [];
   if (current && card && !picked(current)) {
     for (const [i, c] of card.choices.entries()) {
@@ -177,6 +185,7 @@ export function FixCards(props: FixCardsProps) {
   /** Runs before the focused button or field: a held key, or a too-early Enter, never reaches it. */
   const guardKey = (e: KeyboardEvent<HTMLFieldSetElement>) => {
     const t = e.target as HTMLElement;
+    if (t.closest("summary")) return;
     const picks = e.key === "Enter" || e.key === " " || /^[1-9]$/.test(e.key);
     const early =
       e.key === "Enter" &&
@@ -190,7 +199,7 @@ export function FixCards(props: FixCardsProps) {
 
   const onKey = (e: KeyboardEvent<HTMLFieldSetElement>) => {
     const t = e.target as HTMLElement;
-    if (t.closest("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (t.closest("input, select, textarea, summary") || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
     const n = Number(k);
     if (n >= 1 && n <= 9 && options[n - 1]) options[n - 1].run();
@@ -217,7 +226,8 @@ export function FixCards(props: FixCardsProps) {
     >
       <div className="fixcard-progress">
         <output aria-label="card position">
-          {current ? `${at + 1} of ${order.length}` : `${done} of ${order.length} decided`} · {props.groupTitle}
+          {current ? `${at + 1} of ${order.length}` : `${done} of ${order.length} decided`}{" "}
+          <span className="muted">{props.groupTitle}</span>
         </output>
         <button type="button" className="fix-btn" onClick={back} disabled={at === 0}>
           Back
@@ -248,8 +258,7 @@ export function FixCards(props: FixCardsProps) {
               .map((r) => (
                 <li key={r.pk}>
                   <span>
-                    {reviewPayee(r) || r.text} · {r.story?.card?.title}, {dateLabel(r.day)}:{" "}
-                    <strong>{picked(r)}</strong>
+                    {reviewPayee(r) || r.text}, {r.story?.card?.title}, {dateLabel(r.day)}. <strong>{picked(r)}</strong>
                   </span>
                   <button
                     type="button"
@@ -262,16 +271,18 @@ export function FixCards(props: FixCardsProps) {
                 </li>
               ))}
           </ul>
-          <p>Nothing is written to MoneyWiz yet. Preview the changes, then apply them.</p>
+          {done > 0 && <p>Review your choices before applying them to MoneyWiz.</p>}
           <div className="cat-buttons">
             {done < order.length && open && (
               <button type="button" className="fix-btn" onClick={() => show(open.pk)}>
                 Show the rows left
               </button>
             )}
-            <button type="button" className="fix-btn primary" onClick={props.onFinish} disabled={done === 0}>
-              Preview the picks
-            </button>
+            {done > 0 && (
+              <button type="button" className="fix-btn primary" onClick={props.onFinish}>
+                Preview the picks
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -281,78 +292,40 @@ export function FixCards(props: FixCardsProps) {
           <h3 className="fixcard-title">{card.title}</h3>
           <PayeeEvidence row={current} />
           <p className="fixcard-meta">
-            {weekday(current.day)}, {dateLabel(current.day)} ·{" "}
-            {current.category ? path(current.category) : "No category yet"} · {card.added_by}
-            {current.memo && !current.memo.startsWith("Added by cashcast") && ` · Memo: ${current.memo}`}
+            {weekday(current.day)}, {dateLabel(current.day)}.{" "}
+            {current.category ? `Current category is ${path(current.category)}.` : "No category yet."} {card.added_by}
           </p>
-          <p className="fixcard-bank">
-            {card.text_words && <strong>{card.text_words}. </strong>}
-            {current.bank_text ? `Bank's text: ${current.bank_text}` : `MoneyWiz: ${current.text || "none"}`}
-            {current.bank_text && current.text && current.bank_text !== current.text && ` · MoneyWiz: ${current.text}`}
-          </p>
+          {current.memo && !current.memo.startsWith("Added by cashcast") && (
+            <p className="fixcard-bank">Memo: {current.memo}</p>
+          )}
+          {(card.text_words || current.bank_text || current.text !== reviewPayee(current)) && (
+            <p className="fixcard-bank">
+              {card.text_words && <strong>{card.text_words}. </strong>}
+              {current.bank_text && `Bank's text: ${current.bank_text}`}
+              {current.text !== current.bank_text &&
+                current.text !== reviewPayee(current) &&
+                ` MoneyWiz: ${current.text || "none"}`}
+            </p>
+          )}
           {props.refused[String(current.pk)] && (
             <p role="alert" className="fix-refused">
               {props.refused[String(current.pk)]}
             </p>
           )}
 
-          <section aria-label="What probably happened">
-            <h4>What probably happened</h4>
-            <p>{card.sentence}</p>
-          </section>
-
-          <section aria-label="Money trail">
-            <h4>Money trail</h4>
-            <ol className="fixcard-trail">
-              {moneyTrail(current).map((t, i) => (
-                // Two identical rows are possible, so the position is part of the key.
-                <li key={`${i}|${t.role}|${t.day}|${t.account}`} data-role={t.role}>
-                  <span className="fixcard-role">{ROLE[t.role]}</span>
-                  <span>
-                    {dateLabel(t.day)} · {t.account}
-                    {t.role !== "this" && t.text && ` · ${t.text}`}
-                    {t.linked && ` · already a transfer with ${t.linked}`}
-                  </span>
-                  <strong className="fixcard-amount">{signed(t.cents, t.currency)}</strong>
-                </li>
-              ))}
-            </ol>
-          </section>
-
-          {(current.story?.usual?.biggest.length ?? 0) > 0 && (
-            <section aria-label="Biggest rows">
-              <h4>Biggest rows in that period</h4>
-              <ul className="fixcard-list">
-                {current.story?.usual?.biggest.map((b) => (
-                  <li key={`${b.day}|${b.account}|${b.cents}|${b.text}`}>
-                    {dateLabel(b.day)} · {b.account} · {signed(b.cents, b.currency)} · {b.text}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {(current.story?.before.length ?? 0) > 0 && (
-            <section aria-label="This payee before">
-              <h4>This payee before</h4>
-              <p>{current.story?.before_counts.map((c) => `${path(c.category)}: ${c.count}`).join(" · ")}</p>
-              <ul className="fixcard-list">
-                {current.story?.before.map((b, i) => (
-                  // Two identical rows are possible, so the position is part of the key.
-                  <li key={`${i}|${b.day}|${b.cents}`}>
-                    {dateLabel(b.day)} · {signed(b.cents, b.currency)} · {path(b.category)}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
           <section aria-label="My recommendation" className="fixcard-advice">
-            <h4>My recommendation</h4>
-            <p>
-              <strong>{card.recommendation}</strong> <span className="chip">{CONFIDENCE[card.confidence]}</span>
-            </p>
-            <p>{card.reason}</p>
+            <h4>
+              Suggested choice{" "}
+              <span className={`chip ${card.confidence === "sure" ? "cat-ok" : "cat-warn"}`}>
+                {CONFIDENCE[card.confidence]}
+              </span>
+            </h4>
+            {!card.sentence.includes(card.recommendation) && <strong>{card.recommendation}</strong>}
+            <p>{card.sentence}</p>
+            {card.reason !== card.sentence && <p>{card.reason}</p>}
+            {conflicting && (
+              <p className="correction-risk">Previous categories for this payee include {priorCategories}.</p>
+            )}
           </section>
 
           {picked(current) ? (
@@ -397,7 +370,62 @@ export function FixCards(props: FixCardsProps) {
               ))}
             </ol>
           )}
-          <p className="fixcard-keys">Keys: 1–9 pick · Enter takes the recommendation · S skip · B back · U undo</p>
+          <details
+            className="correction-evidence print-detail"
+            key={current.pk}
+            open={card.choices.some((c) => c.action === "delete" || c.action === "relink") || !!card.partners?.length}
+          >
+            <summary>Transaction details and history</summary>
+            <section aria-label="Money trail">
+              <h4>Money trail</h4>
+              <ol className="fixcard-trail">
+                {moneyTrail(current).map((t, i) => (
+                  // Two identical rows are possible, so the position is part of the key.
+                  <li key={`${i}|${t.role}|${t.day}|${t.account}`} data-role={t.role}>
+                    <span className="fixcard-role">{ROLE[t.role]}</span>
+                    <span>
+                      {dateLabel(t.day)}, {t.account}
+                      {t.role !== "this" && t.text && `, ${t.text}`}
+                      {t.linked && `, already a transfer with ${t.linked}`}
+                    </span>
+                    <strong className="fixcard-amount">{signed(t.cents, t.currency)}</strong>
+                  </li>
+                ))}
+              </ol>
+            </section>
+
+            {(current.story?.usual?.biggest.length ?? 0) > 0 && (
+              <section aria-label="Biggest rows">
+                <h4>Biggest rows in that period</h4>
+                <ul className="fixcard-list">
+                  {current.story?.usual?.biggest.map((b) => (
+                    <li key={`${b.day}|${b.account}|${b.cents}|${b.text}`}>
+                      {dateLabel(b.day)}, {b.account}, {signed(b.cents, b.currency)}, {b.text}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {((current.story?.before.length ?? 0) > 0 || (!conflicting && history.length > 0)) && (
+              <section aria-label="This payee before">
+                <h4>This payee before</h4>
+                {!conflicting && <p>{priorCategories}</p>}
+                <ul className="fixcard-list">
+                  {current.story?.before.map((b, i) => (
+                    // Two identical rows are possible, so the position is part of the key.
+                    <li key={`${i}|${b.day}|${b.cents}`}>
+                      {dateLabel(b.day)}, {signed(b.cents, b.currency)}, {path(b.category)}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </details>
+          <p className="fixcard-keys">
+            <kbd>1 to 9</kbd> choose. <kbd>Enter</kbd> accepts the suggestion. <kbd>C</kbd> opens categories.{" "}
+            <kbd>S</kbd> skips. <kbd>B</kbd> goes back. <kbd>U</kbd> undoes.
+          </p>
         </article>
       )}
     </fieldset>

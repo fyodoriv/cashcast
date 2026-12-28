@@ -34,7 +34,7 @@ export function MoneyWizSection({ data }: { data: WeeklyData }) {
   const look = good < rows.length || toAdd > 0 || (cat?.n ?? 0) > 0 || rows.length === 0;
   const lastText = (r: AccountRow, iso: string) => {
     const days = ageDays(iso, today);
-    return days > limitOf(r) ? `${dayLabel(iso)} · old, ${ageWords(days)}` : dayLabel(iso);
+    return days > limitOf(r) ? `${dayLabel(iso)}, old, ${ageWords(days)}` : dayLabel(iso);
   };
   const cols: Col<AccountRow>[] = [
     { key: "account", label: "Account", text: (r) => r.account, keep: true },
@@ -74,7 +74,7 @@ export function MoneyWizSection({ data }: { data: WeeklyData }) {
           <p className="muted">No item needs a category decision.</p>
         ) : (
           <p>
-            <a href={cat.link}>
+            <a className="route-link" href={cat.link}>
               {cat.n} {cat.n === 1 ? "item needs" : "items need"} a category decision
             </a>{" "}
             in Fix categories.

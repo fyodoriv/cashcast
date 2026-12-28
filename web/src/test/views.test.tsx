@@ -34,8 +34,8 @@ afterEach(cleanup);
 
 // What each view must show from the synthetic person (see scripts/web-fixture.sh).
 const EXPECT: Record<string, RegExp> = {
-  plan: /Can invest today[\s\S]*Forecast to invest by/,
-  overview: /Net total[\s\S]*Best next step inside your boundaries[\s\S]*Net cash back a year/,
+  plan: /Cash limit today[\s\S]*Forecast to invest by/,
+  overview: /Net total[\s\S]*Highest ranked option[\s\S]*Net cash back a year/,
   net: /Net total[\s\S]*Options, best first/,
   forecast: /Month end/,
   review: /Next review/,
@@ -90,8 +90,8 @@ describe("every view renders the synthetic plan", () => {
 
   it("switches views from the navigation", () => {
     render(<Shell plan={plan} users={users} user="alex" setUser={() => {}} initialView="plan" />);
-    fireEvent.click(screen.getByRole("button", { name: "Tax" }));
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Tax");
+    fireEvent.click(screen.getByRole("button", { name: "Budget" }));
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Budget");
   });
 
   it("opens the net total's options from home", () => {
@@ -629,6 +629,9 @@ describe("groceries", () => {
     fireEvent.click(screen.getByRole("button", { name: "+ oats" }));
     fireEvent.click(screen.getByRole("button", { name: "Compare" }));
     expect(await screen.findByText(/store-a: \$9\.00 · 25 % below the priciest/)).toBeTruthy();
+    const fees = screen.getByLabelText("Cost breakdown at store-a");
+    expect(within(fees).getByText("Delivery").nextElementSibling?.textContent).toBe("$5.00");
+    expect(within(fees).getByText("Service").nextElementSibling?.textContent).toBe("$0.00");
     expect(asked.at(-1)).toEqual(["oats"]);
   });
 
@@ -1276,7 +1279,7 @@ describe("investing labels", () => {
     await act(async () => {
       render(<Shell plan={two} users={users} user="alex" setUser={() => {}} initialView="overview" />);
     });
-    expect(screen.getByText("Can invest today")).toBeTruthy();
+    expect(screen.getByText("Cash limit today")).toBeTruthy();
     expect(document.body.textContent).toMatch(/Forecast to invest by \w{3} \d{4}/);
   });
 

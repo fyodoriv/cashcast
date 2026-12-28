@@ -20,9 +20,22 @@ this: every element shows data the API already serves.
 - **One chart everywhere.** Home, Forecast and Plan ahead share `web/src/Chart.tsx`. It draws a line with its area to zero, turns red below zero, and adds optional bars, a dashed cash floor, a dashed baseline and task markers. Each app above draws its charts differently from view to view.
 - **Keyboard and screen readers.** Every month in a chart is a focus stop, and focus shows the same tooltip as hover. The chart has an `aria-label`.
 - **Honest numbers.** Money is right-aligned with tabular figures. Negatives carry a minus sign and red. A month under the cash floor (but above zero) is amber. Markdown tables right-align columns that hold only amounts or rates.
-- **Phone first-class.** On a phone, a bottom tab bar holds Home, Plan ahead, Forecast and Monthly review, and More opens a sheet with every view. That replaces a scrolling strip of 15 tabs. Tables scroll inside their card, never the page.
+- **Phone navigation.** The bottom bar opens Home, Weekly, Review (monthly) and Forecast. More has every view, including Plan ahead. Escape closes More and restores focus. Tables scroll inside their card.
 - **Follow system appearance.** The app and standalone HTML reports share `web/src/palette.css`. Each color has a light and dark value. Declare both schemes in the head. Native controls, charts and open views switch with the system. Print uses the light palette. Reports embed the CSS so they work offline. Regenerate older reports to update their styles.
-- **No dashboard customization.** That would be a feature (Monarch has movable widgets). Home has a fixed order: alerts, four numbers, the cash ahead, then what to do.
+- **Home.** Open a review or strategy directly. Read warnings, overdue work or the next task, then the totals and cash chart.
+
+## Review journeys
+
+- **Weekly.** One action list serves both the early read and the full report. Keep failed checks and investment holds visible. The phone section picker groups all 13 destinations under four headings. A wide screen moves five common destinations out of the picker into direct links. A past week shows only saved information.
+- **Monthly.** Check signals first. Each of the eight standard checks links to a supporting page. Use Back to resume at the same link. Opening a check never marks it complete. If the checklist format changes, show the complete source text.
+- **Corrections.** Identify the payee and bank evidence before suggesting a label. Keep uncertain matches explicit. Preserve per-person picks, preview and confirmation. Reload the plan after a successful change.
+- **Forecast.** Look for a cash shortfall first. Use Plan ahead to test changes against the saved forecast. The engine sends a separate `investmentFloor` when it must also protect excluded cash. Apply that floor before reserving later bills. The cash limit is a ceiling. Follow the adjacent link to check holds before acting. A scenario does not change that limit. Keep amounts with missing inputs unknown. Show tasks even when forecast months are missing.
+- **Strategy.** Offer one navigation entry for the report. Net total, cash and investing, and tax still open directly from saved links. Give each section a question and a next step. Check dated evidence and holds before actions. If a refresh fails, label the previous evidence and actions until a successful retry. Repeat the warning at the affected weekly and strategy jump targets. Separate the saved plan and reference comparisons from today's forecast limit. Show cents on a fractional limit. Surplus before future costs is not a spending recommendation.
+- **Print.** Open supporting report details for printing. Restore their previous state afterward.
+
+Install dependencies with `pnpm --dir web install --frozen-lockfile` and `pnpm --dir fetchers install --frozen-lockfile`. Run `pnpm --dir web test` for the route, report, forecast and correction journeys. Run `scripts/browser-queue.sh node web/harness/session.mjs` from the repository root with web and fetcher dependencies installed. It starts a temporary loopback Vite server, supplies synthetic API responses and checks both themes in Chromium. It covers active holds, unavailable reports, failed refreshes, all eight monthly return links, all thirteen weekly jumps and forecast alignment. Count the visible shortcuts and the picker as separate controls.
+
+For a manual pass, run `pnpm --dir web dev --host 127.0.0.1` and append `/harness/weekly.html` or `/harness/fixcards.html` to the local address. These standalone harnesses use test data. Check both system appearances at 390 and 1440 pixels. Use the automated session check above for Monthly review. In the standalone harnesses, switch sections by keyboard, change appearance with a pick staged, and print with a mix of open and closed sections.
 
 ## Hallmark system (2026-11-01)
 

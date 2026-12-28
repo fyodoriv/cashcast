@@ -1,4 +1,5 @@
 import { useState } from "react";
+import "./corrections.css";
 import { LoadLine, useRead } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchCategories, runAction } from "../api";
@@ -82,7 +83,11 @@ function status(c: MoneyWizCategory): { label: string; tone: string } {
 const BACKUP = /Backup of the database before the change: (.+)/;
 
 /** MoneyWiz categories beside cashcast's: pick changes, preview the plan, apply with a backup, undo. */
-export function Categories({ user, api = realApi }: { user: string; api?: CategoriesApi }) {
+export function Categories({
+  user,
+  api = realApi,
+  onChanged,
+}: { user: string; api?: CategoriesApi; onChanged?: () => void }) {
   const read = useRead(`categories|${user}`, (signal) => api.load(user, signal), {
     route: "/api/moneywiz-categories",
   });
@@ -110,7 +115,7 @@ export function Categories({ user, api = realApi }: { user: string; api?: Catego
   if (!data) {
     return (
       <section>
-        <h2>Categories</h2>
+        <h2>Categories in MoneyWiz</h2>
         {line}
       </section>
     );
@@ -118,7 +123,7 @@ export function Categories({ user, api = realApi }: { user: string; api?: Catego
   if (data.error) {
     return (
       <section>
-        <h2>Categories</h2>
+        <h2>Categories in MoneyWiz</h2>
         <p role="alert">MoneyWiz is not ready: {data.error}</p>
         <p className="muted">
           Set it up with <code>connectors/playbooks/moneywiz.md</code>, then reload this page.
@@ -175,40 +180,50 @@ export function Categories({ user, api = realApi }: { user: string; api?: Catego
       setAccepted([]);
       setPreview(null);
       read.reload();
+      onChanged?.();
     });
 
   const matched = data.categories.filter((c) => c.cashcast).length;
   const unused = data.categories.length - matched;
+  const editing = ops.length > 0 || Object.values(picks).some((p) => p.mode !== "keep");
   const targets = data.categories.map((c) => c.path);
 
   return (
     <section className="categories">
-      <h2>Categories</h2>
-      <p className="lead">
-        Each MoneyWiz category beside the cashcast category it matches. Pick changes, preview them, then apply them to
-        MoneyWiz. A backup comes first, and you can undo.
-      </p>
+      <header className="page-head">
+        <h2>Categories in MoneyWiz</h2>
+        {!editing && !busy && !confirming && (
+          <a className="route-link" href="#/fixcategories">
+            Review transactions
+          </a>
+        )}
+        <p className="lead">Add, rename or merge categories. Preview changes first. A backup lets you undo them.</p>
+      </header>
       {line}
       <output className="load-words task-note">{error ? `Failed: ${error}` : busy ? "" : done}</output>
-      <div className="cards">
-        <div className="card">
-          <div className="card-label">Match cashcast</div>
-          <div className="card-value">{matched}</div>
+      <dl className="correction-metrics">
+        <div>
+          <dt>Match cashcast</dt>
+          <dd>{matched}</dd>
         </div>
-        <div className="card">
-          <div className="card-label">Not used by cashcast</div>
-          <div className="card-value">{unused}</div>
+        <div>
+          <dt>No match</dt>
+          <dd>{unused}</dd>
         </div>
-        <div className="card">
-          <div className="card-label">Missing in MoneyWiz</div>
-          <div className="card-value">{data.missing.length}</div>
+        <div>
+          <dt>Missing in MoneyWiz</dt>
+          <dd>{data.missing.length}</dd>
         </div>
-        <div className="card">
-          <div className="card-label">Suggestions</div>
-          <div className="card-value">{data.suggestions.filter((s) => s.ops.length).length}</div>
+        <div>
+          <dt>Suggestions</dt>
+          <dd>{data.suggestions.filter((s) => s.ops.length).length}</dd>
         </div>
-      </div>
-
+      </dl>
+      {data.pending.length > 0 && (
+        <p className="correction-risk">
+          Waiting to apply: {data.pending.join(", ")}. A new plan here replaces a suggested one.
+        </p>
+      )}
       <TableWrap>
         <table aria-label="MoneyWiz and cashcast categories">
           <thead>
@@ -344,11 +359,6 @@ export function Categories({ user, api = realApi }: { user: string; api?: Catego
 
       <div className="panel cat-panel">
         <h3>Your plan</h3>
-        {data.pending.length > 0 && (
-          <p className="muted">
-            Waiting to apply: {data.pending.join(", ")}. A new plan here replaces a suggested one.
-          </p>
-        )}
         {ops.length === 0 ? (
           <p className="muted">No changes picked yet. Pick a change in the table or a suggestion.</p>
         ) : (
@@ -359,9 +369,17 @@ export function Categories({ user, api = realApi }: { user: string; api?: Catego
           </ol>
         )}
         <div className="cat-buttons" aria-busy={busy}>
-          <button type="button" className="cat-btn" disabled={busy || ops.length === 0} onClick={doPreview}>
-            {busy && !confirming ? "Working…" : "Preview plan"}
-          </button>
+          {ops.length > 0 && (
+            <button
+              type="button"
+              className="cat-btn"
+              disabled={busy}
+              aria-busy={busy && !confirming}
+              onClick={doPreview}
+            >
+              {busy && !confirming ? "Working…" : "Preview plan"}
+            </button>
+          )}
           {preview && (
             <button type="button" className="cat-btn primary" disabled={busy} onClick={() => setConfirming("apply")}>
               Apply to MoneyWiz
@@ -376,8 +394,8 @@ export function Categories({ user, api = realApi }: { user: string; api?: Catego
         {confirming === "apply" && (
           <fieldset className="cat-confirm" aria-label="confirm apply">
             <p>
-              cashcast first copies your MoneyWiz database to a backup folder, then tests the change on a copy, then
-              writes it. MoneyWiz closes while it writes and opens again after.
+              Cashcast makes a backup and tests the plan on a copy. MoneyWiz closes during the update and reopens
+              afterward.
             </p>
             <label className="cat-check">
               <input type="checkbox" checked={yes} onChange={(e) => setYes(e.target.checked)} /> Yes, change my MoneyWiz
@@ -390,6 +408,17 @@ export function Categories({ user, api = realApi }: { user: string; api?: Catego
               onClick={() => doApply("migrate")}
             >
               {busy ? "Applying…" : "Back up and apply"}
+            </button>
+            <button
+              type="button"
+              className="cat-btn"
+              disabled={busy}
+              onClick={() => {
+                setConfirming(null);
+                setYes(false);
+              }}
+            >
+              Cancel
             </button>
           </fieldset>
         )}

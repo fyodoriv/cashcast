@@ -3306,3 +3306,13 @@ fn an_overdrawn_never_account_does_not_raise_what_can_be_invested() {
         .unwrap();
     assert!(investable <= cash(&u, today()) + 0.005, "{investable}");
 }
+
+#[test]
+fn the_scenario_floor_preserves_protected_cash() {
+    let env = Env::new();
+    let u = four_accounts(&env, SAVINGS_PROFILE);
+    let headline = payload(&u).get("headline").cloned().unwrap();
+    let keep = py::num(headline.get("forecastFloor")).unwrap();
+    let protected = py::num(headline.get("investmentFloor"));
+    assert_eq!(protected, Some(keep + 5000.0));
+}

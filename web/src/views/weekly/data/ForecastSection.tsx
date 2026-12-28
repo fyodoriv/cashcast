@@ -1,9 +1,9 @@
-import { money, monthLabel } from "../../../format";
+import { investmentLimit, money, monthLabel } from "../../../format";
 import type { ForecastRow, Weekly as WeeklyData } from "../../../types";
 import { Block } from "../../reportParts";
 import { Answer, type Col, DataTable } from "./parts";
 
-export function ForecastSection({ data }: { data: WeeklyData }) {
+export function ForecastSection({ data, checkWarning }: { data: WeeklyData; checkWarning?: string }) {
   const f = data.forecast;
   const under = (end: number) => f.floor != null && end < f.floor;
   const cols: Col<ForecastRow>[] = [
@@ -14,6 +14,11 @@ export function ForecastSection({ data }: { data: WeeklyData }) {
   ];
   return (
     <Block id="forecast" title="Forecast">
+      {checkWarning && (
+        <p className="banner" role="note">
+          {checkWarning}
+        </p>
+      )}
       {f.low ? (
         <Answer mark={under(f.low.end) ? "look" : "fine"} asOf={data.numbersAsOf} today={data.today}>
           Lowest month end {money(f.low.end)} in {monthLabel(f.low.month)}
@@ -24,8 +29,8 @@ export function ForecastSection({ data }: { data: WeeklyData }) {
       )}
       {f.by && (
         <p className="muted">
-          Can invest today {f.investToday == null ? "unknown" : money(f.investToday)}. By {monthLabel(f.by)}:{" "}
-          {f.total == null ? "unknown" : money(f.total)}, if the income arrives.
+          {checkWarning ? "Previous cash limit" : "Cash limit today"} {investmentLimit(f.investToday)}. By{" "}
+          {monthLabel(f.by)}: {f.total == null ? "unknown" : money(f.total)}, if the income arrives.
         </p>
       )}
       {f.rows.length > 0 && (
@@ -41,7 +46,9 @@ export function ForecastSection({ data }: { data: WeeklyData }) {
         />
       )}
       <p>
-        <a href="#/forecast">Open the full forecast</a>
+        <a className="route-link" href="#/forecast">
+          Open the full forecast
+        </a>
       </p>
     </Block>
   );

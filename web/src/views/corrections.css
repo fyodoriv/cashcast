@@ -1,0 +1,116 @@
+/* Keep totals together so the first transaction is within reach on a phone. */
+.correction-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-sm) var(--space-md);
+  margin: 0 0 var(--space-md);
+  padding-block: var(--space-sm);
+  border-block: 1px solid var(--line);
+}
+
+.correction-metrics > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3xs) var(--space-xs);
+}
+
+.correction-metrics dt {
+  flex: 1 1 5rem;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.correction-metrics dd {
+  order: -1;
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.correction-risk {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.fixcats.correction-cards {
+  max-width: 44rem;
+  margin-inline: auto;
+}
+
+.correction-cards .fixcard-advice {
+  margin-top: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--surface-2);
+  border: 0;
+  border-radius: var(--radius);
+}
+
+.correction-cards .fixcard-advice h4 {
+  margin: 0 0 var(--space-2xs);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.correction-cards .fixcard-options {
+  margin-top: var(--space-sm);
+}
+
+.correction-cards .fixcard,
+.correction-cards .fixcard-group,
+.correction-cards .fixcard-group select,
+.categories .cat-change > * {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.correction-cards .fixcard-progress .fix-btn:disabled {
+  background: transparent;
+  border-color: transparent;
+}
+
+.correction-count {
+  margin-block: var(--space-sm);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.correction-evidence {
+  border-top: 1px solid var(--line);
+  margin-top: var(--space-md);
+}
+
+.fixcats .correction-evidence summary,
+.banksync details summary {
+  display: list-item;
+  min-height: 44px;
+  padding-block: var(--space-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 960px) {
+  .correction-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .correction-cards .fix-review-bar {
+    gap: var(--space-xs);
+    margin-block: var(--space-xs);
+  }
+
+  .correction-cards .fixcard-progress output span {
+    display: block;
+    font-size: var(--text-sm);
+  }
+
+  .correction-cards .fixcard {
+    padding: var(--space-sm);
+  }
+}

@@ -3,6 +3,10 @@ const short = new Intl.NumberFormat("en-CA", { notation: "compact", maximumFract
 
 export const money = (x: number | null | undefined) =>
   x === null || x === undefined ? "—" : cad.format(Math.abs(x) < 0.5 ? 0 : x);
+const exactCad = new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD" });
+/** The current limit is a ceiling. Rounding to a whole dollar can overstate it. */
+export const investmentLimit = (x?: number | null) =>
+  x == null || !Number.isFinite(x) ? "unknown" : Number.isInteger(x) ? money(x) : exactCad.format(x);
 /** Axis labels: $12k, -$3.5k. */
 export const compact = (x: number) => `${x < 0 ? "-" : ""}$${short.format(Math.abs(x))}`;
 export const pct = (x: number | null | undefined, digits = 1) =>

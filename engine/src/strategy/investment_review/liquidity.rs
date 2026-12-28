@@ -211,6 +211,7 @@ mod tests {
             low: 1_100.0,
             to_invest: 440.0,
             keep: 0.0,
+            investment_floor: 0.0,
             today: None,
             invest_unknown: None,
             next_month_spending: 440.0,

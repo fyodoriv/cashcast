@@ -1,6 +1,6 @@
 import { Chart } from "../Chart";
 import { TaskList } from "../Tasks";
-import { friendlyDates, money, monthLabel, pct, sign, weekdayLabel } from "../format";
+import { friendlyDates, investmentLimit, money, monthLabel, pct, sign, weekdayLabel } from "../format";
 import type { NetTotal, Plan } from "../types";
 
 interface Tile {
@@ -20,7 +20,7 @@ const PARTS: [string, string][] = [
 ];
 
 /** The main number, first: the net total, its trend, and the best option inside the owner's boundaries. */
-function NetTotalHero({ nt, go }: { nt: NetTotal; go: (view: string) => void }) {
+function NetTotalHero({ nt, go, limitKnown }: { nt: NetTotal; go: (view: string) => void; limitKnown: boolean }) {
   const best = nt.ranked.find((o) => o.netEffect > 0);
   const gaps = nt.stale.length + nt.missing.length;
   // The engine writes "Action (timing) (range; caveat)": show the action alone, the rest as a quiet note.
@@ -66,9 +66,11 @@ function NetTotalHero({ nt, go }: { nt: NetTotal; go: (view: string) => void }) 
           </li>
         ))}
       </ul>
-      {best ? (
+      {!limitKnown ? (
+        <p className="net-best muted">The cash limit is unknown. Check missing evidence before comparing options.</p>
+      ) : best ? (
         <div className="net-best">
-          <p className="net-best-label muted">Best next step inside your boundaries</p>
+          <p className="net-best-label muted">Highest ranked option. Check holds before acting.</p>
           <p className="net-best-action">
             <b>{action}</b>
             {best.cashOut ? ` (${money(best.cashOut)})` : ""}
@@ -100,11 +102,15 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
   const dips = (h.lowestMonthEnd ?? 0) < 0;
   const firstNeg = rows.find((r) => r.end < 0)?.month ?? h.lowestMonth;
   const noPay = rows.length > 0 && rows.every((r) => r.income === 0);
+  const firstGap = h.forecastFloor == null ? undefined : rows.find((r) => r.end < (h.forecastFloor ?? 0));
+  const limitKnown = !h.investNote && h.investToday != null && Number.isFinite(h.investToday);
   const by = rows.length > 0 ? monthLabel(rows[rows.length - 1].month) : null;
-  const later = by ? `Forecast to invest by ${by}: ${h.investNote ? "unknown" : money(h.canInvest)}` : null;
+  const later = by
+    ? `Forecast to invest by ${by}: ${!limitKnown || h.canInvest == null ? "unknown" : money(h.canInvest)}`
+    : null;
   const invest: Tile = {
-    label: "Can invest today",
-    value: h.investNote ? "unknown" : money(h.investToday),
+    label: "Cash limit today",
+    value: h.investNote ? "unknown" : investmentLimit(h.investToday),
     sub: h.investNote
       ? h.investNote
       : dips && firstNeg
@@ -141,17 +147,37 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
       sub: h.cash?.asOf ? `oldest balance read ${friendlyDates(h.cash.asOf)}` : "spendable accounts, in CAD",
       view: "net",
     },
-    { label: "Invest cash above", value: money(h.investAbove), view: "reserve" },
+    { label: "Reserve threshold", value: money(h.investAbove), view: "reserve" },
     { label: "Marginal tax rate", value: pct(h.marginalRate), view: "tax" },
   ];
-  const next = plan.tasks.filter((t) => t.due).slice(0, 6);
-  const tile = (c: Tile) => (
-    <button type="button" className="card" key={c.label} onClick={() => go(c.view)}>
-      <span className="card-label">{c.label}</span>
-      <span className={`card-value${c.tone ? ` ${c.tone}` : ""}`}>{c.value}</span>
-      {c.sub && <span className="card-sub">{c.sub}</span>}
-    </button>
-  );
+  const dated = plan.tasks.filter((t) => t.due);
+  const overdue = dated.filter((t) => t.due && t.due < plan.today);
+  const next = overdue.length ? overdue : dated.slice(0, 1);
+  const tile = (c: Tile) => {
+    const content = (
+      <>
+        <span className="card-label">{c.label}</span>
+        <span className={`card-value${c.tone ? ` ${c.tone}` : ""}`}>{c.value}</span>
+        {c.sub && <span className="card-sub">{c.sub}</span>}
+      </>
+    );
+    if (c === invest)
+      return (
+        <div key={c.label} className="card limit-card">
+          <button type="button" onClick={() => go(c.view)}>
+            {content}
+          </button>
+          <a className="route-link" href="#/strategy">
+            Check investment holds
+          </a>
+        </div>
+      );
+    return (
+      <button type="button" className="card" key={c.label} onClick={() => go(c.view)}>
+        {content}
+      </button>
+    );
+  };
   return (
     <section>
       <div className="page-head">
@@ -160,6 +186,13 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
           Plan for {plan.user.display}, made {weekdayLabel(plan.today)}
         </span>
       </div>
+      <div className="review-links home-links">
+        <a href="#/weekly">Weekly checks</a>
+        <a href="#/review">
+          Monthly review{h.nextReview && <time dateTime={h.nextReview}>{weekdayLabel(h.nextReview)}</time>}
+        </a>
+        <a href="#/strategy">Investment strategy</a>
+      </div>
       {h.pivot && (
         <p className="banner" role="alert">
           Your last two months missed the forecast by more than 15%. Re-check the plan in the monthly review.
@@ -167,22 +200,22 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
       )}
       {noPay && (
         <p className="banner">
-          No pay in the forecast yet, so every month looks short. Add a bank export that shows your pay deposits to your
-          inbox, then run <code>bin/cashcast import</code>.
+          No pay in the forecast yet. {firstGap && <>{monthLabel(firstGap.month)} is below the cash floor. </>}
+          Add a bank export that shows your pay deposits to your inbox, then run <code>bin/cashcast import</code>.
         </p>
       )}
-      {/* What needs you comes first (an overdue task above every number). */}
-      <div className="panel next-up">
-        <div className="panel-head">
-          <h3>Next up</h3>
-          <button type="button" className="link" onClick={() => go("plan")}>
-            Open plan ahead
-          </button>
+      <div className="home-first">
+        <div className="panel next-up">
+          <div className="panel-head">
+            <h3>{overdue.length ? `Overdue (${overdue.length})` : "Next up"}</h3>
+            <button type="button" className="link" onClick={() => go("plan")}>
+              All dated tasks
+            </button>
+          </div>
+          <TaskList tasks={next} today={plan.today} empty="Nothing dated yet." />
         </div>
-        <TaskList tasks={next} today={plan.today} empty="Nothing dated yet." />
-        <p className="muted">Next monthly review: {h.nextReview ? weekdayLabel(h.nextReview) : "—"}.</p>
+        {plan.netTotal && <NetTotalHero nt={plan.netTotal} go={go} limitKnown={limitKnown} />}
       </div>
-      {plan.netTotal && <NetTotalHero nt={plan.netTotal} go={go} />}
       <div className="cards">{primary.map(tile)}</div>
       <div className="panel">
         <div className="panel-head">

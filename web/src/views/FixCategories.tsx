@@ -119,7 +119,7 @@ export function yearSpan(years: string[]): string {
 
 /** One line for the matched row: its full date, account, payee and amount. */
 const matchLine = (m: FixMatch) =>
-  `${dateLabel(m.day)} · ${m.account} · ${m.text} · ${money(m.cents, m.currency)} ${m.currency}`;
+  `${dateLabel(m.day)}, ${m.account}, ${m.text}, ${money(m.cents, m.currency)} ${m.currency}`;
 
 /** The shortcut decides both rows. Each must name the other as a proven move. */
 export function pairMoves(rows: FixRow[]): [FixRow, FixRow][] {
@@ -370,13 +370,13 @@ function YourDecisions({
             <li key={d.key}>
               {d.kind === "row" ? (
                 <>
-                  {dateLabel(d.row.day)} · {d.row.account} · {d.row.text} · {money(d.row.cents, d.row.currency)} ·{" "}
+                  {dateLabel(d.row.day)}, {d.row.account}, {d.row.text}, {money(d.row.cents, d.row.currency)}.{" "}
                   {d.row.reason || "left as it is"}
                 </>
               ) : (
                 <>
-                  Account {d.account.account} · {d.account.how}
-                  {d.account.reason && ` · ${d.account.reason}`}
+                  Account {d.account.account}, {d.account.how}
+                  {d.account.reason && `, ${d.account.reason}`}
                 </>
               )}
               {d.decided && ` (decided ${dateLabel(d.decided)})`}{" "}
@@ -530,16 +530,15 @@ export function TransferCards({
             {p.lines.map((l, i) => (
               // Two identical bank rows are possible, so the position is part of the key.
               <li key={`${i}|${l.day}|${l.account}|${l.cents}|${l.text}`}>
-                {dateLabel(l.day)} · {l.account} · {money(l.cents, l.currency)} · {l.text}
-                {l.trace && <span className="muted"> · MoneyWiz: {l.trace}</span>}
+                {dateLabel(l.day)}, {l.account}, {money(l.cents, l.currency)}, {l.text}
+                {l.trace && <div className="muted">MoneyWiz: {l.trace}</div>}
                 {l.linked && (
-                  <span className="muted">
-                    {" "}
-                    · linked to {l.linked.account}
-                    {l.linked.day && ` · ${dateLabel(l.linked.day)}`}
-                    {l.linked.cents !== null && ` · ${money(l.linked.cents, l.linked.currency || l.currency)}`}
-                    {l.linked.text && ` · ${l.linked.text}`}
-                  </span>
+                  <div className="muted">
+                    Already linked to {l.linked.account}
+                    {l.linked.day && `, ${dateLabel(l.linked.day)}`}
+                    {l.linked.cents !== null && `, ${money(l.linked.cents, l.linked.currency || l.currency)}`}
+                    {l.linked.text && `, ${l.linked.text}`}
+                  </div>
                 )}
                 {p.open && onLink && (
                   <LinkOffer p={p} l={l} links={links} refused={linkRefused} onLink={onLink} onUnlink={onUnlink} />
@@ -689,7 +688,7 @@ export function Story({ r, home = "CAD" }: { r: FixRow; home?: string }) {
         </div>
       )}
       {more && (
-        <details className="fix-more">
+        <details className="fix-more print-detail">
           <summary>Show more</summary>
           {s.others.length > 0 && (
             <ul aria-label="Other possible sides">
@@ -729,7 +728,11 @@ export function Story({ r, home = "CAD" }: { r: FixRow; home?: string }) {
 }
 
 /** Rows that need a category decision, one pick each, applied in one batch through `moneywiz edit`. */
-export function FixCategories({ user, api = realApi }: { user: string; api?: FixCategoriesApi }) {
+export function FixCategories({
+  user,
+  api = realApi,
+  onChanged,
+}: { user: string; api?: FixCategoriesApi; onChanged?: () => void }) {
   const read = useRead(`fix|${user}`, (signal) => api.load(user, signal), { route: "/api/fix-categories" });
   const tRead = useRead(`transfers|${user}`, (signal) => api.transfers(user, signal), {
     route: "/api/open-transfers",
@@ -870,7 +873,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   if (!data) {
     return (
       <section>
-        <h2>Fix categories</h2>
+        <h2>Fix categories on transactions</h2>
         <LoadLine
           read={read}
           what="Reading your MoneyWiz rows and bank files"
@@ -884,7 +887,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   if (data.error) {
     return (
       <section>
-        <h2>Fix categories</h2>
+        <h2>Fix categories on transactions</h2>
         <p role="alert">MoneyWiz is not ready: {data.error}</p>
         <p className="muted">
           Set it up with <code>connectors/playbooks/moneywiz.md</code>, then reload this page.
@@ -958,6 +961,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     if (applying.current) return;
     await api.stage(user, { edits: [], accepted: [], ...req });
     read.reload();
+    onChanged?.();
   };
   const pickAccount = (account: string, pick: "count" | "leave" | "remove" | null) => {
     if (applying.current) return;
@@ -1139,7 +1143,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const back = () => setActive(Math.max(0, (row ? shown.indexOf(row) : 0) - 1));
   const onKey = (e: KeyboardEvent<HTMLFieldSetElement>) => {
     const t = e.target as HTMLElement;
-    if (t.closest("input, select, textarea, button") || picker || !row) return;
+    if (t.closest("input, select, textarea, button, summary") || picker || !row) return;
     const k = e.key;
     if (k === "ArrowDown" || k === "j") {
       const n = Math.min(shown.length - 1, shown.indexOf(row) + 1);
@@ -1331,6 +1335,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     setConfirming(false);
     setYes(false);
     read.reload();
+    onChanged?.();
     tRead.reload();
   };
 
@@ -1351,6 +1356,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       setTransfers({ status: "ready", pairs: fresh.pairs });
       const now = fresh.pairs.find((x) => x.key === p.key);
       if (!undo && now?.open) throw new Error("The check still counts this pair, so nothing was saved for it.");
+      onChanged?.();
     } catch (e) {
       setTError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1403,8 +1409,11 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const catEdits = edits.filter((e) => !e.transfer_with && !e.delete && !e.relink_from).length;
 
   return (
-    <section className="fixcats">
-      <h2>Fix categories</h2>
+    <section className={cards ? "fixcats correction-cards" : "fixcats"}>
+      <header className="page-head">
+        <h2>Fix categories on transactions</h2>
+        <p className="lead">Review each choice. MoneyWiz changes only after confirmation and a backup.</p>
+      </header>
       {/* While Apply writes, the whole batch is locked. */}
       <fieldset className="fix-lock" disabled={busy === "apply"}>
         <LoadLine
@@ -1413,14 +1422,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           failed="Could not read your MoneyWiz rows."
           minHeight="0"
         />
-        <p className="lead">
-          {cards
-            ? "Decide one row at a time. MoneyWiz changes only when you apply. A backup comes first."
-            : "Each row below needs a category decision. Pick one answer per row, then apply them all at once. A backup comes first, and you can undo."}
-        </p>
         {!cards && (
           <output className="fix-progress" aria-label="progress">
-            <strong>{left} left</strong> · {doneAll} done
+            <strong>{left} left</strong>, {doneAll} done
           </output>
         )}
         {keptNote && (
@@ -1496,7 +1500,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
             {cards && suggestible.length > 0 && !acceptOpen && (
               <Btn
                 onClick={openAccept}
-              >{`Accept all ${suggestible.length} sure ${suggestible.length === 1 ? "one" : "ones"}`}</Btn>
+              >{`Review ${suggestible.length} sure ${suggestible.length === 1 ? "suggestion" : "suggestions"}`}</Btn>
             )}
           </div>
         )}
@@ -1561,11 +1565,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                   </tbody>
                 </table>
                 <p className="muted">
-                  Either way, the rows of these accounts already count in earned and spent. "Count this account" adds
-                  the account to your net worth when you apply. "Stop asking, keep its rows" changes nothing in
-                  MoneyWiz: the rows still count in earned and spent, net worth stays as it is, and the check stops
-                  asking. "Remove from totals" is different: the account's rows stop counting in earned and spent.
-                  Nothing changes in MoneyWiz either way.
+                  These rows already count in earned and spent. “Count this account” adds it to net worth. “Remove from
+                  totals” excludes its rows from earnings and spending in Cashcast. &quot;Stop asking, keep its
+                  rows&quot; changes nothing in MoneyWiz and keeps your totals.
                 </p>
                 {removing && (
                   <ConfirmDialog
@@ -1596,10 +1598,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         )}
         {acceptOpen && (
           <fieldset className="panel cat-panel" aria-label="accept preview">
-            <h3>These suggestions will be used</h3>
-            <p className="muted">
-              Nothing is decided yet. Untick a row to leave it out. MoneyWiz changes only when you apply your batch.
-            </p>
+            <h3>Review selected suggestions</h3>
+            <p className="muted">Uncheck any rows to leave out. You can still undo your picks before applying them.</p>
             <ul className="cat-list" aria-label="accept summary">
               {summarize(ticked.map((r) => ({ category: proposed(r) }))).map((line) => (
                 <li key={line}>{line}</li>
@@ -1611,7 +1611,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                 <li key={r.pk}>
                   <label>
                     <input type="checkbox" checked={!unticked.has(r.pk)} onChange={() => toggleAccept(r.pk)} />{" "}
-                    {dateLabel(r.day)} · {r.account} · {reviewPayee(r) || r.text} · {amount(r)} → {proposed(r)}
+                    <span>
+                      {dateLabel(r.day)}, {r.account}, {reviewPayee(r) || r.text}, {amount(r)}.{" "}
+                      <strong>→ {proposed(r)}</strong>
+                    </span>
                   </label>
                 </li>
               ))}
@@ -1688,8 +1691,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                 .slice(0, 25)
                 .map(([a, b]) => (
                   <li key={a.pk}>
-                    {dateLabel(a.day)}: {a.account} · {reviewPayee(a) || a.text} → {b.account} ·{" "}
-                    {reviewPayee(b) || b.text}, {amount(b)}{" "}
+                    <p>
+                      {dateLabel(a.day)}, {a.account} ({reviewPayee(a) || a.text}) to {b.account} (
+                      {reviewPayee(b) || b.text}), {amount(b)}
+                    </p>
                     <Btn
                       onClick={() => {
                         decide(a, { kind: "transfer", account: b.account, other_gid: b.gid, pair: b.pk });
@@ -1715,8 +1720,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
               <p className="muted">The first 25 of {pairs.length} pairs. Decide these, and the next ones appear.</p>
             )}
             <p className="muted">
-              "Yes, one transfer" links the two rows into one real transfer when you apply. MoneyWiz is backed up first.
-              If the rows are not equal and opposite, the apply says so and changes nothing.
+              “Yes, one transfer” links both rows after a backup. If the amounts are not equal and opposite, MoneyWiz
+              stays unchanged and you see the reason.
             </p>
           </div>
         )}
@@ -1792,8 +1797,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         )}
         {!cards && shown.length > 0 && group !== "off-net-worth" && group !== TRANSFERS && (
           <p className="muted fix-keys">
-            Keys: ↑ ↓ move{review ? " · S skip · B back" : ""} · Enter accepts the suggestion · C category · L leave as
-            is · N not a refund · T link as a transfer · U undo
+            Arrow keys move between rows. {review && "S skips. B goes back. "}Enter accepts a suggestion. C opens
+            categories. L leaves the row as is. {group === "refund-in-income" && "N rules out a refund. "}T links a
+            transfer. U undoes.
           </p>
         )}
         {cards && (
@@ -2010,7 +2016,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                                 )}
                                 {r.group === "refund-in-income" && (
                                   <span className="muted">
-                                    "Leave as is" keeps it counting as income: it does not lower what you spent.
+                                    “Leave as is” keeps it counting as income. Your spending stays the same.
                                   </span>
                                 )}
                               </div>
@@ -2051,7 +2057,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           onForget={forgetDecision}
         />
 
-        <div className="panel cat-panel" ref={batch} hidden={cards && doneAll === 0 && preview === null && !result}>
+        <div className="panel cat-panel" ref={batch} hidden={doneAll === 0 && preview === null && !result}>
           <h3>Your batch</h3>
           {doneAll === 0 ? (
             <p className="muted">No picks yet. Pick an answer for a row above.</p>
@@ -2100,9 +2106,11 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
             </ul>
           )}
           <div className="cat-buttons">
-            <Btn onClick={doPreview} busy={busy === "preview"} disabled={doneAll === 0}>
-              Preview changes
-            </Btn>
+            {doneAll > 0 && (
+              <Btn onClick={doPreview} busy={busy === "preview"}>
+                Preview changes
+              </Btn>
+            )}
             {preview !== null && changes > 0 && (
               <Btn primary onClick={() => setConfirming(true)} disabled={!!busy}>
                 Apply to MoneyWiz
@@ -2140,8 +2148,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                 )}
               </ul>
               <p>
-                cashcast first copies your MoneyWiz database to a backup folder, then tests the change on a copy, then
-                writes it, then checks it. MoneyWiz closes while it writes and opens again after.
+                Cashcast makes a backup and tests the changes on a copy. MoneyWiz closes for the update and reopens
+                afterward. Cashcast then checks the changes.
               </p>
             </ConfirmDialog>
           )}
@@ -2166,14 +2174,21 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
           </div>
         )}
         {cards && (
-          <div className="fixcard-bar">
+          <div className={doneAll > 0 && preview === null ? "fixcard-bar" : "correction-count"}>
             <output aria-label="batch count">
               {doneAll} decided, {left} left
             </output>
-            <Btn primary onClick={finish} busy={busy === "preview"} disabled={doneAll === 0}>
-              Preview and apply
-            </Btn>
+            {doneAll > 0 && preview === null && (
+              <Btn primary onClick={finish} busy={busy === "preview"}>
+                Preview and apply
+              </Btn>
+            )}
           </div>
+        )}
+        {!doneAll && !busy && !tBusy && !acceptOpen && !picker && !removing && !confirming && (
+          <a className="route-link" href="#/categories">
+            Manage category names
+          </a>
         )}
       </fieldset>
     </section>

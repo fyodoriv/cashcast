@@ -60,11 +60,21 @@ function Basket({ b, below }: { b: GroceryBasket; below: number | undefined }) {
           </tbody>
         </table>
       </TableWrap>
-      <p className="muted">
-        Items {cash(b.subtotal)}
-        {b.discount ? ` · promo −${cash(b.discount)}` : ""} · delivery {cash(b.delivery)} · service {cash(b.service)}
-        {b.total === null ? ` · ${b.fee_note}` : ""}
-      </p>
+      <dl className="basket-fees" aria-label={`Cost breakdown at ${b.store}`}>
+        <dt>Items</dt>
+        <dd>{cash(b.subtotal)}</dd>
+        {b.discount ? (
+          <>
+            <dt>Promotion</dt>
+            <dd>−{cash(b.discount)}</dd>
+          </>
+        ) : null}
+        <dt>Delivery</dt>
+        <dd>{cash(b.delivery)}</dd>
+        <dt>Service</dt>
+        <dd>{cash(b.service)}</dd>
+      </dl>
+      {b.total === null && <p className="muted">{b.fee_note}</p>}
     </details>
   );
 }
