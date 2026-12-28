@@ -204,3 +204,12 @@ has "$cmd" "#/weekly" "weekly report link"
 has "$skill" "#/weekly" "weekly report link"
 has "$skill" "bin/cashcast weekly --status" "weekly sync status"
 echo "ok the weekly names its sync status and the Weekly view link"
+
+has "$skill" 'The owner confirms once with **Back up and apply**' "one reviewed category write"
+has "$skill" '**New category**' "create a category from the picker"
+has "$skill" 'one-sided record' "outside investment handling"
+payments="$(cat skills/money-strategy/references/weekly-reports.md)"
+for term in 'Pay or transfer now' 'payment_decisions' 'scheduled_checked' 'funding_checked' 'review_on'; do
+  has "$payments" "$term" "dated payment decisions"
+done
+echo "ok one confirmation and dated money decisions"

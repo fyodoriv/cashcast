@@ -179,12 +179,10 @@ describe("the Fix categories view", () => {
       },
     ]);
     expect(calls.run[0]).toEqual({ values: { action: "edit", dry_run: true }, confirm: false });
-    fireEvent.click(screen.getByRole("button", { name: "Apply to MoneyWiz" }));
     const confirm = screen.getByRole("group", { name: "confirm apply" });
     expect(confirm.textContent).toMatch(/1 row.*Food\/Groceries/);
     const go = within(confirm).getByRole("button", { name: "Back up and apply" }) as HTMLButtonElement;
-    expect(go.disabled).toBe(true);
-    fireEvent.click(within(confirm).getByRole("checkbox"));
+    expect(go.disabled).toBe(false);
     fireEvent.click(go);
     expect((await screen.findByLabelText("result")).textContent).toMatch(/Verified 2 of 2/);
     expect(screen.getByText("private/data/x")).toBeTruthy();
@@ -284,10 +282,8 @@ describe("group-level decisions", () => {
     await screen.findByLabelText("preview");
     expect(calls.stage[0].accounts).toEqual([{ name: "Card CANARY", net_worth: true }]);
     expect(calls.run[0].values).toEqual({ action: "edit", dry_run: true, accounts_file: "/x/a.toml" });
-    fireEvent.click(screen.getByRole("button", { name: "Apply to MoneyWiz" }));
     const confirm = screen.getByRole("group", { name: "confirm apply" });
     expect(confirm.textContent).toMatch(/1 account counted in net worth/);
-    fireEvent.click(within(confirm).getByRole("checkbox"));
     fireEvent.click(within(confirm).getByRole("button", { name: "Back up and apply" }));
     await waitFor(() => expect(calls.stage.length).toBe(2));
     expect(calls.run.at(-1)).toEqual({ values: { action: "edit", accounts_file: "/x/a.toml" }, confirm: true });
@@ -761,6 +757,8 @@ describe("the transfer pick makes a real link", () => {
     await table();
     fireEvent.click(screen.getByRole("button", { name: "It is a transfer" }));
     expect(await screen.findByText(/No equal and opposite row in your other accounts within 4 days/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Gift received for investing" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sent to an untracked investment account" })).toBeNull();
     expect(counter()).toMatch(/1 left/);
     expect(counter()).toMatch(/0 done/);
   });
@@ -1339,6 +1337,49 @@ describe("the category picker order", () => {
       .getAllByRole("button")
       .map((b) => b.textContent);
 
+  it("reuses existing names and stages a new child with its parent type", async () => {
+    const calls = setup({
+      categories: async () =>
+        kinds([
+          ["CANARY", "expense"],
+          ["CANARY/Old name", "expense"],
+        ]),
+    });
+    await table();
+    fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "c" });
+    fireEvent.click(await screen.findByRole("button", { name: "New category" }));
+    fireEvent.change(screen.getByLabelText("Parent category"), { target: { value: "CANARY" } });
+    const name = screen.getByLabelText("New category name");
+    fireEvent.change(name, { target: { value: " old  NAME " } });
+    expect(screen.getByRole("button", { name: "Use CANARY/Old name" })).toBeTruthy();
+    fireEvent.change(name, { target: { value: " New child " } });
+    fireEvent.click(screen.getByRole("button", { name: "Create and select" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    await waitFor(() =>
+      expect(calls.stage[0].edits[0]).toMatchObject({
+        category: "CANARY/New child",
+        category_kind: "expense",
+        create_category: true,
+      }),
+    );
+    expect(await screen.findByRole("button", { name: "Back up and apply" })).toBeTruthy();
+    expect(calls.run.every((c) => !c.confirm)).toBe(true);
+  });
+
+  it("offers the proposed path for a single row and stages it only after a pick", async () => {
+    const calls = setup({
+      load: async () => ({ ...data, rows: [row(1, { cents: -998, proposed_path: "CANARY/Child" })] }),
+      categories: async () => kinds([["CANARY", "expense"]]),
+    });
+    const button = await screen.findByRole("button", { name: "Add this category to my review" });
+    expect(calls.stage).toHaveLength(0);
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    await waitFor(() =>
+      expect(calls.stage[0].edits[0]).toMatchObject({ category: "CANARY/Child", create_category: true }),
+    );
+  });
+
   it("distinguishes shared paths and stages the owner's chosen kind", async () => {
     const calls = setup({
       categories: async () =>
@@ -1503,8 +1544,6 @@ describe("picks kept across a reload", () => {
     fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     await screen.findByLabelText("preview");
-    fireEvent.click(screen.getByRole("button", { name: "Apply to MoneyWiz" }));
-    fireEvent.click(within(screen.getByRole("group", { name: "confirm apply" })).getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Back up and apply" }));
     await waitFor(() => expect(localStorage.getItem(KEEP)).toBeNull());
   });

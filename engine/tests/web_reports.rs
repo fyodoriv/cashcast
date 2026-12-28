@@ -50,6 +50,13 @@ today = ["CANARY older today"]
 [investment_strategy]
 enabled = true
 actions_as_of = "2026-10-18"
+payment_decisions = [
+  {status="Pay", subject="CANARY expired", next="CANARY do not replay", evidence="old", as_of="2026-10-11", source="A", amount_cents=1700, currency="CAD", due="2026-10-19", funding_checked=true, scheduled_checked=true},
+  {status="Hold", subject="CANARY Shared", next="Wait", evidence="today", as_of="2026-10-18"},
+  {status="Pay", subject="canary  SHARED", next="CANARY conflict", evidence="today", as_of="2026-10-18", source="A", amount_cents=1700, currency="CAD", due="2026-10-19", funding_checked=true, scheduled_checked=true},
+  {status="Pay", subject="CANARY unchecked", next="CANARY no funding", evidence="old", as_of="2026-10-18"},
+  {status="Transfer", subject="CANARY checked", next="CANARY confirmed", evidence="today", as_of="2026-10-18", source="A", amount_cents=1700, currency="CAD", due="2026-10-19", funding_checked=true, scheduled_checked=true},
+]
 weekly_actions = [
   { when = "Today", action = "CANARY keep the reserve", why = "CANARY rent is due", plan_b = "CANARY defer" },
 ]
@@ -82,6 +89,15 @@ fn weekly_report_has_every_section_and_leads_with_today() {
     assert_eq!(w["notes"]["asks"][0]["steps"][1], "CANARY step 2");
     // The proposed actions come from the profile keys the weekly already uses.
     assert_eq!(w["actions"]["stale"], false);
+    let payments = &w["actions"]["payments"];
+    assert_eq!(payments[0]["status"], "Transfer");
+    assert_eq!(payments[1]["status"], "Check");
+    assert_eq!(payments[2]["status"], "Check");
+    assert_eq!(payments[3]["status"], "Check");
+    assert_eq!(payments.as_array().unwrap().len(), 4);
+    assert!(!payments.to_string().contains("CANARY conflict"));
+    assert!(!payments.to_string().contains("CANARY do not replay"));
+    assert!(!payments.to_string().contains("CANARY no funding"));
     assert_eq!(w["actions"]["rows"][0]["planB"], "CANARY defer");
     assert_eq!(w["holds"][0]["text"], "CANARY one account is stale");
     assert_eq!(w["calendar"][0]["title"], "CANARY step");
@@ -439,6 +455,7 @@ fn the_transfer_plan_becomes_rows_with_from_to_amount_day_and_reason() {
         .expect("a payment");
     assert_eq!(pay["to"], "Side card");
     assert_eq!(pay["from"], "Side acct");
+    assert!(!pay["why"].as_str().unwrap().contains("pay the full"));
 }
 
 #[test]

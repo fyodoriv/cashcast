@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { FixRows, MoneyWizCategories, BankSync as SyncData } from "../types";
 import { BankSync } from "../views/BankSync";
@@ -78,7 +78,8 @@ it("offers the category list with no picks and a sticky preview only after a pic
   expect(document.querySelector(".fixcard-bar")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /Food > Groceries.*spending/ }));
   expect(screen.queryByRole("link", { name: "Manage category names" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Preview and apply" }).closest(".fixcard-bar")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Preview changes" }).closest(".fixcard-bar")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Review MoneyWiz changes|Preview the picks/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Undo" }));
   expect(document.querySelector(".fixcard-bar")).toBeNull();
   expect(stage).not.toHaveBeenCalled();
@@ -125,13 +126,12 @@ it("refreshes the plan after applying a transaction, never when previewing or ca
   const changed = vi.fn();
   await review(cardData, changed);
   fireEvent.click(screen.getByRole("button", { name: /Food > Groceries.*spending/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Preview and apply" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Apply to MoneyWiz" }));
+  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+  await screen.findByRole("button", { name: "Back up and apply" });
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(changed).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Apply to MoneyWiz" }));
-  fireEvent.click(screen.getByLabelText("Yes, change these rows in MoneyWiz"));
-  fireEvent.click(screen.getByRole("button", { name: "Back up and apply" }));
+  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Back up and apply" }));
   await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
 });
 
@@ -140,9 +140,8 @@ it("refreshes the plan after a successful category migration", async () => {
   render(<Categories user="CANARY" onChanged={changed} api={{ load: categories, run: async () => saved }} />);
   fireEvent.click(await screen.findByLabelText(/Add to MoneyWiz/));
   fireEvent.click(screen.getByRole("button", { name: "Preview plan" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Apply to MoneyWiz" }));
+  await screen.findByRole("button", { name: "Back up and apply" });
   expect(changed).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByLabelText(/Yes, change my/));
   fireEvent.click(screen.getByRole("button", { name: "Back up and apply" }));
   await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
 });
@@ -157,10 +156,6 @@ it("refreshes the plan only after the bank sync succeeds", async () => {
   render(<BankSync user="CANARY" onChanged={changed} api={{ load, run }} />);
   const send = async () => {
     fireEvent.click(await screen.findByRole("button", { name: "Send to MoneyWiz" }));
-    fireEvent.click(screen.getByLabelText(/Yes, add them/));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Send now" }));
-    });
   };
   await send();
   await screen.findByRole("button", { name: "Send to MoneyWiz" });

@@ -375,7 +375,10 @@ us14_happy_web_view_picks_changes_and_applies_only_with_yes() {
   has "0001-web.toml (2 changes)"
   try moneywiz categories migrate; code_not0; has "run it again with --yes"
   [ ! -e "$LOG" ] || fail "migrate without --yes called the writer"
-  ok moneywiz categories migrate --yes
+  try moneywiz categories migrate --yes '--ops=[{"add":"CANARY changed"}]'
+  code_not0; has "Preview your choices again"
+  [ ! -e "$LOG" ] || fail "a stale category preview called the writer"
+  ok moneywiz categories migrate --yes '--ops=[{"add": "Food/Coffee"}, {"delete": "Old", "move_to": "Food"}]'
   has "Backup of the database" "Recorded 0001-web.toml as applied."; lacks CANARYMW
   eq "$(names)" $'Coffee\nFood\nGroceries'
   # The web app's action path refuses a rollback with yes unless the owner confirms.
@@ -403,9 +406,14 @@ us14_happy_bank_sync_view_previews_then_sends() {
     <<< "$BODY" > /dev/null || fail "no Chequing rows to add"
   eq "$(jq -c .untouched <<< "$BODY")" '["Cash"]'
 
-  local result
+  local result batch
+  batch="$(jq -ce '{values:{action:"sync",no_download:true,expect_edits:.links.review},confirm:true}' <<< "$BODY")"
+  eq "$(jq '[.accounts[].readyCorrections[]] | length' <<< "$BODY")" 2
   result="$(curl -s --max-time 120 -X POST -H "X-Cashcast-Token: $TOKEN" -H "Content-Type: application/json" \
-    --data '{"values": {"action": "sync"}, "confirm": true}' "http://127.0.0.1:$PORT/api/actions/moneywiz?user=alex")"
+    --data "$(jq '.values.expect_edits="CANARY stale"' <<< "$batch")" "http://127.0.0.1:$PORT/api/actions/moneywiz?user=alex")"
+  jq -e '.exit != 0 and (.output | contains("Nothing was sent"))' <<< "$result" > /dev/null || fail "a different batch was not rejected"
+  result="$(curl -s --max-time 120 -X POST -H "X-Cashcast-Token: $TOKEN" -H "Content-Type: application/json" \
+    --data "$batch" "http://127.0.0.1:$PORT/api/actions/moneywiz?user=alex")"
   eq "$(jq .exit <<< "$result")" 0
   [[ "$(jq -r .output <<< "$result")" == *"MoneyWiz saved 6 of 6."* ]] || fail "the send did not save 6"
 

@@ -75,7 +75,7 @@ process ID is no longer in use. Cleanup skips symbolic links.
 
 ### sync-from-exports
 
-In the web app, the **Bank sync** view does every step below on one page: collect exports from Downloads, preview each account's rows, then send them after one confirm. The steps below are the CLI way.
+In the web app, the **Bank sync** view does every step below on one page: collect exports from Downloads, preview each account's rows, then choose **Send to MoneyWiz** once. This sends the reviewed links only. Collect new files before reviewing. If the batch changed, refresh it. The full weekly sync still handles automatic repairs. The steps below are the CLI way.
 
 1. Preview the sync: `bin/cashcast moneywiz sync --dry-run`. It shows counts and sums per account and sends nothing.
 2. Run it: `bin/cashcast moneywiz sync`. It first moves exports saved to Downloads in the last hour into the inbox, unopened ("Collected N export file(s)"; `--no-download` skips this). Then it opens MoneyWiz if it is closed and hands it the missing rows.
@@ -297,6 +297,14 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
     **Payroll deductions as transfers.** A pension export holds the owner's own deductions and the employer's share as income rows. The owner's own share is not income. Under `[moneywiz.payroll_clearing]` map the pension account to a clearing account (`"Pension account" = "Payroll clearing"`). `edit --fixes` then turns each plain deposit labelled "(member)" into a transfer from the clearing account: the same day, amount, text and status, no category, so the pension balance does not change. The writer makes the clearing account when MoneyWiz lacks it (cash, the pension's currency, out of net worth and out of the group balance). "(employer)" rows stay income. A clearing account that already exists must be out of net worth: if it counts, the plan makes no transfer and names the account as a problem, because each payroll row would lower its balance (test `a_clearing_account_in_net_worth_is_a_problem_and_plans_nothing`). The new rows keep the plain row's status (a pending row stays pending). "Verified N of N" looks for the transfer in the pension account, from the named clearing account: the same day and amount in another account does not count (test `verify_wants_the_transfer_in_the_same_account_from_the_named_sender`). An old download labelled every payroll row "member", so a member row counts only on a day that also holds an employer row: any other member row is "unsure" and left alone. The dry run prints "Payroll rows: N to transfers, N unsure, N employer". The same writer step (a plain row to a transfer pair) clears an own move the sync left plain; the row's category assignments go with it.
 13. If anything looks wrong: quit MoneyWiz, copy the newest folder in `data/moneywiz-backups/` back over the database, and open MoneyWiz. Before you do, turn off MoneyWiz sync on other devices, or they may send the edits back.
 
+### Picking categories and transfers
+
+In **Fix categories**, choose **New category** from the search list. Pick a parent, or select a type for a top-level category. **Create and select** queues the choice on this browser for this person. Undoing its last use removes the draft. **Review MoneyWiz changes** previews the whole batch. **Back up and apply** is the only confirmation for that batch.
+
+- Compare paths including the parent. Case and whitespace changes do not justify a second path. Review similar names separately. Keep distinct meanings and income and expense types apart.
+- For two tracked accounts, link only the exact other row. If it is missing, check the other account in **Bank sync**. Leave the choice open until the import shows the matching row.
+- For an incoming gift earmarked for investing, choose **Gift received for investing**. For the outgoing movement choose **Sent to an untracked investment account**. Each choice assigns one category in MoneyWiz. Cashcast excludes these exact, direction-specific categories from MoneyWiz history earnings, spending and budget estimates. The balance still changes. MoneyWiz may include these categories in its own totals. Cashcast creates no holding or second account and makes no tax determination.
+
 ### manage-categories
 
 Keeps your income and expense categories tidy through numbered migrations, each with a computed rollback ([decision 0012](../../docs/decisions/0012-moneywiz-category-migrations.md)). It uses the same writer and safety steps as `edit-in-place`, so do steps 3 and 4 there once first.
@@ -334,7 +342,7 @@ Keeps your income and expense categories tidy through numbered migrations, each 
 4. Preview: `bin/cashcast moneywiz categories migrate --dry-run`. It shows the counts, and refuses a file written for another tree ("changed since this migration was written"): suggest again or run `new`.
 5. Apply: `bin/cashcast moneywiz categories migrate --yes`. Each pending file, in number order, is tested on a copy, then written with a backup, checked as a whole tree, and recorded in `data/moneywiz-migrations.json`.
 6. Verify: `bin/cashcast moneywiz categories` shows the new tree and "N applied, 0 pending", and MoneyWiz sync shows **Up to Date**.
-   In the web app, the **Categories** view does steps 1 to 5 in one place: it shows each MoneyWiz category beside the cashcast category it matches, marks the unmatched ones and the suggestions, and lets you pick a change per row (rename, merge into another, match to a cashcast category) or add the ones MoneyWiz lacks. **Preview plan** writes `inbox/moneywiz-migrations/NNNN-web.toml` and shows the dry run. **Apply to MoneyWiz** asks you to confirm, backs up the database, applies it, and shows where the backup is.
+   In the web app, the **Categories** view does steps 1 to 5 in one place: it shows each MoneyWiz category beside the cashcast category it matches, marks the unmatched ones and the suggestions, and lets you pick a change per row (rename, merge into another, match to a cashcast category) or add the ones MoneyWiz lacks. **Preview plan** writes `inbox/moneywiz-migrations/NNNN-web.toml` and shows the dry run. **Back up and apply** confirms the reviewed plan once, tests it on a copy and shows the backup. A changed plan requires another preview.
 7. Undo the last migration: `bin/cashcast moneywiz categories rollback --yes` (or **Undo last change** in the Categories view). It applies the computed inverse the same safe way: categories come back, and every moved row goes back by its id. Run it again to undo the one before.
 8. If the rollback says the categories changed since, undo your own change in MoneyWiz first, or as the last resort restore the backup it names (step 8 of `edit-in-place`).
 
@@ -461,3 +469,19 @@ and one **OK**. Click **OK** and confirm the alert is gone. Choose MoneyWiz →
 Quit MoneyWiz. Check that the process exited before running
 `bin/cashcast moneywiz sync --dry-run`. Never resend based on a quit error.
 Leave warnings, edit prompts and unrecognized dialogs for the owner.
+
+## Review changes once
+
+Use **Preview changes** for picked corrections. **Back up and apply** is the single confirmation. Cancel clears the staged preview and keeps your picks. A changed file needs another preview.
+
+In **Bank sync**, **Send to MoneyWiz** sends only the batch shown. Account holds include statement corrections. Recheck a changed batch before sending. The full sync estimate includes deferred work. Collect new exports and review in-place repairs separately.
+
+**Hypothesis** Repeated prompts after preview and missing choices in the picker make a correction hard to finish. One explicit write action per reviewed batch will let the owner create or reuse a category and resolve a transfer in place. A dated first step will distinguish confirmed payments from incomplete scenarios.
+
+**Measurement** Run `scripts/check.sh` with synthetic browser and engine cases for category creation, matching, outside accounts, payments and MoneyWiz confirmation.
+
+**Success** One confirmation per preview, zero duplicate paths within a type, zero unverified actions presented as ready, zero writes on cancel and zero failed checks.
+
+**Pivot** Stop the write path on one stale preview, ambiguous category or failed verification. Revise the design if any reviewed batch still requires more than one confirmation.
+
+**Anchor** US-14, US-41, decisions 0007 and 0012, and the bank-balances action list.

@@ -7,7 +7,7 @@
 use crate::config::Config;
 use crate::inbox::Inbox;
 use crate::money::fmt_cents;
-use crate::moneywiz::{self, SentList, SentState, Store, corrected};
+use crate::moneywiz::{self, SentList, Store, corrected};
 use crate::moneywiz_coverage::{self, Connector, Coverage};
 use chrono::NaiveDate;
 use serde_json::{Value, json};
@@ -75,23 +75,9 @@ pub fn view_with(
         .map(|ap| ap.export_account.as_str())
         .collect();
     let summary = ledger.summary();
-    let (mut waiting, mut gone, mut to_send, mut held_links) = (0, 0, 0, 0);
-    for l in &links {
-        let account = l
-            .rows
-            .first()
-            .map(|&i| inbox.txns[i].account.as_str())
-            .or_else(|| l.id.split('|').nth(1));
-        if account.is_some_and(|a| held_exports.contains(a)) {
-            held_links += 1;
-            continue;
-        }
-        match sent.state(l, today) {
-            SentState::Waiting => waiting += 1,
-            SentState::Gone => gone += 1,
-            _ => to_send += 1,
-        }
-    }
+    let held_filter = moneywiz::hold_filter(&held_exports, inbox, &links);
+    let (to_send, waiting, gone, held_links) =
+        moneywiz::send_batch(&links, &held_filter, inbox, &ledger, &sent, today, false);
     let monthly = moneywiz::accounts_only(inbox, &crate::tasks::monthly::Monthly::load().formats);
     let mut accounts: Vec<Value> = plan
         .accounts
@@ -111,6 +97,21 @@ pub fn view_with(
                     })
                 })
                 .collect();
+            let corrections: Vec<_> = to_send.iter().filter_map(|link| {
+                let (account, date, cents) = link.correction.as_ref()?;
+                if account != &ap.export_account {
+                    return None;
+                }
+                let label = match link.kind {
+                    "correction" => "Amount correction",
+                    "span" => "Statement correction",
+                    "start" => "Opening balance correction",
+                    "share" => "Share correction",
+                    "reconcile" => "Reconciliation offset",
+                    _ => "Balance correction",
+                };
+                Some(json!({"label":label,"amount":fmt_cents(*cents),"date":date.to_string()}))
+            }).collect();
             let age = ap.to.map(|t| (today - t).num_days());
             let kind = if a.is_card() { "card" } else { "bank" };
             let (diff, added) = moneywiz::sums(inbox, ap, &amounts);
@@ -129,6 +130,7 @@ pub fn view_with(
                 "onlyInMoneywiz": ap.only_in_moneywiz.len(),
                 "conflicts": ap.conflicts.len(),
                 "balance": balance,
+                "readyCorrections": corrections,
                 "held": held.get(&ap.mw),
                 "reconcile": ap.reconcile.len(),
                 "standIn": ap.stand_in.len(),
@@ -165,7 +167,7 @@ pub fn view_with(
         "accounts": accounts,
         "untouched": plan.untouched.iter().filter_map(|pk| store.account(*pk)).map(|a| a.name.clone()).collect::<Vec<_>>(),
         "unlinkedExports": plan.unlinked_exports,
-        "links": {"toSend": to_send, "waiting": waiting, "gone": gone, "held": held_links},
+        "links": {"toSend": to_send.len(), "review":moneywiz::batch_id(&to_send), "waiting": waiting, "gone": gone.len(), "held": held_links},
         "runs": ledger.runs.iter().rev().take(8).map(|r| json!({
             "at": r["at"],
             "apply": r["apply"],

@@ -2015,6 +2015,18 @@
     "moneywiz": "Chequing",
     "onlyInMoneywiz": 0,
     "onlyInMoneywizRows": [],
+    "readyCorrections": [
+     {
+      "amount": "-5.00",
+      "date": "2026-09-02",
+      "label": "Amount correction"
+     },
+     {
+      "amount": "1,000.00",
+      "date": "2026-08-31",
+      "label": "Balance correction"
+     }
+    ],
     "reconcile": 0,
     "standIn": 0,
     "to": "2026-09-30"
@@ -2050,6 +2062,7 @@
     "moneywiz": "Visa",
     "onlyInMoneywiz": 0,
     "onlyInMoneywizRows": [],
+    "readyCorrections": [],
     "reconcile": 0,
     "standIn": 0,
     "to": "2026-09-15"
@@ -2087,6 +2100,7 @@
   "links": {
    "gone": 0,
    "held": 0,
+   "review": "sync-748cc26f38a24dbe",
    "toSend": 6,
    "waiting": 0
   },
@@ -2107,6 +2121,9 @@
     "cashcast": null,
     "incomeRows": 0,
     "kind": "expense",
+    "kinds": [
+     "expense"
+    ],
     "path": "Food",
     "rows": 0,
     "shared": false,
@@ -2117,6 +2134,9 @@
     "cashcast": "Food > Groceries",
     "incomeRows": 0,
     "kind": "expense",
+    "kinds": [
+     "expense"
+    ],
     "path": "Food/Groceries",
     "rows": 1,
     "shared": false,
@@ -2127,6 +2147,9 @@
     "cashcast": null,
     "incomeRows": 0,
     "kind": "expense",
+    "kinds": [
+     "expense"
+    ],
     "path": "Old",
     "rows": 1,
     "shared": false,
@@ -2137,6 +2160,9 @@
     "cashcast": null,
     "incomeRows": 0,
     "kind": "income",
+    "kinds": [
+     "income"
+    ],
     "path": "Salary",
     "rows": 0,
     "shared": false,
@@ -2149,6 +2175,9 @@
     "cashcast": "Transport",
     "incomeRows": 0,
     "kind": "expense",
+    "kinds": [
+     "expense"
+    ],
     "path": "Transport",
     "rows": 0,
     "shared": false,
@@ -2159,6 +2188,9 @@
     "cashcast": null,
     "incomeRows": 0,
     "kind": "expense",
+    "kinds": [
+     "expense"
+    ],
     "path": "groceries",
     "rows": 0,
     "shared": false,

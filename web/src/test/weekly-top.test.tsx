@@ -404,6 +404,7 @@ describe("weekly top: Today and This week", () => {
     for (const id of ["report-today", "report-rest"]) {
       const note = within(document.getElementById(id) as HTMLElement).getByText(/not today/);
       expect(note.closest("details")).toBeNull();
+      expect(document.getElementById(id)?.querySelector(".wt-actions")?.closest("details")?.open).toBe(false);
     }
   });
 
@@ -419,4 +420,64 @@ describe("weekly top: Today and This week", () => {
     expect(within(block).getByText("Change 6").closest("details")).toBeNull();
     expect(document.getElementById("report-improvements")?.querySelector("details")).toBeNull();
   });
+});
+
+it("shows checked payments first and keeps old instructions out of the current decision", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-04T12:00:00"));
+  const d = weeklyData(bigChecks());
+  d.actions.payments = [
+    {
+      status: "Check",
+      subject: "CANARY bill",
+      evidence: "CANARY balance",
+      next: "Check the scheduled debit",
+      asOf: d.today,
+    },
+    {
+      status: "Pay",
+      subject: "CANARY past",
+      evidence: "Old bill",
+      next: "CANARY stale instruction",
+      asOf: "2020-01-01",
+    },
+  ];
+  await open(d);
+  const panel = screen.getByRole("region", { name: "Pay or transfer now" });
+  expect(panel.textContent).toContain("No manual payment or transfer is confirmed");
+  expect(panel.textContent).toContain("Check the scheduled debit");
+  expect(panel.textContent).not.toContain("CANARY stale instruction");
+  expect(
+    panel.compareDocumentPosition(document.getElementById("report-status") as HTMLElement) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+it("retires manual instructions when the tab returns a day later", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-04T12:00:00"));
+  const d = weeklyData([check("card-sign", "Downloads", "pass")]);
+  d.actions.payments = [
+    { status: "Pay", subject: "CANARY bill", evidence: "Checked", asOf: d.today, next: "CANARY manual step" },
+  ];
+  await open(d);
+  const panel = screen.getByRole("region", { name: "Pay or transfer now" });
+  expect(panel.textContent).toContain("CANARY manual step");
+  vi.setSystemTime(new Date("2026-01-05T09:00:00"));
+  fireEvent.focus(window);
+  expect(panel.textContent).not.toContain("CANARY manual step");
+  expect(panel.textContent).toContain("Refresh");
+});
+
+it("blocks a manual payment while the card check is open", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-04T12:00:00"));
+  const d = weeklyData([check("card-sign", "Downloads", "open")]);
+  d.actions.payments = [
+    { status: "Pay", subject: "CANARY bill", asOf: d.today, next: "CANARY do not send", evidence: "Statement" },
+  ];
+  await open(d);
+  const panel = screen.getByRole("region", { name: "Pay or transfer now" });
+  expect(panel.textContent).not.toContain("CANARY do not send");
+  expect(panel.textContent).toContain("Verify");
 });

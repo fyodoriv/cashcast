@@ -1879,10 +1879,73 @@ table[aria-labelledby="relocation-results"] th.num {
   display: grid;
   gap: var(--space-2xs);
 }
-.fixcats th.fix-why,
-.fixcats td:nth-child(3) {
-  width: 42%;
-  min-width: 18rem;
+/* Give the active question the whole row when five columns cannot fit. */
+.fix-box {
+  container: fix-rows / inline-size;
+}
+.fix-box th:nth-child(2) {
+  width: 15%;
+}
+.fix-box th.fix-why {
+  width: 34%;
+}
+.fix-box th:last-child {
+  width: 27%;
+}
+@container fix-rows (max-width: 62rem) {
+  .fix-box .table-wrap.stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .fix-box .table-wrap.stack table,
+  .fix-box .table-wrap.stack tbody {
+    display: block;
+    width: 100%;
+  }
+  .fix-box .table-wrap.stack tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2xs) var(--space-xs);
+    padding: var(--space-sm);
+    border-bottom: 1px solid var(--line);
+  }
+  .fix-box .table-wrap.stack tr.fix-active {
+    box-shadow: inset 4px 0 0 var(--accent);
+  }
+  .fix-box .table-wrap.stack tr > td {
+    display: block;
+    grid-column: 1 / -1;
+    padding: 0;
+    width: auto;
+    min-width: 0;
+    text-align: left;
+    border: 0;
+    box-shadow: none;
+  }
+  .fix-box .table-wrap.stack td::before {
+    content: none;
+  }
+  .fix-box .table-wrap.stack tr > td:first-child {
+    grid-column: 1;
+    font-weight: 600;
+  }
+  .fix-box .table-wrap.stack tr > td.num {
+    grid-column: 2;
+    grid-row: 1;
+    font-weight: 600;
+    text-align: right;
+  }
+  .fix-box .table-wrap.stack tr > td:last-child {
+    border-top: 1px solid var(--line);
+    margin-top: var(--space-xs);
+    padding-top: var(--space-sm);
+  }
+  .fix-box .fix-transfer p {
+    margin: 0;
+  }
 }
 .fix-more summary {
   cursor: pointer;
@@ -1910,6 +1973,28 @@ table[aria-labelledby="relocation-results"] th.num {
   color: var(--ink);
   font: inherit;
   font-size: var(--text-sm);
+}
+.fix-picker .fix-input,
+.fix-new label {
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+}
+.fix-new,
+.fix-transfer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
+  overflow-wrap: anywhere;
+}
+.fix-new label {
+  display: grid;
+  gap: var(--space-xs);
+}
+.fix-transfer .fix-btn {
+  white-space: normal;
+  text-align: left;
+  height: auto;
 }
 .fix-input:focus-visible {
   outline: 2px solid var(--accent);
@@ -3267,5 +3352,26 @@ main :is(.action-field, .cat-confirm, label):has(input[type="checkbox"]) {
   }
   .review-list > li {
     break-inside: avoid;
+  }
+}
+
+.money-now ul {
+  padding: 0;
+  margin-bottom: 0;
+  list-style: none;
+}
+.money-now li {
+  display: grid;
+  gap: var(--space-xs) var(--space-md);
+  border-top: 1px solid var(--line);
+  padding-block: var(--space-sm);
+  overflow-wrap: anywhere;
+}
+@media (min-width: 48rem) {
+  .money-now li {
+    grid-template-columns: minmax(10rem, 28%) 1fr;
+  }
+  .money-now li strong {
+    grid-row: span 2;
   }
 }

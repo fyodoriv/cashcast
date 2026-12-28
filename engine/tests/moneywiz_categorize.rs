@@ -271,6 +271,21 @@ fn rows_the_sync_adds_get_the_learned_category() {
 }
 
 #[test]
+fn investment_transfers_never_teach_the_sync_a_category() {
+    let (home, mut store, exports, plan) = setup("outside-training");
+    for t in &mut store.txns {
+        if t.cents < 0 && !t.category.is_empty() {
+            t.category = vec!["Untracked investment transfer".into()];
+            t.category_kind = Some(1);
+        }
+    }
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    assert!(!links.is_empty());
+    assert!(links.iter().all(|l| !l.url.contains("Untracked")));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
 fn one_row_is_enough_and_the_most_used_category_wins_a_conflict() {
     let (home, _, _, _) = setup("vote");
     let db = home.join("ipadMoneyWiz.sqlite");

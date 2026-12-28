@@ -111,8 +111,34 @@ pub fn budgets_view(text: &str) -> Value {
 /// short: the web view must not read as "nothing to do" then.
 pub fn transfer_caveat(text: &str) -> Option<&str> {
     text.lines().find(|l| {
-        l.starts_with("The plan is not complete") || l.starts_with("No transfer is planned, but")
+        l.starts_with("The plan is not complete")
+            || l.starts_with("No transfer is planned, but")
+            || l.starts_with("Wait for pay to clear.")
     })
+}
+
+/// Keep waiting moves out of dated estimates. Their condition is the next step.
+pub fn transfer_holds(text: &str) -> Vec<String> {
+    let mut section = "";
+    let mut held = Vec::new();
+    for line in text.lines() {
+        if let Some(title) = line.strip_prefix("## ") {
+            section = title;
+        }
+        if let Some(item) = line.strip_prefix("- ") {
+            if section == "Wait for pay" {
+                let estimate = item
+                    .strip_prefix("Pay the full current balance of ")
+                    .unwrap_or(item);
+                held.push(format!("Wait for pay · {estimate}"));
+            } else if (section.starts_with("Card payments") && item.starts_with("Hold "))
+                || section == "Check"
+            {
+                held.push(item.to_string());
+            }
+        }
+    }
+    held
 }
 
 pub fn transfer_rows(text: &str, today: NaiveDate) -> Vec<Value> {
@@ -144,7 +170,7 @@ pub fn transfer_rows(text: &str, today: NaiveDate) -> Vec<Value> {
                         "to": card,
                         "amount": amount,
                         "by": (today + chrono::Duration::days(last_day - 1)).to_string(),
-                        "why": "pay the full card balance once the money is in",
+                        "why": "Full balance estimate before scheduled payments or autopay",
                     }));
                 }
             } else if let Some((pair, tail)) = item.split_once(": **")
@@ -302,7 +328,8 @@ fn actions_block(policy: &Value, today: NaiveDate) -> Value {
         .unwrap_or_default();
     // The investment brief shows these only on the day they were set.
     let stale = as_of != today.to_string();
-    json!({"asOf": as_of, "stale": stale, "rows": rows})
+    let payments = crate::strategy::investment_review::payment_decisions(policy, today);
+    json!({"asOf": as_of, "stale": stale, "rows": rows,"payments":payments})
 }
 
 fn holds(policy: &Value) -> Value {
@@ -525,6 +552,7 @@ pub fn weekly(
             Ok(t) => json!({
                 "rows": with_ids(transfer_rows(&t, today), user),
                 "caveat": transfer_caveat(&t),
+                "holds": transfer_holds(&t),
                 "text": t,
             }),
             Err(e) => json!({"rows": [], "error": e}),

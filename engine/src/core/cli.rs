@@ -2868,7 +2868,9 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
         "sync" | "weekly" if !mw.dry_run => {
             // Collect: new exports in Downloads go to the inbox first.
             let mut notes = Vec::new();
-            if !mw.no_download {
+            if let Some(id) = mw.expect_edits.as_deref() {
+                extra.extend(["--expect-edits", id]);
+            } else if !mw.no_download {
                 consent::require(user, "local:moneywiz", day)?;
                 let moved = collect_downloads(user, 60)?;
                 if !moved.is_empty() {

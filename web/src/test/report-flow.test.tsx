@@ -44,8 +44,10 @@ it.each(["Weekly", "Strategy"])("%s puts every hold and failed check before acti
     expect(warning.closest("details")).toBeNull();
     expect(warning.compareDocumentPosition(proposal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
-  expect(screen.getByText("CANARY reason").closest("details")).toBeNull();
-  expect(screen.getByText("CANARY fallback").closest("details")).toBeNull();
+  const archived = proposal.closest("details");
+  expect(archived?.open).toBe(false);
+  expect(screen.getByText("CANARY reason").closest("details")).toBe(archived);
+  expect(screen.getByText("CANARY fallback").closest("details")).toBe(archived);
 });
 
 it.each(["Weekly", "Strategy"])("%s shortcuts and picker move focus without changing the route", async (report) => {
@@ -335,13 +337,13 @@ it.each(["text first", "kept first"])(
   },
 );
 
-it("groups the thirteen weekly destinations without hiding a section", async () => {
+it("groups the fourteen weekly destinations without hiding a section", async () => {
   render(<Weekly user="alex" api={{ load: async () => pending() }} />);
   const picker = await screen.findByLabelText("Go to section");
   const groups = Array.from(picker.querySelectorAll("optgroup"));
   expect(groups.length).toBeGreaterThan(1);
   expect(groups.length).toBeLessThanOrEqual(7);
-  expect(groups.flatMap((g) => Array.from(g.querySelectorAll("option")))).toHaveLength(13);
+  expect(groups.flatMap((g) => Array.from(g.querySelectorAll("option")))).toHaveLength(14);
 });
 
 it("keeps the old strategy labelled as stale until a successful retry", async () => {

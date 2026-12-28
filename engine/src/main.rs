@@ -493,7 +493,16 @@ fn run() -> Result<(), String> {
                     let exports = inbox::load_exports(&inbox_dir, &cfg)?;
                     let apply = args.iter().any(|a| a == "--apply");
                     let resend = args.iter().any(|a| a == "--resend");
-                    let result = moneywiz::sync(&db, &exports, &cfg, &home, today, apply, resend)?;
+                    let result = moneywiz::sync_reviewed(
+                        &db,
+                        &exports,
+                        &cfg,
+                        &home,
+                        today,
+                        apply,
+                        resend,
+                        flag("--expect-edits").as_deref(),
+                    )?;
                     let out = home.join("out");
                     std::fs::create_dir_all(&out)
                         .map_err(|e| format!("cannot create {}: {e}", out.display()))?;

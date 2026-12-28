@@ -15,12 +15,30 @@ export function TransfersSection({ data }: { data: WeeklyData }) {
   if (t.notRead) return wrap(<Answer mark="look">{t.notRead}</Answer>);
   // The reason sits under headings of the full plan, which this page lacks.
   const caveat = t.caveat?.replace(/ See "[^.]*" below\.$/, "");
+  const holds = t.holds?.length ? (
+    <ul className="report-list">
+      {t.holds.map((h) => (
+        <li key={h}>{friendlyDates(h)}</li>
+      ))}
+    </ul>
+  ) : null;
+  if (!t.rows.length && holds)
+    return wrap(
+      <>
+        <Answer mark="look">{caveat || "Resolve the funding checks before sending money."}</Answer>
+        {holds}
+      </>,
+    );
   if (t.rows.length === 0)
     return wrap(
-      caveat ? <Answer mark="look">{caveat}</Answer> : <Answer mark="fine">No transfer is needed today.</Answer>,
+      caveat ? (
+        <Answer mark="look">{caveat}</Answer>
+      ) : (
+        <Answer mark="fine">No additional transfer scenarios to review.</Answer>
+      ),
     );
   const rows = [...t.rows].sort((a, b) => a.by.localeCompare(b.by));
-  const due = rows.filter((r) => r.by <= today).length;
+
   const longer = rows.filter((r) => firstSentence(r.why)[1]);
   const cols: Col<TransferRow>[] = [
     { key: "from", label: "From", text: (r) => r.from },
@@ -31,18 +49,20 @@ export function TransfersSection({ data }: { data: WeeklyData }) {
   ];
   return wrap(
     <>
-      <Answer mark="todo" asOf={data.numbersAsOf} today={today}>
-        {rows.length} {rows.length === 1 ? "move" : "moves"} to make{due > 0 ? `, ${due} due now` : ""}.
+      <Answer mark="look" asOf={data.numbersAsOf} today={today}>
+        {rows.length} possible {rows.length === 1 ? "move" : "moves"}. Use the payment review above before sending
+        anything. These estimates can overlap with autopay.
       </Answer>
       {caveat && <p>{caveat}</p>}
+      {holds}
       <DataTable
         rows={rows}
         cols={cols}
         label="Transfer plan"
         max={3}
         rowKey={(r) => `${r.kind}-${r.from}-${r.to}-${r.by}`}
-        need={(r) => r.by <= today}
-        more={(n) => `Show ${n} more, none due yet`}
+        need={() => false}
+        more={(n) => `Show ${n} more estimates`}
       />
       {longer.length > 0 && (
         <Fold summary="Full reasons">

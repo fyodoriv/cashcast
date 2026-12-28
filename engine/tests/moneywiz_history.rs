@@ -1645,3 +1645,30 @@ fn a_row_missing_from_its_bank_files_is_never_called_real() {
     assert_eq!(card.choices[0].action, "later", "{}", card.reason);
     assert!(card.reason.contains("do not show this row"), "{}", card.reason);
 }
+
+#[test]
+fn outside_investment_and_gift_are_separate_cash_movements() {
+    let s = store(vec![
+        txn(1, 1, "2026-02-02", 12300, &["Gift for investing"], 2),
+        txn(
+            2,
+            1,
+            "2026-03-18",
+            -11400,
+            &["Untracked investment transfer"],
+            1,
+        ),
+        txn(
+            3,
+            1,
+            "2026-04-03",
+            -2300,
+            &["CANARY", "Untracked investment transfer"],
+            1,
+        ),
+    ]);
+    let out = render(&s, &ctx(), &opts("2026-01-01", By::Year));
+    let r = earned_row(&out, "2026");
+    assert_eq!(r[6], "0.00");
+    assert_eq!(r[7], "23.00");
+}

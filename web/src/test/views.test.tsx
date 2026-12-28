@@ -366,13 +366,14 @@ describe("the Categories view matches MoneyWiz to cashcast and applies with a ba
       { add: "Food/Coffee" },
       { delete: "Old", move_to: "Food" },
     ]);
-    fireEvent.click(screen.getByRole("button", { name: "Apply to MoneyWiz" }));
-    const apply = screen.getByRole("button", { name: "Back up and apply" }) as HTMLButtonElement;
-    expect(apply.disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText(/Yes, change my/));
+    expect(calls.every((call) => !call.confirm)).toBe(true);
+    const apply = screen.getByRole("button", { name: "Back up and apply" });
     fireEvent.click(apply);
     expect(await screen.findByText("private/data/moneywiz-backups/x")).toBeTruthy();
-    expect(calls.at(-1)).toEqual({ values: { action: "categories", step: "migrate", yes: true }, confirm: true });
+    expect(calls.at(-1)).toEqual({
+      values: { action: "categories", step: "migrate", yes: true, ops: calls[0].values.ops },
+      confirm: true,
+    });
   });
 
   it("matches across parents by adding the cashcast category and merging into it", () => {
@@ -402,16 +403,36 @@ describe("the Bank sync view previews every row and sends only after a confirm",
     expect(screen.getByText(/changes are ready/)).toBeTruthy();
   });
 
-  it("asks for a yes before it sends, then sends one confirmed sync", async () => {
+  it("separates statement corrections from edits left for a repair", async () => {
+    const batch = structuredClone(data);
+    batch.mode = "edit";
+    const account = batch.accounts[0];
+    Object.assign(account, {
+      add: [],
+      fix: [],
+      readyCorrections: [{ label: "Statement correction", amount: "1.00", date: "2026-01-01" }],
+      daysOld: 0,
+    });
+    batch.accounts[1].fix = [{ date: "2026-01-01", text: "CANARY", moneywiz: "2", bank: "3" }];
+    render(<BankSync user="sam" api={{ ...api, load: async () => batch }} />);
+    const row = await screen.findByRole("article", { name: account.moneywiz });
+    expect(row.textContent).toContain("1 correction ready");
+    expect(row.textContent).not.toContain("Up to date");
+    expect(screen.getByText(/separate repair/)).toBeTruthy();
+  });
+
+  it("sends the reviewed batch with one confirmation", async () => {
     calls.length = 0;
     render(<BankSync user="sam" api={api} />);
     fireEvent.click(await screen.findByRole("button", { name: "Send to MoneyWiz" }));
-    const send = screen.getByRole("button", { name: "Send now" }) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText(/Yes, add them/));
-    fireEvent.click(send);
     expect((await screen.findByLabelText("last result")).textContent).toMatch(/saved 6 of 6/);
-    expect(calls).toEqual([{ name: "moneywiz", values: { action: "sync" }, confirm: true }]);
+    expect(calls).toEqual([
+      {
+        name: "moneywiz",
+        values: { action: "sync", expect_edits: data.links.review, no_download: true },
+        confirm: true,
+      },
+    ]);
   });
 
   it("collects fresh exports from Downloads without a confirm", async () => {
@@ -422,7 +443,7 @@ describe("the Bank sync view previews every row and sends only after a confirm",
   });
 
   it("names what each account needs: a pick, a fresh export, rows, or nothing", () => {
-    const base = data.accounts[0];
+    const base = { ...data.accounts[0], readyCorrections: [] };
     expect(accountState({ ...base, conflicts: 2 }).label).toBe("2 to pick");
     expect(accountState({ ...base, conflicts: 0, daysOld: 30 }).label).toBe("Export 30 days old");
     expect(accountState({ ...base, conflicts: 0, daysOld: 1, add: [], fix: [] }).label).toBe("Up to date");
@@ -938,7 +959,7 @@ describe("weekly report view", () => {
     expect(nav.querySelectorAll('[aria-current="location"]')).toHaveLength(1);
   });
 
-  it("leads with the status block and says not finished while a check is open", async () => {
+  it("shows payment decisions before status and says not finished while a check is open", async () => {
     const data = weeklyData([check("a", "pass"), check("b", "open")], {
       notes: { today: ["Pay the card"], restOfWeek: [], changed: [], improvements: [], checked: [], asks: [] },
     });
@@ -948,8 +969,7 @@ describe("weekly report view", () => {
     expect(line.className).toContain("sync-warning");
     expect(line.className).not.toContain("sync-finished");
     const heads = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(heads[0]).toBe("Weekly sync status");
-    expect(heads[1]).toBe("Today");
+    expect(heads.slice(0, 3)).toEqual(["Pay or transfer now", "Weekly sync status", "Today"]);
   });
 
   it("paints the status table first while the rest of the report is still loading", async () => {

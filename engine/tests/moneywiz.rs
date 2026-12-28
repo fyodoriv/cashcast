@@ -249,6 +249,32 @@ fn fake_app(home: &Path) -> (std::sync::MutexGuard<'static, ()>, PathBuf) {
 }
 
 #[test]
+fn reviewed_sync_rejects_a_changed_batch_before_sending_anything() {
+    let (home, db, cfg) = setup("reviewed_sync");
+    let (_app, log) = fake_app(&home);
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let today = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let preview =
+        cashcast_engine::moneywiz_view::view(&store, &exports, &cfg, &home, &[], today).unwrap();
+    let send = |batch| {
+        moneywiz::sync_reviewed(&db, &exports, &cfg, &home, today, true, false, Some(batch))
+    };
+    let reviewed = preview["links"]["review"].as_str().unwrap();
+    assert!(
+        send("different")
+            .err()
+            .unwrap()
+            .contains("Nothing was sent")
+    );
+    assert!(!log.exists());
+    assert_eq!(send(reviewed).unwrap().sent, 5);
+    assert!(send(reviewed).is_err());
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 5);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
 fn apply_sends_each_link_once_a_day() {
     let (home, db, cfg) = setup("apply");
     let (_app, log) = fake_app(&home);
@@ -2074,6 +2100,18 @@ fn a_transfer_side_already_in_moneywiz_becomes_one_transfer() {
         moneywiz::split_transfers(&store, &exports.txns, &plan).len(),
         1
     );
+    // An explicit outside investment must survive the automatic repair.
+    let mut marked = moneywiz::open(&db).unwrap();
+    let row = marked.txns.iter_mut().find(|t| t.pk == 330).unwrap();
+    row.category = vec!["Untracked investment transfer".into()];
+    row.category_kind = Some(1);
+    assert!(moneywiz::split_transfers(&marked, &exports.txns, &plan).is_empty());
+    let fixed = moneywiz_edit::resolve(
+        &marked,
+        &moneywiz_edit::EditsFile::default(),
+        Some((&exports.txns, &plan)),
+    );
+    assert!(!fixed.plan.rows.iter().any(|e| e.gid == "g330" && e.delete));
     let links = moneywiz::add_links(&store, &exports, &plan);
     let incomes: Vec<&str> = links
         .iter()
@@ -5086,6 +5124,22 @@ fn a_row_already_in_moneywiz_for_a_gift_move_gets_the_gifts_category() {
     assert_eq!(
         e.category,
         Some(vec!["People".to_string(), "Gifts".to_string()])
+    );
+    let mut marked = store;
+    let row = marked.txns.iter_mut().find(|t| t.pk == 340).unwrap();
+    row.category = vec!["Untracked investment transfer".into()];
+    row.category_kind = Some(1);
+    let repaired = moneywiz_edit::resolve(
+        &marked,
+        &moneywiz_edit::EditsFile::default(),
+        Some((&exports.txns, &plan)),
+    );
+    assert!(
+        !repaired
+            .plan
+            .rows
+            .iter()
+            .any(|e| e.gid == "g340" && e.category.is_some())
     );
     let _ = std::fs::remove_dir_all(home);
 }

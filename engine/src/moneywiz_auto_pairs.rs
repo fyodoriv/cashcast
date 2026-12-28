@@ -150,6 +150,9 @@ fn same_category(a: &[String], b: &[String]) -> bool {
 /// The row's category is the bank file's, cashcast's guess at the time it
 /// added the row, a top-level Return or Refund, or none.
 pub(crate) fn not_by_hand(t: &MwTxn, bank_category: &[String]) -> bool {
+    if crate::moneywiz_history::outside_investment(t) {
+        return false;
+    }
     if t.category.is_empty() || same_category(&t.category, bank_category) {
         return true;
     }

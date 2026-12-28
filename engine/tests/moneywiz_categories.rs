@@ -646,8 +646,11 @@ fn the_match_table_pairs_each_category_and_web_picks_become_a_migration() {
     let (m, _) = cats::load_migration(&files[0]).unwrap();
     let c = cats::compile(&s, &m).unwrap();
     assert_eq!((c.adds, c.deletes), (1, 1));
+    let reviewed = serde_json::to_string(&ops).unwrap();
+    cats::check_review(&home, &reviewed).unwrap();
     // Picking again replaces the unapplied web file; a bad pick writes nothing.
     cats::write_ops(&s, &home, None, &ops[..1]).unwrap();
+    assert!(cats::check_review(&home, &reviewed).is_err());
     assert_eq!(
         cats::files(&home.join("inbox").join(cats::DIR))
             .unwrap()
@@ -658,4 +661,17 @@ fn the_match_table_pairs_each_category_and_web_picks_become_a_migration() {
     let bad: Vec<Op> = serde_json::from_str(r#"[{"delete":"Nope"}]"#).unwrap();
     assert!(cats::write_ops(&s, &home, None, &bad).is_err());
     assert!(cats::write_ops(&s, &home, None, &[]).is_err());
+}
+
+#[test]
+fn duplicate_names_cannot_enter_by_adding_or_renaming() {
+    let (home, db) = home("duplicate_guard");
+    let s = moneywiz::open(&db).unwrap();
+    for ops in [
+        "[[op]]\nadd = \" fOOd \"\nkind = \"expense\"\n",
+        "[[op]]\nrename = \"Fun\"\nto = \"FOOD\"\n",
+    ] {
+        assert!(cats::compile(&s, &migration(&s, ops)).is_err());
+    }
+    std::fs::remove_dir_all(home).unwrap();
 }

@@ -1,7 +1,7 @@
-import { type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { dateLabel } from "../format";
 import type { FixChoice, FixConfidence, FixRow } from "../types";
-import { CategoryPicker } from "./CategoryPicker";
+import { type CategoryChoice, type CategoryKind, CategoryPicker } from "./CategoryPicker";
 import "./corrections.css";
 
 export const CONFIDENCE: Record<FixConfidence, string> = { sure: "Sure", likely: "Likely", "not-sure": "Not sure" };
@@ -86,9 +86,11 @@ export interface FixCardsProps {
   catKinds: Record<string, string>;
   matches: (query: string, row: FixRow) => string[];
   onChoice: (r: FixRow, c: FixChoice) => void;
+  catalog: CategoryChoice[];
+  onCreate: (r: FixRow, path: string, kind: CategoryKind) => void;
+  transferPicker: (r: FixRow, cancel: () => void, advance: (gid?: string) => void) => ReactNode;
   onCategory: (r: FixRow, category: string) => void;
   onUndo: (r: FixRow) => void;
-  onFinish: () => void;
   /** Apply is writing: keys pick nothing. */
   locked?: boolean;
 }
@@ -100,6 +102,7 @@ export function FixCards(props: FixCardsProps) {
   /** The row on screen; "end" is the summary; null is the first row with no pick. */
   const [cursor, setCursor] = useState<number | "end" | null>(null);
   const [last, setLast] = useState<number | null>(null);
+  const [transferring, setTransferring] = useState<number | null>(null);
   const [picking, setPicking] = useState<number | null>(null);
   const box = useRef<HTMLFieldSetElement>(null);
 
@@ -113,6 +116,7 @@ export function FixCards(props: FixCardsProps) {
     }, 0);
   const show = (next: number | "end") => {
     setCursor(next);
+    setTransferring(null);
     setPicking(null);
     focus();
   };
@@ -166,6 +170,12 @@ export function FixCards(props: FixCardsProps) {
       effect: "Choose from all your categories.",
       run: () => setPicking(current.pk),
     });
+    options.push({
+      id: "other-transfer",
+      label: "Transfer options",
+      effect: "Find the matching row or record a gift or outside investment.",
+      run: () => setTransferring(current.pk),
+    });
     if (!card.choices.some((c) => c.action === "later")) {
       options.push({
         id: "later",
@@ -199,7 +209,15 @@ export function FixCards(props: FixCardsProps) {
 
   const onKey = (e: KeyboardEvent<HTMLFieldSetElement>) => {
     const t = e.target as HTMLElement;
-    if (t.closest("input, select, textarea, summary") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (
+      transferring !== null ||
+      picking !== null ||
+      t.closest("input, select, textarea, summary") ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.altKey
+    )
+      return;
     const k = e.key;
     const n = Number(k);
     if (n >= 1 && n <= 9 && options[n - 1]) options[n - 1].run();
@@ -278,11 +296,6 @@ export function FixCards(props: FixCardsProps) {
                 Show the rows left
               </button>
             )}
-            {done > 0 && (
-              <button type="button" className="fix-btn primary" onClick={props.onFinish}>
-                Preview the picks
-              </button>
-            )}
           </div>
         </div>
       )}
@@ -335,8 +348,23 @@ export function FixCards(props: FixCardsProps) {
                 Change my pick
               </button>
             </div>
+          ) : transferring === current.pk ? (
+            props.transferPicker(
+              current,
+              () => {
+                setTransferring(null);
+                focus();
+              },
+              (gid) => advance(current, gid),
+            )
           ) : picking === current.pk ? (
             <CategoryPicker
+              current={current.category}
+              catalog={props.catalog}
+              onCreate={(path, kind) => {
+                props.onCreate(current, path, kind);
+                advance(current);
+              }}
               cents={current.cents}
               currency={current.currency}
               catKinds={props.catKinds}

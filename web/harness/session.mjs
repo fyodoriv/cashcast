@@ -109,8 +109,8 @@ async function check(browser, url, width, colorScheme) {
   await nav.waitFor();
   const options = await nav.locator("option:not([disabled])").evaluateAll((els) => els.map((el) => el.value));
   const links = await nav.locator("a:visible").evaluateAll((els) => els.map((el) => el.dataset.id));
-  assert.equal(options.length + links.length, 13);
-  assert.equal(new Set([...options, ...links]).size, 13);
+  assert.equal(options.length + links.length, 14);
+  assert.equal(new Set([...options, ...links]).size, 14);
   const groups = await nav.locator("optgroup").count();
   assert.ok(groups > 1 && groups <= 7);
   const controls = links.length + (await nav.locator("select:visible").count());
@@ -143,10 +143,30 @@ async function check(browser, url, width, colorScheme) {
   await page.reload();
   await page.getByText("Sync status is unknown.").waitFor();
   await page.getByText("No forecast yet.").first().waitFor();
+  const sample = await page.evaluate(async () => (await import("/src/test/fixCardsFixture.ts")).cardData);
+  responses["fix-categories"] = {
+    ...sample,
+    decisions: 1,
+    groups: [{ ...sample.groups[0], count: 1 }],
+    rows: [sample.rows[2]],
+  };
+  responses["moneywiz-categories"] = fixture.moneywizCategories;
+  responses["open-transfers"] = { pairs: [] };
+  responses["fix-categories/stage"] = { edits: 0, remembered: 0 };
+  await open("fixcategories");
+  await page.getByRole("button", { name: "See all rows" }).first().click();
+  await page.getByRole("button", { name: "It is a transfer", exact: true }).click();
+  const choices = page.locator(".fix-transfer");
+  await choices.waitFor();
+  for (const w of [width, 960]) {
+    await page.setViewportSize({ width: w, height: 820 });
+    const bounds = await choices.boundingBox();
+    assert.ok(bounds.width >= 240 && bounds.x + bounds.width <= w, `narrow transfer choices at ${w}`);
+  }
   assert.deepEqual(errors, []);
   await page.close();
   console.log(
-    `${width} ${colorScheme} passed. Verified holds, stale and empty reports, 13 section jumps, ${controls} visible controls, ${groups} section groups and forecast alignment.`,
+    `${width} ${colorScheme} passed. Verified holds, stale and empty reports, 14 section jumps, ${controls} visible controls, ${groups} section groups and forecast alignment.`,
   );
 }
 
