@@ -27,17 +27,21 @@ async function check(browser, url, width, colorScheme) {
   page.on("pageerror", (error) => errors.push(error.message));
   const { plan, users } = structuredClone(fixture);
   const responses = { plan, users };
+  const past = "2025-12-28";
   await page.route("**/*", (route) => {
     const req = new URL(route.request().url());
     if (req.origin !== new URL(url).origin) return route.abort();
     if (!req.pathname.startsWith("/api/")) return route.continue();
     const key = req.pathname.slice(5);
+    if (key === "weekly" && req.searchParams.get("week") === past)
+      return route.fulfill({ json: { ...responses.weekly, week: past, live: false } });
     if (!Object.hasOwn(responses, key) || responses[key] === undefined)
       return route.fulfill({ status: 503, body: "CANARY unavailable" });
     return route.fulfill({ json: responses[key] });
   });
   await page.goto(new URL("harness/weekly.html", url).href);
   const report = await page.evaluate(async () => (await import("/harness/data.ts")).realSizeReport());
+  report.weeks = [report.week, past];
   const { today, actions, calendar, holds, fiveDay } = report;
   const strategy = {
     today,
@@ -107,6 +111,22 @@ async function check(browser, url, width, colorScheme) {
   await open("weekly");
   const nav = page.locator(".report-nav");
   await nav.waitFor();
+  const week = page.getByLabel("week", { exact: true });
+  await week.selectOption(past);
+  await page.getByText(/Live numbers are not kept/).waitFor();
+  assert.equal(await page.locator("#report-payments").count(), 0);
+  assert.doesNotMatch(await nav.textContent(), /today|this week/i);
+  // Native type-ahead selects the only archive option starting with R, Review checks.
+  await nav.locator("select").press("r");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "report-checked");
+  for (const id of ["status", "today", "rest", "changed", "improvements"]) {
+    const shortcut = nav.locator(`a[data-id="${id}"]`);
+    if (await shortcut.isVisible()) await shortcut.press("Enter");
+    else await nav.locator("select").selectOption(id);
+    assert.equal(await page.evaluate(() => document.activeElement.id), `report-${id}`);
+  }
+  await week.selectOption(report.week);
+  await page.locator("#report-payments").waitFor();
   const options = await nav.locator("option:not([disabled])").evaluateAll((els) => els.map((el) => el.value));
   const links = await nav.locator("a:visible").evaluateAll((els) => els.map((el) => el.dataset.id));
   assert.equal(options.length + links.length, 14);

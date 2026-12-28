@@ -1236,6 +1236,12 @@ describe("weekly report view", () => {
     expect(screen.getByText("Budgets that count every row")).toBeTruthy();
     expect(screen.getByText("6 of 6 (pass)")).toBeTruthy();
     expect(screen.getByText("Older note")).toBeTruthy();
+    for (const label of ["Initial plan", "Later steps"]) {
+      expect(screen.getByRole("heading", { name: `${label} · week of Dec 28, 2025` })).toBeTruthy();
+    }
+    expect(screen.queryByRole("heading", { name: /today|this week|last week/i })).toBeNull();
+    expect(screen.queryByText(/no note yet|no checks to list yet|no fixes to list yet/i)).toBeNull();
+    expect(screen.queryByText(/^(today|this week)$/i)).toBeNull();
     expect(screen.queryByText(/Weekly sync: /)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Forecast" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Cards" })).toBeNull();

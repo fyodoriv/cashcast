@@ -187,7 +187,8 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
     setPreview({ key });
     // The last good report and the profile's text need no slow read: show them
     // at once, labelled, and let the fresh read replace them in place.
-    if (api.kept) {
+    // A kept copy describes the week when it was live. A dated link may now be an archive.
+    if (!week && api.kept) {
       api
         .kept(user, week)
         .then((k) => {
@@ -217,7 +218,13 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
     <section className="report">
       <div className="page-head">
         <h2>Weekly report</h2>
-        <p className="lead">Review bills, transfers and the checks that need you.</p>
+        <p className="lead">
+          {data && !data.live
+            ? `Saved week of ${dateLabel(data.week)}. Live numbers are not kept for past weeks. These notes reflect the plan at the time.`
+            : week && !data
+              ? `Selected week of ${dateLabel(week)}.`
+              : "Review bills, transfers and the checks that need you."}
+        </p>
         <div className="report-tools">
           {weeks.length > 1 && (
             <label className="report-week">
@@ -251,8 +258,8 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
       {(!data || read.error || read.phase >= 2) && (
         <LoadLine
           read={read}
-          what="Reading this week's report"
-          failed="Could not read this week's report."
+          what={week ? "Reading the selected report" : "Reading this week's report"}
+          failed={week ? "Could not read the selected report." : "Could not read this week's report."}
           minHeight={data || early || text ? "0" : "12rem"}
         />
       )}
@@ -270,17 +277,17 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
 function PastBody({ data }: { data: WeeklyData }) {
   const n = data.notes;
   const base = data.pastBaseline;
+  const week = dateLabel(data.week);
+  const notes = [
+    { id: "today", label: "Initial plan", items: n.today, shortcut: true },
+    { id: "rest", label: "Later steps", items: n.restOfWeek },
+    { id: "changed", label: "Changes", items: n.changed },
+    { id: "improvements", label: "Improvements", items: n.improvements },
+    { id: "checked", label: "Review checks", items: n.checked },
+  ];
   return (
     <>
-      <p className="banner" role="note">
-        This is the week of {dateLabel(data.week)}. Live numbers are not kept for past weeks. Its notes are as they were
-        written.
-      </p>
-      <SectionNav
-        items={SECTIONS.filter(({ id }) =>
-          ["status", "today", "rest", "changed", "improvements", "checked"].includes(id),
-        ).map((item) => (item.id === "status" ? { ...item, label: "Week start" } : item))}
-      />
+      <SectionNav items={[{ id: "status", label: "Week start", shortcut: true }, ...notes]} />
       <Block id="status" title="Numbers stored when that week started">
         {base ? (
           <>
@@ -308,21 +315,11 @@ function PastBody({ data }: { data: WeeklyData }) {
           <p className="muted">No numbers were stored for this week.</p>
         )}
       </Block>
-      <Block id="today" title="Today">
-        <Lines items={n.today} empty={EMPTY.today} />
-      </Block>
-      <Block id="rest" title="Rest of this week">
-        <Lines items={n.restOfWeek} empty={EMPTY.rest} />
-      </Block>
-      <Block id="changed" title="What changed since last week">
-        <Lines items={n.changed} empty={EMPTY.changed} />
-      </Block>
-      <Block id="improvements" title="Improvements made this week">
-        <Lines items={n.improvements} empty={EMPTY.improvements} />
-      </Block>
-      <Block id="checked" title="How the review was checked">
-        <Lines items={n.checked} empty={EMPTY.checked} />
-      </Block>
+      {notes.map(({ id, label, items }) => (
+        <Block key={id} id={id} title={id === "today" || id === "rest" ? `${label} · week of ${week}` : label}>
+          <Lines items={items} empty="No notes were saved for this section." />
+        </Block>
+      ))}
     </>
   );
 }
