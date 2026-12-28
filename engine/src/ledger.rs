@@ -3330,6 +3330,28 @@ pub fn cash_export(path: &Path) -> Option<crate::export::Export> {
     Some(export)
 }
 
+const DAILY_CACHE: &str = "kraken-daily.json";
+type DailyCloses = BTreeMap<String, BTreeMap<i64, f64>>;
+
+fn read_daily(dir: &Path) -> std::io::Result<DailyCloses> {
+    match std::fs::read(dir.join(DAILY_CACHE)) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(DailyCloses::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Preserve dates outside the API window and pairs missing from this refresh.
+pub(crate) fn save_daily(dir: &Path, new: DailyCloses) -> Result<(), String> {
+    let mut saved = read_daily(dir).map_err(|e| e.to_string())?;
+    for (pair, prices) in new {
+        saved.entry(pair).or_default().extend(prices);
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string(&saved).map_err(|e| e.to_string())?;
+    crate::forecast::learn::write_atomic(&dir.join(DAILY_CACHE), &text)
+}
+
 /// Daily closes from Kraken's public OHLCVT files (`<PAIR>_1440.csv`: unix
 /// time, open, high, low, close, volume, trades; no header) in `dir`.
 fn load_closes(dir: &Path) -> HashMap<String, BTreeMap<NaiveDate, f64>> {
@@ -3378,8 +3400,11 @@ pub fn coin_cad(
     coin: &str,
     day: NaiveDate,
 ) -> Option<f64> {
+    coin_price(coin, |pair| close_on(closes.get(&pair)?, day))
+}
+
+fn coin_price(coin: &str, get: impl Fn(String) -> Option<f64>) -> Option<f64> {
     let k = if coin == "BTC" { "XBT" } else { coin };
-    let get = |pair: String| closes.get(&pair).and_then(|m| close_on(m, day));
     get(format!("{k}CAD")).or_else(|| {
         ["USD", "EUR"]
             .iter()
@@ -3390,14 +3415,40 @@ pub fn coin_cad(
 /// Gives a CAD value to coin moves that have none (deposits, withdrawals,
 /// rewards, swaps), from the daily price files, so MoneyWiz can show them.
 fn price_coin_moves(trades: &mut [Trade], dir: &Path) {
-    let closes = load_closes(dir);
-    if closes.is_empty() {
-        return;
+    let mut closes = load_closes(dir);
+    let daily = read_daily(dir).unwrap_or_default();
+    let mut fill = |closes: &HashMap<String, BTreeMap<NaiveDate, f64>>, exact: bool| {
+        if closes.is_empty() {
+            return;
+        }
+        for t in trades
+            .iter_mut()
+            .filter(|t| t.cad.is_none() && !is_fiat(&t.symbol))
+        {
+            let price = if exact {
+                coin_price(&t.symbol, |pair| closes.get(&pair)?.get(&t.date).copied())
+            } else {
+                coin_cad(closes, &t.symbol, t.date)
+            };
+            t.cad = price.map(|p| r2(p * t.shares.abs()));
+        }
+    };
+    if !daily.is_empty() {
+        // Prefer an exact archive value, then an exact value with the
+        // supplement. Only then allow a previous day's close.
+        fill(&closes, true);
+        // The archive wins whenever it has the same pair and date.
+        for (pair, prices) in daily {
+            let m = closes.entry(pair).or_default();
+            for (t, price) in prices {
+                if let Some(d) = chrono::DateTime::from_timestamp(t, 0)
+                    && price > 0.0
+                {
+                    m.entry(d.date_naive()).or_insert(price);
+                }
+            }
+        }
+        fill(&closes, true);
     }
-    for t in trades
-        .iter_mut()
-        .filter(|t| t.cad.is_none() && !is_fiat(&t.symbol))
-    {
-        t.cad = coin_cad(&closes, &t.symbol, t.date).map(|p| r2(p * t.shares.abs()));
-    }
+    fill(&closes, false);
 }

@@ -29,6 +29,7 @@ Groceries (prices you read on store pages; carts filled in your browser, you che
   grocery order STORE --total N | grocery orders | grocery prefs | grocery import --from OLD.sqlite
 MoneyWiz (record cash by hand; one command adds and fixes the rest):
   moneywiz status | moneywiz coverage | moneywiz sync [--dry-run] [--no-download] [--resend]
+  moneywiz categorize --park-applied       archive completed edits without making new suggestions
   moneywiz edit [--dry-run] [--fixes] [--account NAME --archived yes|no --net-worth yes|no] [--accounts-file FILE] | moneywiz probe [--ui]
   moneywiz income [--category NAME]          money in per month under one category (default Employer)
   moneywiz budgets [--category A,B] [--cut N]  spend per category, monthly rollover budgets N% lower
@@ -52,7 +53,7 @@ Reminders, services, knowledge:
   knowledge check | knowledge list | knowledge propose FILE   (review a fact update before a PR)
   knowledge refresh   (live Bank of Canada rates and inflation vs the planning facts)
 Web app (the main view; this computer only):
-  web [--port N]                          plan ahead, forecast, strategy and reference views
+  web [--port N] [--open-categories]      plan ahead, forecast, strategy and reference views
 exit 2
 == users/alex/data/api-balances.json
 {

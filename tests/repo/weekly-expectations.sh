@@ -33,6 +33,11 @@ echo "ok /cashcast-weekly lists the owner's 7 results in order"
 
 skill="$(awk '/^## Weekly session/{on=1; next} on && /^## /{exit} on' .claude/skills/cashcast/SKILL.md)"
 has "$skill" '`commands/cashcast-weekly.md`' "skill Weekly session"
+has "$(cat engine/src/core/commands.rs)" 'Arg::switch("--open-categories")' "local category handoff"
+has "$skill" 'bin/cashcast web --open-categories' "local category handoff"
+has "$skill" 'bin/cashcast moneywiz categorize --park-applied' "preserve completed edits before preview"
+has "$skill" 'Check the merchant and bank description' "private merchant evidence"
+has "$cmd" 'Use the matched merchant' "private merchant evidence"
 for flow in "$cmd" "$skill"; do
   for want in 'Update the investment strategy every week under result 5' \
     'out/investment-strategy.html' 'out/investment-strategy.md' \
@@ -134,17 +139,20 @@ for evidence in "moneywiz categorize --dry-run" "moneywiz edit --dry-run" "bin/c
 done
 
 for entry in "$cmd" "$skill"; do
-  for phrase in 'ask in chat' 'each category' 'workflow correction' 'per account' 'credit balance'; do
+  for phrase in 'Fix categories' '#/fixcategories' 'purchase description' 'proposed label' 'each category' 'workflow correction' 'per account' 'credit balance'; do
     has "$entry" "$phrase" "weekly owner feedback"
   done
+  if grep -Eiq 'each category ask in chat|numbered chat review|Category review in chat|[Cc]ategory decisions ask in chat' <<< "$entry"; then
+    fail "category review must use the existing Cashcast view"
+  fi
   if grep -Eq 'Do every step without asking questions|does every step below without asking' <<< "$entry"; then
     fail "weekly instructions suppress category review"
   fi
 done
 has "$skill" "Leave unanswered" "weekly category hold"
-has "$skill" "private row number" "weekly chat reference"
+has "$skill" "no separate HTML" "reuse the private category view"
 has "$bank" "full available credit" "credit sign cross-check"
-echo "ok weekly chat review, workflow feedback and credit checks"
+echo "ok weekly in-app review, workflow feedback and credit checks"
 for entry in "$cmd" "$skill"; do
   has "$entry" 'identify the seller' 'merchant evidence before category questions'
   has "$entry" 'processor' 'distinguish intermediary from seller'

@@ -69,6 +69,66 @@ async function readSummary(s: Session, title: RegExp, kind: "bank" | "card") {
   }
 }
 
+const noStatements = (p: Page) => p.getByText(/^no statements or documents to display$/i).first();
+
+// Previous account rows can stay visible while the selected account loads.
+async function downloadStatement(s: Session, i: number, digits: string) {
+  const p = s.page;
+  const rows = p.locator("tbody tr[mat-row]").filter({ visible: true })
+    .filter({ has: p.locator("td:last-child", { hasText: /^\s*Statement\s*$/i }) });
+  const end = Date.now() + s.opts.stepMs;
+  let newest: { date: string; day: number } | undefined;
+  while (Date.now() < end) {
+    const table = await rows.evaluateAll((all) => all.map((row) =>
+      Array.from((row as HTMLTableRowElement).cells, (cell) => cell.innerText.trim())));
+    if (!table.length && await noStatements(p).isVisible()) return;
+    const dates = table.flatMap((cells) => {
+      // A bank includes the branch and full number. A card gives only the suffix.
+      const suffix = cells[1]?.match(/_(?:\d{4}-\d{3})?(\d{4})_/)?.[1];
+      if (cells.length !== 4 || !suffix) throw new Stop("drift", s.current);
+      if (suffix !== digits) return [];
+      const match = /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec) (\d{1,2}), \d{4}$/i.exec(cells[0]);
+      const day = Date.parse(`${cells[0]} UTC`);
+      // Date.parse rolls an invalid day into the following month.
+      if (!match || new Date(day).getUTCDate() !== Number(match[1])) throw new Stop("drift", s.current);
+      return [{ date: cells[0], day }];
+    }).sort((a, b) => b.day - a.day);
+    newest = dates[0];
+    if (newest && newest.day === dates[1]?.day) throw new Stop("drift", s.current);
+    if (newest) break;
+    await p.waitForTimeout(100);
+  }
+  if (!newest) {
+    s.notes.push("no statement row matched the selected account");
+    throw new Stop("drift", s.current);
+  }
+  const { date, day } = newest;
+  // The button can still give the previous PDF until the new viewer loads.
+  const viewer = p.locator('[role="dialog"] embed[src^="blob:"]');
+  await viewer.waitFor({ state: "detached", timeout: s.opts.stepMs });
+  // The table can reorder during the wait. Resolve the account and date at click time.
+  const selected = rows
+    .filter({ has: p.locator("td:nth-child(2)", { hasText: new RegExp(`_(?:\\d{4}-\\d{3})?${digits}_`) }) })
+    .filter({ has: p.locator("td:first-child", { hasText: new RegExp(`^\\s*${date}\\s*$`) }) });
+  try {
+    if (await selected.count() !== 1) throw new Stop("drift", s.current);
+    await s.click(selected);
+  } catch (e) {
+    // Never include this locator's account digits in timeout diagnostics.
+    throw s.classify(e);
+  }
+  await s.see(viewer);
+  const overlay = p.getByRole("dialog").filter({ has: p.locator('embed[src^="blob:"]') });
+  const close = overlay.getByRole("button", { name: /^close overlay$/i });
+  await s.see(close);
+  const download = overlay.locator('button[aria-label="Download"]').filter({ visible: true });
+  await s.see(download);
+  if (await download.count() !== 1) throw new Stop("drift", s.current);
+  await s.download(`statement-${i + 1}-${new Date(day).toISOString().slice(0, 10)}`, "pdf", () => s.click(download));
+  await s.click(close);
+  await close.waitFor({ state: "hidden", timeout: s.opts.stepMs });
+}
+
 export const td: Site = {
   id: "td",
   start: "https://easyweb.td.com/",
@@ -355,17 +415,58 @@ export const td: Site = {
       }
     }
     if (!s.opts.monthly) return;
-    const keys = await s.step("list statement accounts", async () => {
-      const hrefs = await p.getByRole("link", { name: /statements/i }).evaluateAll((as) =>
+    const picker = p.locator('mat-select[role="combobox"]').filter({ visible: true }).first();
+    const options = p.locator('mat-option[role="option"]').filter({ visible: true });
+    const openDocuments = async () => {
+      const documents = p.getByText(/^statements\s*&\s*documents$/i).locator("visible=true");
+      // Check the link or button's own label too when its text is in a span.
+      const control = p.locator('a, button, [role="link"], [role="button"]').filter({ has: documents });
+      await s.click(control.or(documents));
+      await s.see(p.getByRole("heading", { name: /^statements and documents$/i }));
+      await s.see(picker.filter({ hasText: /select an account/i }));
+    };
+    const accounts = await s.step("list statement accounts", async () => {
+      const statements = p.getByRole("link", { name: /statements/i }).and(p.locator('a[href*="accountKey="]'));
+      // My Accounts has one picker instead of a statement link for each account.
+      if (!(await statements.count())) {
+        await openDocuments();
+        await s.click(picker);
+        await s.see(options);
+        const digits = new Set<string>();
+        for (const name of await options.allInnerTexts()) {
+          const last = name.trim().match(/\d{4}$/)?.[0];
+          if (!last || digits.has(last)) throw new Stop("drift", s.current);
+          digits.add(last);
+        }
+        if (!digits.size) throw new Stop("drift", s.current);
+        return [...digits].map((last) => ({ last }));
+      }
+      const hrefs = await statements.evaluateAll((as) =>
         as.map((a) => (a as HTMLAnchorElement).href),
       );
       const out = hrefs.map((h) => new URL(h).searchParams.get("accountKey")).filter((k): k is string => !!k);
-      if (out.length === 0) throw Object.assign(new Error("no statement links"), { name: "TimeoutError" });
-      return out;
+      if (out.length === 0) throw new Stop("drift", s.current);
+      return [...new Set(out)].map((key) => ({ key }));
     });
     const year = s.opts.today.slice(0, 4);
-    for (const [i, key] of keys.entries()) {
+    for (const [i, account] of accounts.entries()) {
       await s.step(`statements for account ${i + 1}`, async () => {
+        if ("last" in account) {
+          if (i) {
+            // The empty message has no account number. Never reuse it for the next account.
+            if (await noStatements(p).isVisible()) {
+              await p.goto(home, { timeout: s.opts.stepMs });
+              await openDocuments();
+            }
+            await s.click(picker);
+          }
+          const option = options.nth(i);
+          await s.see(option);
+          if (!(await option.innerText()).trim().endsWith(account.last)) throw new Stop("drift", s.current);
+          await s.click(option);
+          return downloadStatement(s, i, account.last);
+        }
+        const { key } = account;
         const list = await s.json<{ documents?: Doc[] }>(
           `https://easyweb.td.com/waw/api/edelivery/estmt/documentlist?accountKey=${encodeURIComponent(key)}&period=${year}&documentType=ESTMT`,
         );

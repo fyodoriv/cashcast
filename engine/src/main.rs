@@ -654,6 +654,15 @@ fn run() -> Result<(), String> {
                 }
                 Some("categorize") => {
                     let store = moneywiz::open(&db)?;
+                    if args.iter().any(|a| a == "--park-applied") {
+                        let path = inbox_dir.join(moneywiz_edit::EDITS_FILE);
+                        if moneywiz_categorize::park_applied(&store, &path)? {
+                            println!("Archived the fully applied edits. Nothing new was staged.");
+                        } else {
+                            println!("No edits file to archive.");
+                        }
+                        return Ok(());
+                    }
                     let exports = inbox::load_exports(&inbox_dir, &cfg)?;
                     let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref())?;
                     let data = home.join("data");

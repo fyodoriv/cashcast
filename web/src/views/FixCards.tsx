@@ -7,12 +7,40 @@ export const CONFIDENCE: Record<FixConfidence, string> = { sure: "Sure", likely:
 const RANK: Record<FixConfidence, number> = { sure: 0, likely: 1, "not-sure": 2 };
 const ROLE = { this: "This row", other: "Possible other side", partner: "What it is linked to" };
 
+export function reviewPayee(row: FixRow) {
+  return [row.merchant, row.text, row.bank_text]
+    .find(
+      (s) =>
+        s?.trim() &&
+        !/^(?:card purchase|purchase|payment|withdrawal|deposit|paypal|paypal payment|payment to paypal)$/i.test(
+          s.trim(),
+        ),
+    )
+    ?.trim();
+}
+
+export function PayeeEvidence({ row }: { row: FixRow }) {
+  const name = reviewPayee(row);
+  return (
+    <div className="fix-payee">
+      {name ? (
+        <>
+          <span>{row.merchant?.trim() === name ? "Merchant" : "Description"}</span> <strong>{name}</strong>
+        </>
+      ) : (
+        <strong>Merchant unavailable. Check the original transaction before deciding.</strong>
+      )}
+      {row.processor_hint && <div>Possible PayPal match · {row.processor_hint} · Unconfirmed</div>}
+    </div>
+  );
+}
+
 /** The money trail: this row, each possible other side, and what that side is linked to. */
 export function moneyTrail(r: FixRow) {
   const line = (
     role: keyof typeof ROLE,
-    x: { day: string; account: string; cents: number; currency: string; linked?: string | null },
-  ) => ({ role, day: x.day, account: x.account, cents: x.cents, currency: x.currency, linked: x.linked });
+    x: { day: string; account: string; text: string; cents: number; currency: string; linked?: string | null },
+  ) => ({ role, day: x.day, account: x.account, text: x.text, cents: x.cents, currency: x.currency, linked: x.linked });
   const partners = r.story?.card?.partners ?? [];
   return [
     line("this", r),
@@ -220,9 +248,15 @@ export function FixCards(props: FixCardsProps) {
               .map((r) => (
                 <li key={r.pk}>
                   <span>
-                    {r.story?.card?.title}, {dateLabel(r.day)}: <strong>{picked(r)}</strong>
+                    {reviewPayee(r) || r.text} · {r.story?.card?.title}, {dateLabel(r.day)}:{" "}
+                    <strong>{picked(r)}</strong>
                   </span>
-                  <button type="button" className="fix-btn" aria-label={`Undo: ${r.text}`} onClick={() => undo(r)}>
+                  <button
+                    type="button"
+                    className="fix-btn"
+                    aria-label={`Undo: ${reviewPayee(r) || r.text}`}
+                    onClick={() => undo(r)}
+                  >
                     Undo
                   </button>
                 </li>
@@ -245,6 +279,7 @@ export function FixCards(props: FixCardsProps) {
       {current && card && (
         <article className="panel fixcard">
           <h3 className="fixcard-title">{card.title}</h3>
+          <PayeeEvidence row={current} />
           <p className="fixcard-meta">
             {weekday(current.day)}, {dateLabel(current.day)} ·{" "}
             {current.category ? path(current.category) : "No category yet"} · {card.added_by}
@@ -252,7 +287,8 @@ export function FixCards(props: FixCardsProps) {
           </p>
           <p className="fixcard-bank">
             {card.text_words && <strong>{card.text_words}. </strong>}
-            Bank's text: {current.text || "none"}
+            {current.bank_text ? `Bank's text: ${current.bank_text}` : `MoneyWiz: ${current.text || "none"}`}
+            {current.bank_text && current.text && current.bank_text !== current.text && ` · MoneyWiz: ${current.text}`}
           </p>
           {props.refused[String(current.pk)] && (
             <p role="alert" className="fix-refused">
@@ -274,6 +310,7 @@ export function FixCards(props: FixCardsProps) {
                   <span className="fixcard-role">{ROLE[t.role]}</span>
                   <span>
                     {dateLabel(t.day)} · {t.account}
+                    {t.role !== "this" && t.text && ` · ${t.text}`}
                     {t.linked && ` · already a transfer with ${t.linked}`}
                   </span>
                   <strong className="fixcard-amount">{signed(t.cents, t.currency)}</strong>

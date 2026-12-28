@@ -953,6 +953,126 @@ fn a_category_add_names_its_kind_for_a_parent_of_two_kinds() {
 }
 
 #[test]
+fn reinvestment_counts_once_on_the_balance_day_and_on_rerun() {
+    use cashcast_engine::{export::Balance, ledger, moneywiz_invest};
+    let mut s = store("reinvestment");
+    s.accounts[0].kind = "InvestmentAccount".into();
+    let name = s.accounts[0].name.clone();
+    // MoneyWiz already has the dividend. Only the buy is missing.
+    s.txns.truncate(1);
+    let day = s.txns[0].date;
+    s.txns[0].entity = "DepositTransaction".into();
+    s.txns[0].cents = 725;
+    let broker = ledger::Trade {
+        date: day,
+        symbol: "CANARYFUND".into(),
+        bucket: "TFSA",
+        format: ledger::WEALTHSIMPLE.into(),
+        account: "CANARYREINVEST".into(),
+        shares: 0.25,
+        cad: Some(7.25),
+        cash: Some(String::new()),
+    };
+    let map = [(name.clone(), format!("{}:TFSA", broker.format))].into();
+    let mut sync = moneywiz::Plan {
+        accounts: vec![moneywiz::AccountPlan {
+            mw: s.accounts[0].pk,
+            to: Some(day),
+            bank_balance: Some(Balance {
+                cents: 0,
+                as_of: Some(day),
+                source: "site",
+            }),
+            trades: vec![(day, -725)],
+            ..Default::default()
+        }],
+        untouched: vec![],
+        unlinked_exports: vec![],
+        file_named: vec![],
+        gift: Default::default(),
+        skip_repair: Default::default(),
+    };
+    // A sale without its purchase makes the broker history incomplete.
+    // Even with a matching cash leg, the writer cannot add the buy.
+    let sale = ledger::Trade {
+        symbol: "CANARYOTHER".into(),
+        shares: -1.0,
+        ..broker.clone()
+    };
+    let partial = moneywiz_invest::compare(&s, &[broker.clone(), sale], &map);
+    let mut empty = s.clone();
+    empty.txns.clear();
+    for read in [
+        Default::default(),
+        [(name.clone(), format!("0.00@{day}"))].into(),
+    ] {
+        let mut r = moneywiz_edit::resolve(&empty, &file(""), Some((&[], &sync)));
+        r.plan.trades = moneywiz_invest::trade_fixes(&empty, &partial, true).0;
+        assert!(r.plan.trades.is_empty());
+        let problems = moneywiz_edit::balance_edits(&empty, &read, &mut r.plan);
+        assert!(
+            r.plan.accounts.is_empty(),
+            "a withheld buy changed the opening"
+        );
+        assert!(problems.iter().any(|p| p.contains("trade")), "{problems:?}");
+    }
+    let preview = |s: &moneywiz::Store, sync: &moneywiz::Plan| {
+        let mut r = moneywiz_edit::resolve(s, &file(""), Some((&[], sync)));
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        let rows = moneywiz_invest::compare(s, std::slice::from_ref(&broker), &map);
+        r.plan.trades = moneywiz_invest::trade_adds(s, &rows);
+        let read = [(name.clone(), format!("0.00@{day}"))].into();
+        let problems = moneywiz_edit::balance_edits(s, &read, &mut r.plan);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(r.plan.accounts.is_empty());
+        r.plan
+    };
+    let plan = preview(&s, &sync);
+    assert_eq!(plan.trades.len(), 1);
+    // One eligible buy cannot cover two identical cash legs.
+    let mut twice = sync.clone();
+    twice.accounts[0].trades.push((day, -725));
+    let mut r = moneywiz_edit::resolve(&s, &file(""), Some((&[], &twice)));
+    r.plan.trades = plan.trades.clone();
+    let problems = moneywiz_edit::balance_edits(&s, &Default::default(), &mut r.plan);
+    assert!(r.plan.accounts.is_empty());
+    assert!(problems.iter().any(|p| p.contains("trade")), "{problems:?}");
+
+    // Without the dividend, a real gap still needs exactly one correction.
+    let mut r = moneywiz_edit::resolve(&empty, &file(""), Some((&[], &sync)));
+    r.plan.trades = plan.trades.clone();
+    let problems = moneywiz_edit::balance_edits(&empty, &Default::default(), &mut r.plan);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(r.plan.accounts.len(), 1);
+    assert_eq!(r.plan.accounts[0].opening, 7.25);
+
+    let buy = &plan.trades[0];
+    let mut row = s.txns[0].clone();
+    row.pk += 1;
+    row.gid = "g-reinvest".into();
+    row.entity = "InvestmentBuyTransaction".into();
+    row.cents = (buy.amount * 100.0).round() as i64;
+    s.trades.insert(
+        row.pk,
+        moneywiz::Trade {
+            symbol: buy.symbol.clone(),
+            shares: buy.shares,
+            price: buy.price,
+        },
+    );
+    s.txns.push(row);
+    sync.accounts[0].trades.clear();
+    assert_eq!(s.balance_on(s.accounts[0].pk, day), 0);
+    assert!(moneywiz_edit::is_empty(&preview(&s, &sync)));
+
+    // A later buy must not affect the opening for an earlier balance.
+    sync.accounts[0]
+        .trades
+        .push((day.succ_opt().unwrap(), -725));
+    assert!(moneywiz_edit::is_empty(&preview(&s, &sync)));
+}
+
+#[test]
 fn fixes_mark_pending_rows_cleared() {
     let s = store("pending");
     assert!(s.txns.iter().any(|t| t.pk == 101 && t.pending));

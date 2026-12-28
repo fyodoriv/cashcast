@@ -232,7 +232,11 @@ impl<'a, 'b> Judge<'a, 'b> {
     /// row backed, no shop, person, income or refund is named. Nothing is
     /// written without the owner's pick. The text is private page text.
     pub fn suggestion(&self, o: &MwTxn, n: &MwTxn) -> Option<String> {
-        if o.cents >= 0 || n.cents <= 0 || self.structure(o, n).is_some() {
+        if o.cents >= 0
+            || n.cents <= 0
+            || ap::purchase(self.pe, o)
+            || self.structure(o, n).is_some()
+        {
             return None;
         }
         let (bo, bn) = (self.backed.contains_key(&o.pk), self.backed.contains_key(&n.pk));

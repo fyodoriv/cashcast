@@ -20,7 +20,7 @@ import type {
   TransferPair,
 } from "../types";
 import { CategoryPicker } from "./CategoryPicker";
-import { FixCards } from "./FixCards";
+import { FixCards, PayeeEvidence, reviewPayee } from "./FixCards";
 import { forgetPicks, markStaged, restorePicks, savePicks, takeStaged } from "./fixPicks";
 
 export interface FixCategoriesApi {
@@ -50,7 +50,7 @@ const realApi: FixCategoriesApi = {
  * `partner` marks the second row of a pair: the pair makes one edit, from the first row.
  */
 export type Decision =
-  | { kind: "set"; category: string }
+  | { kind: "set"; category: string; categoryKind?: "income" | "expense" }
   | { kind: "leave"; reason: string }
   | { kind: "delete"; copy_of: string }
   | {
@@ -100,7 +100,7 @@ export function summarize(picks: { category: string }[]): string[] {
     .map(([category, n]) => `${n} ${n === 1 ? "row" : "rows"} → ${category}`);
 }
 
-const payee = (r: FixRow) => r.text.trim().toLowerCase();
+const payee = (r: FixRow) => reviewPayee(r)?.toLowerCase();
 const key = (r: FixRow) => String(r.pk);
 const money = (cents: number, currency: string) =>
   (cents / 100).toLocaleString("en-CA", { style: "currency", currency: currency || "CAD" });
@@ -121,24 +121,19 @@ export function yearSpan(years: string[]): string {
 const matchLine = (m: FixMatch) =>
   `${dateLabel(m.day)} · ${m.account} · ${m.text} · ${money(m.cents, m.currency)} ${m.currency}`;
 
-/** Two plain rows that look like one move: equal and opposite, in two accounts, up to 4 days apart: the writer links no wider. */
+/** The shortcut decides both rows. Each must name the other as a proven move. */
 export function pairMoves(rows: FixRow[]): [FixRow, FixRow][] {
   const out: [FixRow, FixRow][] = [];
   const used = new Set<number>();
   const days = (r: FixRow) => Date.parse(`${r.day}T00:00:00Z`) / 86400000;
-  // Candidates by amount, in row order: a look-up, not a scan of every row.
-  const byCents = new Map<number, FixRow[]>();
-  for (const r of rows) {
-    const list = byCents.get(r.cents);
-    if (list) list.push(r);
-    else byCents.set(r.cents, [r]);
-  }
+  const byGid = new Map(rows.map((r) => [r.gid, r]));
   for (const a of rows) {
-    if (used.has(a.pk) || a.cents >= 0) continue;
-    const b = (byCents.get(-a.cents) ?? []).find(
-      (x) => !used.has(x.pk) && x.account !== a.account && Math.abs(days(x) - days(a)) <= 4,
-    );
-    if (!b) continue;
+    if (used.has(a.pk) || a.cents >= 0 || !a.gid || a.suggested !== "transfer") continue;
+    const gid = moveMate(a)?.gid;
+    const b = gid && byGid.get(gid);
+    if (!b || used.has(b.pk) || b.suggested !== "transfer" || moveMate(b)?.gid !== a.gid) continue;
+    if (a.currency !== b.currency || b.cents !== -a.cents || a.account === b.account) continue;
+    if (!(Math.abs(days(b) - days(a)) <= 4)) continue;
     used.add(a.pk);
     used.add(b.pk);
     out.push([a, b]);
@@ -582,6 +577,7 @@ const abs$ = (cents: number, currency: string) => money(Math.abs(cents), currenc
  * (`suggested = "transfer"`, `matched` is the partner), or the one other side the headline names.
  */
 export function moveMate(r: FixRow): FixMatch | null {
+  if (r.story?.card && r.story.card.kind !== "proven-transfer") return null;
   if (r.suggested === "transfer") return r.matched?.gid ? r.matched : null;
   const s = r.story;
   if (!s || s.usual || r.suggested || (r.group === "refund-in-income" && r.matched)) return null;
@@ -636,7 +632,7 @@ export function headline(r: FixRow, home = "CAD"): string {
   if (r.suggested && r.suggested !== "transfer") {
     const c = s.before_counts.find((x) => x.category === r.suggested)?.count;
     return c
-      ? `Probably ${r.suggested}: ${c} of ${total} earlier rows from ${r.text} are.`
+      ? `Probably ${r.suggested}: ${c} of ${total} earlier rows from ${reviewPayee(r) || r.text} are.`
       : `Probably ${r.suggested}${r.why ? `: ${r.why}` : ""}.`;
   }
   if (r.why) return `Held: ${r.why}.`;
@@ -741,6 +737,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const data = read.data ?? null;
   const [cats, setCats] = useState<string[]>([]);
   const [catKinds, setCatKinds] = useState<Record<string, string>>({});
+  const [sharedChoices, setSharedChoices] = useState(new Map<string, Decision>());
   const [error, setError] = useState("");
   // A link such as `#/fixcategories?group=transfers-to-check&pair=A%20%2F%20B` opens that group and marks that pair.
   const [group, setGroup] = useState(() => hashParam("group"));
@@ -824,8 +821,23 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     api
       .categories(user)
       .then((c) => {
-        setCats(c.error ? [] : c.categories.map((x) => x.path));
-        setCatKinds(c.error ? {} : Object.fromEntries(c.categories.map((x) => [x.path, x.kind])));
+        const categories = c.error ? [] : c.categories;
+        const paths = new Set(categories.map((x) => x.path));
+        const counts = new Map<string, number>();
+        for (const x of categories) counts.set(x.path, (counts.get(x.path) ?? 0) + 1);
+        const choices = new Map<string, Decision>();
+        const labels = categories.map(({ path, kind }) => {
+          let label = path;
+          if (counts.get(path) !== 1 && kind !== "unknown") {
+            label = `${path} · ${kind}`;
+            while (paths.has(label)) label += " ·";
+            choices.set(label, { kind: "set", category: path, categoryKind: kind });
+          }
+          return [label, kind] as const;
+        });
+        setCats([...new Set(labels.map(([label]) => label))]);
+        setCatKinds(Object.fromEntries(labels));
+        setSharedChoices(choices);
       })
       .catch(() => setCats([]));
   }, [user, api]);
@@ -884,7 +896,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const edits: FixEdit[] = rows.flatMap((r) => {
     const d = decisions[key(r)];
     const base = { gid: r.gid, account: r.account, day: r.day, cents: r.cents, text: r.text };
-    if (d?.kind === "set") return [{ ...base, category: d.category }];
+    if (d?.kind === "set")
+      return [{ ...base, category: d.category, ...(d.categoryKind ? { category_kind: d.categoryKind } : {}) }];
     if (d?.kind === "delete") return [{ ...base, category: "", delete: true, copy_of: d.copy_of }];
     if (d?.kind === "transfer" && d.false_gid) {
       return [{ ...base, category: "", relink_from: d.account, other_gid: d.other_gid, false_gid: d.false_gid }];
@@ -1016,7 +1029,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
     keepFocus();
   };
   // "Same for all" stays inside the group and counts only rows still open. A link is never copied: it names one row.
-  const sameRows = (r: FixRow) => inGroup.filter((x) => x.pk !== r.pk && payee(x) === payee(r) && !decisions[key(x)]);
+  const sameRows = (r: FixRow) =>
+    inGroup.filter((x) => x.pk !== r.pk && payee(r) && payee(x) === payee(r) && !decisions[key(x)]);
   const sameAll = (r: FixRow) => {
     if (applying.current) return;
     const d = decisions[key(r)];
@@ -1087,7 +1101,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const picked = (r: FixRow) => {
     const d = decisions[key(r)];
     if (!d) return "";
-    if (d.kind === "set") return d.category.replace(/\//g, " > ");
+    if (d.kind === "set") return d.category.replace(/\//g, " > ") + (d.categoryKind ? ` · ${d.categoryKind}` : "");
     if (d.kind === "delete") return "Delete this second copy";
     if (d.kind === "transfer") return d.false_gid ? `Move the link from ${d.account}` : `Transfer with ${d.account}`;
     return d.reason === "leave as is" ? "Leave as is" : d.reason;
@@ -1206,7 +1220,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         unplaced.push(`row #${m[1]}: ${reason}`);
         continue;
       }
-      found[key(row)] = `${pick.transfer_with ? "Not linked" : "Not changed"}: ${reason}. The row stays open.`;
+      found[key(row)] = reason.includes("set_category names two categories")
+        ? "This name is used for both income and expenses. Pick a category and choose the matching type."
+        : `${pick.transfer_with ? "Not linked" : "Not changed"}: ${reason}. The row stays open.`;
       drop.push(key(row));
       forget.push({ account: pick.account, day: pick.day, cents: pick.cents, text: pick.text });
     }
@@ -1220,11 +1236,17 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
       for (const k of drop) {
         const d = next[k];
         delete next[k];
-        if (d?.kind === "transfer" && d.pair !== undefined) delete next[String(d.pair)];
+        if (d?.kind === "transfer" && d.pair !== undefined) {
+          const partner = next[String(d.pair)];
+          if (partner?.kind === "transfer" && partner.was) next[String(d.pair)] = partner.was;
+          else delete next[String(d.pair)];
+        }
       }
       return next;
     });
     setRefused((all) => ({ ...all, ...found }));
+    const first = rows.find((r) => found[key(r)]);
+    if (first) showView({ group: first.group, year: "" });
     setCardLinks((all) => Object.fromEntries(Object.entries(all).filter(([g]) => !cardDrop.includes(g))));
     setCardRefused((all) => ({ ...all, ...cardFound }));
     setPreview(null);
@@ -1233,6 +1255,10 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
   const doPreview = () =>
     !applying.current &&
     guard("preview", async () => {
+      setPreview(null);
+      setConfirming(false);
+      setYes(false);
+      previewed.current = undefined;
       if (changes === 0) {
         setPreview("0 rows will change in MoneyWiz. Your other picks are saved when you apply.");
         return;
@@ -1254,7 +1280,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         false,
       );
       if (version.current !== at) return;
-      if (r.exit !== 0 && (await refuseLinks(r.output))) return;
+      // A dry run reports skipped edits in the output even when it exits successfully.
+      if (await refuseLinks(r.output)) return;
+      if (/^\d+ problems?; /m.test(r.output)) throw new Error(r.output);
       if (r.exit !== 0) throw new Error(r.output.trim() || `exit ${r.exit}`);
       setPreview(r.output);
     });
@@ -1279,8 +1307,9 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
         },
         true,
       );
-      setResult(r);
-      if (r.exit !== 0) {
+      const partial = /^\d+ problems?; |^(?:- )?row #\d+:/m.test(r.output);
+      setResult(partial ? { ...r, exit: 1 } : r);
+      if (r.exit !== 0 || partial) {
         // The picks stay; the next apply needs a new preview.
         setPreview(null);
         setConfirming(false);
@@ -1582,7 +1611,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                 <li key={r.pk}>
                   <label>
                     <input type="checkbox" checked={!unticked.has(r.pk)} onChange={() => toggleAccept(r.pk)} />{" "}
-                    {dateLabel(r.day)} · {r.account} · {r.text} · {amount(r)} → {proposed(r)}
+                    {dateLabel(r.day)} · {r.account} · {reviewPayee(r) || r.text} · {amount(r)} → {proposed(r)}
                   </label>
                 </li>
               ))}
@@ -1659,7 +1688,8 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                 .slice(0, 25)
                 .map(([a, b]) => (
                   <li key={a.pk}>
-                    {dateLabel(a.day)}: {a.account} → {b.account}, {amount(b)}{" "}
+                    {dateLabel(a.day)}: {a.account} · {reviewPayee(a) || a.text} → {b.account} ·{" "}
+                    {reviewPayee(b) || b.text}, {amount(b)}{" "}
                     <Btn
                       onClick={() => {
                         decide(a, { kind: "transfer", account: b.account, other_gid: b.gid, pair: b.pk });
@@ -1777,7 +1807,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
             catKinds={catKinds}
             matches={matches}
             onChoice={choose}
-            onCategory={(r, category) => decide(r, { kind: "set", category })}
+            onCategory={(r, category) => decide(r, sharedChoices.get(category) ?? { kind: "set", category })}
             onUndo={undo}
             onFinish={finish}
           />
@@ -1812,7 +1842,11 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                           <td>{dateLabel(r.day)}</td>
                           <td>{r.account}</td>
                           <td>
-                            <div>{r.text}</div>
+                            <PayeeEvidence row={r} />
+                            {r.bank_text && r.bank_text !== reviewPayee(r) && (
+                              <div className="muted fix-detail">{r.bank_text}</div>
+                            )}
+                            {r.text !== reviewPayee(r) && r.text !== r.bank_text && <div>{r.text}</div>}
                             {r.memo && <div className="muted fix-detail">{r.memo}</div>}
                             <div className="muted fix-detail">Now: {r.category || "none"}</div>
                             <Story r={r} home={data.home} />
@@ -1833,7 +1867,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                               <div className="fix-pick">
                                 <span className="chip cat-ok">
                                   {d.kind === "set"
-                                    ? d.category
+                                    ? d.category + (d.categoryKind ? ` · ${d.categoryKind}` : "")
                                     : d.kind === "leave"
                                       ? d.reason
                                       : d.kind === "delete"
@@ -1908,7 +1942,7 @@ export function FixCategories({ user, api = realApi }: { user: string; api?: Fix
                                   currency={r.currency}
                                   catKinds={catKinds}
                                   matches={(q) => matches(q, r)}
-                                  onPick={(c) => decide(r, { kind: "set", category: c })}
+                                  onPick={(c) => decide(r, sharedChoices.get(c) ?? { kind: "set", category: c })}
                                   onCancel={() => setPicker(null)}
                                 />
                               )

@@ -83,6 +83,7 @@ const partners: FixCard["partners"] = [
 const rows: FixRow[] = [
   row(1, {
     text: "moneymovement transfer",
+    bank_text: "moneymovement transfer",
     story: story(
       card({
         kind: "linked-elsewhere",

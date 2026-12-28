@@ -1575,6 +1575,15 @@
     "default": null
    },
    {
+    "name": "park_applied",
+    "flag": "--park-applied",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "categorize: archive a fully applied edits file without staging new suggestions",
+    "default": null
+   },
+   {
     "name": "no_download",
     "flag": "--no-download",
     "kind": "flag",
@@ -1851,6 +1860,15 @@
   "command": "bin/cashcast web",
   "help": "run the web app in this terminal",
   "args": [
+   {
+    "name": "open_categories",
+    "flag": "--open-categories",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "open Fix categories in the local browser on Mac",
+    "default": null
+   },
    {
     "name": "port",
     "flag": "--port",

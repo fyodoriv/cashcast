@@ -8,6 +8,7 @@
 //!   parses them. Balances are summed into `data/api-balances.json`.
 //! - Tokens come from `http::secret`; they are never printed or logged.
 
+use std::collections::BTreeMap;
 use std::io::Read;
 
 use chrono::{Duration, NaiveDate};
@@ -273,15 +274,19 @@ fn kraken_errors(r: &Json) -> Result<(), AppError> {
     )))
 }
 
+fn kraken_pair_name(asset: &str) -> &str {
+    match asset {
+        "BTC" => "XBT",
+        "DOGE" => "XDG",
+        a => a,
+    }
+}
+
 /// Last trade price per crypto asset from Kraken's public ticker: in CAD, else in USD.
 pub fn kraken_prices(assets: &[String]) -> Json {
     let mut out = Vec::new();
     for asset in assets {
-        let pair_name = match asset.as_str() {
-            "BTC" => "XBT",
-            "DOGE" => "XDG",
-            a => a,
-        };
+        let pair_name = kraken_pair_name(asset);
         for q in ["CAD", "USD"] {
             let Ok(r) = request(
                 "GET",
@@ -314,6 +319,65 @@ pub fn kraken_prices(assets: &[String]) -> Json {
     Json::Obj(out)
 }
 
+/// Kraken always includes a final, still-open candle. The other rows
+/// start at midnight UTC and carry the close in column five.
+fn kraken_daily_pair(pair: &str, today: NaiveDate) -> Option<BTreeMap<i64, f64>> {
+    let url = format!("{KRAKEN}/0/public/OHLC?pair={pair}&interval=1440");
+    let r = json(request("GET", &url, &[], None).ok()?).ok()?;
+    kraken_errors(&r).ok()?;
+    let Json::Obj(result) = r.get("result")? else {
+        return None;
+    };
+    let (_, rows) = result.iter().find(|(key, _)| key != "last")?;
+    let (_, closed) = list(Some(rows)).split_last()?;
+    let mut prices = BTreeMap::new();
+    for row in closed {
+        let fields = list(Some(row));
+        let Some(Json::Int(t)) = fields.first() else {
+            continue;
+        };
+        let close = num(fields.get(4));
+        if fields.len() == 8
+            && t % 86400 == 0
+            && close.is_finite()
+            && close > 0.0
+            && chrono::DateTime::from_timestamp(*t, 0).is_some_and(|d| d.date_naive() < today)
+        {
+            prices.insert(*t, close);
+        }
+    }
+    (!prices.is_empty()).then_some(prices)
+}
+
+fn refresh_kraken_daily(user: &UserHome, assets: &[String], today: NaiveDate) {
+    if !crate::core::consent::allowed(user, "net:market-data", today).unwrap_or(false) {
+        return;
+    }
+    let mut daily = BTreeMap::new();
+    let mut need_fx = false;
+    for asset in assets {
+        if asset.is_empty() || !asset.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            continue;
+        }
+        let pair = kraken_pair_name(asset);
+        let symbol = if asset == "BTC" { "XBT" } else { asset };
+        for quote in ["CAD", "USD"] {
+            if let Some(prices) = kraken_daily_pair(&format!("{pair}{quote}"), today) {
+                daily.insert(format!("{symbol}{quote}"), prices);
+                need_fx |= quote == "USD";
+                break;
+            }
+        }
+    }
+    if need_fx && let Some(prices) = kraken_daily_pair("USDCAD", today) {
+        daily.insert("USDCAD".into(), prices);
+    }
+    if !daily.is_empty() && crate::ledger::save_daily(&user.inbox().join("prices"), daily).is_err()
+    {
+        eprintln!("Kraken daily prices could not be saved. Existing price files are unchanged.");
+    }
+}
+
 pub fn kraken_balances(user: &UserHome, today: NaiveDate) -> Result<Vec<(String, f64)>, AppError> {
     let r = json(kraken(user, "Balance", &[])?)?;
     kraken_errors(&r)?;
@@ -337,6 +401,7 @@ pub fn kraken_balances(user: &UserHome, today: NaiveDate) -> Result<Vec<(String,
     if let Err(e) = kraken_open_orders(user, today) {
         eprintln!("Kraken open orders not read: {}", e.message);
     }
+    refresh_kraken_daily(user, &crypto, today);
     Ok(out)
 }
 

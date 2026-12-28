@@ -92,6 +92,9 @@ pub struct Context {
     /// marks and text, and the accounts the rule bars. The page uses the same
     /// value, so the two agree.
     pub bank_proof: crate::moneywiz_auto_pairs::PairEvidence,
+    /// Matched merchant names and tentative processor clues stay in the owner view.
+    pub merchants: HashMap<i64, String>,
+    pub processor_hints: HashMap<i64, String>,
     /// Row GIDs the owner decided in the Fix categories view
     /// (`[moneywiz.accepted_rows]`): the check no longer asks about them.
     pub accepted_rows: HashSet<String>,
@@ -178,6 +181,35 @@ pub fn rows_json(home: &std::path::Path, today: NaiveDate) -> Result<String, Str
 }
 
 impl Context {
+    pub(crate) fn review_payee<'a>(&'a self, t: &'a MwTxn) -> &'a str {
+        let specific = |s: &&str| {
+            !matches!(
+                s.trim().to_ascii_lowercase().as_str(),
+                "" | "purchase"
+                    | "card purchase"
+                    | "payment"
+                    | "deposit"
+                    | "withdrawal"
+                    | "paypal"
+                    | "paypal payment"
+                    | "payment to paypal"
+            )
+        };
+        self.merchants
+            .get(&t.pk)
+            .map(String::as_str)
+            .filter(specific)
+            .or_else(|| Some(t.text.as_str()).filter(specific))
+            .or_else(|| {
+                self.bank_proof
+                    .text
+                    .get(&t.pk)
+                    .map(String::as_str)
+                    .filter(specific)
+            })
+            .unwrap_or("")
+    }
+
     /// What a delete or a moved link is checked against: the card asks here,
     /// and `moneywiz edit` asks here again at preview and at apply.
     pub fn edit_proof(&self) -> crate::moneywiz_edit::RelinkProof {
@@ -278,6 +310,25 @@ pub fn context(
         cfg,
         &employer_accounts,
     );
+    let merchants: HashMap<i64, String> = plan
+        .accounts
+        .iter()
+        .flat_map(|a| &a.pairs)
+        .filter(|(pk, _)| bank_proof.proven.contains_key(pk))
+        .filter_map(|&(pk, i)| {
+            let name = crate::moneywiz_categorize::review_merchant(inbox, inbox.txns.get(i)?)?;
+            Some((pk, name.to_owned()))
+        })
+        .collect();
+    let processor_hints = store
+        .txns
+        .iter()
+        .filter(|t| !merchants.contains_key(&t.pk))
+        .filter_map(|t| {
+            crate::moneywiz_categorize::paypal_candidate(store, inbox, t)
+                .map(|name| (t.pk, name.to_owned()))
+        })
+        .collect();
     let accepted_rows = cfg
         .map(|c| c.accepted_rows.keys().cloned().collect())
         .unwrap_or_default();
@@ -341,6 +392,8 @@ pub fn context(
             .collect(),
         bank_backed,
         bank_proof,
+        merchants,
+        processor_hints,
         accepted_rows,
         accepted_accounts,
         bank_category,
@@ -574,11 +627,12 @@ fn trust(s: &Sums, known: bool) -> String {
 /// category. Salary is never a move. The closest pairs match first; each row
 /// pairs once. `relaxed` drops the text rule: the check lists those
 /// candidates for the owner. Returns (out row, in row, across currencies).
-fn own_moves(items: &[Item], relaxed: bool) -> Vec<(usize, usize, bool)> {
+fn own_moves(items: &[Item], ctx: &Context, relaxed: bool) -> Vec<(usize, usize, bool)> {
     let mut idx: Vec<usize> = (0..items.len())
         .filter(|&i| {
             let t = items[i].t;
             matches!(items[i].class, Class::Earned(..) | Class::Spent(..))
+                && !crate::moneywiz_auto_pairs::purchase(&ctx.bank_proof, t)
                 && matches!(
                     t.entity.as_str(),
                     "DepositTransaction" | "WithdrawTransaction"
@@ -682,7 +736,7 @@ pub fn render(store: &Store, ctx: &Context, o: &Options) -> String {
     let mut items = build_items(store, ctx, o);
 
     // Pass 2: plain pairs the sync matching cannot see.
-    let extra = own_moves(&items, false);
+    let extra = own_moves(&items, ctx, false);
     let mut moves: BTreeMap<Period, Moves> = BTreeMap::new();
     let by_pk: BTreeMap<i64, usize> = items
         .iter()
@@ -1315,6 +1369,9 @@ pub struct FixRow {
     pub day: NaiveDate,
     pub account: String,
     pub text: String,
+    pub merchant: Option<String>,
+    pub bank_text: Option<String>,
+    pub processor_hint: Option<String>,
     pub memo: String,
     pub cents: i64,
     pub currency: String,
@@ -1595,7 +1652,7 @@ pub fn check_with_cap(
     cap: Option<usize>,
 ) -> CheckResult {
     let mut items = build_items(store, ctx, o);
-    let extra = own_moves(&items, false);
+    let extra = own_moves(&items, ctx, false);
     let mut by_hand = Tally::default();
     for (a, b, _) in &extra {
         for i in [*a, *b] {
@@ -1606,7 +1663,7 @@ pub fn check_with_cap(
         items[*a].class = Class::Left(Left::OwnMove);
         items[*b].class = Class::Left(Left::OwnMove);
     }
-    let candidates = own_moves(&items, true);
+    let candidates = own_moves(&items, ctx, true);
 
     // Earlier purchases by category: a refund-shaped row has one.
     let mut first_purchase: BTreeMap<&[String], NaiveDate> = BTreeMap::new();
@@ -1623,7 +1680,7 @@ pub fn check_with_cap(
     // Earlier rows by payee text (exact, lower case), for "same payee before".
     let mut by_payee: BTreeMap<String, Vec<&MwTxn>> = BTreeMap::new();
     for t in &store.txns {
-        let key = t.text.trim().to_lowercase();
+        let key = ctx.review_payee(t).trim().to_lowercase();
         if !key.is_empty() && !t.entity.starts_with("Transfer") {
             by_payee.entry(key).or_default().push(t);
         }
@@ -1639,7 +1696,13 @@ pub fn check_with_cap(
     let mut biggest_cache: HashMap<(String, i32, u32), Vec<FixMatch>> = HashMap::new();
     // Flagged rows, in priority order (a row is listed once).
     let mut flagged: Vec<Flagged> = Vec::new();
-    let matched_of = |t: &MwTxn| fix_match(store, t);
+    let matched_of = |t: &MwTxn| {
+        let mut m = fix_match(store, t);
+        if let Some(name) = ctx.merchants.get(&t.pk) {
+            m.text.clone_from(name);
+        }
+        m
+    };
     let mut wrong = Tally::default();
     let mut refunds = Tally::default();
     let mut uncat = Tally::default();
@@ -1902,7 +1965,7 @@ pub fn check_with_cap(
                 account: store
                     .account(it.t.account)
                     .map_or(String::new(), |a| a.name.clone()),
-                text: it.t.text.clone(),
+                text: ctx.merchants.get(&it.t.pk).unwrap_or(&it.t.text).clone(),
                 cents: it.t.cents,
                 currency: it.cur.clone(),
             });
@@ -1986,11 +2049,13 @@ pub fn check_with_cap(
         if !t.memo.trim().is_empty() && t.memo.trim() != t.text.trim() {
             what.push_str(&format!(" The original text was: {}.", t.memo.trim()));
         }
-        let sides = other_sides(store, &by_amount, t, &ctx.link_blocked);
+        let is_purchase = |r: &MwTxn| crate::moneywiz_auto_pairs::purchase(&ctx.bank_proof, r);
+        let mut sides = other_sides(store, &by_amount, t, &ctx.link_blocked);
+        sides.retain(|o| !is_purchase(t) && !is_purchase(o));
         // Two currencies: the owner may also pick, by hand, a row whose
         // converted size fits within 3 % (rule 2b's own fit test).
         let mut shown: Vec<&MwTxn> = sides.clone();
-        if shown.len() < 3 {
+        if shown.len() < 3 && !is_purchase(t) {
             let links = HashMap::new();
             let judge = crate::moneywiz_auto_fx_pairs::Judge {
                 store,
@@ -2005,7 +2070,9 @@ pub fn check_with_cap(
                 .fits(t)
                 .into_iter()
                 .filter(|o| {
-                    !ctx.link_blocked.contains(&o.account) && !shown.iter().any(|s| s.pk == o.pk)
+                    !is_purchase(o)
+                        && !ctx.link_blocked.contains(&o.account)
+                        && !shown.iter().any(|s| s.pk == o.pk)
                 })
                 .collect();
             across.sort_by_key(|o| ((o.date - t.date).num_days().abs(), o.date, o.pk));
@@ -2032,7 +2099,7 @@ pub fn check_with_cap(
             ));
         }
         let mut before: Vec<&MwTxn> = by_payee
-            .get(&t.text.trim().to_lowercase())
+            .get(&ctx.review_payee(t).trim().to_lowercase())
             .map(|v| {
                 v.iter()
                     .copied()
@@ -2128,6 +2195,9 @@ pub fn check_with_cap(
                 .account(t.account)
                 .map_or(String::new(), |a| a.name.clone()),
             text: t.text.clone(),
+            merchant: ctx.merchants.get(&t.pk).cloned(),
+            bank_text: ctx.bank_proof.text.get(&t.pk).cloned(),
+            processor_hint: ctx.processor_hints.get(&t.pk).cloned(),
             memo: t.memo.clone(),
             cents: t.cents,
             currency: items[*i].cur.clone(),
@@ -2471,6 +2541,9 @@ pub fn check_json(r: &CheckResult, with_rows: bool) -> serde_json::Value {
                     "day": x.day.to_string(),
                     "account": x.account,
                     "text": x.text,
+                    "merchant": x.merchant,
+                    "bank_text": x.bank_text,
+                    "processor_hint": x.processor_hint,
                     "memo": x.memo,
                     "cents": x.cents,
                     "currency": x.currency,

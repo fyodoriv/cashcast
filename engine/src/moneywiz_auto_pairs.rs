@@ -214,10 +214,24 @@ fn proves_move(pe: &PairEvidence, o: &MwTxn, n: &MwTxn) -> bool {
         || (own_text(pe, o) && own_text(pe, n))
 }
 
+/// A purchase is spending even when another account has a similar deposit.
+pub(crate) fn purchase(pe: &PairEvidence, t: &MwTxn) -> bool {
+    let purchase_text = |s: &str| {
+        let s = s.trim().to_ascii_lowercase();
+        s == "purchase"
+            || s.starts_with("purchase ")
+            || s.starts_with("purchase:")
+            || s == "card purchase"
+            || s.starts_with("card purchase ")
+    };
+    t.cents < 0 && (purchase_text(&t.text) || pe.text.get(&t.pk).is_some_and(|s| purchase_text(s)))
+}
+
 /// The row names a shop or a person, in MoneyWiz or in the bank's text: a
 /// spending category fits the text, or it reads like an e-transfer.
 pub(crate) fn names_other(pe: &PairEvidence, t: &MwTxn) -> bool {
-    guessed_category(t).is_some()
+    purchase(pe, t)
+        || guessed_category(t).is_some()
         || crate::moneywiz::reads_like_person_transfer(t)
         || pe.text.get(&t.pk).is_some_and(|b| {
             crate::text::derive(b, t.cents).category.is_some() || crate::text::people_transfer_like(b)
@@ -490,7 +504,7 @@ pub fn strong_suggestion(
         && plain(inn)
         && only(out, inn)
         && only(inn, out);
-    if !structural {
+    if !structural || purchase(pe, out) {
         return None;
     }
     let bank_cat = |t: &MwTxn| pe.proven.get(&t.pk).cloned().unwrap_or_default();

@@ -15,7 +15,9 @@ interface Saved {
 
 /** A fingerprint, not the row text: enough to see that a row changed, nothing a reader can use. */
 function fingerprint(r: FixRow): string {
-  const text = `${r.day}|${r.cents}|${r.currency}|${r.account}|${r.text}`;
+  const evidence = [r.merchant, r.bank_text, r.processor_hint];
+  const detail = evidence.some(Boolean) ? JSON.stringify(evidence) : "";
+  const text = `${r.day}|${r.cents}|${r.currency}|${r.account}|${r.text}${detail}`;
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36);
@@ -57,6 +59,9 @@ export function forgetPicks(user: string): void {
 function stillOffered(row: FixRow, d: Decision): boolean {
   const choices = row.story?.card?.choices ?? [];
   if (d.kind === "delete") return choices.some((c) => c.action === "delete" && c.other_gid === d.copy_of);
+  if (d.kind === "transfer" && !d.false_gid && d.other_gid && row.story?.card) {
+    return row.story.others.some((o) => o.gid === d.other_gid && o.linkable && !o.linked);
+  }
   if (d.kind !== "transfer" || !d.false_gid) return true;
   return choices.some((c) => c.action === "relink" && c.other_gid === d.other_gid && c.false_gid === d.false_gid);
 }
@@ -111,7 +116,7 @@ export function restorePicks(
     if (s.d.kind === "transfer" && s.pairGid) {
       const mate = byGid.get(s.pairGid);
       const mateSaved = saved.find((x) => x.gid === s.pairGid);
-      if (!mate || !mateSaved || !same(mateSaved)) {
+      if (!mate || !mateSaved || !same(mateSaved) || !mateSaved.d || !stillOffered(mate, mateSaved.d)) {
         dropped++;
         continue;
       }

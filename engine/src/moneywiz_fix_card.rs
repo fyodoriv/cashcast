@@ -196,7 +196,7 @@ struct Index<'a> {
 }
 
 impl<'a> Index<'a> {
-    fn new(store: &'a Store) -> Self {
+    fn new(store: &'a Store, ctx: &Context) -> Self {
         let mut out = Index::default();
         for t in &store.txns {
             if t.entity.starts_with("Transfer") {
@@ -206,7 +206,7 @@ impl<'a> Index<'a> {
                     .push(t);
             }
             if !t.category.is_empty() {
-                for w in payee_words(&t.text) {
+                for w in payee_words(ctx.review_payee(t)) {
                     out.by_word.entry((w, t.cents > 0)).or_default().push(t);
                 }
             }
@@ -458,6 +458,22 @@ fn judge(f: &Facts, row: &FixRow, others: &[&MwTxn]) -> Verdict {
     if row.suggested.as_deref() == Some("transfer")
         && let Some(m) = row.matched.as_ref().filter(|m| !m.gid.is_empty())
     {
+        let proof = &f.ctx.bank_proof;
+        let confirmed = others.iter().find(|o| o.gid == m.gid).is_some_and(|o| {
+            let (out, inn) = if t.cents < 0 { (t, *o) } else { (*o, t) };
+            proof.proven.contains_key(&out.pk)
+                && proof.proven.contains_key(&inn.pk)
+                && crate::moneywiz_auto_pairs::verdict(proof, out, inn, false).is_none()
+        });
+        if !confirmed {
+            return Verdict {
+                kind: "possible-transfer",
+                sentence: format!("{} and {a} {came} here. These may be separate transactions.", side(m)),
+                pick: f.later(),
+                confidence: Confidence::NotSure,
+                reason: "Similar amounts and dates do not prove a transfer. Check the payee and both bank descriptions before linking.".into(),
+            };
+        }
         return Verdict {
             kind: "proven-transfer",
             sentence: format!(
@@ -674,18 +690,20 @@ fn judge(f: &Facts, row: &FixRow, others: &[&MwTxn]) -> Verdict {
         };
     }
 
-    // 5. One plain row in another account is the other side.
+    // A single similar amount can still be an unrelated deposit.
     if row.suggested.is_none() && open.len() == 1 {
         let o = open[0];
         return Verdict {
-            kind: "one-other-side",
+            kind: "possible-transfer",
             sentence: format!(
-                "{} and {a} {came} here. This is probably one move between your accounts.",
+                "{} and {a} {came} here. These may be separate transactions.",
                 side(o)
             ),
-            pick: f.link(o),
-            confidence: Confidence::Likely,
-            reason: "The amounts match and no other row fits.".into(),
+            pick: f.later(),
+            confidence: Confidence::NotSure,
+            reason:
+                "Only the amounts and dates match. Check both bank descriptions before linking."
+                    .into(),
         };
     }
     if row.suggested.is_none() && open.len() > 1 {
@@ -796,7 +814,7 @@ fn likely(f: &Facts, row: &FixRow) -> Vec<String> {
     // Stop early: the buttons are full after a few categories.
     if out.len() < LIKELY {
         let mut similar: BTreeMap<String, BTreeSet<i64>> = BTreeMap::new();
-        for w in payee_words(&row.text) {
+        for w in payee_words(f.ctx.review_payee(f.t)) {
             if let Some(rows) = f.index.by_word.get(&(w, f.t.cents > 0)) {
                 // A word most rows share says nothing about the category.
                 if rows.len() > COMMON_WORD {
@@ -899,7 +917,7 @@ pub fn annotate(store: &Store, ctx: &Context, now: &HashMap<i64, Now>, rows: &mu
         .filter(|t| !t.gid.is_empty())
         .map(|t| (t.gid.as_str(), t))
         .collect();
-    let index = Index::new(store);
+    let index = Index::new(store, ctx);
     for row in rows {
         let Some(t) = by_pk.get(&row.pk) else {
             continue;

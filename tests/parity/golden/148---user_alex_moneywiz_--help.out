@@ -1,7 +1,7 @@
 usage: bin/cashcast moneywiz [-h] [--dry-run] [--name NAME] [--ops OPS]
-                             [--yes] [--ui] [--fixes] [--no-download]
-                             [--account ACCOUNT] [--archived {yes,no}]
-                             [--net-worth {yes,no}]
+                             [--yes] [--ui] [--fixes] [--park-applied]
+                             [--no-download] [--account ACCOUNT]
+                             [--archived {yes,no}] [--net-worth {yes,no}]
                              [--accounts-file ACCOUNTS_FILE]
                              [--expect-edits EXPECT_EDITS] [--from FROM]
                              [--to TO] [--check] [--payroll] [--transfers]
@@ -28,6 +28,8 @@ options:
                         --dry-run preview)
   --ui                  probe: also check the window fallback
   --fixes               edit: also apply the fixes a sync found
+  --park-applied        categorize: archive a fully applied edits file without
+                        staging new suggestions
   --no-download         sync: skip the API downloads
   --account ACCOUNT     resync: only this MoneyWiz or export account; edit:
                         the account --archived or --net-worth changes

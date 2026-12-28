@@ -2053,6 +2053,15 @@ tr.fix-done {
   font-size: var(--text-xl);
   margin: 0;
 }
+.fix-payee {
+  overflow-wrap: anywhere;
+  margin-block: var(--space-2xs);
+}
+.fix-payee > span {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  margin-right: var(--space-2xs);
+}
 .fixcard-meta,
 .fixcard-bank,
 .fixcard-keys {

@@ -36,6 +36,8 @@ pub struct EditPick {
     /// Empty when the pick is a link (`transfer_with`).
     #[serde(default)]
     pub category: String,
+    #[serde(default)]
+    pub category_kind: Option<String>,
     /// The other account of a real transfer: `moneywiz edit` joins this row
     /// with its equal and opposite row there, or refuses and leaves it open.
     #[serde(default)]
@@ -153,6 +155,9 @@ pub fn edits_toml(picks: &[EditPick]) -> String {
                 }
             } else {
                 t.insert("set_category".into(), p.category.trim().to_string().into());
+                if let Some(kind) = &p.category_kind {
+                    t.insert("set_category_kind".into(), kind.clone().into());
+                }
             }
             toml::Value::Table(t)
         })
@@ -210,7 +215,8 @@ pub fn visible(mut raw: Value, seen: &BTreeSet<String>) -> Value {
         .iter()
         .map(|r| {
             json!({
-                "gid": r["gid"], "day": r["day"], "account": r["account"], "text": r["text"],
+                "gid": r["gid"], "day": r["day"], "account": r["account"],
+                "text": r.get("merchant").filter(|s| s.is_string()).unwrap_or(&r["text"]),
                 "cents": r["cents"], "currency": r["currency"], "group": r["group"],
             })
         })
@@ -412,6 +418,7 @@ fn earlier_picks(path: &std::path::Path) -> Vec<EditPick> {
                 cents: (r.get("amount")?.as_float()? * 100.0).round() as i64,
                 text: str_of(r, "text")?,
                 category: str_of(r, "set_category").unwrap_or_default(),
+                category_kind: str_of(r, "set_category_kind"),
                 transfer_with: str_of(r, "transfer_with"),
                 other_gid: str_of(r, "other_gid"),
                 delete: r.get("delete").and_then(|v| v.as_bool()).unwrap_or(false),
@@ -439,6 +446,11 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
         let link = named(&p.transfer_with);
         let moved = named(&p.relink_from);
         let kinds = [!p.category.trim().is_empty(), link, p.delete, moved];
+        if let Some(kind) = p.category_kind.as_deref()
+            && (!kinds[0] || !matches!(kind, "income" | "expense"))
+        {
+            return Err("choose income or expense for the category".into());
+        }
         match kinds.iter().filter(|k| **k).count() {
             0 => return Err("every pick needs a category or an account to link with".into()),
             1 => {}
@@ -448,7 +460,9 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
             return Err("a link must name the exact other row (other_gid)".into());
         }
         if p.delete && (p.gid.trim().is_empty() || !named(&p.copy_of)) {
-            return Err("a delete must name the exact row (gid) and what it copies (copy_of)".into());
+            return Err(
+                "a delete must name the exact row (gid) and what it copies (copy_of)".into(),
+            );
         }
         if moved && (p.gid.trim().is_empty() || !named(&p.other_gid) || !named(&p.false_gid)) {
             return Err("a moved link must name all three rows (gid, other_gid, false_gid)".into());
@@ -477,9 +491,10 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
         }
     }
     let accounts_path = user.inbox().join(ACCOUNTS_FILE);
-    if !req.edits.is_empty() && !writable(&path) {
+    // An account-only edit also loads the current row file.
+    if (!req.edits.is_empty() || !req.accounts.is_empty()) && !writable(&path) {
         return Err(format!(
-            "{EDITS_FILE} is already in the inbox: run moneywiz edit for it first, then stage again"
+            "{EDITS_FILE} already exists. Check it with bin/cashcast moneywiz edit --dry-run. If fully applied, run bin/cashcast moneywiz categorize --park-applied and preview again."
         ));
     }
     if !req.accounts.is_empty() && !writable(&accounts_path) {
@@ -529,7 +544,8 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
     } else if req.replace && path.exists() && writable(&path) {
         std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     }
-    if req.replace && req.accounts.is_empty() && accounts_path.exists() && writable(&accounts_path) {
+    if req.replace && req.accounts.is_empty() && accounts_path.exists() && writable(&accounts_path)
+    {
         std::fs::remove_file(&accounts_path).map_err(|e| e.to_string())?;
     }
     let mut out = json!({ "edits": all.len(), "remembered": remembered, "reopened": reopened });

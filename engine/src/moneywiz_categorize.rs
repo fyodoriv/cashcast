@@ -437,6 +437,50 @@ fn kind_for(store: &Store, path: &[String], positive: bool) -> Option<i64> {
     }
 }
 
+/// Keep an applied batch as an archive. No new suggestions are staged.
+/// A pending row, a rule, or a file with no verifiable edits blocks recovery.
+pub fn park_applied(store: &Store, path: &Path) -> Result<bool, String> {
+    use crate::moneywiz_edit as edit;
+    if !path
+        .try_exists()
+        .map_err(|_| "Cannot check the edits file")?
+    {
+        return Ok(false);
+    }
+    let before = edit::file_digest(path, None);
+    let file =
+        edit::load(path).map_err(|_| "The edits file could not be verified. Nothing moved.")?;
+    let r = edit::resolve(store, &file, None);
+    if !r.problems.is_empty()
+        || !edit::is_empty(&r.plan)
+        || !file.recategorize.is_empty()
+        || !file.refund_match.is_empty()
+        || file.row.len() + file.category.len() == 0
+        || r.rows_already != file.row.len()
+        || r.already != file.category.len()
+    {
+        return Err("The edits file exists and is not fully verified. Preview it with bin/cashcast moneywiz edit --dry-run. Nothing moved.".into());
+    }
+    let day = chrono::Local::now().format("%Y%m%d");
+    let parked = (0..)
+        .map(|n| {
+            let suffix = if n == 0 {
+                String::new()
+            } else {
+                format!("-{n}")
+            };
+            path.with_file_name(format!("moneywiz-edits-applied-{day}{suffix}.toml"))
+        })
+        .find(|p| !p.exists())
+        .expect("a free name");
+
+    if before != edit::file_digest(path, None) {
+        return Err("The edits file changed during review. Nothing moved.".into());
+    }
+    std::fs::rename(path, &parked).map_err(|_| "Cannot park the applied edits file")?;
+    Ok(true)
+}
+
 /// Writes the edits file for these picks. Refuses to overwrite one that
 /// exists (the owner's own edits). Rows that cannot be named apart (same
 /// account, date, amount and payee) are skipped and counted, and so is a
@@ -452,35 +496,7 @@ pub fn write_edits_into(
     path: &Path,
     mut record: Option<&mut Record>,
 ) -> Result<(usize, usize), String> {
-    // An edits file MoneyWiz already shows in full is parked next to it, so
-    // an applied file never blocks the next weekly.
-    if path.exists() {
-        let r = crate::moneywiz_edit::resolve(store, &crate::moneywiz_edit::load(path)?, None);
-        if r.problems.is_empty() && crate::moneywiz_edit::is_empty(&r.plan) {
-            let day = chrono::Local::now().format("%Y%m%d");
-            let parked = (0..)
-                .map(|n| {
-                    let suffix = if n == 0 {
-                        String::new()
-                    } else {
-                        format!("-{n}")
-                    };
-                    path.with_file_name(format!("moneywiz-edits-applied-{day}{suffix}.toml"))
-                })
-                .find(|p| !p.exists())
-                .expect("a free name");
-            std::fs::rename(path, &parked)
-                .map_err(|e| format!("cannot park the applied edits file: {e}"))?;
-        }
-    }
-    if path.exists() {
-        return Err(format!(
-            "{} exists: apply it (`bin/cashcast moneywiz edit`) or move it away, then run categorize again",
-            path.file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("the edits file")
-        ));
-    }
+    park_applied(store, path)?;
     let mut text = String::from(
         "# Written by `bin/cashcast moneywiz categorize`. Preview with `bin/cashcast moneywiz edit --dry-run`,\n# apply with `bin/cashcast moneywiz edit`. Remove a [[row]] block to skip it.\n",
     );
@@ -688,7 +704,11 @@ pub fn check_misses(
 
 /// Owner-only hint. A processor debit can settle after the merchant payment.
 /// Never feed this tentative link into the sync or category learner.
-fn paypal_candidate<'a>(store: &Store, inbox: &'a Inbox, row: &MwTxn) -> Option<&'a str> {
+pub(crate) fn paypal_candidate<'a>(
+    store: &Store,
+    inbox: &'a Inbox,
+    row: &MwTxn,
+) -> Option<&'a str> {
     if row.cents >= 0 || !row.text.to_ascii_lowercase().contains("paypal") {
         return None;
     }
@@ -723,6 +743,18 @@ fn paypal_candidate<'a>(store: &Store, inbox: &'a Inbox, row: &MwTxn) -> Option<
     Some(first.text.as_str())
 }
 
+/// Private display only. The export withholds the name when this key is ambiguous.
+pub(crate) fn review_merchant<'a>(inbox: &'a Inbox, b: &Txn) -> Option<&'a str> {
+    inbox
+        .files
+        .get(b.file)?
+        .review_merchants
+        .get(&(b.date, b.cents, b.payee_key))?
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
 /// Owner-only review. Only the sync's one-to-one pairs count as matched.
 pub fn render_picks(
     store: &Store,
@@ -748,16 +780,9 @@ pub fn render_picks(
         let evidence = matched
             .get(&t.pk)
             .filter(|b| b.cents == t.cents && !b.text.trim().is_empty())
-            .map(|b| {
-                let merchant = inbox
-                    .files
-                    .get(b.file)
-                    .and_then(|file| file.review_merchants.get(&(b.date, b.cents, b.payee_key)))
-                    .and_then(Option::as_deref);
-                match merchant {
-                    Some(name) => format!("{} · {}", cell(name), cell(&b.text)),
-                    None => cell(&b.text),
-                }
+            .map(|b| match review_merchant(inbox, b) {
+                Some(name) => format!("{} · {}", cell(name), cell(&b.text)),
+                None => cell(&b.text),
             })
             .or_else(|| {
                 paypal_candidate(store, inbox, t)

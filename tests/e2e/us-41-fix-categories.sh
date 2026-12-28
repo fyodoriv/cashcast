@@ -40,6 +40,13 @@ us41_happy_picks_become_an_edits_file_and_a_remembered_decision() {
   # The batch is staged again as a preview is repeated: the view's own file is replaced.
   web_post "/api/fix-categories/stage?user=alex" "$(batch)" "$TOKEN"
   eq "$STATUS" 200
+  local digest
+  digest="$(jq -er .digest <<< "$BODY")"
+  web_post "/api/actions/moneywiz?user=alex" '{"values":{"action":"edit"},"confirm":false}' "$TOKEN"
+  eq "$STATUS" 400
+  web_post "/api/actions/moneywiz?user=alex" "{\"values\":{\"action\":\"edit\",\"dry_run\":true,\"expect_edits\":\"$digest\"},\"confirm\":false}" "$TOKEN"
+  eq "$STATUS" 200
+  jq -e '.argv | index("--dry-run") != null' <<< "$BODY" >/dev/null || fail "not a preview"
   # The list holds no remembered row and, with no MoneyWiz here, says why instead of rows.
   web_get "/api/fix-categories?user=alex" "$TOKEN"
   eq "$STATUS" 200

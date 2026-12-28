@@ -59,6 +59,7 @@ Groceries (prices you read on store pages; carts filled in your browser, you che
   grocery order STORE --total N | grocery orders | grocery prefs | grocery import --from OLD.sqlite
 MoneyWiz (record cash by hand; one command adds and fixes the rest):
   moneywiz status | moneywiz coverage | moneywiz sync [--dry-run] [--no-download] [--resend]
+  moneywiz categorize --park-applied       archive completed edits without making new suggestions
   moneywiz edit [--dry-run] [--fixes] [--account NAME --archived yes|no --net-worth yes|no] [--accounts-file FILE] | moneywiz probe [--ui]
   moneywiz income [--category NAME]          money in per month under one category (default Employer)
   moneywiz budgets [--category A,B] [--cut N]  spend per category, monthly rollover budgets N% lower
@@ -82,7 +83,7 @@ Reminders, services, knowledge:
   knowledge check | knowledge list | knowledge propose FILE   (review a fact update before a PR)
   knowledge refresh   (live Bank of Canada rates and inflation vs the planning facts)
 Web app (the main view; this computer only):
-  web [--port N]                          plan ahead, forecast, strategy and reference views
+  web [--port N] [--open-categories]      plan ahead, forecast, strategy and reference views
 "#;
 
 enum Cmd {
@@ -194,6 +195,7 @@ enum Cmd {
     },
     Web {
         port: i64,
+        open_categories: bool,
     },
 }
 
@@ -245,6 +247,7 @@ pub struct Mw {
     yes: bool,
     ui: bool,
     fixes: bool,
+    park_applied: bool,
     no_download: bool,
     resend: bool,
     account: Option<String>,
@@ -292,11 +295,11 @@ impl Cmd {
             Cmd::Start(_) => "start",
             Cmd::Connectors(..) => "connectors",
             Cmd::Action(..) => "action",
-            Cmd::FetchPlan(_) | Cmd::FetchCollect(_) | Cmd::FetchRun(_)
+            Cmd::FetchPlan(_)
+            | Cmd::FetchCollect(_)
+            | Cmd::FetchRun(_)
             | Cmd::FetchShape(_)
-            | Cmd::FetchDownloads => {
-                "fetch"
-            }
+            | Cmd::FetchDownloads => "fetch",
             Cmd::Moneywiz(_) => "moneywiz",
             Cmd::Notion { .. } => "notion",
             Cmd::Web { .. } => "web",
@@ -575,6 +578,7 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             yes: ns.flag("yes"),
             ui: ns.flag("ui"),
             fixes: ns.flag("fixes"),
+            park_applied: ns.flag("park_applied"),
             no_download: ns.flag("no_download"),
             resend: ns.flag("resend"),
             account: s("account"),
@@ -605,6 +609,7 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             delete: ns.flag("delete_source"),
         },
         "web" => Cmd::Web {
+            open_categories: ns.flag("open_categories"),
             port: match ns.get("port") {
                 Val::Int(n) => *n,
                 _ => 0,
@@ -747,7 +752,10 @@ pub fn run(argv: &[String]) -> i32 {
         return 2;
     }
     let command = ns.str("command").unwrap_or_else(|| "start".into());
-    JSON_NET_WORTH.store(ns.flag("json_net_worth"), std::sync::atomic::Ordering::Relaxed);
+    JSON_NET_WORTH.store(
+        ns.flag("json_net_worth"),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     LEARN.store(ns.flag("learn"), std::sync::atomic::Ordering::Relaxed);
     let user_arg = ns.str("user");
     let today_arg = ns.str("today").filter(|d| !d.is_empty());
@@ -1007,11 +1015,14 @@ fn execute(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> 
         }
         Cmd::Moneywiz(mw) => return moneywiz(user, mw),
         Cmd::Notion { source, delete } => return notion(user, source, *delete),
-        Cmd::Web { port } => {
+        Cmd::Web {
+            port,
+            open_categories,
+        } => {
             // Python's socket bind raised OverflowError (a traceback, exit 1).
             let port = u16::try_from(*port)
                 .map_err(|_| AppError::new("crash", "bind(): port must be 0-65535."))?;
-            crate::web::serve(port)?;
+            crate::web::serve(port, *open_categories)?;
             return Ok(0);
         }
         Cmd::Connectors(..) | Cmd::Action(..) | Cmd::FetchPlan(_) | Cmd::FetchCollect(_) => {
@@ -2783,6 +2794,18 @@ fn engine(user: &UserHome, args: &[&str]) -> Result<(i32, String), AppError> {
 
 /// `moneywiz status`, `coverage` and `sync --dry-run`, as `moneywiz.py`.
 fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
+    if mw.park_applied
+        && (mw.action != "categorize"
+            || mw.dry_run
+            || mw.check
+            || mw.list
+            || mw.record_since.is_some())
+    {
+        return Err(AppError::new(
+            "usage",
+            "Use moneywiz categorize --park-applied on its own. Nothing changed.",
+        ));
+    }
     // Python checks consent and the gate against the real date, not --today.
     let day = today();
     use crate::tasks::moneywiz_app as app;
@@ -2944,6 +2967,9 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
         }
         "categorize" => {
             let mut a = vec!["moneywiz", "categorize"];
+            if mw.park_applied {
+                a.push("--park-applied");
+            }
             if mw.dry_run {
                 a.push("--dry-run");
             }

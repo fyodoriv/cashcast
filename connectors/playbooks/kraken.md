@@ -23,9 +23,20 @@ for MoneyWiz, put Kraken's daily OHLCVT files (`<PAIR>_1440.csv`, for example
 `XBTUSD_1440.csv` and `USDCAD_1440.csv`) in `private/inbox/prices/`. They are public
 market data from Kraken's "Downloadable historical OHLCVT data" page. The full archive
 is about 10 GB in parts; only the daily files are needed, and a ranged read of the
-archive gets them without the full download. Top up the latest months with the public
-`OHLC` endpoint (`interval=1440`). A coin with no CAD pair uses its USD or EUR pair
-times `USDCAD` or `EURCAD`. MoneyWiz takes trades only in an investment account.
+archive gets them without the full download.
+
+With active `net:market-data` consent, `bin/cashcast api balances kraken`
+also refreshes [daily closes](https://docs.kraken.com/api-reference/market-data/get-ohlc-data)
+for coins with a nonzero balance. These public requests send only the pair and
+the daily interval. Cashcast tries CAD first, then USD with the USDCAD rate.
+It skips the unfinished candle. It keeps earlier closes in
+`inbox/prices/kraken-daily.json` and leaves all archive files unchanged.
+
+The ledger first uses an exact archive price, then checks for an exact price
+with the supplement. It can use a close up to seven days earlier when a date
+is missing. For older history or coins no longer held, keep the archive files.
+A coin with no CAD pair can use its USD or EUR pair with `USDCAD` or `EURCAD`.
+MoneyWiz takes trades only in an investment account.
 
 ## Actions
 
