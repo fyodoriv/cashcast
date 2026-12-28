@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { LoadLine, useRead } from "./LoadStatus";
 import { fetchPlan, fetchUsers } from "./api";
 import type { Plan, UserSummary } from "./types";
@@ -10,6 +10,7 @@ import { Documents } from "./views/Documents";
 import { FixCategories } from "./views/FixCategories";
 import { Forecast } from "./views/Forecast";
 import { Groceries } from "./views/Groceries";
+import { MonthlyReview } from "./views/MonthlyReview";
 import { Overview } from "./views/Overview";
 import { PlanAhead } from "./views/PlanAhead";
 import { HoldingsView, KnowledgeView, PrivacyView, ServicesView } from "./views/Reference";
@@ -17,12 +18,13 @@ import { Relocation } from "./views/Relocation";
 import { SectionView } from "./views/SectionView";
 import { Strategy } from "./views/Strategy";
 import { Weekly } from "./views/Weekly";
+import { usePrintOpen } from "./views/reportParts";
 
 export interface View {
   id: string;
   label: string;
-  group: "Plan" | "Strategy" | "Reference";
-  render: (plan: Plan, go: (id: string) => void) => ReactNode;
+  group: "Reviews" | "Plan" | "Records" | "Strategy" | "Reference";
+  render: (plan: Plan, go: (id: string) => void, onChanged?: () => void) => ReactNode;
 }
 
 const section = (id: string, label: string, ids: string[]): View => ({
@@ -33,13 +35,13 @@ const section = (id: string, label: string, ids: string[]): View => ({
 });
 
 export const VIEWS: View[] = [
-  { id: "overview", label: "Home", group: "Plan", render: (plan, go) => <Overview plan={plan} go={go} /> },
+  { id: "overview", label: "Home", group: "Reviews", render: (plan, go) => <Overview plan={plan} go={go} /> },
   { id: "plan", label: "Plan ahead", group: "Plan", render: (plan) => <PlanAhead plan={plan} /> },
   { id: "forecast", label: "Forecast", group: "Plan", render: (plan) => <Forecast plan={plan} /> },
-  { id: "weekly", label: "Weekly report", group: "Plan", render: (plan) => <Weekly user={plan.user.name} /> },
-  { id: "strategy", label: "Strategy report", group: "Strategy", render: (plan) => <Strategy user={plan.user.name} /> },
+  { id: "weekly", label: "Weekly report", group: "Reviews", render: (plan) => <Weekly user={plan.user.name} /> },
+  { id: "strategy", label: "Strategy report", group: "Reviews", render: (plan) => <Strategy user={plan.user.name} /> },
   section("net", "Net total", ["net_total"]),
-  section("review", "Monthly review", ["review"]),
+  { id: "review", label: "Monthly review", group: "Reviews", render: (plan) => <MonthlyReview plan={plan} /> },
   section("cashback", "Where to pay", ["cashback"]),
   section("credit", "Credit", ["credit"]),
   section("reserve", "Cash & investing", ["reserve", "invest", "invest_plan"]),
@@ -53,23 +55,30 @@ export const VIEWS: View[] = [
   section("payments", "Payments", ["payments"]),
   section("budget", "Budget", ["budget"]),
   section("alternatives", "Alternatives", ["alternatives", "banking"]),
-  { id: "banksync", label: "Bank sync", group: "Plan", render: (plan) => <BankSync user={plan.user.name} /> },
-  { id: "groceries", label: "Groceries", group: "Plan", render: (plan) => <Groceries user={plan.user.name} /> },
-  { id: "documents", label: "Documents", group: "Reference", render: (plan) => <Documents user={plan.user.name} /> },
+  {
+    id: "banksync",
+    label: "Bank sync",
+    group: "Records",
+    render: (plan, _go, onChanged) => <BankSync onChanged={onChanged} user={plan.user.name} />,
+  },
+  { id: "groceries", label: "Groceries", group: "Reference", render: (plan) => <Groceries user={plan.user.name} /> },
+  { id: "documents", label: "Documents", group: "Records", render: (plan) => <Documents user={plan.user.name} /> },
   {
     id: "categories",
     label: "Categories",
-    group: "Reference",
-    render: (plan) => <Categories user={plan.user.name} />,
+    group: "Records",
+    render: (plan, _go, onChanged) => <Categories onChanged={onChanged} user={plan.user.name} />,
   },
   {
     id: "fixcategories",
     label: "Fix categories",
-    group: "Reference",
-    render: (plan) => <FixCategories key={plan.user.name} user={plan.user.name} />,
+    group: "Records",
+    render: (plan, _go, onChanged) => (
+      <FixCategories onChanged={onChanged} key={plan.user.name} user={plan.user.name} />
+    ),
   },
   { id: "citizenship", label: "Citizenship test", group: "Reference", render: () => <CitizenshipTest /> },
-  { id: "holdings", label: "Holdings", group: "Reference", render: (plan) => <HoldingsView plan={plan} /> },
+  { id: "holdings", label: "Holdings", group: "Plan", render: (plan) => <HoldingsView plan={plan} /> },
   { id: "services", label: "Services", group: "Reference", render: (plan) => <ServicesView plan={plan} /> },
   { id: "knowledge", label: "Knowledge", group: "Reference", render: (plan) => <KnowledgeView plan={plan} /> },
   { id: "privacy", label: "Privacy", group: "Reference", render: (plan) => <PrivacyView plan={plan} /> },
@@ -77,9 +86,9 @@ export const VIEWS: View[] = [
 ];
 
 /** The views in the mobile tab bar; the rest sit behind "More". */
-const PRIMARY = new Set(["overview", "plan", "forecast", "review"]);
+const PRIMARY = new Set(["overview", "weekly", "review", "forecast"]);
 /** One-line tab bar labels on a phone; the full label stays the button's name. */
-const SHORT: Record<string, string> = { plan: "Plan", review: "Review" };
+const SHORT: Record<string, string> = { plan: "Plan", review: "Review", weekly: "Weekly" };
 
 // 24px stroke icons, one per view.
 const ICONS: Record<string, string> = {
@@ -147,37 +156,136 @@ export function Shell({
   user,
   setUser,
   initialView,
+  onChanged,
 }: {
   plan: Plan;
   users: UserSummary[];
   user: string;
   setUser: (u: string) => void;
   initialView?: string;
+  onChanged?: () => void;
 }) {
   const [view, setView] = useState(initialView ?? linkedView() ?? storedView());
   const [more, setMore] = useState(false);
+  const [back, setBack] = useState<string>();
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!more) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMore(false);
+        moreButton.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [more]);
+
+  usePrintOpen("details.print-detail:not([open]), .print-detail details:not([open])");
+
   // A link to another view (#/weekly) switches the view without a reload.
   useEffect(() => {
     const onHash = () => {
       const id = linkedView();
-      if (id) setView(id);
+      if (!id) return;
+      setBack(history.state?.fromView);
+      setMore(false);
+      setView(id);
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
-  const go = (id: string) => {
-    setView(id);
-    setMore(false);
-    document.querySelector("main")?.scrollIntoView?.({ block: "start" });
-    history.replaceState(null, "", `#/${id}`);
-    try {
-      localStorage.setItem("cashcast-view", id);
-    } catch {
-      /* private mode: the choice is just not remembered */
-    }
-  };
+
+  // Restore the source control even when a report arrives after navigation.
+  useEffect(() => {
+    const root = main.current;
+    if (!root || root.dataset.view !== view) return;
+    const from = history.state?.returnTo;
+    const target = () => {
+      if (!from) return false;
+      const matches = Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href^="#/"]')).filter(
+        (a) => a.hash === from,
+      );
+      const link = matches[history.state?.returnIndex ?? 0];
+      if (!link) return false;
+      for (let fold = link.closest("details"); fold; fold = fold.parentElement?.closest("details") ?? null) {
+        fold.open = true;
+      }
+      link.focus({ preventScroll: true });
+      link.scrollIntoView?.({ block: "center" });
+      return true;
+    };
+    if (target()) return;
+    root.focus({ preventScroll: true });
+    root.scrollIntoView?.({ block: "start" });
+    if (!from) return;
+    const observer = new MutationObserver(() => {
+      if (target()) observer.disconnect();
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [view]);
+
+  const go = useCallback(
+    (id: string, destination = `#/${id}`, related = true, returnIndex = 0) => {
+      // The current page owns filters such as the selected week. A pushState
+      // would clear its URL without notifying its hashchange listener.
+      if (!related && id === view) {
+        setMore(false);
+        return;
+      }
+      const fromView = related ? view : undefined;
+      if (location.hash !== destination) {
+        history.replaceState(
+          { ...history.state, returnTo: related ? destination : undefined, returnIndex },
+          "",
+          location.hash || `#/${view}`,
+        );
+        history.pushState({ fromView }, "", destination);
+        setBack(fromView);
+      }
+      setView(id);
+      setMore(false);
+      try {
+        localStorage.setItem("cashcast-view", id);
+      } catch {
+        /* private mode: the choice is just not remembered */
+      }
+    },
+    [view],
+  );
+
+  // Native links still support the keyboard, copying and opening another tab.
+  useEffect(() => {
+    const root = main.current;
+    if (!root) return;
+    const follow = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
+      const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#/"]');
+      if (!link || link.target) return;
+      const id = link.hash.slice(2).split("?")[0];
+      if (id === view || !VIEWS.some((v) => v.id === id)) return;
+      event.preventDefault();
+      const peers = Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href^="#/"]')).filter(
+        (a) => a.hash === link.hash,
+      );
+      go(id, link.hash, true, peers.indexOf(link));
+    };
+    root.addEventListener("click", follow);
+    return () => root.removeEventListener("click", follow);
+  }, [go, view]);
   const current = VIEWS.find((v) => v.id === view) ?? VIEWS[0];
-  const groups = ["Plan", "Strategy", "Reference"] as const;
+  const groups = ["Reviews", "Plan", "Records", "Strategy", "Reference"] as const;
+  const origin = VIEWS.find((v) => v.id === back && v.id !== view);
   const overdue = plan.tasks.filter((t) => t.due && t.due < plan.today).length;
   return (
     <div className="app">
@@ -209,7 +317,7 @@ export function Shell({
                   key={v.id}
                   className={PRIMARY.has(v.id) ? "primary" : undefined}
                   aria-current={v.id === current.id ? "page" : undefined}
-                  onClick={() => go(v.id)}
+                  onClick={() => go(v.id, undefined, false)}
                 >
                   <Icon id={v.id} />
                   {SHORT[v.id] ? (
@@ -231,15 +339,26 @@ export function Shell({
               ))}
             </div>
           ))}
-          <button type="button" className="nav-more" aria-expanded={more} onClick={() => setMore(!more)}>
+          <button
+            type="button"
+            ref={moreButton}
+            className="nav-more"
+            aria-expanded={more}
+            onClick={() => setMore(!more)}
+          >
             <Icon id="more" />
             {more ? "Close" : "More"}
           </button>
         </nav>
       </aside>
-      <main>
+      <main ref={main} tabIndex={-1} data-view={current.id}>
+        {origin && (
+          <button className="link session-return" type="button" onClick={() => history.back()}>
+            Back to {origin.label}
+          </button>
+        )}
         <h1 className="visually-hidden">Cashcast: {current.label}</h1>
-        {current.render(plan, go)}
+        {current.render(plan, go, onChanged)}
         <footer className="muted">{plan.disclaimer}</footer>
       </main>
     </div>
@@ -286,7 +405,7 @@ export default function App() {
       {planRead.error || planRead.refreshing ? (
         <LoadLine read={planRead} what="Reading your plan" failed="Could not refresh your plan." minHeight="0" />
       ) : null}
-      <Shell plan={plan} users={users} user={user} setUser={setUser} />
+      <Shell key={user} onChanged={planRead.reload} plan={plan} users={users} user={user} setUser={setUser} />
     </>
   );
 }

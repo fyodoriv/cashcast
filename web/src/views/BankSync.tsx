@@ -1,4 +1,5 @@
 import { useState } from "react";
+import "./corrections.css";
 import { LoadLine, TaskNote, failIfExit, useRead, useTask } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchBankSync, runAction } from "../api";
@@ -21,6 +22,8 @@ export const STALE_DAYS = 7;
 export const MONTHLY_STALE_DAYS = 35;
 
 const isOld = (a: SyncAccount) => a.daysOld !== null && a.daysOld > (a.monthly ? MONTHLY_STALE_DAYS : STALE_DAYS);
+const ageWarning = (a: SyncAccount) =>
+  a.daysOld === null ? "Export age unknown" : isOld(a) ? `Export ${a.daysOld} days old` : null;
 const SHOW = 5;
 // "-12.34" from the engine reads as "-$12.34".
 const cash = (s: string) => {
@@ -31,13 +34,14 @@ const cash = (s: string) => {
 const day = (iso: string | null) =>
   iso
     ? new Date(`${iso}T12:00:00`).toLocaleDateString("en-CA", { weekday: "short", month: "short", day: "numeric" })
-    : "—";
+    : "unknown date";
 
 /** What one account needs from the owner now, in plain words. */
 export function accountState(a: SyncAccount): { label: string; tone: "ok" | "warn" | "accent" | "muted" } {
   if (a.held) return { label: "Held", tone: "warn" };
   if (a.conflicts > 0) return { label: `${a.conflicts} to pick`, tone: "warn" };
-  if (isOld(a)) return { label: `Export ${a.daysOld} days old`, tone: "warn" };
+  const age = ageWarning(a);
+  if (age) return { label: age, tone: "warn" };
   if (a.add.length > 0) return { label: `${a.add.length} to add`, tone: "accent" };
   if (a.fix.length > 0)
     return { label: a.fix.length === 1 ? "1 amount differs" : `${a.fix.length} amounts differ`, tone: "accent" };
@@ -132,7 +136,11 @@ function Rows({ a }: { a: SyncAccount }) {
 }
 
 /** Banks and cards into MoneyWiz: fresh exports, a preview of every row, then one confirmed send. */
-export function BankSync({ user, api = realApi }: { user: string; api?: BankSyncApi }) {
+export function BankSync({
+  user,
+  api = realApi,
+  onChanged,
+}: { user: string; api?: BankSyncApi; onChanged?: () => void }) {
   const read = useRead(`banksync|${user}`, (signal) => api.load(user, signal), { route: "/api/moneywiz-sync" });
   const data = read.data;
   const task = useTask();
@@ -155,6 +163,7 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
       setResult(r);
       failIfExit(r);
       read.reload();
+      if (values.action === "sync") onChanged?.();
     }, `${done} is done.`);
     setBusy("");
     setConfirming(false);
@@ -193,56 +202,69 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
   const differ = data.accounts.reduce((n, a) => n + a.fix.length, 0);
   const conflicts = data.accounts.reduce((n, a) => n + a.conflicts, 0);
   const stale = data.accounts.filter(isOld);
+  const undated = data.accounts.filter((a) => a.daysOld === null);
   const gaps = data.coverage.accounts.filter((a) => a.gap);
   const nothing = data.links.toSend === 0;
+  const holds = data.accounts.filter((a) => a.held);
 
   return (
     <section className="banksync">
-      <h2>Bank sync</h2>
-      <p className="lead">
-        Bank and card rows go into MoneyWiz for you. You record only cash, and fix a category when MoneyWiz guesses
-        wrong.
-      </p>
+      <header className="page-head">
+        <h2>Bank sync</h2>
+        <p className="lead">Compare bank exports with MoneyWiz before you send changes.</p>
+      </header>
       {line}
       <TaskNote task={task} />
 
-      <div className="cards">
-        <div className="card">
-          <div className="card-label">Covered, last 12 months</div>
-          <div className="card-value">{data.coverage.percent === null ? "—" : `${data.coverage.percent} %`}</div>
+      <dl className="correction-metrics">
+        <div>
+          <dt>Covered in the past year</dt>
+          <dd>{data.coverage.percent === null ? "Unknown" : `${data.coverage.percent}%`}</dd>
         </div>
-        <div className="card">
-          <div className="card-label">Rows to add</div>
-          <div className="card-value">{toAdd}</div>
+        <div>
+          <dt>Rows to add</dt>
+          <dd>{toAdd}</dd>
         </div>
-        <div className="card">
-          <div className="card-label">Amounts differ</div>
-          <div className="card-value">{differ}</div>
+        <div>
+          <dt>Amounts differ</dt>
+          <dd>{differ}</dd>
         </div>
-        <div className="card">
-          <div className="card-label">To pick by hand</div>
-          <div className="card-value">{conflicts}</div>
+        <div>
+          <dt>To pick by hand</dt>
+          <dd>{conflicts}</dd>
         </div>
-      </div>
+      </dl>
+
+      {holds.length > 0 && (
+        <p className="correction-risk">On hold: {holds.map((a) => a.moneywiz).join(", ")}. Check the reasons below.</p>
+      )}
 
       <ol className="sync-steps">
         <li className="panel">
-          <h3>1. Fresh exports</h3>
-          {stale.length === 0 ? (
+          <h3>1. Check exports</h3>
+          {data.accounts.length === 0 ? (
+            <p>No MoneyWiz account follows an export yet.</p>
+          ) : stale.length === 0 && undated.length === 0 ? (
             <p>
-              Every linked export is from the last {STALE_DAYS} days
-              {data.accounts.some((a) => a.monthly) && ` (monthly ones: ${MONTHLY_STALE_DAYS} days)`}.
+              Linked exports are within {STALE_DAYS} days
+              {data.accounts.some((a) => a.monthly) && ` (${MONTHLY_STALE_DAYS} days for monthly exports)`}.
             </p>
           ) : (
-            <p>
-              Download a new export for {stale.map((a) => a.export).join(", ")}, then collect it. The Services view
-              names each bank's steps.
-            </p>
+            <>
+              {stale.length > 0 && <p>Download a fresh export for {stale.map((a) => a.export).join(", ")}.</p>}
+              {undated.length > 0 && <p>Check the export date for {undated.map((a) => a.export).join(", ")}.</p>}
+              {!busy && !confirming && (
+                <a className="route-link" href="#/services">
+                  See download steps
+                </a>
+              )}
+            </>
           )}
           <button
             type="button"
             className="cat-btn primary"
             disabled={busy !== ""}
+            aria-busy={busy === "collect"}
             onClick={() => act("collect", "Collecting the exports", "fetch", { action: "collect" })}
           >
             {busy === "collect" ? "Collecting…" : "Collect exports from Downloads"}
@@ -251,50 +273,57 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
 
         <li className="panel">
           <h3>2. Check what changes</h3>
-          {data.accounts.length === 0 && (
-            <p className="muted">No MoneyWiz account follows an export yet. Link one below.</p>
-          )}
+          {data.accounts.length === 0 && <p className="muted">Link an export to compare transactions.</p>}
           {data.accounts.map((a) => {
             const s = accountState(a);
+            const age = ageWarning(a);
             return (
               <article key={a.moneywiz} className="sync-account" aria-label={a.moneywiz}>
                 <header>
                   <strong>{a.moneywiz}</strong> <span className="muted">from {a.export}</span>{" "}
                   <span className={`chip cat-${s.tone}`}>{s.label}</span>
+                  {a.held && a.conflicts > 0 && <span className="chip cat-warn">{a.conflicts} to pick</span>}
+                  {age && age !== s.label && <span className="chip cat-warn">{age}</span>}
                 </header>
+                {a.held && (
+                  <p role="note" className="correction-risk">
+                    {a.held}. Nothing is sent for this account.
+                  </p>
+                )}
+                <p>{a.balance}</p>
                 <p className="muted">
-                  {day(a.from)} to {day(a.to)} · {a.matched} of {a.bankRows} bank rows already in MoneyWiz · {a.balance}
+                  {day(a.from)} to {day(a.to)}. MoneyWiz has {a.matched} of {a.bankRows} bank rows.
                 </p>
                 {ledgerLine(a) && <p className="muted">{ledgerLine(a)}</p>}
-                {a.held && (
-                  <p role="note">Held: {a.held}. Nothing is sent for this account until the plan looks right.</p>
-                )}
                 {(a.reconcile ?? 0) > 0 && (
                   <p className="muted">
-                    {a.reconcile} reconcile {a.reconcile === 1 ? "row gets" : "rows get"} an offset: the bank rows they
-                    stood in for are added.
+                    {a.reconcile} reconciliation {a.reconcile === 1 ? "row gets" : "rows get"} an offset when the
+                    corresponding bank rows arrive.
                   </p>
                 )}
                 {(a.standIn ?? 0) > 0 && (
                   <p className="muted">
                     {a.standIn} {a.standIn === 1 ? "row" : "rows"} with no bank row {a.standIn === 1 ? "gets" : "get"}{" "}
-                    an offset: they stood in for the bank rows that are added, and the balance stays right.
+                    an offset to avoid counting the new bank rows twice.
                   </p>
                 )}
-                <Rows a={a} />
-                <OnlyInMoneywiz a={a} />
                 {a.fix.length > 0 && (
                   <p>
                     {a.fix.length === 1 ? "1 amount differs" : `${a.fix.length} amounts differ`} from the bank.{" "}
                     {data.mode === "list"
-                      ? "They stay on your fix list."
-                      : "The sync corrects them (memo “cashcast fix”)."}
+                      ? "Check your fix list."
+                      : a.held
+                        ? "Corrections are on hold."
+                        : "Sync corrects the difference with the memo “cashcast fix”."}
                   </p>
                 )}
+                <Rows a={a} />
+                <OnlyInMoneywiz a={a} />
                 <button
                   type="button"
                   className="cat-btn"
                   disabled={busy !== ""}
+                  aria-busy={busy === `resync-${a.moneywiz}`}
                   onClick={() =>
                     act(`resync-${a.moneywiz}`, `Checking ${a.moneywiz} again`, "moneywiz", {
                       action: "resync",
@@ -313,7 +342,7 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
         <li className="panel">
           <h3>3. Send to MoneyWiz</h3>
           {nothing ? (
-            <p>Nothing to send. MoneyWiz matches your exports.</p>
+            <p>No changes are ready to send.</p>
           ) : (
             <p>
               {data.links.toSend === 1 ? "1 change is" : `${data.links.toSend} changes are`} ready. MoneyWiz opens in
@@ -321,28 +350,33 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
             </p>
           )}
           {data.links.waiting > 0 && (
-            <p className="muted">{data.links.waiting} were sent today already; they go again tomorrow if missing.</p>
+            <p className="muted">{data.links.waiting} sent today. Sync retries tomorrow if they are missing.</p>
           )}
           {(data.links.held ?? 0) > 0 && (
-            <p className="muted">{data.links.held} changes wait in held accounts and are not sent.</p>
-          )}
-          {data.links.gone > 0 && (
             <p className="muted">
-              {data.links.gone} were sent earlier but MoneyWiz no longer holds them (deleted there?). They stay out.
+              {data.links.held} {data.links.held === 1 ? "change is" : "changes are"} on hold and will stay out of this
+              sync.
             </p>
           )}
-          {!confirming ? (
+          {data.links.gone > 0 && (
+            <p className="muted">{data.links.gone} previously sent but now missing from MoneyWiz. Sync skips them.</p>
+          )}
+          {!nothing && !confirming && (
             <button
               type="button"
               className="cat-btn primary"
-              disabled={nothing || busy !== ""}
+              disabled={busy !== ""}
               onClick={() => setConfirming(true)}
             >
               Send to MoneyWiz
             </button>
-          ) : (
+          )}
+          {!nothing && confirming && (
             <fieldset className="cat-confirm" aria-label="confirm send">
-              <p>This adds {data.links.toSend} changes to MoneyWiz. Undo means deleting them in MoneyWiz.</p>
+              <p>
+                This sends {data.links.toSend} {data.links.toSend === 1 ? "change" : "changes"} to MoneyWiz. To undo,
+                delete the entries in MoneyWiz.
+              </p>
               <label className="cat-check">
                 <input type="checkbox" checked={yes} onChange={(e) => setYes(e.target.checked)} /> Yes, add them to
                 MoneyWiz
@@ -351,9 +385,21 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
                 type="button"
                 className="cat-btn primary"
                 disabled={!yes || busy !== ""}
+                aria-busy={busy === "send"}
                 onClick={() => act("send", "Sending to MoneyWiz", "moneywiz", { action: "sync" }, true)}
               >
                 {busy === "send" ? "Sending…" : "Send now"}
+              </button>
+              <button
+                type="button"
+                className="cat-btn"
+                disabled={!!busy}
+                onClick={() => {
+                  setYes(false);
+                  setConfirming(false);
+                }}
+              >
+                Cancel
               </button>
             </fieldset>
           )}
@@ -391,16 +437,19 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
               </tbody>
             </table>
           </TableWrap>
-          {(data.recheck ?? []).length > 0 && (
-            <p className="muted">
-              The next sync checks again:{" "}
-              {(data.recheck ?? [])
-                .map((w) => `${w.account ?? "every account"} ${w.from ?? "start"}–${w.to ?? "today"}`)
-                .join(", ")}
-              .
-            </p>
-          )}
         </details>
+      )}
+      {(data.recheck ?? []).length > 0 && (
+        <p className="muted">
+          The next sync checks again:{" "}
+          {(data.recheck ?? [])
+            .map(
+              (w) =>
+                `${w.account ?? "every account"} ${w.from ? day(w.from) : "start"} to ${w.to ? day(w.to) : "today"}`,
+            )
+            .join(", ")}
+          .
+        </p>
       )}
 
       {result && (
@@ -410,8 +459,8 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
       )}
 
       {(data.coverage.suggestions.length > 0 || data.unlinkedExports.length > 0 || gaps.length > 0) && (
-        <details className="panel">
-          <summary>Accounts that do not sync yet</summary>
+        <div className="panel">
+          <h3>Accounts that do not sync yet</h3>
           {data.coverage.suggestions.length > 0 && (
             <>
               <p>Add these links under [moneywiz.accounts] in your cashcast.toml:</p>
@@ -430,7 +479,7 @@ export function BankSync({ user, api = realApi }: { user: string; api?: BankSync
               ))}
             </ul>
           )}
-        </details>
+        </div>
       )}
     </section>
   );

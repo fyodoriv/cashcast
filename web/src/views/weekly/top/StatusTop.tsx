@@ -1,4 +1,4 @@
-import { type MouseEvent, useEffect } from "react";
+import type { MouseEvent } from "react";
 import { dayLabel, friendlyDates } from "../../../format";
 import type { CheckState, SyncCheck, SyncStatus } from "../../../types";
 import { Block } from "../../reportParts";
@@ -20,27 +20,6 @@ export function StateMark({ state }: { state: CheckState }) {
       <span aria-hidden="true">{shape}</span> {WORD[state]}
     </span>
   );
-}
-
-/** Opens every fold of the page while it prints, then puts them back as they were. */
-export function usePrintOpen() {
-  useEffect(() => {
-    let opened: HTMLDetailsElement[] = [];
-    const before = () => {
-      opened = [...document.querySelectorAll<HTMLDetailsElement>("details.wt-fold:not([open])")];
-      for (const d of opened) d.open = true;
-    };
-    const after = () => {
-      for (const d of opened) d.open = false;
-      opened = [];
-    };
-    window.addEventListener("beforeprint", before);
-    window.addEventListener("afterprint", after);
-    return () => {
-      window.removeEventListener("beforeprint", before);
-      window.removeEventListener("afterprint", after);
-    };
-  }, []);
 }
 
 // The page's own hash holds the view (#/weekly), so an in-page jump scrolls without touching it.
@@ -92,9 +71,9 @@ function OpenCard({ c, hasBase }: { c: SyncCheck; hasBase: boolean }) {
         <h4 className="wt-card-title">{c.label}</h4>
       </div>
       <p className="wt-card-count">
-        Now <b>{friendlyDates(c.value)}</b> · goal {c.target}
-        {hasBase && c.baseline && <> · at week start {friendlyDates(c.baseline)}</>}
-        {c.measuredOn && <span className="muted"> · read {dayLabel(c.measuredOn)}</span>}
+        Now <b>{friendlyDates(c.value)}</b>, goal {friendlyDates(c.target)}
+        {hasBase && c.baseline && <>, at week start {friendlyDates(c.baseline)}</>}
+        {c.measuredOn && <span className="muted">, read {dayLabel(c.measuredOn)}</span>}
       </p>
       {lead && <p className="wt-card-line">{friendlyDates(lead)}</p>}
       {(rest.length > 0 || items.length > 0) && (
@@ -179,7 +158,7 @@ function Groups({ checks, today }: { checks: SyncCheck[]; today?: string }) {
                     .map((c) => (
                       <li key={c.id}>
                         {c.label}: {friendlyDates(c.value)}
-                        {c.measuredOn && <span className="muted"> · read {relDay(c.measuredOn, today)}</span>}
+                        {c.measuredOn && <span className="muted">, read {relDay(c.measuredOn, today)}</span>}
                       </li>
                     ))}
                 </ul>
@@ -200,7 +179,7 @@ function Groups({ checks, today }: { checks: SyncCheck[]; today?: string }) {
                 href={`#check-${g.open[0].id}`}
                 onClick={(e) => jumpTo(e, `check-${g.open[0].id}`)}
               >
-                Go ↑
+                Go
                 <span className="wt-sr">
                   {" "}
                   to the {g.open.length} open {g.open.length === 1 ? "check" : "checks"} in {g.name}: {g.open[0].label}

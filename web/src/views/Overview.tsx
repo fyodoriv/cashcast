@@ -1,6 +1,6 @@
 import { Chart } from "../Chart";
 import { TaskList } from "../Tasks";
-import { friendlyDates, money, monthLabel, pct, sign, weekdayLabel } from "../format";
+import { friendlyDates, investmentLimit, money, monthLabel, pct, sign, weekdayLabel } from "../format";
 import type { NetTotal, Plan } from "../types";
 
 interface Tile {
@@ -104,7 +104,7 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
   const later = by ? `Forecast to invest by ${by}: ${h.investNote ? "unknown" : money(h.canInvest)}` : null;
   const invest: Tile = {
     label: "Can invest today",
-    value: h.investNote ? "unknown" : money(h.investToday),
+    value: h.investNote ? "unknown" : investmentLimit(h.investToday),
     sub: h.investNote
       ? h.investNote
       : dips && firstNeg
@@ -144,7 +144,9 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
     { label: "Invest cash above", value: money(h.investAbove), view: "reserve" },
     { label: "Marginal tax rate", value: pct(h.marginalRate), view: "tax" },
   ];
-  const next = plan.tasks.filter((t) => t.due).slice(0, 6);
+  const dated = plan.tasks.filter((t) => t.due);
+  const overdue = dated.filter((t) => t.due && t.due < plan.today);
+  const next = overdue.length ? overdue : dated.slice(0, 1);
   const tile = (c: Tile) => (
     <button type="button" className="card" key={c.label} onClick={() => go(c.view)}>
       <span className="card-label">{c.label}</span>
@@ -160,6 +162,13 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
           Plan for {plan.user.display}, made {weekdayLabel(plan.today)}
         </span>
       </div>
+      <div className="review-links home-links">
+        <a href="#/weekly">Weekly checks</a>
+        <a href="#/review">
+          Monthly review{h.nextReview && <time dateTime={h.nextReview}>{weekdayLabel(h.nextReview)}</time>}
+        </a>
+        <a href="#/strategy">Investment strategy</a>
+      </div>
       {h.pivot && (
         <p className="banner" role="alert">
           Your last two months missed the forecast by more than 15%. Re-check the plan in the monthly review.
@@ -171,18 +180,18 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
           inbox, then run <code>bin/cashcast import</code>.
         </p>
       )}
-      {/* What needs you comes first (an overdue task above every number). */}
-      <div className="panel next-up">
-        <div className="panel-head">
-          <h3>Next up</h3>
-          <button type="button" className="link" onClick={() => go("plan")}>
-            Open plan ahead
-          </button>
+      <div className="home-first">
+        <div className="panel next-up">
+          <div className="panel-head">
+            <h3>{overdue.length ? `Overdue (${overdue.length})` : "Next up"}</h3>
+            <button type="button" className="link" onClick={() => go("plan")}>
+              All dated tasks
+            </button>
+          </div>
+          <TaskList tasks={next} today={plan.today} empty="Nothing dated yet." />
         </div>
-        <TaskList tasks={next} today={plan.today} empty="Nothing dated yet." />
-        <p className="muted">Next monthly review: {h.nextReview ? weekdayLabel(h.nextReview) : "—"}.</p>
+        {plan.netTotal && <NetTotalHero nt={plan.netTotal} go={go} />}
       </div>
-      {plan.netTotal && <NetTotalHero nt={plan.netTotal} go={go} />}
       <div className="cards">{primary.map(tile)}</div>
       <div className="panel">
         <div className="panel-head">

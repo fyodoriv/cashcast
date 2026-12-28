@@ -1,4 +1,4 @@
-import { money, monthLabel } from "../../../format";
+import { investmentLimit, money, monthLabel } from "../../../format";
 import type { ForecastRow, Weekly as WeeklyData } from "../../../types";
 import { Block } from "../../reportParts";
 import { Answer, type Col, DataTable } from "./parts";
@@ -24,7 +24,7 @@ export function ForecastSection({ data }: { data: WeeklyData }) {
       )}
       {f.by && (
         <p className="muted">
-          Can invest today {f.investToday == null ? "unknown" : money(f.investToday)}. By {monthLabel(f.by)}:{" "}
+          Can invest today {investmentLimit(f.investToday)}. By {monthLabel(f.by)}:{" "}
           {f.total == null ? "unknown" : money(f.total)}, if the income arrives.
         </p>
       )}
@@ -41,7 +41,9 @@ export function ForecastSection({ data }: { data: WeeklyData }) {
         />
       )}
       <p>
-        <a href="#/forecast">Open the full forecast</a>
+        <a className="route-link" href="#/forecast">
+          Open the full forecast
+        </a>
       </p>
     </Block>
   );

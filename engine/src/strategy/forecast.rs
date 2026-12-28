@@ -16,6 +16,8 @@ pub struct ForecastData {
     pub to_invest: f64,
     /// The cash the forecast keeps: the floor plus your margin.
     pub keep: f64,
+    /// The scenario must leave excluded cash untouched as well.
+    pub investment_floor: f64,
     /// What can be invested today, from the reserve's gate. None when unknown.
     pub today: Option<f64>,
     /// Set when what can be invested is unknown: the reason.
@@ -196,6 +198,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         low: f(low.month_end),
         to_invest,
         keep: f(inputs.floor() + inputs.invest_margin),
+        investment_floor: f(inputs.floor() + inputs.invest_margin + inputs.kept_apart),
         today,
         invest_unknown: inputs.invest_unknown.clone(),
         next_month_spending: whole_first.map_or(0.0, |r| f(r.expenses)),

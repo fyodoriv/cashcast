@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { LoadLine, reading, useRead } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchWeekly, fetchWeeklyKept, fetchWeeklyStatus, fetchWeeklyText } from "../api";
-import { dayLabel, friendlyDates } from "../format";
+import { dateLabel, dayLabel, friendlyDates } from "../format";
 import type { SyncStatus, Weekly as WeeklyData, WeeklyKept, WeeklyText } from "../types";
-import { Block, Lines, ReportButton, SectionNav } from "./reportParts";
+import { Block, Lines, ReportButton, SectionNav, usePrintOpen } from "./reportParts";
 import {
   BudgetsSection,
   CardsSection,
@@ -15,9 +15,10 @@ import {
   OpenItemsSection,
   TransfersSection,
 } from "./weekly/data";
+import { InvestmentWarnings } from "./weekly/data/InvestingSection";
 import { KeptAt } from "./weekly/data/parts";
 import { ActionsList, ShortList, withoutActions } from "./weekly/top/ActionsList";
-import { StatusTop, usePrintOpen } from "./weekly/top/StatusTop";
+import { StatusTop } from "./weekly/top/StatusTop";
 
 export interface WeeklyApi {
   load: (user: string, week?: string, refresh?: boolean, signal?: AbortSignal) => Promise<WeeklyData>;
@@ -72,28 +73,57 @@ function ReadLine({ kept, readAt, busy }: { kept: WeeklyKept["kept"] | null; rea
 }
 
 const SECTIONS = [
-  { id: "status", label: "Sync status" },
-  { id: "today", label: "Today" },
+  { id: "status", label: "Sync status", shortcut: true },
+  { id: "today", label: "Today", shortcut: true },
+  { id: "open", label: "Open items", shortcut: true },
   { id: "transfers", label: "Transfers" },
   { id: "rest", label: "This week" },
-  { id: "changed", label: "Changes" },
-  { id: "improvements", label: "Improvements" },
+  { id: "forecast", label: "Forecast", shortcut: true },
+  { id: "invest", label: "Investing", shortcut: true },
   { id: "moneywiz", label: "MoneyWiz" },
   { id: "budgets", label: "Budgets" },
   { id: "cards", label: "Cards" },
-  { id: "forecast", label: "Forecast" },
-  { id: "invest", label: "Investing" },
-  { id: "open", label: "Open items" },
+  { id: "changed", label: "Changes" },
+  { id: "improvements", label: "Improvements" },
   { id: "checked", label: "Checked" },
 ];
 
-/** One line per empty note section: which section, and what fills it. */
+function weeklyParams() {
+  const [route, query] = location.hash.split("?", 2);
+  return new URLSearchParams(route === "#/weekly" ? query : "");
+}
+
+function linkedWeek() {
+  const week = weeklyParams().get("week");
+  if (!week || !/^\d{4}-\d{2}-\d{2}$/.test(week)) return undefined;
+  const date = new Date(week);
+  return Number.isFinite(date.valueOf()) && date.toISOString().startsWith(week) ? week : undefined;
+}
+
+/** Link to a past week. Leave the date out for the latest weekly read. */
+function useWeek() {
+  const [week, setWeek] = useState(linkedWeek);
+  useEffect(() => {
+    const update = () => setWeek(linkedWeek());
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  const select = (value?: string) => {
+    const params = weeklyParams();
+    if (value) params.set("week", value);
+    else params.delete("week");
+    location.hash = `#/weekly${params.size ? `?${params}` : ""}`;
+    setWeek(value);
+  };
+  return [week, select] as const;
+}
+
 const EMPTY = {
-  today: "Today has no note yet. The weekly run writes it into the profile's weekly notes (key today).",
-  rest: "Rest of this week has no note yet. The weekly run fills it (key rest_of_week).",
-  changed: "What changed has no note yet. The weekly run compares this week with the last (key changed).",
-  improvements: "Improvements has no note yet. The weekly run lists the fixes it made (key improvements).",
-  checked: "How it was checked has no note yet. The weekly run lists the checks it ran (key checked).",
+  today: "Today has no note yet. The weekly review adds today’s steps.",
+  rest: "Rest of this week has no note yet. The weekly review adds upcoming steps.",
+  changed: "What changed has no note yet. The weekly review compares the two weeks.",
+  improvements: "The weekly review has no fixes to list yet.",
+  checked: "The weekly review has no checks to list yet.",
 };
 
 /** The first block: the glance header, the open checks as cards, then the passed checks by group. */
@@ -108,10 +138,11 @@ export function StatusBlock({
 
 /** The weekly report: what the Sunday page showed, rendered from the engine's data. */
 export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi }) {
-  const [week, setWeek] = useState<string | undefined>(undefined);
+  const [week, setWeek] = useWeek();
   const force = useRef(false);
+  const key = `weekly|${user}|${week ?? ""}`;
   const read = useRead(
-    `weekly|${user}|${week ?? ""}`,
+    key,
     (signal) => {
       const fresh = force.current;
       force.current = false;
@@ -119,84 +150,80 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
     },
     { route: "/api/weekly" },
   );
-  const [keptData, setKeptData] = useState<WeeklyData | null>(null);
-  const [weeks, setWeeks] = useState<string[]>([]);
-  const data = read.data ?? keptData;
+  const [preview, setPreview] = useState<{
+    key: string;
+    saved?: WeeklyKept;
+    early?: SyncStatus;
+    text?: WeeklyText;
+  }>({ key });
+  const [history, setHistory] = useState<{ user: string; weeks: string[] }>();
+  const { saved: cached, early, text } = preview.key === key && !read.data ? preview : {};
+  // A saved report supplies measured numbers. The profile owns this week's holds, notes and actions.
+  const saved = text?.live && cached?.report.week !== text.week ? undefined : cached;
+  const data = read.data ?? (saved?.report.live && text?.live ? { ...saved.report, ...text } : saved?.report);
+  const checkWarning = read.error
+    ? "Account checks did not refresh. Wait for a successful read before acting."
+    : saved?.kept.older
+      ? "Account checks are outdated. Wait for the new report before acting."
+      : undefined;
+  const weeks = data?.weeks ?? text?.weeks ?? (history?.user === user ? history.weeks : []);
   const busy = reading(read);
   const readAt = read.readAt ? read.readAt.toISOString() : null;
-  const [early, setEarly] = useState<SyncStatus | null>(null);
-  const [kept, setKept] = useState<WeeklyKept["kept"] | null>(null);
-  const [text, setText] = useState<WeeklyText | null>(null);
   usePrintOpen();
 
   useEffect(() => {
-    if (read.data) setWeeks(read.data.weeks);
-  }, [read.data]);
+    if (read.data) setHistory({ user, weeks: read.data.weeks });
+  }, [user, read.data]);
 
   // The best-effort early parts (kept report, text, status). The slow read is `read` above.
   useEffect(() => {
     let live = true;
-    setKeptData(null);
-    setKept(null);
-    setText(null);
-    setEarly(null);
-    let arrived = false;
+    setPreview({ key });
     // The last good report and the profile's text need no slow read: show them
     // at once, labelled, and let the fresh read replace them in place.
     if (api.kept) {
       api
         .kept(user, week)
         .then((k) => {
-          if (!live || arrived || !k) return;
-          setKeptData(k.report);
-          setKept(k.kept);
+          if (live && k) setPreview((p) => ({ ...p, saved: k }));
         })
         .catch(() => {});
     }
     if (api.text) {
       api
         .text(user, week)
-        .then((t) => live && !arrived && setText(t))
+        .then((t) => live && setPreview((p) => ({ ...p, text: t })))
         .catch(() => {});
     }
     // The status table alone is ready sooner: show it while the report loads.
     if (!week && api.status) {
       api
         .status(user)
-        .then((st) => live && setEarly(st))
+        .then((st) => live && setPreview((p) => ({ ...p, early: st })))
         .catch(() => {});
     }
     return () => {
       live = false;
-      arrived = true;
     };
-  }, [user, week, api]);
-
-  // The slow read arrived: the kept report is replaced in place.
-  useEffect(() => {
-    if (read.data) {
-      setKeptData(null);
-      setKept(null);
-    }
-  }, [read.data]);
+  }, [user, week, api, key]);
 
   return (
     <section className="report">
       <div className="page-head">
         <h2>Weekly report</h2>
-        <p className="lead">Read from your data when you open it. Nothing leaves this computer.</p>
+        <p className="lead">See which checks and tasks need you.</p>
         <div className="report-tools">
           {weeks.length > 1 && (
             <label className="report-week">
               <span>Week</span>
               <select
                 value={week ?? data?.week ?? weeks[0]}
-                onChange={(e) => setWeek(e.target.value)}
+                onChange={(e) => setWeek(e.target.value === weeks[0] ? undefined : e.target.value)}
                 aria-label="week"
               >
                 {weeks.map((w) => (
                   <option key={w} value={w}>
-                    {dayLabel(w)}
+                    {dateLabel(w)}
                     {w === weeks[0] ? " (latest)" : ""}
                   </option>
                 ))}
@@ -220,14 +247,15 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
           read={read}
           what="Reading this week's report"
           failed="Could not read this week's report."
-          minHeight={data ? "0" : "12rem"}
+          minHeight={data || early || text ? "0" : "12rem"}
         />
       )}
-      {(data || readAt) && <ReadLine kept={kept} readAt={readAt} busy={busy} />}
-      {!data && text && <TextParts text={text} />}
-      {/* Below the text, so its late arrival pushes nothing down. */}
-      {!data && early && <StatusBlock status={early} />}
-      {data && <Body data={data} keptAt={kept?.readAt} />}
+      {(data || readAt) && <ReadLine kept={saved?.kept ?? null} readAt={readAt} busy={busy} />}
+      {data && !data.live ? (
+        <PastBody data={data} />
+      ) : (
+        <Body data={data} text={text} early={early} keptAt={saved?.kept.readAt} checkWarning={checkWarning} />
+      )}
     </section>
   );
 }
@@ -239,9 +267,14 @@ function PastBody({ data }: { data: WeeklyData }) {
   return (
     <>
       <p className="banner" role="note">
-        This is the week of {dayLabel(data.week)}. Live numbers are not kept for past weeks. Its notes are as they were
+        This is the week of {dateLabel(data.week)}. Live numbers are not kept for past weeks. Its notes are as they were
         written.
       </p>
+      <SectionNav
+        items={SECTIONS.filter(({ id }) =>
+          ["status", "today", "rest", "changed", "improvements", "checked"].includes(id),
+        ).map((item) => (item.id === "status" ? { ...item, label: "Week start" } : item))}
+      />
       <Block id="status" title="Numbers stored when that week started">
         {base ? (
           <>
@@ -291,62 +324,78 @@ function PastBody({ data }: { data: WeeklyData }) {
 const isToday = (when: string) => /today/i.test(when);
 const notToday = (when: string) => !isToday(when);
 
-/** The profile's text parts alone, before any slow read: what the page can say at once. */
-function TextParts({ text }: { text: WeeklyText }) {
-  const n = text.notes;
-  return (
-    <>
-      <Block id="today" title="Today">
-        <Lines items={withoutActions(n.today, text.actions, isToday)} empty={EMPTY.today} />
-        <ActionsList block={text.actions} only={isToday} />
-      </Block>
-      <Block id="rest" title="Rest of this week">
-        <Lines items={withoutActions(n.restOfWeek, text.actions, notToday)} empty={EMPTY.rest} />
-        <ActionsList block={{ ...text.actions, stale: false }} only={notToday} />
-      </Block>
-      <div className="wt-pair">
-        <Block id="changed" title="What changed since last week">
-          <ShortList items={n.changed} empty={EMPTY.changed} />
-        </Block>
-        <Block id="improvements" title="Improvements made this week">
-          <ShortList items={n.improvements} empty={EMPTY.improvements} />
-        </Block>
-      </div>
-    </>
-  );
-}
-
-function Body({ data, keptAt }: { data: WeeklyData; keptAt?: string }) {
-  if (!data.live || !data.status) return <PastBody data={data} />;
-  const n = data.notes;
+/** The same Today section stays mounted as the full report replaces the early notes. */
+function Body({
+  data,
+  text,
+  early,
+  keptAt,
+  checkWarning,
+}: {
+  data?: WeeklyData;
+  text?: WeeklyText;
+  early?: SyncStatus;
+  keptAt?: string;
+  checkWarning?: string;
+}) {
+  const report = data ?? (text?.live ? text : null);
+  if (!report) return early ? <StatusBlock status={early} /> : null;
+  const { notes, actions } = report;
+  const today = withoutActions(notes.today, actions, isToday);
+  const rest = withoutActions(notes.restOfWeek, actions, notToday);
   return (
     <KeptAt.Provider value={keptAt ? clock(keptAt) : null}>
-      <SectionNav items={SECTIONS} />
-      <StatusBlock status={data.status} readOn={data.numbersAsOf} today={data.today} keptAt={keptAt} />
+      {data && <SectionNav items={SECTIONS} />}
+      {data &&
+        (data.status ? (
+          <StatusBlock status={data.status} readOn={data.numbersAsOf} today={data.today} keptAt={keptAt} />
+        ) : (
+          <Block id="status" title="Weekly sync status">
+            <p className="banner" role="note">
+              Sync status is unknown.
+            </p>
+          </Block>
+        ))}
       <Block id="today" title="Today">
-        <Lines items={withoutActions(n.today, data.actions, isToday)} empty={EMPTY.today} />
-        <ActionsList block={data.actions} only={isToday} />
+        {data && checkWarning && (
+          <p className="banner" role="note">
+            {checkWarning}
+          </p>
+        )}
+        <InvestmentWarnings data={report} />
+        <ActionsList block={actions} only={isToday} />
+        {(today.length > 0 || !actions.rows.some((row) => isToday(row.when))) && (
+          <Lines items={today} empty={EMPTY.today} />
+        )}
       </Block>
-      <TransfersSection data={data} />
+      {data && <OpenItemsSection data={data} />}
+      {data && <TransfersSection data={data} />}
       <Block id="rest" title="Rest of this week">
-        <Lines items={withoutActions(n.restOfWeek, data.actions, notToday)} empty={EMPTY.rest} />
-        <ActionsList block={{ ...data.actions, stale: false }} only={notToday} />
+        <ActionsList block={{ ...actions, stale: false }} only={notToday} />
+        {(rest.length > 0 || !actions.rows.some((row) => notToday(row.when))) && (
+          <Lines items={rest} empty={EMPTY.rest} />
+        )}
       </Block>
+      {data && (
+        <>
+          <ForecastSection data={data} />
+          <InvestingSection data={data} />
+          <MoneyWizSection data={data} />
+          <BudgetsSection data={data} />
+          <CardsSection data={data} />
+        </>
+      )}
       <div className="wt-pair">
         <Block id="changed" title="What changed since last week">
-          <ShortList items={n.changed} empty={EMPTY.changed} />
+          <ShortList items={notes.changed} empty={EMPTY.changed} />
         </Block>
         <Block id="improvements" title="Improvements made this week">
-          <ShortList items={n.improvements} empty={EMPTY.improvements} />
+          <ShortList items={notes.improvements} empty={EMPTY.improvements} />
         </Block>
       </div>
-      <MoneyWizSection data={data} />
-      <BudgetsSection data={data} />
-      <CardsSection data={data} />
-      <ForecastSection data={data} />
-      <InvestingSection data={data} />
-      <OpenItemsSection data={data} />
-      <CheckedSection data={data} />
+      {data && <CheckedSection data={data} />}
+      {/* Keep late status below the early text so it does not move the notes. */}
+      {!data && early && <StatusBlock status={early} />}
     </KeptAt.Provider>
   );
 }

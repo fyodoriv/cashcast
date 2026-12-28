@@ -165,6 +165,8 @@ export interface Plan {
     investAbove: number | null;
     /** The cash floor the forecast used (it can differ from `investAbove`, the reserve line). */
     forecastFloor: number | null;
+    /** The forecast floor plus any cash excluded from investment scenarios. */
+    investmentFloor?: number | null;
     /** Cash by the one definition (spendable accounts in CAD) and the day its oldest balance was read. */
     cash: { total: number; asOf: string | null } | null;
     marginalRate: number | null;
@@ -893,6 +895,7 @@ export interface WeeklyText {
 }
 
 export interface StrategyReport {
+  headline?: Plan["headline"];
   user: { name: string; display: string; province: string };
   today: string;
   sections: Section[];

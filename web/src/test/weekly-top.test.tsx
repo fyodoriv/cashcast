@@ -352,16 +352,14 @@ describe("weekly top: Today and This week", () => {
     { when: "Friday", action: "Pay the card", why: "", planB: "" },
   ];
 
-  it("shows when and the action in bold, with Why and Plan B folded", async () => {
+  it("shows when and the action in bold, with Why and Plan B in view", async () => {
     await open(weeklyData([check("a", "Data", "pass")], { actions: { asOf: "2026-01-04", stale: false, rows } }));
     const today = document.getElementById("report-today") as HTMLElement;
     const li = within(today).getByText("Move money").closest("li") as HTMLElement;
     expect(within(li).getByText("Today")).toBeTruthy();
     expect(within(li).getByText("Move money").tagName).toBe("B");
-    const fold = li.querySelector("details") as HTMLDetailsElement;
-    expect(fold.open).toBe(false);
-    expect(fold.textContent).toContain("Rent is due");
-    expect(fold.textContent).toContain("Use the card");
+    expect(within(li).getByText("Rent is due").closest("details")).toBeNull();
+    expect(within(li).getByText("Use the card").closest("details")).toBeNull();
     const rest = document.getElementById("report-rest") as HTMLElement;
     const friday = within(rest).getByText("Pay the card").closest("li") as HTMLElement;
     expect(friday.querySelector("details")).toBeNull();

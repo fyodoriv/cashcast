@@ -156,11 +156,26 @@ function ActionCard({ action, user, api }: { action: Action; user: string; api: 
   );
 }
 
+const REVIEW_COMMANDS = new Set([
+  "weekly",
+  "review",
+  "import",
+  "moneywiz",
+  "status",
+  "forecast",
+  "strategy",
+  "invest-plan",
+  "budget",
+  "holdings",
+]);
+
 /** Every CLI command, runnable here; the same list agents read with `bin/cashcast actions`. */
 export function Actions({ user, api = realApi }: { user: string; api?: ActionsApi }) {
+  const [review, setReview] = useState(false);
   const [filter, setFilter] = useState("");
   const read = useRead("actions", (signal) => api.list(signal));
   const shown = (read.data ?? [])
+    .filter((a) => !review || REVIEW_COMMANDS.has(a.name))
     .filter((a) => `${a.name} ${a.help}`.toLowerCase().includes(filter.toLowerCase()))
     // Actions with a form come first; terminal-only ones go last.
     .sort((a, b) => Number(Boolean(a.terminal_only)) - Number(Boolean(b.terminal_only)));
@@ -171,10 +186,18 @@ export function Actions({ user, api = realApi }: { user: string; api?: ActionsAp
         Every <code>bin/cashcast</code> command, with a form. Agents read the same list with{" "}
         <code>bin/cashcast actions</code>. Money is never moved here: those steps stay in your reminders.
       </p>
+      <div className="review-links">
+        <button type="button" className="cat-btn" aria-pressed={!review} onClick={() => setReview(false)}>
+          All commands
+        </button>
+        <button type="button" className="cat-btn" aria-pressed={review} onClick={() => setReview(true)}>
+          Review commands
+        </button>
+      </div>
       <input
         className="actions-filter"
         aria-label="filter actions"
-        placeholder="Filter"
+        placeholder="Find a command by name or purpose"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
       />
@@ -186,13 +209,17 @@ export function Actions({ user, api = realApi }: { user: string; api?: ActionsAp
         failed="Could not read the list of actions."
         minHeight="12rem"
       >
-        {() => (
-          <ul className="actions">
-            {shown.map((a) => (
-              <ActionCard key={a.name} action={a} user={user} api={api} />
-            ))}
-          </ul>
-        )}
+        {() =>
+          shown.length === 0 ? (
+            <output>No matching commands. Try a different name or filter.</output>
+          ) : (
+            <ul className="actions">
+              {shown.map((a) => (
+                <ActionCard key={a.name} action={a} user={user} api={api} />
+              ))}
+            </ul>
+          )
+        }
       </LoadArea>
     </section>
   );

@@ -629,6 +629,9 @@ describe("groceries", () => {
     fireEvent.click(screen.getByRole("button", { name: "+ oats" }));
     fireEvent.click(screen.getByRole("button", { name: "Compare" }));
     expect(await screen.findByText(/store-a: \$9\.00 · 25 % below the priciest/)).toBeTruthy();
+    const fees = screen.getByLabelText("Cost breakdown at store-a");
+    expect(within(fees).getByText("Delivery").nextElementSibling?.textContent).toBe("$5.00");
+    expect(within(fees).getByText("Service").nextElementSibling?.textContent).toBe("$0.00");
     expect(asked.at(-1)).toEqual(["oats"]);
   });
 

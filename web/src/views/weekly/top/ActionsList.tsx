@@ -1,54 +1,51 @@
 import { dayLabel, friendlyDates } from "../../../format";
 import type { ActionsBlock } from "../../../types";
 
-/** The proposed actions as a short list: when, the action in bold, and Why and Plan B folded. */
+export function Reasons({ why, planB }: { why: string; planB: string }) {
+  if (!why && !planB) return null;
+  return (
+    <dl className="report-reasons">
+      {why && (
+        <div>
+          <dt>Why</dt>
+          <dd>{friendlyDates(why)}</dd>
+        </div>
+      )}
+      {planB && (
+        <div>
+          <dt>Plan B</dt>
+          <dd>{friendlyDates(planB)}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+/** Show the stale warning even when all actions are later this week. */
 export function ActionsList({ block, only }: { block: ActionsBlock; only?: (when: string) => boolean }) {
   const rows = only ? block.rows.filter((r) => only(r.when)) : block.rows;
   return (
     <>
       {block.stale && (
         <p className="banner" role="note">
-          These actions were set {block.asOf ? dayLabel(block.asOf) : "on no date"}, not today. Ask Claude to refresh
-          them before you act.
+          {block.asOf ? `These actions were set ${dayLabel(block.asOf)}, not today.` : "These actions have no date."}{" "}
+          Ask Claude to refresh them before you act.
         </p>
       )}
-      {rows.length === 0 ? (
-        <p className="muted">No proposed action yet.</p>
-      ) : (
+      {rows.length > 0 ? (
         <ol className="wt-actions" aria-label="Proposed actions">
           {rows.map((r) => (
             <li key={`${r.when}-${r.action}`} className="wt-action">
-              {r.why || r.planB ? (
-                <details className="wt-fold wt-action-more">
-                  <summary>
-                    <span className="wt-when">{r.when}</span>
-                    <b className="wt-action-text">{r.action}</b>
-                    <span className="wt-hint">Why and plan B</span>
-                  </summary>
-                  <dl>
-                    {r.why && (
-                      <div>
-                        <dt>Why</dt>
-                        <dd>{r.why}</dd>
-                      </div>
-                    )}
-                    {r.planB && (
-                      <div>
-                        <dt>Plan B</dt>
-                        <dd>{r.planB}</dd>
-                      </div>
-                    )}
-                  </dl>
-                </details>
-              ) : (
-                <div className="wt-action-line">
-                  <span className="wt-when">{r.when}</span>
-                  <b className="wt-action-text">{r.action}</b>
-                </div>
-              )}
+              <div className="wt-action-line">
+                <span className="wt-when">{friendlyDates(r.when)}</span>
+                <b className="wt-action-text">{friendlyDates(r.action)}</b>
+              </div>
+              <Reasons why={r.why} planB={r.planB} />
             </li>
           ))}
         </ol>
+      ) : (
+        !only && <p className="muted">No proposed action yet.</p>
       )}
     </>
   );

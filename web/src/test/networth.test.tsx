@@ -136,12 +136,14 @@ describe("net worth by month", () => {
     expect(screen.getByText("Balance forecast")).toBeTruthy();
   });
 
-  it("leads with one sentence, the planning-numbers line, assumptions open and the table", () => {
+  it("keeps the cash decision first and reveals assumptions and sources on request", () => {
     const { container } = show(synthetic());
     expect(screen.getByRole("heading", { name: "Net worth by month" })).toBeTruthy();
     expect(container.textContent).toMatch(/we expect your net worth to be about\s*\$62,800/);
     expect(container.textContent).toContain("planning numbers, not predictions of the market");
     const details = container.querySelector("details.assumptions") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    details.querySelector("summary")?.click();
     expect(details.open).toBe(true);
     expect(within(details).getByText("Stocks grow")).toBeTruthy();
     expect(within(details).getByRole("link", { name: "Source" }).getAttribute("href")).toBe(
@@ -151,9 +153,10 @@ describe("net worth by month", () => {
     expect(heads.some((h) => /MonthTo investPayrollGrowthCashInvestmentsCryptoDebtsNet worthRange/.test(h ?? ""))).toBe(
       true,
     );
-    // Net worth comes before the old balance table.
-    const html = container.innerHTML;
-    expect(html.indexOf("Net worth by month")).toBeLessThan(html.indexOf("Balance forecast"));
+    expect([...container.querySelectorAll("h2")].map((h) => h.textContent)).toEqual([
+      "Balance forecast",
+      "Net worth by month",
+    ]);
   });
 
   it("no-net-total: start is null, says why, shows no chart or table", () => {
@@ -272,7 +275,7 @@ describe("net worth by month", () => {
     const lead = container.querySelector(".networth .lead:not(.assumptions .lead)") as HTMLElement;
     expect(lead.textContent).toMatch(/inside a range of \$60,600 to \$65,000\.\s*Range note from the engine\./);
     expect(lead.textContent).toContain("Do-nothing note from the engine.");
-    expect(container.querySelector(".legend")?.textContent).toContain("Do-nothing note from the engine.");
+    expect(container.querySelector(".networth .legend")?.textContent).toContain("Do-nothing note from the engine.");
   });
 
   it("shows a fund fee and a flat exchange rate as plain rows, and estimate as estimate", () => {

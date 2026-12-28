@@ -20,16 +20,19 @@ const axisStyle = { stroke: "var(--faint)" };
 // 80 % range that comes from how far past forecasts missed at the same distance ahead.
 
 export function ForecastFan({ rows, floor }: { rows: ForecastRow[]; floor?: number | null }) {
+  const hasRange = rows.some((r) => r.low != null && r.high != null);
+  const hasInvest = rows.some((r) => r.toInvest != null);
+  const series = [hasRange && "an 80 percent range", hasInvest && "money to invest each month"].filter(Boolean);
   const data = rows.map((r) => ({
     month: monthLabel(r.month),
     end: r.end,
-    invest: r.toInvest ?? 0,
-    range: [r.low ?? r.end, r.high ?? r.end] as [number, number],
+    invest: r.toInvest,
+    range: r.low != null && r.high != null ? [r.low, r.high] : null,
   }));
   return (
     <figure
       className="fan"
-      aria-label="Month-end cash forecast with an 80 percent range and money to invest each month"
+      aria-label={`Month-end cash forecast${series.length ? ` with ${series.join(" and ")}` : ""}`}
     >
       <ResponsiveContainer width="100%" height={320}>
         <ComposedChart data={data} margin={{ top: 12, right: 12, bottom: 4, left: 4 }}>
@@ -56,16 +59,26 @@ export function ForecastFan({ rows, floor }: { rows: ForecastRow[]; floor?: numb
               Array.isArray(v) ? [`${money(v[0])} to ${money(v[1])}`, "80 % range"] : [money(v), name]
             }
           />
-          <Bar dataKey="invest" fill="var(--invest)" name="Forecast to invest" barSize={18} isAnimationActive={false} />
-          <Area
-            activeDot={{ stroke: "var(--surface)" }}
-            dataKey="range"
-            stroke="none"
-            fill="var(--accent)"
-            fillOpacity={0.18}
-            name="80 % range"
-            isAnimationActive={false}
-          />
+          {hasInvest && (
+            <Bar
+              dataKey="invest"
+              fill="var(--invest)"
+              name="Forecast to invest"
+              barSize={18}
+              isAnimationActive={false}
+            />
+          )}
+          {hasRange && (
+            <Area
+              activeDot={{ stroke: "var(--surface)" }}
+              dataKey="range"
+              stroke="none"
+              fill="var(--accent)"
+              fillOpacity={0.18}
+              name="80 % range"
+              isAnimationActive={false}
+            />
+          )}
           <Line
             activeDot={{ stroke: "var(--surface)" }}
             dataKey="end"
@@ -91,13 +104,13 @@ export function NetWorthFan({ months }: { months: NetWorthMonth[] }) {
     month: monthLabel(m.month),
     expected: m.netWorth,
     doNothing: m.doNothing,
-    range: [m.low ?? m.netWorth, m.high ?? m.netWorth] as [number, number],
+    range: m.low != null && m.high != null ? [m.low, m.high] : null,
   }));
   const hasRange = months.some((m) => m.low != null && m.high != null);
   return (
     <figure
       className="fan"
-      aria-label="Net worth forecast by month, with a range that is not a guarantee, and a do nothing line. The table below has every number."
+      aria-label={`Net worth forecast by month${hasRange ? ", with a range that is not a guarantee," : ""} and a do nothing line. The table below has every number.`}
     >
       <ResponsiveContainer width="100%" height={320}>
         <ComposedChart data={data} margin={{ top: 12, right: 12, bottom: 4, left: 4 }}>

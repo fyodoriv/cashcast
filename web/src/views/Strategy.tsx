@@ -1,9 +1,13 @@
 import { LoadLine, reading, useRead } from "../LoadStatus";
 import { fetchStrategy } from "../api";
-import { dayLabel } from "../format";
+import { dateLabel } from "../format";
 import { Markdown } from "../markdown";
 import type { StrategyReport } from "../types";
-import { ActionsTable, Block, Calendar, FiveDayTable, ReportButton, SectionNav } from "./reportParts";
+import { Block, ReportButton, SectionNav, usePrintOpen } from "./reportParts";
+import { sessionMarkdown } from "./sessionMarkdown";
+import { Calendar, InvestmentWarnings, VerifiedAccounts } from "./weekly/data/InvestingSection";
+import { Fold } from "./weekly/data/parts";
+import { ActionsList } from "./weekly/top/ActionsList";
 
 export interface StrategyApi {
   load: (user: string, signal?: AbortSignal) => Promise<StrategyReport>;
@@ -16,18 +20,23 @@ export function Strategy({ user, api = realApi }: { user: string; api?: Strategy
   const read = useRead(`strategy|${user}`, (signal) => api.load(user, signal), { route: "/api/strategy" });
   const data = read.data;
   const busy = reading(read);
+  usePrintOpen();
 
   const nav = [
-    { id: "decide", label: "What to do" },
-    { id: "evidence", label: "Account evidence" },
-    ...(data?.saved ? [{ id: "plan", label: "Investment plan" }] : []),
-    ...(data?.sections ?? []).map((s) => ({ id: s.id, label: s.title })),
+    { id: "evidence", label: "Account checks", shortcut: true },
+    { id: "decide", label: "What to do", shortcut: true },
+    ...(data?.saved ? [{ id: "plan", label: "Saved plan", shortcut: true }] : []),
+    ...(data?.sections ?? []).map((s) => ({
+      id: s.id,
+      label: s.id === "reserve" ? "Reserve" : s.title,
+      shortcut: s.id === "reserve",
+    })),
   ];
   return (
     <section className="report">
       <div className="page-head">
         <h2>Strategy report</h2>
-        <p className="lead">The strategy sections and your saved investment plan. Nothing leaves this computer.</p>
+        <p className="lead">Check holds before choosing a step.</p>
         <div className="report-tools">
           <ReportButton onClick={read.reload} busy={busy}>
             {busy ? "Reading…" : "Read again"}
@@ -44,36 +53,90 @@ export function Strategy({ user, api = realApi }: { user: string; api?: Strategy
       {data && (
         <>
           <SectionNav items={nav} />
-          <Block id="decide" title="What to do">
-            <ActionsTable block={data.actions} />
-            {data.holds.map((h) => (
-              <p key={`${h.title}-${h.text}`} className="banner" role="note">
-                {h.title && <b>{h.title}. </b>}
-                {h.text}
-              </p>
-            ))}
-            <h4>Dated steps</h4>
-            <Calendar steps={data.calendar} />
-          </Block>
           <Block id="evidence" title="Account evidence (five-day check)">
-            <FiveDayTable rows={data.fiveDay.rows} />
+            <InvestmentWarnings data={data} />
+            {!data.saved && (
+              <p className="banner" role="note">
+                No saved investment plan yet. Ask Claude to run <code>bin/cashcast invest-plan</code>.
+              </p>
+            )}
+            <VerifiedAccounts data={data} />
           </Block>
-          {data.saved ? (
-            <Block id="plan" title={`Investment plan, saved ${dayLabel(data.saved.savedOn)}`}>
-              <Markdown text={data.saved.markdown} skipTitle lift={0} />
+          <Block id="decide" title="What to do">
+            <ActionsList block={data.actions} />
+            <h4>Dated steps</h4>
+            <Calendar steps={data.calendar} today={data.today} />
+            <a className="route-link" href="#/forecast">
+              Check the forecast
+            </a>
+          </Block>
+          {data.saved && (
+            <Block id="plan" title={`Investment plan, saved ${dateLabel(data.saved.savedOn)}`}>
+              <StrategyMarkdown text={data.saved.markdown} />
             </Block>
-          ) : (
-            <p className="banner" role="note">
-              No saved investment plan yet. Ask Claude to run <code>bin/cashcast invest-plan</code>.
-            </p>
           )}
           {data.sections.map((s) => (
             <Block key={s.id} id={s.id} title={s.title}>
-              <Markdown text={s.markdown} skipTitle lift={0} />
+              {s.id === "invest_plan" && (
+                <p className="banner" role="note">
+                  These comparisons use the reserve surplus. Check the forecast limit and current holds before you act.
+                </p>
+              )}
+              <StrategyMarkdown text={sessionMarkdown(s.id, s.markdown, data.headline)} />
+              {s.id === "review" && (
+                <a className="route-link" href="#/review">
+                  Open monthly review
+                </a>
+              )}
             </Block>
           ))}
         </>
       )}
     </section>
   );
+}
+
+/** Match only the known reference blocks. Never fold the surrounding warnings or decisions. */
+const REFERENCE = new RegExp(
+  `(${[
+    /^- \*\*Evidence:\*\*(?:\n {2}- `[^`\n]+` [^\n]+)+/,
+    /^<details><summary>Each source<\/summary>\s*(?:\|[^\n]+\n)+\s*<\/details>/,
+    /^\| # \| Move \|[^\n]+(?:\n\|[^\n]+)+/,
+    /^\*\*Where each asset goes:\*\*(?:\n- [^\n]+)+/,
+  ]
+    .map((pattern) => pattern.source)
+    .join("|")})`,
+  "gm",
+);
+
+function StrategyMarkdown({ text }: { text: string }) {
+  const parts = text.replace(/^## [^\n]*\n?/, "").split(REFERENCE);
+  return parts.map((part, index) => {
+    if (!part.trim()) return null;
+    // These are fixed slices of one report. Different moves can cite the same source.
+    const key = `${index}-${part.slice(0, 32)}`;
+    if (index % 2 === 0) return <Markdown key={key} text={part} />;
+    if (part.startsWith("|"))
+      return (
+        <Fold key={key} summary="Compare investment moves">
+          <Markdown text={part} />
+        </Fold>
+      );
+    if (part.startsWith("**"))
+      return (
+        <Fold key={key} summary="Where each asset goes">
+          <Markdown text={part.slice(part.indexOf("\n") + 1)} />
+        </Fold>
+      );
+    const table = part.startsWith("<details>");
+    const body = table ? part.slice(part.indexOf("|"), part.lastIndexOf("|") + 1) : part.slice(part.indexOf("\n") + 1);
+    return (
+      <Fold
+        key={key}
+        summary={table ? "Sources of the net total" : `Sources and assumptions (${body.split("\n").length})`}
+      >
+        <Markdown text={body} />
+      </Fold>
+    );
+  });
 }

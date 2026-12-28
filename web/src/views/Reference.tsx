@@ -17,7 +17,15 @@ export function HoldingsView({ plan }: { plan: Plan }) {
   }
   return (
     <section>
-      <h2>Holdings</h2>
+      <div className="page-head">
+        <h2>Holdings</h2>
+        <a href="#/strategy" className="route-link">
+          Check investment evidence
+        </a>
+        <p className="lead">
+          Cost base is the recorded cost for tax purposes. Check the dates and missing costs before using these figures.
+        </p>
+      </div>
       <TableWrap>
         <table>
           <thead>
@@ -87,23 +95,9 @@ export function ServicesView({ plan }: { plan: Plan }) {
       <div className="page-head">
         <h2>Services</h2>
         <p className="lead">
-          Read actions an agent may do; settings changes need your yes; money actions are always yours. Details:{" "}
+          An agent can read records. You approve settings changes and make all payments yourself. For details, run{" "}
           <code>bin/cashcast connectors show SERVICE</code>.
         </p>
-        <ul className="legend action-list" aria-label="What each dot means">
-          <li className="risk-read">
-            <span className="dot" aria-hidden="true" />
-            an agent may do it
-          </li>
-          <li className="risk-settings">
-            <span className="dot" aria-hidden="true" />
-            needs your yes
-          </li>
-          <li className="risk-money">
-            <span className="dot" aria-hidden="true" />
-            only you do it
-          </li>
-        </ul>
       </div>
       <TableWrap>
         <table>
@@ -133,7 +127,6 @@ export function ServicesView({ plan }: { plan: Plan }) {
                   <ul className="action-list">
                     {c.actions.map((a) => (
                       <li key={a.id} className={`risk-${a.risk}`}>
-                        <span className="dot" aria-hidden="true" />
                         {a.title}
                         {a.risk !== "read" && (
                           <span className="risk-word"> ({a.risk === "money" ? "only you" : "needs your yes"})</span>

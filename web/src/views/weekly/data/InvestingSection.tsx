@@ -1,149 +1,166 @@
-import { dayLabel, fiveDayOk } from "../../../format";
-import type { CalendarStep, FiveDayRow, Weekly as WeeklyData } from "../../../types";
-import { Block } from "../../reportParts";
-import { Answer, type Col, DataTable, DatedText, Fold, firstSentence, shortDates } from "./parts";
+import { dateLabel, fiveDayOk, friendlyDates } from "../../../format";
+import type { CalendarStep, FiveDayRow, Weekly, WeeklyText } from "../../../types";
+import { Block, ReportButton, jumpToSection } from "../../reportParts";
+import { Reasons } from "../top/ActionsList";
+import { Answer, type Col, DataTable, DatedText, Fold, ageDays } from "./parts";
 
-/** The five calendar days rule: a date older than this is old. */
-const FIVE = 5;
+type Checks = Pick<Weekly, "today" | "holds" | "fiveDay">;
+const limitOf = (r: FiveDayRow) => (r.status.startsWith("Monthly, from ") ? 35 : 5);
 
-/** A monthly account's dates are old only after 35 days. */
-const limitOf = (r: FiveDayRow) => (r.status.startsWith("Monthly, from ") ? 35 : FIVE);
-
-const byDate = (a: CalendarStep, b: CalendarStep) => (a.by || "9999").localeCompare(b.by || "9999");
-
-function Step({ s, today }: { s: CalendarStep; today: string }) {
-  const overdue = !s.done && !!s.by && s.by < today;
-  return (
-    <li className={overdue ? "wd-need" : undefined}>
-      <span className="wd-when">
-        {overdue && (
-          <span className="wd-flag">
-            <span aria-hidden="true">▲</span>
-          </span>
-        )}
-        {s.by ? dayLabel(s.by) : "No date"}
-        {overdue && <b className="wd-old"> · overdue</b>}
-        {s.done && <span className="muted"> · done</span>}
-      </span>{" "}
-      · <b>{s.title}</b> · {s.action}
-      {(s.why || s.planB) && (
-        <details className="wd-why">
-          <summary>Why, and plan B</summary>
-          {s.why && <p>{s.why}</p>}
-          {s.planB && <p>Plan B: {s.planB}</p>}
-        </details>
-      )}
-    </li>
+function verified(r: FiveDayRow, today: string) {
+  const old = [r.holdings, r.balance, r.orders].some(
+    (value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && ageDays(value, today) > limitOf(r),
   );
+  return fiveDayOk(r.status) && !old;
 }
 
-export function InvestingSection({ data }: { data: WeeklyData }) {
-  const today = data.today;
-  const rows = data.fiveDay.rows;
-  const verified = rows.filter((r) => fiveDayOk(r.status)).length;
-  const steps = [...data.calendar].sort(byDate);
-  const overdue = steps.filter((s) => !s.done && s.by && s.by < today);
-  const upcoming = steps.filter((s) => !s.done && !(s.by && s.by < today));
-  const shownUp = upcoming.slice(0, Math.max(0, 3 - overdue.length));
-  const later = [...upcoming.slice(shownUp.length), ...steps.filter((s) => s.done)];
-  const nextDate = upcoming[0]?.by;
-  const look = verified < rows.length || data.holds.length > 0 || overdue.length > 0 || rows.length === 0;
+function Accounts({ rows, today, passed }: { rows: FiveDayRow[]; today: string; passed: boolean }) {
+  if (!rows.length) return null;
+  const date = (key: "holdings" | "balance" | "orders", label: string): Col<FiveDayRow> => ({
+    key,
+    label,
+    keep: true,
+    text: (r) => friendlyDates(r[key]),
+    cell: (r) => <DatedText text={r[key]} today={today} after={limitOf(r)} />,
+  });
   const cols: Col<FiveDayRow>[] = [
     { key: "account", label: "Account", text: (r) => r.account, keep: true },
-    {
-      key: "holdings",
-      label: "Holdings",
-      text: (r) => shortDates(r.holdings),
-      cell: (r) => <DatedText text={r.holdings} today={today} after={limitOf(r)} />,
-    },
-    {
-      key: "balance",
-      label: "Balance",
-      text: (r) => shortDates(r.balance),
-      cell: (r) => <DatedText text={r.balance} today={today} after={limitOf(r)} />,
-    },
-    {
-      key: "orders",
-      label: "Pending orders",
-      text: (r) => shortDates(r.orders),
-      cell: (r) => <DatedText text={r.orders} today={today} after={limitOf(r)} />,
-    },
+    date("holdings", "Holdings"),
+    date("balance", "Balance"),
+    date("orders", "Pending orders"),
     {
       key: "status",
-      quiet: true,
+      keep: true,
       label: "Status",
-      text: (r) => `${r.status}${r.cause ? ` ${firstSentence(shortDates(r.cause))[0]}` : ""}`,
+      text: (r) => r.status,
       cell: (r) => (
         <>
-          <b>{r.status}</b>
-          {r.cause && <span className="muted"> · {firstSentence(shortDates(r.cause))[0]}</span>}
+          <b>{fiveDayOk(r.status) && !passed ? "Outdated" : friendlyDates(r.status) || "Unknown"}</b>
+          {r.cause && <div>{friendlyDates(r.cause)}</div>}
         </>
       ),
     },
   ];
   return (
-    <Block id="invest" title="Investments and RRSP">
-      <Answer mark={look ? "look" : "fine"}>
-        {rows.length === 0
-          ? "No account has dated checks yet, so no account counts as verified."
-          : `${verified} of ${rows.length} accounts verified`}
-        {data.holds.length > 0 ? `; ${data.holds.length} ${data.holds.length === 1 ? "hold" : "holds"}` : ""}
-        {nextDate ? `; next date ${dayLabel(nextDate)}` : ""}.
-      </Answer>
+    <DataTable
+      rows={rows}
+      cols={cols}
+      label={passed ? "Verified accounts" : "Accounts to check"}
+      rowKey={(r) => r.account}
+      need={() => !passed}
+      calm
+      more={(n) => `Show dates for ${n} verified ${n === 1 ? "account" : "accounts"}`}
+    />
+  );
+}
+
+/** Put all holds and failed checks before any proposed action. Early reads have no checks yet. */
+export function InvestmentWarnings({ data }: { data: Checks | WeeklyText }) {
+  const checks = "fiveDay" in data ? data.fiveDay : null;
+  const failed = checks?.rows.filter((row) => !verified(row, data.today)) ?? [];
+  return (
+    <>
       {data.holds.length > 0 && (
-        <ul className="wd-holds">
-          {data.holds.map((h) => {
-            const [one, rest] = firstSentence(h.text);
-            return (
-              <li key={`${h.title}-${h.text}`} className="wd-hold">
-                {h.title && <b>{h.title}. </b>}
-                {one}
-                {rest && (
-                  <details className="wd-why">
-                    <summary>Full text</summary>
-                    <p>{rest}</p>
-                  </details>
-                )}
-              </li>
-            );
-          })}
+        <ul className="wd-holds" aria-label="Investment holds">
+          {data.holds.map((h) => (
+            <li key={`${h.title}-${h.text}`} className="wd-hold">
+              {h.title && <b>{friendlyDates(h.title)}. </b>}
+              {friendlyDates(h.text)}
+            </li>
+          ))}
         </ul>
       )}
-      {rows.length > 0 && (
-        <DataTable
-          rows={rows}
-          cols={cols}
-          label="Five-day check"
-          rowKey={(r) => r.account}
-          need={(r) => !fiveDayOk(r.status)}
-          calm
-          more={(n, all) => (all ? `Show all ${n}, all verified` : `Show ${n} more, all verified`)}
-        />
-      )}
-      <h4>Dated steps</h4>
-      {steps.length === 0 ? (
-        <p className="muted">No dated steps.</p>
+      {!checks ? (
+        <p className="banner" role="note">
+          Account checks are pending. Wait for the full report before acting.
+        </p>
+      ) : !checks.rows.length ? (
+        <p className="banner" role="note">
+          No account has dated checks yet, so no account counts as verified.
+        </p>
       ) : (
-        <>
-          <ol className="wd-steps">
-            {[...overdue, ...shownUp].map((s) => (
-              <Step key={`${s.by}-${s.title}`} s={s} today={today} />
-            ))}
-          </ol>
-          {later.length > 0 && (
-            <Fold summary={`Show ${later.length} later ${later.length === 1 ? "date" : "dates"}`}>
-              <ol className="wd-steps">
-                {later.map((s) => (
-                  <Step key={`${s.by}-${s.title}`} s={s} today={today} />
-                ))}
-              </ol>
-            </Fold>
-          )}
-        </>
+        (failed.length > 0 || !checks.allVerified) && (
+          <p className="banner" role="note">
+            Check the investment accounts before acting. Verification is incomplete.
+          </p>
+        )
       )}
-      <p>
-        <a href="#/strategy">Open the strategy report</a>
-      </p>
+      <Accounts rows={failed} today={data.today} passed={false} />
+    </>
+  );
+}
+
+export function VerifiedAccounts({ data }: { data: Checks }) {
+  return <Accounts rows={data.fiveDay.rows.filter((row) => verified(row, data.today))} today={data.today} passed />;
+}
+
+const byDate = (a: CalendarStep, b: CalendarStep) => (a.by || "9999").localeCompare(b.by || "9999");
+
+function Steps({ steps, today }: { steps: CalendarStep[]; today: string }) {
+  if (!steps.length) return null;
+  return (
+    <ol className="wd-steps">
+      {steps.map((s) => {
+        const overdue = !s.done && !!s.by && s.by < today;
+        return (
+          <li key={`${s.by}-${s.title}`} className={overdue ? "wd-need" : undefined}>
+            <span className="wd-when">
+              {s.by ? dateLabel(s.by) : "No date"}
+              {overdue && <strong className="wd-old"> (overdue)</strong>}
+              {s.done && <span className="muted"> (done)</span>}
+            </span>{" "}
+            <b>{friendlyDates(s.title)}</b>
+            {s.action && s.action !== s.title && <div>{friendlyDates(s.action)}</div>}
+            <Reasons why={s.why} planB={s.planB} />
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function Calendar({ steps, today }: { steps: CalendarStep[]; today: string }) {
+  if (!steps.length) return <p className="muted">No dated steps.</p>;
+  const pending = steps.filter((s) => !s.done).sort(byDate);
+  const done = steps.filter((s) => s.done).sort(byDate);
+  const count = Math.max(3, pending.filter((s) => s.by && s.by <= today).length);
+  const later = pending.slice(count);
+  return (
+    <>
+      <Steps steps={pending.slice(0, count)} today={today} />
+      {later.length > 0 && (
+        <Fold summary={`Show ${later.length} later ${later.length === 1 ? "date" : "dates"}`}>
+          <Steps steps={later} today={today} />
+        </Fold>
+      )}
+      {done.length > 0 && (
+        <Fold summary={`Show ${done.length} completed ${done.length === 1 ? "step" : "steps"}`}>
+          <Steps steps={done} today={today} />
+        </Fold>
+      )}
+    </>
+  );
+}
+
+export function InvestingSection({ data }: { data: Weekly }) {
+  const rows = data.fiveDay.rows;
+  const passed = rows.filter((r) => verified(r, data.today)).length;
+  const unverified = !rows.length || passed < rows.length || !data.fiveDay.allVerified;
+  const warning = unverified || data.holds.length > 0;
+  const overdue = data.calendar.some((s) => !s.done && s.by && s.by < data.today);
+  return (
+    <Block id="invest" title="Investments and RRSP">
+      <Answer mark={warning || overdue ? "look" : "fine"}>
+        {rows.length ? `${passed} of ${rows.length} accounts verified.` : "No dated checks."}
+        {data.holds.length > 0 && ` ${data.holds.length} ${data.holds.length === 1 ? "hold" : "holds"}.`}
+      </Answer>
+      {warning && <ReportButton onClick={() => jumpToSection("today")}>Review investment warnings</ReportButton>}
+      <VerifiedAccounts data={data} />
+      <h4>Dated steps</h4>
+      <Calendar steps={data.calendar} today={data.today} />
+      <a className="route-link" href="#/strategy">
+        Open the strategy report
+      </a>
     </Block>
   );
 }
