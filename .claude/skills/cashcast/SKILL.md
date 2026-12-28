@@ -67,6 +67,9 @@ For "monthly", "monthly session", "monthly review", `/cashcast-monthly`,
 `/cashcast monthly` or the last Sunday's "Monthly cashcast session (full month)"
 reminder, follow `commands/cashcast-monthly.md` on any day. Run this whole
 section once and close the month before the final handoff.
+Resolve monthly checks automatically with current evidence. No manual checkmarks
+are required. Open only actual decisions for the owner. Keep missing evidence
+visible with a reason and a next check.
 
 ### Full interactive session
 
@@ -393,7 +396,10 @@ While each site is open in step 1, collect statement and payment evidence
    For shared names show both categories, money in or out, examples of
    child names, and the exact names before and after. Show the actual transactions
    under each choice in Cashcast. Include child categories. Use category creation
-   history to investigate mistakes. A Cashcast import does not prove category
+   history to investigate mistakes. Keep separate transaction IDs for purchases
+   with identical dates, amounts and merchant labels. Verify each saved category
+   after a fresh read. Never merge rows just because they look the same.
+   A Cashcast import does not prove category
    creation. Never move refunds to income based on sign alone. Explain that amounts
    stay the same. Leave unused names alone unless there is a specific issue.
    Keep the owner's draft. Preview is not a write. Apply only reviewed choices

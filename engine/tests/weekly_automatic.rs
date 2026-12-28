@@ -6,6 +6,45 @@ use cashcast_engine::web_reports;
 use serde_json::json;
 
 #[test]
+fn monthly_facts_count_configured_targets_and_last_months_budget_only() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let profile = app::read(&u.profile()).replace("[budget]", "[budget]\n\"CANARY\" = 100");
+    std::fs::write(u.profile(), profile).unwrap();
+    let summary = app::summary(
+        &[("CANARY > Item", vec![105., 25.])],
+        "2026-09",
+        &[("Chequing", 40000.0)],
+    );
+    write_json(&app::summary_path(&u), &summary);
+    write_json(
+        &u.data().join("site-balances.json"),
+        &json!({"td":{"fetched_on":"2026-10-18","accounts":[
+            {"kind":"bank","profile":"test-package","cents":649999,"page_only":false}
+        ]}}),
+    );
+    let monthly =
+        || web_reports::weekly(&u, today(), None, None, false).unwrap()["monthly"].clone();
+    let facts = monthly();
+    assert_eq!(facts["month"], "2026-09");
+    assert_eq!(facts["cards"], 3);
+    assert_eq!(facts["rentByCard"], true);
+    assert_eq!(facts["budget"]["over"], 1);
+    assert_eq!(
+        facts["minimums"],
+        json!({"total":1, "verified":1, "below":1})
+    );
+    assert!(!facts.to_string().contains("CANARY"));
+    write_json(&u.data().join("site-balances.json"), &json!({}));
+    assert_eq!(
+        monthly()["minimums"],
+        json!({"total":1, "verified":0, "below":0})
+    );
+    let past = web_reports::weekly(&u, today(), Some("2026-10-11"), None, false).unwrap();
+    assert!(past["monthly"].is_null());
+}
+
+#[test]
 fn sync_preview_is_owner_only_and_matches_both_local_previews() {
     let env = Env::new();
     let u = env.person(&[("Chequing", 40000.0)]);

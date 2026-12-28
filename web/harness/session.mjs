@@ -147,23 +147,48 @@ async function check(browser, url, width, colorScheme) {
   await page.getByText("Current records loaded.").waitFor();
   assert.equal(weeklyReads, 2, "New evidence requires a new read.");
   await checkLinks();
+  const evidence = page.locator("details.monthly-evidence");
+  assert.equal(await evidence.evaluate((el) => el.open), false);
+  await evidence.locator("summary").press("Enter");
   const steps = page.locator(".review-list a");
   assert.equal(await steps.count(), 8);
-  const marks = page.locator(".review-list input");
-  const mark = marks.first();
-  await mark.press("Space");
+  assert.equal(await page.locator(".monthly input").count(), 0);
+  assert.equal(await evidence.locator(".monthly-outcome").count(), 8);
+  assert.equal((await evidence.locator('[data-outcome="On hold"]').count()) > 0, true);
   for (let i = 0; i < 8; i++) {
     await steps.nth(i).click();
     await page.locator(".session-return").click();
+    // Navigation can restore focus before the revision poll validates current records.
+    await page.getByText("Current records loaded.").waitFor();
     await page.waitForFunction(
       (index) => document.activeElement === document.querySelectorAll(".review-list a")[index],
       i,
     );
-    assert.ok(await mark.isChecked());
-    assert.equal(await page.locator(".review-list input:checked").count(), 1);
+    assert.ok(await evidence.evaluate((el) => el.open));
+    assert.equal(await page.locator(".monthly input").count(), 0);
   }
-  assert.ok((await page.locator(".review-list label").first().boundingBox()).height >= 44);
+  assert.ok((await evidence.locator("summary").boundingBox()).height >= 44);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  responses.weekly = await page.evaluate(async () => {
+    const { check, readyReport } = await import("/src/test/weeklyTopFixture.ts");
+    const { monthlyFacts } = await import("/src/test/monthlyFixture.ts");
+    const current = monthlyFacts(readyReport());
+    current.status.checks.push(
+      check("moneywiz-coverage", "MoneyWiz", "pass", {
+        value: "10 of 10 MoneyWiz rows (100.0 %), 0 bank rows not in MoneyWiz",
+      }),
+    );
+    return current;
+  });
+  responses["session-run"].revision = "reconciled";
+  await page.reload();
+  await page.getByText("No decisions needed.").waitFor();
+  assert.equal(await page.locator(".monthly input").count(), 0);
+  await page.getByText(/2 unverified/).waitFor();
+  responses.weekly = released;
+  responses["session-run"].revision = "later";
+  await page.reload();
+  await page.getByText("No decisions identified so far.").waitFor();
   await open("weekly");
   const nav = page.locator(".report-nav");
   await nav.waitFor();

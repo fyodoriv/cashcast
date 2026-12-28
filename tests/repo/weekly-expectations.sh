@@ -55,6 +55,11 @@ done
 has "$(cat skills/monthly-review/SKILL.md)" 'commands/cashcast-monthly.md' 'full month route'
 has "$month" 'bin/cashcast review' "monthly checklist"
 has "$month" '#/review' "monthly checklist in Cashcast"
+for flow in "$month" "$guided" "$(cat skills/monthly-review/SKILL.md)"; do
+  has "$flow" 'Resolve monthly checks automatically' 'automatic monthly review'
+  has "$flow" 'No manual checkmarks' 'no manual completion'
+done
+has "$guided" 'Keep separate transaction IDs' 'same-day purchases'
 for flow in "$guided" "$guide_ui"; do
   for target in '#/forecast?section=plan' '#/forecast?section=strategy' 'Holdings under Records'; do
     has "$flow" "$target" "combined forecast navigation"

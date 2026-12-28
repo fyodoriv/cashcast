@@ -36,28 +36,48 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("shows progress above the checklist and no signals or instructions during a read", () => {
+it("runs the eight checks without acknowledgements and separates owner decisions from missing data", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 0, 4, 12));
+  const report = weeklyData([
+    check("category-decisions", "MoneyWiz", "open", { value: "2" }),
+    check("card-sign", "Downloads", "open"),
+  ]);
+  vi.spyOn(api, "fetchWeekly").mockResolvedValue(report);
+  show();
+  await screen.findByText(/Payment checks are incomplete/);
+  expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+  expect(screen.getByRole("link", { name: "2 category decisions" }).getAttribute("href")).toBe("#/fixcategories");
+  const evidence = screen.getByText("Automatic checks").closest("details");
+  expect(evidence?.open).toBe(false);
+  fireEvent.click(screen.getByText("Automatic checks"));
+  expect(within(screen.getByRole("list", { name: "Monthly checks" })).getAllByRole("listitem")).toHaveLength(8);
+  expect(document.body.textContent).not.toMatch(/CANARY|redeem balances|check that every card/i);
+});
+
+it("shows progress above the automatic checks and no signals or instructions during a read", () => {
   vi.spyOn(api, "fetchWeekly").mockReturnValue(new Promise(() => {}));
   show();
+  fireEvent.click(screen.getByText("Automatic checks"));
   const list = screen.getByRole("list", { name: "Monthly checks" });
   expect(list.querySelectorAll('[aria-busy="true"]')).toHaveLength(8);
   expect(document.body.textContent).not.toMatch(/CANARY|redeem balances|check that every card/i);
   const timeline = screen.getByText("Monthly progress");
   expect(timeline.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByText("After the review")).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
 });
 
-it("never treats manual marks as payment checks when evidence is missing", async () => {
+it("does not ask about a stale decision or claim a missing check passed", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 0, 4, 12));
-  vi.spyOn(api, "fetchWeekly").mockResolvedValue(weeklyData([check("card-sign", "Downloads", "open")]));
+  vi.spyOn(api, "fetchWeekly").mockResolvedValue(
+    weeklyData([check("category-decisions", "MoneyWiz", "open", { measuredOn: "2026-01-03", value: "2" })]),
+  );
   show();
   await screen.findByText(/Payment checks are incomplete/);
-  const list = screen.getByRole("list", { name: "Monthly checks" });
-  for (const mark of within(list).getAllByRole("checkbox")) fireEvent.click(mark);
-  expect(screen.getByText("All 8 steps reviewed")).toBeTruthy();
+  expect(screen.queryByText("Decisions for you")).toBeNull();
+  expect(screen.getByText("Monthly records").closest("li")?.dataset.state).toBe("blocked");
   expect(document.body.textContent).not.toMatch(/CANARY|redeem balances|considering a transfer/i);
-  expect(screen.getByText(/Payment checks are incomplete/)).toBeTruthy();
 });
 
 it("retires completed results when a new run begins and reloads them after it ends", async () => {
@@ -75,7 +95,7 @@ it("retires completed results when a new run begins and reloads them after it en
   const fetch = vi.spyOn(api, "fetchWeekly").mockResolvedValueOnce(report).mockRejectedValueOnce(new Error("CANARY"));
   const view = show();
   await screen.findByText(/CANARY signal/);
-  expect(screen.getByText(/CANARY manual step/)).toBeTruthy();
+  expect(screen.queryByText(/CANARY manual step/)).toBeNull();
   const run = { stage: "Forecast", done: ["Bank balances"], failed: [], running: true };
   vi.mocked(session.useSessionRun).mockReturnValue(run);
   view.rerender(page());
@@ -94,7 +114,7 @@ it("retires completed results when a new run begins and reloads them after it en
   expect(document.body.textContent).not.toMatch(/CANARY/);
 });
 
-it("loads the checklist when only the task sync needs review and keeps money steps hidden", async () => {
+it("loads the automatic checks when only the task sync needs review and keeps money steps hidden", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 0, 4, 12));
   const report = weeklyData([check("card-sign", "Downloads", "open")]);
@@ -109,6 +129,6 @@ it("loads the checklist when only the task sync needs review and keeps money ste
   render(page());
   await screen.findByText(/Payment checks are incomplete/);
   expect(load).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("list", { name: "Monthly checks" })).toBeTruthy();
+  expect(screen.getByText("Automatic checks")).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/CANARY|redeem balances/i);
 });

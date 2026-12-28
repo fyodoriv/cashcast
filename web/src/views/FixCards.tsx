@@ -20,10 +20,35 @@ export function reviewPayee(row: FixRow) {
     ?.trim();
 }
 
-export function PayeeEvidence({ row }: { row: FixRow }) {
+/** Number matching rows once per loaded list. Sorting and filtering keep the same labels. */
+export function matchingEntries(rows: FixRow[]) {
+  const groups = new Map<string, number[]>();
+  for (const row of rows) {
+    const payee = (reviewPayee(row) ?? row.text).trim().toLowerCase();
+    const key = JSON.stringify([row.account, row.day, row.cents, row.currency || "CAD", payee]);
+    const group = groups.get(key);
+    if (group) group.push(row.pk);
+    else groups.set(key, [row.pk]);
+  }
+  const labels = new Map<number, string>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b) => a - b);
+    group.forEach((pk, i) => labels.set(pk, `Matching entry ${i + 1} of ${group.length}`));
+  }
+  return labels;
+}
+
+export function PayeeEvidence({ row, match }: { row: FixRow; match?: string }) {
   const name = reviewPayee(row);
   return (
     <div className="fix-payee">
+      {match && (
+        <div>
+          <strong>{match}</strong> · Separate MoneyWiz rows with the same date, account, amount and{" "}
+          {name ? "payee" : "description"}.
+        </div>
+      )}
       {name ? (
         <>
           <span>
@@ -79,6 +104,7 @@ interface Option {
 export interface FixCardsProps {
   /** The rows of one group. */
   rows: FixRow[];
+  entries: Map<number, string>;
   groupTitle: string;
   /** Plain words for the pick a row has, or "" when it has none. */
   picked: (r: FixRow) => string;
@@ -97,10 +123,12 @@ export interface FixCardsProps {
 
 /** One row at a time: everything about it, one recommendation and the options. */
 export function FixCards(props: FixCardsProps) {
-  const { rows, picked } = props;
+  const { rows, picked, entries } = props;
   const order = useMemo(() => easiestCards(rows), [rows]);
   /** The row on screen; "end" is the summary; null is the first row with no pick. */
-  const [cursor, setCursor] = useState<number | "end" | null>(null);
+  const [cursor, setCursor] = useState<number | "end" | null>(
+    () => order.find((row) => props.refused[String(row.pk)] && !picked(row))?.pk ?? null,
+  );
   const [last, setLast] = useState<number | null>(null);
   const [transferring, setTransferring] = useState<number | null>(null);
   const [picking, setPicking] = useState<number | null>(null);
@@ -258,6 +286,7 @@ export function FixCards(props: FixCardsProps) {
       {lastRow && current && (
         <div className="fixcard-undo">
           <output aria-label="last pick">
+            {entries.has(lastRow.pk) && `${entries.get(lastRow.pk)} · `}
             {lastRow.story?.card?.title}: {picked(lastRow)}.
           </output>
           <button type="button" className="fix-btn" onClick={() => undo(lastRow)}>
@@ -276,12 +305,13 @@ export function FixCards(props: FixCardsProps) {
               .map((r) => (
                 <li key={r.pk}>
                   <span>
+                    {entries.has(r.pk) && `${entries.get(r.pk)} · `}
                     {reviewPayee(r) || r.text}, {r.story?.card?.title}, {dateLabel(r.day)}. <strong>{picked(r)}</strong>
                   </span>
                   <button
                     type="button"
                     className="fix-btn"
-                    aria-label={`Undo: ${reviewPayee(r) || r.text}`}
+                    aria-label={`Undo: ${entries.get(r.pk) ?? (reviewPayee(r) || r.text)}`}
                     onClick={() => undo(r)}
                   >
                     Undo
@@ -303,7 +333,7 @@ export function FixCards(props: FixCardsProps) {
       {current && card && (
         <article className="panel fixcard">
           <h3 className="fixcard-title">{card.title}</h3>
-          <PayeeEvidence row={current} />
+          <PayeeEvidence row={current} match={entries.get(current.pk)} />
           <p className="fixcard-meta">
             {weekday(current.day)}, {dateLabel(current.day)}.{" "}
             {current.category ? `Current category is ${path(current.category)}.` : "No category yet."} {card.added_by}

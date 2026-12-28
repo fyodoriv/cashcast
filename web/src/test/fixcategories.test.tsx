@@ -909,6 +909,7 @@ describe("the page leads with the conclusion and handles the writer's refusals",
     expect(await screen.findByText(/Not linked: no equal and opposite row in Bank X/)).toBeTruthy();
     expect(counter()).toMatch(/1 left/);
     await waitFor(() => expect(calls.stage.at(-1)?.forget).toHaveLength(1));
+    expect(calls.stage.at(-1)?.forget?.[0]).toMatchObject({ gid: r.gid });
     expect(calls.stage.at(-1)?.accepted).toEqual([]);
   });
 
@@ -957,6 +958,17 @@ describe("what a transfer card says is wrong, in dollars from its rows", () => {
     const p = pair({ gap_cents: 1000, lines: [line("Chequing", 20000, { account: "Visa", cents: -19000 })] });
     expect(pairGap(p)).toMatch(
       /^The two sides differ by \$10\.00: \$200\.00 came in to Chequing and \$190\.00 left Visa\./,
+    );
+  });
+
+  it("counts repeated bank rows once each even when each links back to the other side", () => {
+    const a = line("Chequing", 20000, { account: "Visa", cents: -19000 });
+    const b = line("Visa", -19000, { account: "Chequing", cents: 20000 });
+    b.day = "2026-03-02";
+    if (b.linked) b.linked.day = a.day;
+    const p = pair({ gap_cents: 2000, rows: 4, lines: [a, a, b, b] });
+    expect(pairGap(p)).toMatch(
+      /differ by \$20\.00: \$400\.00 came in to Chequing in 2 rows and \$380\.00 left Visa in 2 rows\./,
     );
   });
 
@@ -1317,7 +1329,7 @@ describe("Link on a pair card", () => {
       ),
     );
     expect(calls_.at(-1)?.forget).toEqual([
-      { account: `Bank ${CANARY}`, day: "2026-03-01", cents: 20000, text: `MOVE ${CANARY}77` },
+      { gid: "gL1", account: `Bank ${CANARY}`, day: "2026-03-01", cents: 20000, text: `MOVE ${CANARY}77` },
     ]);
     expect(screen.getByRole("button", { name: /^Link rows:/ })).toBeTruthy();
   });

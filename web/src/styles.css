@@ -3260,33 +3260,6 @@ main :is(a, summary, button:not(:disabled)):active {
   color: var(--ink);
   font-weight: 600;
 }
-.review-progress,
-.review-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs) var(--space-sm);
-}
-.review-progress {
-  margin-bottom: var(--space-sm);
-}
-.review-progress .muted,
-.review-controls label {
-  font-size: var(--text-sm);
-}
-.review-controls label {
-  padding-inline: var(--space-xs);
-  border-radius: 8px;
-  transition: background-color var(--dur-micro), color var(--dur-micro);
-}
-.review-controls label:is(:hover, :focus-within, :has(:checked)) {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.review-controls label:active {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
 .review-list {
   margin: 0 0 var(--space-md);
   padding: 0 var(--space-lg);
@@ -3321,7 +3294,7 @@ main :is(a, summary, button:not(:disabled)):active {
 .review-list h3 {
   margin: 0 0 var(--space-2xs);
 }
-.review-list .md p {
+.review-list p {
   color: var(--muted);
   margin: 0;
   max-width: 64ch;
@@ -3363,11 +3336,6 @@ main :is(.action-field, .cat-confirm, label):has(input[type="checkbox"]) {
     align-items: start;
     gap: var(--space-2xs) var(--space-sm);
     padding: var(--space-sm) 0 var(--space-2xs);
-  }
-  .review-controls {
-    grid-column: 2;
-    justify-content: space-between;
-    margin-left: calc(-1 * var(--space-xs));
   }
 }
 @media print {

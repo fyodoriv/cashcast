@@ -7,7 +7,7 @@ The owner's month-end session. It runs on the last Sunday of each month (a week 
 next month), in place of the weekly; the "Monthly cashcast session (full month)" reminder marks
 that day. An explicit request starts the same full interactive session on any day.
 Set `CASHCAST_GUIDED_UI=1` for all session commands. Use only the Cashcast UI.
-Show the Monthly review timeline above the checklist. Hide unfinished results
+Show the Monthly review timeline above the automatic checks. Hide unfinished results
 and any unverified instructions.
 Run independent checks in parallel. Keep one writer at a time for shared stores.
 Investigate all gaps with approved evidence and current provider reads.
@@ -46,9 +46,11 @@ Keep all approvals and require the full reconciliation below to close the month.
 5. **Avoid duplicate writes.** When two or more accounts stay off after a fresh download and a resync,
    stop resending and continue the review. Read "Gap by month" and "Statement chain".
    Investigate the cause. Fix code with a failing test first or follow the repo's issue rules.
-6. **Complete the checklist.** Run `bin/cashcast review`. Open Monthly review
-   (`#/review`) and check each item against evidence. Review marks track this
-   session only. They never confirm a payment or authorize a change.
+6. **Resolve monthly checks automatically.** Run `bin/cashcast review`. Open
+   Monthly review (`#/review`). Use current records for the selected person.
+   No manual checkmarks are required. Show which checks passed and group
+   missing evidence separately. Only request an actual owner decision.
+   Opening a page never verifies a payment or authorizes a change.
    Resolve missing facts with the relevant provider. Keep unresolved checks open.
    Review statements, minimums, rent card counts, credit, cash sweep, rewards
    and budget. Run `bin/cashcast strategy` for a Pivot and explain what changed.

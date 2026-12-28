@@ -729,8 +729,8 @@ export interface FixStageRequest {
   edits: FixEdit[];
   /** The edits and accounts files become exactly this batch: nothing staged earlier stays. */
   replace?: boolean;
-  /** Staged picks to take back out of the edits file (refused links). */
-  forget?: { account: string; day: string; cents: number; text: string }[];
+  /** Remove only the refused input row, even when another row has the same details. */
+  forget?: Pick<FixEdit, "gid" | "account" | "day" | "cents" | "text">[];
   accepted: { gid: string; reason: string }[];
   /** Accounts to count (or not) in net worth: applied through `moneywiz edit --accounts-file`. */
   accounts?: { name: string; net_worth: boolean }[];
@@ -899,6 +899,14 @@ export interface AutomaticCheck {
 }
 
 export interface Weekly {
+  /** Aggregate review facts from this live plan. Absent on past and kept reports. */
+  monthly?: {
+    month: string | null;
+    cards: number;
+    rentByCard: boolean;
+    minimums: { total: number; verified: number; below: number } | null;
+    budget: { categories: number; over: number } | null;
+  };
   automatic?: AutomaticCheck[] | null;
   syncPreview?: { reminders: number; calendar: number } | null;
   user: { name: string; display: string; province: string };

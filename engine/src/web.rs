@@ -80,14 +80,14 @@ impl From<strategy::situation::Unported> for Unported {
 
 /// `plan_payload`: everything the UI shows for one person, as plain JSON.
 pub fn plan_payload(user: &UserHome, today: NaiveDate) -> Result<Json, Unported> {
-    plan_payload_with_tasks(user, today, |_, _, _| {})
+    plan_payload_with_tasks(user, today, |_, _| {})
 }
 
 /// The weekly report can inspect the same tasks before presentation sorting.
 pub(crate) fn plan_payload_with_tasks(
     user: &UserHome,
     today: NaiveDate,
-    inspect: impl FnOnce(&Json, &[strategy::Task], NaiveDate),
+    inspect: impl FnOnce(&strategy::Ctx, &[strategy::Task]),
 ) -> Result<Json, Unported> {
     let (ctx, log) = plan::run(user, today)?;
     plan::finish(user, &ctx, &log)?;
@@ -296,7 +296,7 @@ pub(crate) fn plan_payload_with_tasks(
         })
         .collect();
     let mut tasks = plan::tasks(&ctx)?;
-    inspect(&sit.profile, &tasks, sit.today);
+    inspect(&ctx, &tasks);
     tasks.sort_by(|a, b| {
         (a.due.unwrap_or(NaiveDate::MAX), &a.id).cmp(&(b.due.unwrap_or(NaiveDate::MAX), &b.id))
     });

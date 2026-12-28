@@ -83,7 +83,7 @@ story and its tests in the same commit.
 
 ## US-08: Do the monthly review in five minutes
 
-- **As** a person, **I want** one dated checklist with signals (stale data, missed predictions, stale facts), **so that** I keep the plan on track and pivot when it stops fitting.
+- **As** a person, **I want** Cashcast to check the monthly records automatically and show me only the decisions I can resolve, **so that** I can review changes without checking off each item.
 - **Metric**: monthly reviews done per month. **Target**: 1.
 
 | Case | Test | Log event |
@@ -575,8 +575,8 @@ which decisions were saved and what remains.
 - The agent's weekly text lives in `[[weekly_notes]]` in the private profile (`profile/profile.example.toml`). Numbers are never written there.
 - Guided reviews set `CASHCAST_GUIDED_UI=1` for the session's commands.
   This keeps the handoff in Cashcast even when standalone exports are enabled.
-  It leaves the saved preference unchanged. Monthly checklist marks in
-  `#/review` record progress through the checklist only. They grant no approval.
+  It leaves the saved preference unchanged. Monthly review in `#/review`
+  checks current evidence automatically. These checks grant no approval.
 - The baseline (`data/weekly-baseline.json`) is stored by a real `weekly` run, never a dry run. A stored baseline that is mostly unread is replaced by a read with a smaller share unread. A file that does not parse is kept as `weekly-baseline.json.bad`, and the new file is written beside it and renamed. The Sunday weekly check "Rows needing a category decision" and the other slow reads are cleared by a stage or an action.
 - Status honesty: the forecast and the backtest are two checks, and each counts only a run that ended ok. The download checks list every service that has an export, is turned on in `fetch.scripts` or has a recorded balance, and name the real rule ("newest row or saved file within N days"; the value gives both the newest row and the day the file was saved, so a Pass never shows a value outside its target); a service with no export is open with the cause "no export in the inbox". A live balance counts as read when `fetch run` wrote it or when the API store (`api balances`, `api record`) holds it this week; the row says "API read" and its day, and shows no amount. The statistics check says its cause in one sentence ("5 transfer pairs and 1 duplicate group need a look.") and lists each open item as data: a short title, the months, the number of rows, the gap, one plain sentence per reason, what you have to answer, and a link to that pair on Fix categories (`#/fixcategories?group=transfers-to-check&pair=A%20%2F%20B` opens the group and marks the pair); `weekly --status` prints one line per item; information lines (rows converted to the base currency, accounts with a guessed class, split candidates, rows passed through another account) never count. The Reminders check is open until Calendar has synced too ("Calendar never synced"). The five-day check is unknown when the list of investment accounts cannot be built; it never falls back to dates typed in `account_checks`. The CLI never borrows the running app's token: the transfer read runs only with the web app's own token.
 - Tests named here are checked by `tests/repo/story-tests.sh`.

@@ -6,6 +6,7 @@ import * as session from "../useSessionRun";
 import { MonthlyReview, MonthlySession } from "../views/MonthlyReview";
 import { Weekly } from "../views/Weekly";
 import fixture from "./fixture.json";
+import { monthlyFacts } from "./monthlyFixture";
 import { check, readyReport } from "./weeklyTopFixture";
 
 const plan = { ...fixture.plan, today: "2026-01-04" } as unknown as Plan;
@@ -62,42 +63,70 @@ it("shows neither yesterday’s counts nor a rounded percentage as a completed h
   expect(screen.queryByText(/unmatched MoneyWiz records/)).toBeNull();
 });
 
-it("finishes Questions when nothing needs an answer and counts only a complete current monthly review", async () => {
-  const { run, status, report } = setup();
-  withHistory(report, reconciled);
+it("resolves the same core checks automatically on both routes and drops them on a new revision", async () => {
+  const { run, status, report, read } = setup();
+  monthlyFacts(withHistory(report, reconciled));
   const { rerender } = render(page("weekly"));
   await screen.findByText(/^Weekly sync:/);
   expect(step("Questions")).toBe("done");
-  expect(step("Monthly review")).toBe("remaining");
-  rerender(page("monthly"));
-  await screen.findByText("Current records loaded.");
-  expect(step("Bank history")).toBe("done");
-  for (const mark of screen.getAllByRole("checkbox")) fireEvent.click(mark);
-  rerender(page("weekly"));
-  await screen.findByText(/^Weekly sync:/);
   expect(step("Monthly review")).toBe("done");
   rerender(page("monthly"));
   await screen.findByText("Current records loaded.");
-  fireEvent.click(screen.getByRole("checkbox", { name: "Budget reviewed" }));
+  expect(step("Bank history")).toBe("done");
+  expect(step("Monthly records")).toBe("done");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByText(/2 unverified/)).toBeTruthy();
   rerender(page("weekly"));
   await screen.findByText(/^Weekly sync:/);
-  expect(step("Monthly review")).toBe("remaining");
-  rerender(page("monthly"));
-  await screen.findByText("Current records loaded.");
-  fireEvent.click(screen.getByRole("checkbox", { name: "Budget reviewed" }));
+  expect(step("Monthly review")).toBe("done");
+  read.mockResolvedValueOnce({ ...report, monthly: undefined });
   status.mockReturnValue({ ...run, revision: "next" });
   rerender(page("weekly"));
   await screen.findByText(/^Weekly sync:/);
-  expect(step("Monthly review")).toBe("remaining");
+  expect(step("Monthly review")).toBe("blocked");
 });
 
-it("cannot complete a held review by checking every box", async () => {
+it("counts last month's overage as information and releases only current next steps", async () => {
+  const { report } = setup();
+  monthlyFacts(withHistory(report, reconciled));
+  if (report.monthly?.budget) report.monthly.budget.over = 1;
+  report.fiveDay.rows[0].orders = "not applicable";
+  report.actions.payments = [
+    {
+      status: "Transfer",
+      subject: "Test",
+      asOf: report.today,
+      next: "CANARY verified next step",
+      evidence: "Synthetic",
+    },
+  ];
+  render(page("monthly"));
+  await screen.findByText("No decisions needed.");
+  expect(step("Monthly records")).toBe("done");
+  expect(step("After the review")).toBe("input");
+  expect(screen.getByText(/1 over budget/)).toBeTruthy();
+  expect(screen.getByText(/CANARY verified next step/)).toBeTruthy();
+});
+
+it("holds future evidence and a shortfall without asking for an acknowledgement", async () => {
+  const { report } = setup();
+  monthlyFacts(withHistory(report, reconciled));
+  if (report.monthly?.minimums) report.monthly.minimums.below = 1;
+  report.fiveDay.rows[0].orders = "2030-01-01";
+  render(page("monthly"));
+  await screen.findByText("Current records loaded.");
+  expect(step("After the review")).toBe("blocked");
+  expect(screen.getByText(/2 on hold/)).toBeTruthy();
+  expect(screen.queryByText("Decisions for you")).toBeNull();
+});
+
+it("keeps both views on hold when the payment review is stale", async () => {
   const { report } = setup();
   report.actions.stale = true;
   const { rerender } = render(page("monthly"));
   await screen.findByText(/Payment checks are incomplete/);
-  for (const mark of screen.getAllByRole("checkbox")) fireEvent.click(mark);
-  expect(step("Monthly checklist")).toBe("blocked");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(step("Monthly records")).toBe("blocked");
   rerender(page("weekly"));
   await screen.findByText("1 of 1 checks passed · 0 open");
   expect(step("Questions")).toBe("done");
@@ -105,12 +134,12 @@ it("cannot complete a held review by checking every box", async () => {
   expect(step("Payment checks")).toBe("blocked");
 });
 
-it("requires new marks on a new day even when the report revision did not change", async () => {
+it("requires fresh monthly facts on a new day even when the report revision did not change", async () => {
   const { read, report } = setup();
-  withHistory(report, reconciled);
+  monthlyFacts(withHistory(report, reconciled));
   const { rerender } = render(page("monthly"));
   await screen.findByText("Current records loaded.");
-  for (const mark of screen.getAllByRole("checkbox")) fireEvent.click(mark);
+  expect(step("Monthly records")).toBe("done");
   rerender(page("elsewhere"));
   const today = "2026-01-05";
   vi.setSystemTime(new Date(2026, 0, 5, 12));
@@ -118,7 +147,7 @@ it("requires new marks on a new day even when the report revision did not change
   rerender(page("weekly"));
   await screen.findByText(/^Weekly sync:/);
   expect(step("Questions")).toBe("done");
-  expect(step("Monthly review")).toBe("remaining");
+  expect(step("Monthly review")).toBe("blocked");
 });
 
 it.each([
@@ -134,13 +163,12 @@ it.each([
   ];
   const { rerender } = render(page("monthly"));
   await screen.findByText("Current records loaded.");
-  for (const mark of screen.getAllByRole("checkbox")) fireEvent.click(mark);
-  expect(screen.getByText("All 8 steps reviewed")).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(step("Monthly records")).toBe("blocked");
   const history = screen.getByRole("link", { name: "Bank history" });
   expect(history.getAttribute("href")).toBe("#/banksync");
   expect(history.closest("li")?.textContent).toContain(hint);
   expect(step("Bank history")).toBe("blocked");
-  expect(step("After the review")).toBe("blocked");
   expect(screen.queryByText(/CANARY manual step/)).toBeNull();
   expect(document.body.textContent).not.toContain("100%");
   rerender(page("weekly"));

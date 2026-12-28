@@ -58,6 +58,15 @@ pub fn chequing_minimum(a: &Json) -> f64 {
     }
 }
 
+pub(crate) fn keep_amount(a: &Json) -> f64 {
+    let minimum = chequing_minimum(a);
+    getf(
+        a,
+        "keep",
+        if minimum != 0.0 { minimum + 500.0 } else { 0.0 },
+    )
+}
+
 /// The tier rule of an account whose minimum is not a chequing balance.
 pub fn assets_note(a: &Json, label: &str) -> String {
     format!(
@@ -213,11 +222,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     for a in &held {
         let (fee, minimum) = (getf(a, "monthly_fee", 0.0), chequing_minimum(a));
         let assets = counts_all_assets(a);
-        let keep = getf(
-            a,
-            "keep",
-            if minimum != 0.0 { minimum + 500.0 } else { 0.0 },
-        );
+        let keep = keep_amount(a);
         total_kept += keep;
         let own = getf(a, "interest_rate", 0.0);
         let rebate = if assets {

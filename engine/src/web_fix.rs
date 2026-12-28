@@ -14,7 +14,7 @@ use crate::moneywiz_edit::EDITS_FILE;
 use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const ROWS: &str = "accepted_rows";
 const ACCOUNTS: &str = "accepted_accounts";
@@ -24,7 +24,7 @@ const ACCOUNTS_FILE: &str = "moneywiz-accounts-fix.toml";
 const MARKER: &str = "# Written by the Fix categories view. Apply with `moneywiz edit`.";
 
 /// One row the owner gave a category, named as the owner sees it.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EditPick {
     #[serde(default)]
@@ -66,6 +66,8 @@ pub struct EditPick {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Forget {
+    #[serde(default)]
+    gid: String,
     account: String,
     day: String,
     cents: i64,
@@ -136,15 +138,16 @@ pub fn edits_toml(picks: &[EditPick]) -> String {
             t.insert("date".into(), p.day.clone().into());
             t.insert("amount".into(), (p.cents as f64 / 100.0).into());
             t.insert("text".into(), p.text.clone().into());
+            if !p.gid.trim().is_empty() {
+                t.insert("gid".into(), p.gid.clone().into());
+            }
             if p.delete {
                 t.insert("delete".into(), true.into());
-                t.insert("gid".into(), p.gid.clone().into());
                 if let Some(g) = &p.copy_of {
                     t.insert("copy_of".into(), g.clone().into());
                 }
             } else if let Some(from) = &p.relink_from {
                 t.insert("relink_from".into(), from.trim().to_string().into());
-                t.insert("gid".into(), p.gid.clone().into());
                 if let Some(g) = &p.other_gid {
                     t.insert("other_gid".into(), g.clone().into());
                 }
@@ -472,6 +475,58 @@ fn earlier_picks(path: &std::path::Path) -> Vec<EditPick> {
         .collect()
 }
 
+type RowDetails<'a> = (&'a str, &'a str, i64, &'a str);
+
+impl EditPick {
+    fn details(&self) -> RowDetails<'_> {
+        (&self.account, &self.day, self.cents, &self.text)
+    }
+}
+
+/// The same purchase can appear twice. Only use the older description-based
+/// selector when one side lacks a GID and both sides have a unique match.
+fn other_picks<'a>(
+    path: &std::path::Path,
+    changes: impl Iterator<Item = (&'a str, RowDetails<'a>)>,
+) -> Result<Vec<EditPick>, String> {
+    let previous = earlier_picks(path);
+    let mut ids = BTreeSet::new();
+    let mut by_details = BTreeMap::new();
+    for (gid, details) in changes {
+        let missing = gid.trim().is_empty();
+        if !missing {
+            ids.insert(gid);
+        }
+        let (count, legacy) = by_details.entry(details).or_insert((0, false));
+        *count += 1;
+        *legacy |= missing;
+    }
+    // Each matching group already contains at least one incoming pick.
+    // A unique legacy match has exactly one incoming and one earlier pick.
+    for pick in &previous {
+        if let Some((count, legacy)) = by_details.get_mut(&pick.details()) {
+            *count += 1;
+            *legacy |= pick.gid.is_empty();
+            if *legacy && *count > 2 {
+                return Err(
+                    "An older pick could refer to several rows. Preview all your picks again."
+                        .into(),
+                );
+            }
+        }
+    }
+    Ok(previous
+        .iter()
+        .filter(|p| {
+            !ids.contains(p.gid.as_str())
+                && by_details
+                    .get(&p.details())
+                    .is_none_or(|(_, legacy)| !legacy)
+        })
+        .cloned()
+        .collect())
+}
+
 /// Stages the owner's batch: writes the edits file (never over one that is
 /// there) and the remembered decisions. Returns counts only.
 pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, String> {
@@ -519,17 +574,13 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
     }
     let path = user.inbox().join(EDITS_FILE);
     if !req.forget.is_empty() && path.exists() && writable(&path) {
-        let gone: BTreeSet<_> = req
-            .forget
-            .iter()
-            .map(|f| (f.account.clone(), f.day.clone(), f.cents, f.text.clone()))
-            .collect();
-        let kept: Vec<EditPick> = earlier_picks(&path)
-            .into_iter()
-            .filter(|p| {
-                !gone.contains(&(p.account.clone(), p.day.clone(), p.cents, p.text.clone()))
-            })
-            .collect();
+        let kept = other_picks(
+            &path,
+            req.forget.iter().map(|f| {
+                let details = (f.account.as_str(), f.day.as_str(), f.cents, f.text.as_str());
+                (f.gid.as_str(), details)
+            }),
+        )?;
         if kept.is_empty() {
             let _ = std::fs::remove_file(&path);
         } else {
@@ -547,6 +598,14 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
         return Err(format!(
             "{ACCOUNTS_FILE} is already in the inbox: remove it first"
         ));
+    }
+    // Check for an ambiguous older pick before remembering any decisions.
+    // A new preview replaces the file. Other callers revise individual picks.
+    let mut all = req.edits;
+    if !req.replace && !all.is_empty() {
+        let mut kept = other_picks(&path, all.iter().map(|p| (p.gid.as_str(), p.details())))?;
+        kept.append(&mut all);
+        all = kept;
     }
     let rows: Vec<(String, String)> = req
         .accepted
@@ -569,21 +628,8 @@ pub fn stage(user: &UserHome, body: &str, today: NaiveDate) -> Result<Value, Str
     let reopened = forget_keys(user, ROWS, &req.reopen)?
         + forget_keys(user, ACCOUNTS, &req.reopen_accounts)?
         + forget_keys(user, NOT_TRACKED, &req.reopen_accounts)?;
-    if !req.edits.is_empty() || !req.accounts.is_empty() {
+    if !all.is_empty() || !req.accounts.is_empty() {
         std::fs::create_dir_all(user.inbox()).map_err(|e| e.to_string())?;
-    }
-    // `replace`: the file holds exactly the picks the page shows. Without it,
-    // another caller's earlier picks stay and a row picked again is updated.
-    let mut all = req.edits;
-    if !req.replace && !all.is_empty() {
-        let key = |p: &EditPick| (p.account.clone(), p.day.clone(), p.cents, p.text.clone());
-        let fresh: BTreeSet<_> = all.iter().map(key).collect();
-        let mut kept: Vec<EditPick> = earlier_picks(&path)
-            .into_iter()
-            .filter(|p| !fresh.contains(&key(p)))
-            .collect();
-        kept.append(&mut all);
-        all = kept;
     }
     let mut additions = std::collections::BTreeMap::new();
     for p in all.iter().filter(|p| p.create_category) {

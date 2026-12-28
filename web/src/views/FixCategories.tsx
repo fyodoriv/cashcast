@@ -20,7 +20,7 @@ import type {
   TransferPair,
 } from "../types";
 import { type CategoryKind, CategoryPicker, categoryKey } from "./CategoryPicker";
-import { FixCards, PayeeEvidence, reviewPayee } from "./FixCards";
+import { FixCards, PayeeEvidence, matchingEntries, reviewPayee } from "./FixCards";
 import { forgetPicks, markStaged, restorePicks, savePicks, takeStaged } from "./fixPicks";
 
 export interface FixCategoriesApi {
@@ -202,14 +202,26 @@ export function pairGap(p: TransferPair): string {
     const s = sides.get(account) ?? { cents: 0, rows: 0 };
     sides.set(account, { cents: s.cents + cents, rows: s.rows + 1 });
   };
+  // A linked side may already be one of the bank rows. Match each occurrence
+  // once so two identical transfers still contribute two rows.
+  const key = (account: string, day: string | null, currency: string, cents: number) =>
+    JSON.stringify([account, day, currency, cents]);
+  const bankRows = new Map<string, number>();
   let mixed = false;
   for (const l of p.lines) {
     add(l.account, l.cents);
-    if (l.linked && l.linked.cents !== null) {
-      add(l.linked.account, l.linked.cents);
-      if ((l.linked.currency || l.currency) !== cur) mixed = true;
-    }
+    const id = key(l.account, l.day, l.currency, l.cents);
+    bankRows.set(id, (bankRows.get(id) ?? 0) + 1);
     if (l.currency !== cur) mixed = true;
+  }
+  for (const { linked, currency } of p.lines) {
+    if (!linked || linked.cents === null) continue;
+    const unit = linked.currency || currency;
+    if (unit !== cur) mixed = true;
+    const id = key(linked.account, linked.day, unit, linked.cents);
+    const count = bankRows.get(id) ?? 0;
+    if (count) bankRows.set(id, count - 1);
+    else add(linked.account, linked.cents);
   }
   const part = (account: string, s: { cents: number; rows: number }) =>
     `${dollars(s.cents)} ${s.cents < 0 ? "left" : "came in to"} ${account}${s.rows > 1 ? ` in ${s.rows} rows` : ""}`;
@@ -890,6 +902,7 @@ export function FixCategories({
   }, [tRead.data, tRead.loading]);
 
   const rows = data?.rows ?? [];
+  const entries = useMemo(() => matchingEntries(rows), [rows]);
   const shownTransfers = transfers.status === "ready" ? transfers.pairs.filter((p) => p.open || p.accepted).length : 1;
   const groups = data?.groups.filter((g) => g.status === "needs-decision") ?? [];
   const chosen = groups.some((g) => g.word === filter) || filter === TRANSFERS;
@@ -1334,6 +1347,7 @@ export function FixCategories({
    * row open, and take the pick back out of the edits file so it is not refused again.
    */
   const refuseLinks = async (output: string): Promise<boolean> => {
+    const refusedAt = version.current;
     const found: Record<string, string> = {};
     const forget: NonNullable<FixStageRequest["forget"]> = [];
     const drop: string[] = [];
@@ -1348,7 +1362,7 @@ export function FixCategories({
       if (card && pick) {
         cardFound[pick.gid] = `Not linked: ${reason}. The rows stay open.`;
         cardDrop.push(pick.gid);
-        forget.push({ account: pick.account, day: pick.day, cents: pick.cents, text: pick.text });
+        forget.push({ gid: pick.gid, account: pick.account, day: pick.day, cents: pick.cents, text: pick.text });
         continue;
       }
       const row = pick && rows.find((x) => x.gid === pick.gid);
@@ -1360,14 +1374,17 @@ export function FixCategories({
       found[key(row)] = reason.includes("set_category names two categories")
         ? "This name is used for both income and expenses. Pick a category and choose the matching type."
         : `${pick.transfer_with ? "Not linked" : "Not changed"}: ${reason}. The row stays open.`;
+      if (pick.category) found[key(row)] += ` Your choice was ${pick.category}.`;
       drop.push(key(row));
-      forget.push({ account: pick.account, day: pick.day, cents: pick.cents, text: pick.text });
+      forget.push({ gid: pick.gid, account: pick.account, day: pick.day, cents: pick.cents, text: pick.text });
     }
     if (forget.length === 0) return false;
     if (unplaced.length > 0) {
       setError(`MoneyWiz also refused ${unplaced.join("; ")}. That row is not one of this page's picks.`);
     }
     await api.stage(user, { edits: [], accepted: [], forget });
+    // A newer choice can replace this pick while the server removes its staged edit.
+    if (version.current !== refusedAt) return false;
     setDecisions((all) => {
       const next = { ...all };
       for (const k of drop) {
@@ -1383,7 +1400,10 @@ export function FixCategories({
     });
     setRefused((all) => ({ ...all, ...found }));
     const first = rows.find((r) => found[key(r)]);
-    if (first) showView({ group: first.group, year: "" });
+    if (first) {
+      showView({ group: first.group, year: "" });
+      setRevision((value) => value + 1);
+    }
     setCardLinks((all) => Object.fromEntries(Object.entries(all).filter(([g]) => !cardDrop.includes(g))));
     setCardRefused((all) => ({ ...all, ...cardFound }));
     setPreview(null);
@@ -1484,6 +1504,7 @@ export function FixCategories({
       verified ?? { action: "moneywiz", argv: [], exit: 0, output: "Decisions saved. MoneyWiz was not changed." },
     );
     setDecisions({});
+    setRefused({});
     forgetPicks(user);
     setKeptNote("");
     setAccountPicks({});
@@ -1603,7 +1624,7 @@ export function FixCategories({
               <p>
                 {dateLabel(r.day)} · {r.account} · {amount(r)} {r.currency}
               </p>
-              <PayeeEvidence row={r} />
+              <PayeeEvidence row={r} match={entries.get(r.pk)} />
               <p>Current category · {r.category}</p>
               {match ? (
                 <Btn onClick={() => pickCategory(r, match.label)}>Use existing category</Btn>
@@ -1898,6 +1919,7 @@ export function FixCategories({
             locked={busy === "apply" || !!retry || (result?.exit === 0 && read.refreshing)}
             key={`${filter}|${revision}`}
             rows={inGroup}
+            entries={entries}
             groupTitle={current?.title ?? ""}
             picked={picked}
             refused={refused}
@@ -1941,7 +1963,7 @@ export function FixCategories({
                           <td>{dateLabel(r.day)}</td>
                           <td>{r.account}</td>
                           <td>
-                            <PayeeEvidence row={r} />
+                            <PayeeEvidence row={r} match={entries.get(r.pk)} />
                             {r.bank_text && r.bank_text !== reviewPayee(r) && (
                               <div className="muted fix-detail">{r.bank_text}</div>
                             )}

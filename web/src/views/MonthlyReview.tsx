@@ -1,55 +1,25 @@
-import { type ReactNode, useContext, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { reading } from "../LoadStatus";
-import { friendlyDates, weekdayLabel } from "../format";
+import { weekdayLabel } from "../format";
 import { Markdown } from "../markdown";
 import type { Plan } from "../types";
 import { ReviewCache, type ReviewStore, useReviewRead } from "../useReviewRead";
 import { useSessionRun } from "../useSessionRun";
 import { SessionTimeline } from "./SessionTimeline";
-import { paymentReady, sessionFailures, useLocalDay } from "./Weekly";
-import { type MonthlyMarks, MonthlyProgress, bankHistory } from "./monthlyProgress";
-import { ReportButton, jumpToSection } from "./reportParts";
+import { paymentReady, sessionFailures, syncStage, useLocalDay } from "./Weekly";
+import { bankHistory, evidence, knownReview, monthlyProgress, topics } from "./monthlyProgress";
+import { ReportButton } from "./reportParts";
 import { sessionMarkdown } from "./sessionMarkdown";
 import "./monthlyReview.css";
 
-// Match the engine's step names, never their positions. A new or malformed
-// checklist falls back to the source text so no signal or new step is lost.
-const evidence: Record<string, [string, string]> = {
-  Import: ["banksync", "Bank sync"],
-  Statements: ["credit", "Card targets"],
-  "Bank minimums": ["alternatives", "Account fees"],
-  "Rent charges": ["cashback", "Rent limits"],
-  "Credit scores": ["credit", "Credit"],
-  "Cash sweep": ["forecast?section=strategy", "Investment checks"],
-  "Cash back": ["cashback", "Card rewards"],
-  Budget: ["budget", "Budget"],
-};
-
-const empty: MonthlyMarks = { scope: "", reviewed: [], total: 0 };
-
-/** Shell-instance marks survive a visit to evidence. A plan reload or person change clears them. */
+/** Keep one report per mounted shell plan. Replacing the plan drops the read. */
 export function MonthlySession({ plan, children }: { plan: Plan; children: ReactNode }) {
-  const [session, setSession] = useState<{ plan: Plan; marks: MonthlyMarks; cache: ReviewStore }>({
-    plan,
-    marks: empty,
-    cache: { version: 0 },
-  });
-  if (session.plan !== plan) setSession({ plan, marks: empty, cache: { version: session.cache.version + 1 } });
-  const toggle = (name: string, scope: string, total: number) =>
-    setSession(({ marks, cache }) => {
-      const prior = marks.scope === scope ? marks.reviewed : [];
-      const reviewed = prior.includes(name) ? prior.filter((item) => item !== name) : [...prior, name];
-      return { plan, cache, marks: { scope, total, reviewed } };
-    });
-  return (
-    <ReviewCache.Provider value={session.cache}>
-      <MonthlyProgress.Provider value={{ ...session.marks, toggle }}>{children}</MonthlyProgress.Provider>
-    </ReviewCache.Provider>
-  );
+  const [session, setSession] = useState<{ plan: Plan; cache: ReviewStore }>({ plan, cache: { version: 0 } });
+  if (session.plan !== plan) setSession({ plan, cache: { version: session.cache.version + 1 } });
+  return <ReviewCache.Provider value={session.cache}>{children}</ReviewCache.Provider>;
 }
 
 export function MonthlyReview({ plan }: { plan: Plan }) {
-  const progress = useContext(MonthlyProgress);
   const user = plan.user.name;
   const today = useLocalDay();
   const run = useSessionRun(user);
@@ -62,45 +32,27 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
     !failed &&
     !read.error &&
     current?.user.name === user &&
-    (!run?.revision || current.today === today) &&
+    current.today === today &&
     weekly?.user.name === user &&
     weekly.live &&
     weekly.today === today &&
     weekly.numbersAsOf === today;
-  const ready = fresh && paymentReady(weekly) && !weekly.actions.stale && weekly.actions.asOf === today;
+  const sync = weekly?.status?.checks.find((c) => c.id === "reminders-sync");
+  const ready =
+    fresh &&
+    !(sync ? sync.state !== "pass" : run?.failed.includes(syncStage)) &&
+    paymentReady(weekly) &&
+    !weekly.actions.stale &&
+    weekly.actions.asOf === today;
   const history = bankHistory(fresh ? weekly : undefined);
-  // The shell supplies checklist names and navigation only while the new read is incomplete.
-  const source = (fresh ? current : plan).sections.find((s) => s.id === "review");
+  const review = fresh ? monthlyProgress(weekly, ready) : undefined;
+  const known = fresh && knownReview(current);
+  const source = fresh ? current.sections.find((s) => s.id === "review") : undefined;
   const text = sessionMarkdown("review", source?.markdown ?? "");
-  const rows = [...text.matchAll(/^\d+\. ([^:\n]+): (.+)$/gm)];
-  const names = new Set(rows.map((row) => row[1]));
-  const known =
-    Object.keys(evidence).every((name) => names.has(name)) &&
-    rows.length === names.size &&
-    names.size === Object.keys(evidence).length;
+  const signals = text.replace(/^\d+\. [^:\n]+: .+$/gm, "").replace(/^Next review: \*\*[^\n]*\*\*\.$/m, "");
   const date = fresh ? current.headline.nextReview : undefined;
-  const rest = text.replace(/^\d+\. [^:\n]+: .+$/gm, "").replace(/^Next review: \*\*[^\n]*\*\*\.$/m, date ? "" : "$&");
-  // Marks made while checks are incomplete cannot finish a later, verified review.
-  const canFinish = ready && current?.today === today && known;
-  const canAdvise = canFinish && history.complete;
-  const actions = canAdvise
-    ? (weekly.actions.payments?.filter((p) => p.status === "Pay" || p.status === "Transfer") ?? [])
-    : [];
-  const after = !ready
-    ? "Payment checks incomplete."
-    : !history.complete
-      ? "Bank history is incomplete."
-      : !canFinish
-        ? "Monthly checks are incomplete."
-        : actions.length
-          ? friendlyDates(
-              `${actions[0].subject} · ${actions[0].next}${actions.length > 1 ? ` (+${actions.length - 1} more in Weekly)` : ""}`,
-            )
-          : "No manual payment due. Review the forecast and investment strategy.";
-  const scope = canFinish ? read.key : JSON.stringify(["pending", user, today]);
-  const reviewed = progress?.scope === scope ? progress.reviewed : [];
-  const next = rows.find(([, name]) => !reviewed.includes(name))?.[1];
-  const count = reviewed.length;
+  const complete = known && review?.complete;
+  const next = complete && weekly?.actions.payments?.find((row) => row.status === "Pay" || row.status === "Transfer");
   const status = run?.running
     ? `Checking ${run.stage || "records"}…`
     : busy
@@ -110,7 +62,7 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
         : !fresh
           ? "Current records unavailable."
           : !ready
-            ? "Payment checks are incomplete. Review open checks in Weekly."
+            ? "Payment checks are incomplete. Cashcast will retry on refresh."
             : "Current records loaded.";
   return (
     <section className="monthly">
@@ -139,22 +91,40 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
             href: "#/banksync",
           },
           {
-            label: "Monthly checklist",
-            state: busy ? "remaining" : !canFinish ? "blocked" : next ? "input" : "done",
-            hint: known && fresh ? `${count} of ${rows.length} reviewed${next ? ` · Next: ${next}` : ""}` : undefined,
-            onOpen: known && fresh ? () => jumpToSection("monthly-checks") : undefined,
+            label: "Monthly records",
+            state: busy ? "remaining" : complete ? "done" : review?.decisions.length ? "input" : "blocked",
+            hint: !fresh ? undefined : known ? review?.summary : "Monthly review format unavailable.",
+            href: review?.decisions.length ? review.decisions[0].href : undefined,
           },
           {
             label: "After the review",
-            state: busy ? "remaining" : !canAdvise ? "blocked" : next ? "remaining" : "input",
-            hint: busy ? undefined : after,
-            href: "#/weekly",
+            state: busy ? "remaining" : !complete ? "blocked" : next ? "input" : "done",
+            hint: !complete
+              ? undefined
+              : next
+                ? `${next.subject} · ${next.next}`
+                : "See the current forecast and investment strategy.",
+            href: complete ? (next ? "#/weekly" : "#/forecast") : undefined,
           },
         ]}
       />
-      {!busy && !failed && (!ready || !history.complete) && (
-        <ReportButton onClick={read.reload}>Refresh checks</ReportButton>
+      {review && (
+        <section className="panel monthly-decisions" aria-label="Owner decisions">
+          {review.decisions.length ? (
+            <>
+              <h3>Decisions for you</h3>
+              {review.decisions.map(({ label, href }) => (
+                <a className="route-link" href={href} key={href}>
+                  {label}
+                </a>
+              ))}
+            </>
+          ) : (
+            <p>{complete ? "No decisions needed." : "No decisions identified so far."}</p>
+          )}
+        </section>
       )}
+      {!busy && !failed && !complete && <ReportButton onClick={read.reload}>Refresh checks</ReportButton>}
       <nav className="review-links" aria-label="Related reviews">
         <a className="route-link" href="#/weekly">
           Weekly checks
@@ -169,68 +139,46 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
           Investment strategy
         </a>
       </nav>
-      {!source ? (
-        <p className="banner">Monthly checks are unavailable. Refresh the plan before starting.</p>
-      ) : !known && ready ? (
+      {ready && known && signals.replace(/^## .*$/m, "").trim() && (
+        <details className="panel print-detail monthly-signals">
+          <summary>Forecast and data signals</summary>
+          <Markdown text={signals} skipTitle lift={1} />
+        </details>
+      )}
+      {ready && history.complete && !known && source && (
         <article className="panel">
           <Markdown text={text} skipTitle lift={1} />
         </article>
-      ) : !known ? (
-        <p className="panel" aria-busy={busy}>
-          {busy ? "Loading monthly checks…" : "Monthly details unavailable."}
-        </p>
-      ) : (
-        <>
-          {ready && rest.replace(/^## .*$/m, "").trim() && (
-            <div className="banner">
-              <Markdown text={rest} skipTitle lift={1} />
-            </div>
-          )}
-          {progress && (
-            <div className="review-progress">
-              <strong aria-live="polite">
-                {count === rows.length
-                  ? `All ${rows.length} steps reviewed`
-                  : `${rows.length - count} of ${rows.length} left to review`}
-              </strong>
-              <span className="muted">Marks clear on reload. They don’t verify payments or change records.</span>
-            </div>
-          )}
-          <ol id="report-monthly-checks" tabIndex={-1} className="review-list" aria-label="Monthly checks">
-            {rows.map(([, name, line]) => {
-              const [id, label] = evidence[name];
-              return (
-                <li key={name} aria-busy={busy}>
-                  <div>
-                    <h3>{name}</h3>
-                    {busy ? (
-                      <span className="monthly-loading">Pending</span>
-                    ) : ready ? (
-                      <Markdown text={line.replace(/^[a-z]/, (letter) => letter.toUpperCase())} />
-                    ) : null}
-                  </div>
-                  <div className="review-controls">
-                    <a className="route-link" href={`#/${id}`}>
-                      {label}
-                    </a>
-                    {progress && (
-                      <label>
-                        <input
-                          type="checkbox"
-                          aria-label={`${name} reviewed`}
-                          checked={reviewed.includes(name)}
-                          onChange={() => progress.toggle(name, scope, rows.length)}
-                        />
-                        Reviewed
-                      </label>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        </>
       )}
+      <details className="monthly-evidence print-detail">
+        <summary>Automatic checks</summary>
+        <p className="muted">
+          Cashcast rechecks these sources on refresh. Missing evidence stays unverified. No account changes or payments
+          are made.
+        </p>
+        <ol className="review-list" aria-label="Monthly checks">
+          {topics.map((topic) => {
+            const [id, label] = evidence[topic];
+            const [state, reason] = review?.results[topic] ?? [busy ? "Checking…" : "Unavailable", ""];
+            return (
+              <li key={topic} aria-busy={busy}>
+                <div>
+                  <h3>
+                    {topic === "Statements" ? "Card payment review" : topic}{" "}
+                    <span className="monthly-outcome" data-outcome={state}>
+                      {state}
+                    </span>
+                  </h3>
+                  {reason && <p className="muted">{reason}</p>}
+                </div>
+                <a className="route-link" href={`#/${id}`}>
+                  {label}
+                </a>
+              </li>
+            );
+          })}
+        </ol>
+      </details>
     </section>
   );
 }

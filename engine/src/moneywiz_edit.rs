@@ -1675,6 +1675,7 @@ fn transfer_join(
         .txns
         .iter()
         .filter(|t| t.account == mine.pk && t.date == date && t.cents == want)
+        .filter(|t| spec.gid.as_ref().is_none_or(|g| t.gid == *g))
         .filter(|t| {
             text.as_ref()
                 .is_none_or(|w| t.text.to_lowercase().contains(w.as_str()))

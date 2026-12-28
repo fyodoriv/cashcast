@@ -12,6 +12,10 @@ reads. Never ask the owner to look up or enter a balance or status. Retry
 missing reads, keep the hold when proof is incomplete and continue other work.
 Ask only for required sign-ins, permissions, owner decisions and approvals.
 
+Resolve monthly checks automatically from current records. No manual checkmarks
+are required. Keep unavailable evidence separate from owner decisions. Recheck
+the result after a change. A completed visit never proves a payment.
+
 Carry the owner's confidence threshold through the weekly and monthly checks.
 Apply the rule in `.claude/skills/cashcast/SKILL.md` to each decision.
 Keep every month-end reconciliation and approval requirement.

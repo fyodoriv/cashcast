@@ -24,13 +24,18 @@ afterEach(() => {
 function readyReview(data: Plan) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 0, 4, 12));
-  const report = weeklyData([check("card-sign", "Downloads", "pass")]);
+  const report = weeklyData([
+    check("card-sign", "Downloads", "pass"),
+    check("moneywiz-coverage", "MoneyWiz", "pass", {
+      value: "10 of 10 MoneyWiz rows (100.0 %), 0 bank rows not in MoneyWiz",
+    }),
+  ]);
   report.actions.payments = [
     { status: "No action", subject: "Test", asOf: report.today, next: "Checked", evidence: "Test bill" },
   ];
   vi.spyOn(session, "useSessionRun").mockReturnValue(undefined);
   vi.spyOn(api, "fetchWeekly").mockResolvedValue(report);
-  vi.spyOn(api, "fetchPlan").mockResolvedValue(data);
+  vi.spyOn(api, "fetchPlan").mockResolvedValue({ ...data, today: report.today });
   return open("review", data);
 }
 
@@ -55,11 +60,12 @@ it("opens the weekly, monthly and investment reviews directly from home", () => 
   }
 });
 
-it("links every monthly step to existing evidence, keeping signals ahead of the checklist", async () => {
+it("links every monthly step to existing evidence, keeping signals before the automatic details", async () => {
   const sections = plan.sections.map((s) =>
     s.id !== "review" ? s : { ...s, markdown: `${s.markdown}\n\n**Signals this month:**\n- Verify CANARY\n` },
   );
   const main = readyReview({ ...plan, sections });
+  fireEvent.click(main.getByText("Automatic checks"));
   const list = main.getByRole("list", { name: "Monthly checks" });
   expect(within(list).getAllByRole("listitem")).toHaveLength(8);
   for (const li of within(list).getAllByRole("listitem")) {
@@ -104,6 +110,7 @@ it("uses real history entries, restores the originating page and closes More wit
   fireEvent.keyDown(window, { key: "Escape" });
   expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-expanded")).toBe("false");
   const before = history.length;
+  fireEvent.click(main.getByText("Automatic checks"));
   fireEvent.click(main.getByRole("link", { name: "Budget" }));
   expect(location.hash).toBe("#/budget");
   expect(history.length).toBeGreaterThan(before);
@@ -146,49 +153,32 @@ it("can narrow the full catalog to session commands without running one", async 
 
 it("returns focus to the exact monthly step when two steps share a page", async () => {
   const main = open("review");
+  fireEvent.click(main.getByText("Automatic checks"));
   fireEvent.click(main.getByRole("link", { name: "Credit" }));
   fireEvent.click(main.getByRole("button", { name: "Back to Monthly review" }));
   const credit = await main.findByRole("link", { name: "Credit" });
   expect(document.activeElement?.textContent).toBe(credit.textContent);
 });
 
-it("keeps explicit monthly marks across evidence visits and lets the reader undo one", async () => {
-  const main = open("review");
-  const marks = () => main.getAllByRole("checkbox") as HTMLInputElement[];
-  expect(marks()).toHaveLength(8);
-  fireEvent.click(main.getByRole("checkbox", { name: "Import reviewed" }));
-  expect(main.getByText("7 of 8 left to review")).toBeTruthy();
+it("keeps automatic evidence reachable on return without asking for any marks", async () => {
+  const main = readyReview(plan);
+  await main.findByText("Current records loaded.");
+  fireEvent.click(main.getByText("Automatic checks"));
+  expect(main.queryAllByRole("checkbox")).toHaveLength(0);
   fireEvent.click(main.getByRole("link", { name: "Budget" }));
   fireEvent.click(main.getByRole("button", { name: "Back to Monthly review" }));
-  await main.findByRole("list", { name: "Monthly checks" });
-  expect(marks().filter((mark) => mark.checked)).toEqual([marks()[0]]);
-  for (const mark of marks().slice(1)) fireEvent.click(mark);
-  expect(main.getByText("All 8 steps reviewed")).toBeTruthy();
-  fireEvent.click(marks()[0]);
-  expect(main.getByText("1 of 8 left to review")).toBeTruthy();
+  await main.findByText("Current records loaded.");
+  expect(main.getByText("Automatic checks").closest("details")?.open).toBe(true);
+  expect(main.queryAllByRole("checkbox")).toHaveLength(0);
 });
 
-it("clears monthly marks when the plan changes", () => {
-  pendingReview();
-  const shell = (data: Plan) => (
-    <Shell
-      plan={data}
-      users={fixture.users as UserSummary[]}
-      user={data.user.name}
-      setUser={() => {}}
-      initialView="review"
-    />
-  );
-  const { rerender } = render(shell(plan));
-  fireEvent.click(screen.getByRole("checkbox", { name: "Import reviewed" }));
-  rerender(shell({ ...plan, user: { ...plan.user, name: "CANARY" } }));
-  expect(screen.getByText("8 of 8 left to review")).toBeTruthy();
-});
-
-it("asks for verification instead of treating monthly statements and bank fees as verified", async () => {
+it("shows unverified records without making the owner check statements or bank fees", async () => {
   const review = readyReview(plan);
-  expect(await review.findByText(/Check that every card/)).toBeTruthy();
-  expect(review.getByText(/Check that no monthly fee/)).toBeTruthy();
+  await review.findByText("Current records loaded.");
+  fireEvent.click(review.getByText("Automatic checks"));
+  expect(review.getByText(/Current card balances or payment decisions are missing/)).toBeTruthy();
+  expect(review.getByText(/Account targets are unavailable/)).toBeTruthy();
+  expect(review.queryByText(/Check that every card|Check that no monthly fee/)).toBeNull();
 });
 
 it.each(["overview", "reserve", "plan"])("keeps the exact investment limit in %s", (view) => {

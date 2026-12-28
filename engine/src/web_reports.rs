@@ -10,6 +10,7 @@
 //! and token check as every other route in `web.rs`.
 
 pub mod automatic;
+mod monthly;
 pub mod status;
 
 use crate::core::paths::UserHome;
@@ -399,18 +400,25 @@ fn plan_json(
     user: &UserHome,
     today: NaiveDate,
     preview_token: Option<&str>,
+    checks: Option<&crate::second_source::Day>,
 ) -> Result<(Value, Option<Value>), Fail> {
     let mut preview = None;
+    let mut monthly = None;
     let plan = crate::profile::timed("plan (forecast, cards)", || {
-        crate::web::plan_payload_with_tasks(user, today, |profile, tasks, day| {
+        crate::web::plan_payload_with_tasks(user, today, |ctx, tasks| {
+            monthly = checks.map(|reads| monthly::facts(ctx, reads));
             if let Some(token) = preview_token {
-                preview = automatic::sync_preview(user, day, profile, tasks, token);
+                preview =
+                    automatic::sync_preview(user, ctx.sit.today, &ctx.sit.profile, tasks, token);
             }
         })
     })
     .map_err(|e| (500, format!("not ported yet: {}", e.0)))?;
-    let data = serde_json::from_str(&pyjson::dumps(&plan, None, false))
+    let mut data: Value = serde_json::from_str(&pyjson::dumps(&plan, None, false))
         .map_err(|e| (500, e.to_string()))?;
+    if let Some(facts) = monthly {
+        data["monthly"] = facts;
+    }
     Ok((data, preview))
 }
 
@@ -469,8 +477,14 @@ pub fn weekly(
     let inputs = crate::web_fix::weekly_inputs_key(user, today);
     let live_week = current_week(today);
     let (weeks, asked, note, policy) = week_parts(user, today, week)?;
-    let (plan, preview) = plan_json(user, today, token.filter(|_| asked == live_week))?;
-    if asked != live_week {
+    let checks = (asked == live_week).then(|| crate::second_source::resolve(&user.home, today));
+    let (plan, preview) = plan_json(
+        user,
+        today,
+        token.filter(|_| checks.is_some()),
+        checks.as_ref(),
+    )?;
+    let Some(checks) = checks else {
         // A past week keeps its notes and the numbers stored when its run started.
         // Live numbers are not kept for past weeks, so none are shown.
         let past = status::baseline_for_week(user, asked).map(|(on, values, labels)| {
@@ -505,7 +519,7 @@ pub fn weekly(
             "budgets": {},
             "fiveDay": {"allVerified": false, "rows": []},
         }));
-    }
+    };
     let this_month = today.format("%Y-%m").to_string();
     let rows: Vec<Value> = plan["forecast"]
         .as_array()
@@ -529,13 +543,17 @@ pub fn weekly(
         .unwrap_or(Value::Null);
     // The slow reads run at the same time; each keeps its result for the
     // lines below, which then find them ready.
-    let early = crate::fetch_run::verified_for(user, today);
+    let balances: Vec<_> = checks
+        .verified
+        .iter()
+        .map(|v| format!("{}={}", v.id, crate::fetch_run::dollars(v.cents)))
+        .collect();
     std::thread::scope(|s| {
         s.spawn(|| status::prewarm(user, today, token));
-        if !early.is_empty() {
+        if !balances.is_empty() {
             s.spawn(|| {
                 let mut a = vec!["transfers"];
-                for b in &early {
+                for b in &balances {
                     a.extend(["--balance", b.as_str()]);
                 }
                 let _ = status::run_engine(user, &a, token);
@@ -553,12 +571,6 @@ pub fn weekly(
         }),
         Err(e) => json!({"error": e}),
     };
-    let checks = crate::second_source::resolve(&user.home, today);
-    let balances: Vec<_> = checks
-        .verified
-        .iter()
-        .map(|v| format!("{}={}", v.id, crate::fetch_run::dollars(v.cents)))
-        .collect();
     let mut args = vec!["transfers"];
     for b in &balances {
         args.extend(["--balance", b.as_str()]);
@@ -626,6 +638,7 @@ pub fn weekly(
     }
     // Only live reports carry today's decision and balance checks.
     report["automatic"] = automatic::summarize(user, today, &checks);
+    report["monthly"] = plan["monthly"].clone();
     report["syncPreview"] = preview.unwrap_or(Value::Null);
     Ok(report)
 }
@@ -667,7 +680,7 @@ pub fn weekly_text(user: &UserHome, today: NaiveDate, week: Option<&str>) -> Res
 /// `GET /api/strategy?user=`: the strategy sections and the saved investment plan.
 pub fn strategy(user: &UserHome, today: NaiveDate) -> Result<Value, Fail> {
     let policy = profile_value(user, "investment_strategy");
-    let (plan, _) = plan_json(user, today, None)?;
+    let (plan, _) = plan_json(user, today, None, None)?;
     let wanted = [
         "net_total",
         "reserve",

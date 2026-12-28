@@ -208,6 +208,8 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
 
    MoneyWiz can create missing categories from a sync link. Cashcast includes a category only when every level exists under the right parent and has one match for the row's type. It skips empty names and names with a slash or spaces at either end. A short name can identify a subcategory only when it points to one branch. If the path fails these checks, sync sends the row without a category. It never substitutes another branch or a learned guess for a rejected path. Use `moneywiz categorize` to assign an existing category by its exact parts.
 
+   **Matching purchases.** Fix categories keeps each MoneyWiz transaction ID through preview, apply and undo. Two rows may have the same date, amount and merchant. Choose each separately. If an older choice could apply to either row, review both before previewing again. A refused change remains open.
+
    A `set_category` edit with no `text` that matches two rows picks the one with no category yet. `set_category_kind = "expense"` (or `"income"`) picks between two categories that share a path. To keep the edits file out of the inbox (an agent may not write there), point `CASHCAST_MONEYWIZ_EDITS=<path>` at it.
 
    **Move every row of a vendor to one category.** A `[[recategorize]]` block moves each expense, income or refund row since a day whose payee, memo, or paired bank row text holds one of the words (case-insensitive). Transfers stay. The bank text counts because a row you typed by hand keeps your own payee. The preview prints how many rows each word matched, so a word that matches too much shows up. Words are tried in order, so each row counts once. An earlier `[[row]]` or `[[recategorize]]` edit of the same row wins.

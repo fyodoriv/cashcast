@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LoadLine, reading, stepText } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
 import { fetchWeekly, fetchWeeklyText } from "../api";
@@ -9,7 +9,7 @@ import { type SessionRun, useSessionRun } from "../useSessionRun";
 import { AccountChecks } from "./AccountChecks";
 import { type SessionStep, SessionTimeline } from "./SessionTimeline";
 import { AutomaticChecks } from "./WeeklyAnswers";
-import { MonthlyProgress, bankHistory } from "./monthlyProgress";
+import { bankHistory, knownReview, monthlyProgress } from "./monthlyProgress";
 import { Block, Lines, ReportButton, SectionNav, jumpToSection, usePrintOpen } from "./reportParts";
 import {
   BudgetsSection,
@@ -165,8 +165,6 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
     load: api.load,
   });
   const { running, key } = read;
-  const marks = useContext(MonthlyProgress);
-  const monthlyDone = marks?.scope === key && marks.total > 0 && marks.reviewed.length === marks.total;
   const busy = running || reading(read);
   const data = busy || read.error || read.data?.weekly?.user.name !== user ? undefined : read.data.weekly;
   const [history, setHistory] = useState<{ user: string; weeks: string[] }>();
@@ -227,7 +225,7 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
       ) : (
         <WeeklyProgress
           key={key}
-          monthlyDone={monthlyDone}
+          knownMonthly={!read.data?.current || knownReview(read.data.current)}
           data={data}
           run={run}
           busy={busy}
@@ -250,7 +248,7 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
 
 function WeeklyProgress({
   data,
-  monthlyDone,
+  knownMonthly,
   run,
   busy,
   step,
@@ -258,7 +256,7 @@ function WeeklyProgress({
   readAt,
 }: {
   data?: WeeklyData;
-  monthlyDone: boolean;
+  knownMonthly: boolean;
   run?: SessionRun | null;
   busy: boolean;
   step?: string;
@@ -281,6 +279,7 @@ function WeeklyProgress({
   const summary = current?.status?.overall;
   const checksDone = !!summary?.finished && !!current?.status?.checks.length && !openChecks.length && !syncPending;
   const coverage = bankHistory(current);
+  const monthly = current && monthlyProgress(current, ready);
   const holds = current?.actions.payments?.filter((r) => r.status === "Check" || r.status === "Hold").length ?? 0;
   const decisions = openChecks.filter((c) => c.id === "category-decisions" || c.id === "data-check-items");
   const available = decisions.filter((c) => c.state === "open" && c.measuredOn === today);
@@ -381,8 +380,16 @@ function WeeklyProgress({
     },
     {
       label: "Monthly review",
-      state: busy ? "remaining" : !ready || !coverage.complete ? "blocked" : monthlyDone ? "done" : "remaining",
-      hint: current && !coverage.complete ? "Check bank history in Monthly review" : undefined,
+      state: busy
+        ? "remaining"
+        : !current || !ready || !coverage.complete || !knownMonthly
+          ? "blocked"
+          : monthly?.complete
+            ? "done"
+            : monthly?.decisions.length
+              ? "input"
+              : "blocked",
+      hint: current && !coverage.complete ? "Bank history is incomplete." : monthly?.summary,
       href: current ? "#/review" : undefined,
     },
     {

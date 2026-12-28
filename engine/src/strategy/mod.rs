@@ -89,7 +89,10 @@ pub enum Data {
     InvestPlan(invest_plan::InvestPlanData),
     Forecast(forecast::ForecastData),
     Payments(payments::PaymentsData),
-    Budget,
+    Budget {
+        categories: usize,
+        over: usize,
+    },
     Review(review::ReviewData),
     NetTotal(Json),
 }
