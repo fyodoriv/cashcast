@@ -40,7 +40,7 @@ export function sessionMarkdown(id: string, text: string, headline?: Plan["headl
   }
   if (id !== "reserve") return text;
   const value = headline?.investNote ? "unknown" : investmentLimit(headline?.investToday);
-  const limit = `**Can invest today: ${value}.** ${headline?.investNote || "Check the dated evidence and any holds before acting."}`;
+  const limit = `**Cash limit today: ${value}.** ${headline?.investNote || "Check the dated evidence and any holds before acting."}`;
   const body = text
     .replace("- Invest anything above **", "- Cash threshold: **")
     .replace(/^(\- Cash now: .*? → \*\*.*?) can be invested\*\*/m, "$1 above the threshold before the forecast**")

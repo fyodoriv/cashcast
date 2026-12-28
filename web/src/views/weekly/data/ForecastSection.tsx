@@ -24,7 +24,7 @@ export function ForecastSection({ data }: { data: WeeklyData }) {
       )}
       {f.by && (
         <p className="muted">
-          Can invest today {investmentLimit(f.investToday)}. By {monthLabel(f.by)}:{" "}
+          Cash limit today {investmentLimit(f.investToday)}. By {monthLabel(f.by)}:{" "}
           {f.total == null ? "unknown" : money(f.total)}, if the income arrives.
         </p>
       )}

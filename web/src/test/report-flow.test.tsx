@@ -302,3 +302,45 @@ it.each(["text first", "kept first"])(
     assertCurrent();
   },
 );
+
+it("groups the thirteen weekly destinations without hiding a section", async () => {
+  render(<Weekly user="alex" api={{ load: async () => pending() }} />);
+  const picker = await screen.findByLabelText("Go to section");
+  const groups = Array.from(picker.querySelectorAll("optgroup"));
+  expect(groups.length).toBeGreaterThan(1);
+  expect(groups.length).toBeLessThanOrEqual(7);
+  expect(groups.flatMap((g) => Array.from(g.querySelectorAll("option")))).toHaveLength(13);
+});
+
+it("keeps the old strategy labelled as stale until a successful retry", async () => {
+  let attempt = 0;
+  let resolveRetry = (_result: StrategyReport) => {};
+  const retry = new Promise<StrategyReport>((resolve) => {
+    resolveRetry = resolve;
+  });
+  render(
+    <Strategy
+      user="alex"
+      api={{
+        load: async () => {
+          attempt += 1;
+          if (attempt === 1) return strategy();
+          if (attempt === 2) throw new Error("CANARY unavailable");
+          return retry;
+        },
+      }}
+    />,
+  );
+  await screen.findByText("CANARY proposal");
+  fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+  const alert = await screen.findByText(/Wait for a successful read before acting/);
+  expect(
+    alert.compareDocumentPosition(screen.getByText("CANARY proposal")) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+  expect(screen.getByText(/Wait for a successful read before acting/)).toBeTruthy();
+  expect(screen.getByText(/Previous actions/)).toBeTruthy();
+  await act(async () => resolveRetry(strategy()));
+  await waitFor(() => expect(screen.queryByText(/Wait for a successful read before acting/)).toBeNull());
+  expect(screen.queryByText(/Previous actions/)).toBeNull();
+});

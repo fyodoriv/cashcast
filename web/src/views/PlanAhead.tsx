@@ -63,7 +63,8 @@ export function PlanAhead({ plan }: { plan: Plan }) {
   const defaults = { spendingChange: 0, oneOff: 0, oneOffMonth: first };
   const [w, setW] = useState<WhatIf>(defaults);
   const { investNote, investToday, forecastFloor } = plan.headline;
-  const known = !investNote && forecastFloor != null && rows.every((r) => r.toInvest != null);
+  const known =
+    !investNote && Number.isFinite(investToday) && forecastFloor != null && rows.every((r) => r.toInvest != null);
   const floor = plan.headline.investmentFloor ?? forecastFloor;
   const result = applyWhatIf(rows, w, floor);
   const short = result.months.find((m) => m.month === result.firstShortfall);
@@ -93,8 +94,12 @@ export function PlanAhead({ plan }: { plan: Plan }) {
         </a>
         <p className="lead">Try a spending change. Your saved forecast and tasks stay the same.</p>
         <p>
-          Can invest today <strong>{investNote ? "unknown" : investmentLimit(investToday)}</strong> as of{" "}
-          {friendlyDates(plan.today)}. This stays fixed.
+          Cash limit today <strong>{investNote ? "unknown" : investmentLimit(investToday)}</strong> as of{" "}
+          {friendlyDates(plan.today)}. This stays fixed.{" "}
+          <a className="route-link" href="#/strategy">
+            Check investment holds
+          </a>{" "}
+          before acting.
         </p>
       </div>
       {investNote && <p className="banner">{friendlyDates(investNote)}</p>}

@@ -26,14 +26,16 @@ this: every element shows data the API already serves.
 
 ## Review journeys
 
-- **Weekly.** One action list serves both the early read and the full report. Keep failed checks and investment holds visible. Use the shortcuts or the section picker to jump to evidence. A past week shows only saved information.
+- **Weekly.** One action list serves both the early read and the full report. Keep failed checks and investment holds visible. The phone section picker groups all 13 destinations under four headings. A wide screen moves five common destinations out of the picker into direct links. A past week shows only saved information.
 - **Monthly.** Check signals first. Each of the eight standard checks links to a supporting page. Use Back to resume at the same link. Opening a check never marks it complete. If the checklist format changes, show the complete source text.
 - **Corrections.** Identify the payee and bank evidence before suggesting a label. Keep uncertain matches explicit. Preserve per-person picks, preview and confirmation. Reload the plan after a successful change.
-- **Forecast.** Look for a cash shortfall first. Use Plan ahead to test changes against the saved forecast. The engine sends a separate `investmentFloor` when it must also protect excluded cash. Apply that floor before reserving later bills. A scenario does not change the current investment limit. Keep amounts with missing inputs unknown. Show tasks even when forecast months are missing.
-- **Strategy.** Check dated evidence and holds before actions. Separate the saved plan and reference comparisons from today's forecast limit. Show cents on a fractional limit. Surplus before future costs is not a spending recommendation.
+- **Forecast.** Look for a cash shortfall first. Use Plan ahead to test changes against the saved forecast. The engine sends a separate `investmentFloor` when it must also protect excluded cash. Apply that floor before reserving later bills. The cash limit is a ceiling. Follow the adjacent link to check holds before acting. A scenario does not change that limit. Keep amounts with missing inputs unknown. Show tasks even when forecast months are missing.
+- **Strategy.** Check dated evidence and holds before actions. If a refresh fails, label the previous evidence and actions until a successful retry. Separate the saved plan and reference comparisons from today's forecast limit. Show cents on a fractional limit. Surplus before future costs is not a spending recommendation.
 - **Print.** Open supporting report details for printing. Restore their previous state afterward.
 
-Run `pnpm --dir web test` for the route, report, forecast and correction journeys. With synthetic data, check both system appearances at 390 and 1440 pixels. Follow each monthly link and come back, switch sections by keyboard, change appearance with a pick staged, and print with a mix of open and closed sections.
+Run `pnpm --dir web test` for the route, report, forecast and correction journeys. Run `scripts/browser-queue.sh node web/harness/session.mjs` from the repository root with web and fetcher dependencies installed. It starts a temporary loopback Vite server, supplies synthetic API responses and checks both themes in Chromium. It covers active holds, unavailable reports, failed refreshes, navigation and forecast alignment.
+
+For a manual pass, run `pnpm --dir web dev --host 127.0.0.1` and append `/harness/weekly.html` or `/harness/fixcards.html` to the local address. These standalone harnesses use test data. Check both system appearances at 390 and 1440 pixels. Follow each monthly link and come back, switch sections by keyboard, change appearance with a pick staged, and print with a mix of open and closed sections.
 
 ## Hallmark system (2026-11-01)
 

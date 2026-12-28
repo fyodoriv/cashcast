@@ -34,8 +34,8 @@ afterEach(cleanup);
 
 // What each view must show from the synthetic person (see scripts/web-fixture.sh).
 const EXPECT: Record<string, RegExp> = {
-  plan: /Can invest today[\s\S]*Forecast to invest by/,
-  overview: /Net total[\s\S]*Best next step inside your boundaries[\s\S]*Net cash back a year/,
+  plan: /Cash limit today[\s\S]*Forecast to invest by/,
+  overview: /Net total[\s\S]*Highest ranked option[\s\S]*Net cash back a year/,
   net: /Net total[\s\S]*Options, best first/,
   forecast: /Month end/,
   review: /Next review/,
@@ -1279,7 +1279,7 @@ describe("investing labels", () => {
     await act(async () => {
       render(<Shell plan={two} users={users} user="alex" setUser={() => {}} initialView="overview" />);
     });
-    expect(screen.getByText("Can invest today")).toBeTruthy();
+    expect(screen.getByText("Cash limit today")).toBeTruthy();
     expect(document.body.textContent).toMatch(/Forecast to invest by \w{3} \d{4}/);
   });
 

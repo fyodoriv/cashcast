@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { friendlyDates } from "../format";
 import "./reports.css";
 
-type Destination = { id: string; label: string; shortcut?: boolean };
+type Destination = { id: string; label: string; group?: string; shortcut?: boolean };
 
 /** Keep the route intact. A jump also moves keyboard focus to the selected section. */
 export function jumpToSection(id: string) {
@@ -11,9 +11,17 @@ export function jumpToSection(id: string) {
   section?.focus({ preventScroll: true });
 }
 
-/** Every section is in the picker. Wide screens also have direct links to common stops. */
+/** Wide screens move common destinations out of the picker into direct links. */
 export function SectionNav({ items }: { items: Destination[] }) {
   const [current, setCurrent] = useState(items[0]?.id);
+  const [wide, setWide] = useState(() => window.matchMedia?.("(min-width: 1121px)").matches ?? false);
+  useEffect(() => {
+    const media = window.matchMedia?.("(min-width: 1121px)");
+    if (!media) return;
+    const update = () => setWide(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const row = useRef<HTMLElement>(null);
   const ids = items.map((item) => item.id).join(" ");
 
@@ -41,6 +49,14 @@ export function SectionNav({ items }: { items: Destination[] }) {
   }, [ids]);
 
   const shortcuts = items.filter((item) => item.shortcut);
+  const choices = wide ? items.filter((item) => !item.shortcut) : items;
+  const groups = new Map<string, Destination[]>();
+  for (const item of choices) {
+    const group = item.group ?? "";
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)?.push(item);
+  }
+  const activeShortcut = shortcuts.some((item) => item.id === current);
   const go = (id: string) => {
     setCurrent(id);
     jumpToSection(id);
@@ -61,21 +77,37 @@ export function SectionNav({ items }: { items: Destination[] }) {
           {item.label}
         </a>
       ))}
-      <label className="report-picker">
-        <span>Section</span>
-        <select
-          aria-label="Go to section"
-          aria-current={shortcuts.some((item) => item.id === current) ? undefined : "location"}
-          value={current}
-          onChange={(e) => go(e.currentTarget.value)}
-        >
-          {items.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      {choices.length > 0 && (
+        <label className="report-picker">
+          <span>Section</span>
+          <select
+            aria-label="Go to section"
+            aria-current={activeShortcut ? undefined : "location"}
+            value={wide && activeShortcut ? "" : current}
+            onChange={(e) => go(e.currentTarget.value)}
+          >
+            {wide && (
+              <option value="" disabled>
+                More sections
+              </option>
+            )}
+            {Array.from(groups, ([label, group]) => {
+              const options = group.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ));
+              return label ? (
+                <optgroup key={label} label={label}>
+                  {options}
+                </optgroup>
+              ) : (
+                options
+              );
+            })}
+          </select>
+        </label>
+      )}
     </nav>
   );
 }

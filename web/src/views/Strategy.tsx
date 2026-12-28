@@ -20,6 +20,7 @@ export function Strategy({ user, api = realApi }: { user: string; api?: Strategy
   const read = useRead(`strategy|${user}`, (signal) => api.load(user, signal), { route: "/api/strategy" });
   const data = read.data;
   const busy = reading(read);
+  const previous = read.refreshing || Boolean(read.error);
   usePrintOpen();
 
   const nav = [
@@ -52,6 +53,12 @@ export function Strategy({ user, api = realApi }: { user: string; api?: Strategy
       />
       {data && (
         <>
+          {previous && (
+            <p className="banner" role="alert">
+              {read.refreshing ? "Reading the strategy again." : "The strategy did not refresh."} Evidence and actions
+              may be out of date. Wait for a successful read before acting.
+            </p>
+          )}
           <SectionNav items={nav} />
           <Block id="evidence" title="Account evidence (five-day check)">
             <InvestmentWarnings data={data} />
@@ -62,7 +69,7 @@ export function Strategy({ user, api = realApi }: { user: string; api?: Strategy
             )}
             <VerifiedAccounts data={data} />
           </Block>
-          <Block id="decide" title="What to do">
+          <Block id="decide" title={previous ? "Previous actions. Wait for a successful refresh." : "What to do"}>
             <ActionsList block={data.actions} />
             <h4>Dated steps</h4>
             <Calendar steps={data.calendar} today={data.today} />

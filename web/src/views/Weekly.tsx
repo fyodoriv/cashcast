@@ -73,19 +73,19 @@ function ReadLine({ kept, readAt, busy }: { kept: WeeklyKept["kept"] | null; rea
 }
 
 const SECTIONS = [
-  { id: "status", label: "Sync status", shortcut: true },
-  { id: "today", label: "Today", shortcut: true },
-  { id: "open", label: "Open items", shortcut: true },
-  { id: "transfers", label: "Transfers" },
-  { id: "rest", label: "This week" },
-  { id: "forecast", label: "Forecast", shortcut: true },
-  { id: "invest", label: "Investing", shortcut: true },
-  { id: "moneywiz", label: "MoneyWiz" },
-  { id: "budgets", label: "Budgets" },
-  { id: "cards", label: "Cards" },
-  { id: "changed", label: "Changes" },
-  { id: "improvements", label: "Improvements" },
-  { id: "checked", label: "Checked" },
+  { id: "status", group: "Weekly checks", label: "Sync status", shortcut: true },
+  { id: "today", group: "Weekly checks", label: "Today", shortcut: true },
+  { id: "open", group: "Weekly checks", label: "Open items", shortcut: true },
+  { id: "transfers", group: "Weekly checks", label: "Transfers" },
+  { id: "rest", group: "Weekly checks", label: "This week" },
+  { id: "forecast", group: "Planning", label: "Forecast", shortcut: true },
+  { id: "invest", group: "Planning", label: "Investing", shortcut: true },
+  { id: "moneywiz", group: "Records", label: "MoneyWiz" },
+  { id: "budgets", group: "Records", label: "Budgets" },
+  { id: "cards", group: "Records", label: "Cards" },
+  { id: "changed", group: "Review history", label: "Changes" },
+  { id: "improvements", group: "Review history", label: "Improvements" },
+  { id: "checked", group: "Review history", label: "Checked" },
 ];
 
 function weeklyParams() {
@@ -163,9 +163,11 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
   const data = read.data ?? (saved?.report.live && text?.live ? { ...saved.report, ...text } : saved?.report);
   const checkWarning = read.error
     ? "Account checks did not refresh. Wait for a successful read before acting."
-    : saved?.kept.older
-      ? "Account checks are outdated. Wait for the new report before acting."
-      : undefined;
+    : read.refreshing
+      ? "Account checks are pending. Wait for a successful read before acting."
+      : saved?.kept.older
+        ? "Account checks are outdated. Wait for the new report before acting."
+        : undefined;
   const weeks = data?.weeks ?? text?.weeks ?? (history?.user === user ? history.weeks : []);
   const busy = reading(read);
   const readAt = read.readAt ? read.readAt.toISOString() : null;

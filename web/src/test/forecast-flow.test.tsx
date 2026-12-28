@@ -90,7 +90,7 @@ describe("Scenario allocation", () => {
     expect(screen.getByRole("status").textContent).toContain(monthLabel(forecast[0].month));
     expect(screen.getByRole("status").textContent).toContain("short");
     expect(screen.getByRole("status").textContent).toContain("$50");
-    expect(screen.getByText(/Can invest today/).textContent).toContain("$25");
+    expect(screen.getByText(/Cash limit today/).textContent).toContain("$25");
     expect(container.querySelector('a[href="#/forecast"]')).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Reset/ }));
     expect([...container.querySelectorAll(".tl-invest b")].map((e) => e.textContent)).toEqual(["$100", "$100"]);
@@ -218,4 +218,13 @@ describe("Forecast decisions", () => {
     fireEvent(window, new Event("afterprint"));
     expect(folds.filter((d) => d.open)).toEqual([folds[0]]);
   });
+});
+
+it("withholds investment suggestions when the current limit is absent without a note", () => {
+  const { container } = render(
+    <PlanAhead plan={{ ...plan, headline: { ...plan.headline, investToday: null, investNote: null } }} />,
+  );
+  expect(screen.getByRole("status").textContent).toContain("unknown");
+  expect(container.querySelector(".tl-invest")?.textContent).toContain("unknown");
+  expect(container.querySelector(".chart-box")).toBeNull();
 });

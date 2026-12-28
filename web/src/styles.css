@@ -156,7 +156,8 @@ nav button:hover {
   background: var(--surface-2);
   color: var(--ink);
 }
-nav button[aria-current="page"] {
+nav button[aria-current="page"],
+.nav-more[aria-current="location"] {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
@@ -293,6 +294,27 @@ footer {
 }
 .card:hover {
   border-color: var(--accent);
+}
+.limit-card {
+  cursor: default;
+}
+.limit-card button {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  background: none;
+  color: inherit;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  transition: color var(--dur-micro);
+}
+.limit-card button:hover,
+.limit-card button:focus-visible {
+  color: var(--accent);
+}
+.limit-card .route-link {
+  align-self: flex-start;
 }
 .card-label {
   color: var(--muted);

@@ -15,7 +15,8 @@
   padding-top: var(--space-xs);
   font-variant-numeric: tabular-nums;
 }
-.cash-low p {
+.cash-forecast .cash-low p {
+  max-width: none;
   flex-basis: 100%;
 }
 .cash-low strong {

@@ -39,7 +39,12 @@ export const VIEWS: View[] = [
   { id: "plan", label: "Plan ahead", group: "Plan", render: (plan) => <PlanAhead plan={plan} /> },
   { id: "forecast", label: "Forecast", group: "Plan", render: (plan) => <Forecast plan={plan} /> },
   { id: "weekly", label: "Weekly report", group: "Reviews", render: (plan) => <Weekly user={plan.user.name} /> },
-  { id: "strategy", label: "Strategy report", group: "Reviews", render: (plan) => <Strategy user={plan.user.name} /> },
+  {
+    id: "strategy",
+    label: "Investment strategy",
+    group: "Strategy",
+    render: (plan) => <Strategy user={plan.user.name} />,
+  },
   section("net", "Net total", ["net_total"]),
   { id: "review", label: "Monthly review", group: "Reviews", render: (plan) => <MonthlyReview plan={plan} /> },
   section("cashback", "Where to pay", ["cashback"]),
@@ -344,6 +349,7 @@ export function Shell({
             ref={moreButton}
             className="nav-more"
             aria-expanded={more}
+            aria-current={!more && !PRIMARY.has(current.id) ? "location" : undefined}
             onClick={() => setMore(!more)}
           >
             <Icon id="more" />

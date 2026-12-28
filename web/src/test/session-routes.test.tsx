@@ -50,7 +50,7 @@ it("links every monthly step to existing evidence, keeping signals ahead of the 
 it("shows the forecast limit before describing reserve surplus and never promises the full surplus", () => {
   const main = open("reserve");
   const source = main.getByRole("heading", { name: "Cash & investing" }).parentElement?.parentElement;
-  expect(source?.textContent).toMatch(/Can invest today[\s\S]*Emergency fund/);
+  expect(source?.textContent).toMatch(/Cash limit today[\s\S]*Emergency fund/);
   expect(source?.textContent).not.toMatch(/can be invested|Invest anything above/);
   expect(source?.textContent).toMatch(/forecast keeps/);
 });
@@ -85,7 +85,7 @@ it("keeps a missing forecast limit unknown even if the reserve looks positive", 
     ...plan,
     headline: { ...plan.headline, investNote: "Source missing", investToday: null },
   });
-  expect(main.getByText(/Can invest today: unknown/)).toBeTruthy();
+  expect(main.getByText(/Cash limit today: unknown/)).toBeTruthy();
   expect(main.getByText(/Source missing/)).toBeTruthy();
   expect(main.queryByText(/can be invested/)).toBeNull();
 });
@@ -147,10 +147,60 @@ it("never revives the pre-forecast offer in printed or expanded comparisons", ()
   });
   window.dispatchEvent(new Event("beforeprint"));
   const text = main.getByRole("heading", { name: "Cash & investing" }).parentElement?.parentElement?.textContent ?? "";
-  expect(text.match(/Can invest today/g)).toHaveLength(1);
+  expect(text.match(/Cash limit today/g)).toHaveLength(1);
   expect(text).not.toMatch(/do move 1|Move \$[\d,.]+ above your reserve|Forecast to invest by [^:]+: \$/);
   expect(text).not.toContain("put up to");
   expect(text).toContain("first home");
   expect(text).toContain("Question any move");
   window.dispatchEvent(new Event("afterprint"));
+});
+
+it.each(["overview", "plan"])("pairs today's ceiling on %s with a link to check holds", (view) => {
+  const page = open(view);
+  expect(page.getByRole("link", { name: /Check investment holds/i }).getAttribute("href")).toBe("#/strategy");
+});
+
+it("does not infer a shortfall from missing pay", () => {
+  const page = open("overview");
+  expect(page.getByText(/No pay in the forecast/).textContent).not.toContain("looks short");
+});
+
+it("marks More when the active route is outside the bottom tabs", () => {
+  open("holdings");
+  expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-current")).toBe("location");
+});
+
+it.each(["overview", "plan"])("presents a cash ceiling next to the holds check on %s", (view) => {
+  const page = open(view, { ...plan, headline: { ...plan.headline, investToday: 73.81 } });
+  const link = page.getByRole("link", { name: /Check investment holds/i });
+  const context = link.closest(".card, p")?.textContent;
+  expect(context).toContain("Cash limit today");
+  expect(context).toContain("$73.81");
+  expect(page.queryByText(/Can invest today/)).toBeNull();
+});
+
+it("shows only a threshold when cash evidence is missing", () => {
+  const netTotal = plan.netTotal;
+  if (!netTotal) throw new Error("Expected a synthetic net total");
+  const page = open("overview", {
+    ...plan,
+    headline: { ...plan.headline, investNote: "CANARY missing", investToday: null, investAbove: 93 },
+    netTotal: { ...netTotal, ranked: [{ ...netTotal.ranked[0], title: "Invest CANARY now", netEffect: 40 }] },
+  });
+  expect(page.getByText("Reserve threshold").parentElement?.textContent).toContain("$93");
+  expect(page.getByText("Cash limit today").parentElement?.textContent).toContain("unknown");
+  expect(page.queryByText(/Invest cash above|Invest CANARY now|Best next step/)).toBeNull();
+  expect(page.getByText(/CANARY missing/)).toBeTruthy();
+});
+
+it.each([false, true])("reports a floor gap only for a month below the floor (below = %s)", (below) => {
+  const floor = 200;
+  const row = { ...plan.forecast[0], income: 0, end: floor - (below ? 1 : 0) };
+  const page = open("overview", {
+    ...plan,
+    forecast: [row],
+    headline: { ...plan.headline, forecastFloor: floor, lowestMonthEnd: row.end, lowestMonth: row.month },
+  });
+  const message = page.getByText(/No pay in the forecast/);
+  expect(message.textContent?.includes("below the cash floor")).toBe(below);
 });

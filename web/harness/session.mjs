@@ -1,0 +1,115 @@
+// Synthetic Chromium checks. Every API response is supplied here.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+const { chromium } = createRequire(new URL("../../fetchers/package.json", import.meta.url))("playwright-core");
+const fixture = JSON.parse(readFileSync(new URL("../src/test/fixture.json", import.meta.url), "utf8"));
+const server = await createServer({
+  root: fileURLToPath(new URL("../", import.meta.url)),
+  configFile: false,
+  cacheDir: "node_modules/.vite-session",
+  server: { host: "127.0.0.1", port: 0 },
+  esbuild: { jsx: "automatic" },
+});
+
+async function check(browser, url, width, colorScheme) {
+  const page = await browser.newPage({
+    viewport: { width, height: 900 },
+    colorScheme,
+    reducedMotion: "reduce",
+    serviceWorkers: "block",
+  });
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const { plan, users } = structuredClone(fixture);
+  const responses = { plan, users };
+  await page.route("**/*", (route) => {
+    const req = new URL(route.request().url());
+    if (req.origin !== new URL(url).origin) return route.abort();
+    if (!req.pathname.startsWith("/api/")) return route.continue();
+    const key = req.pathname.slice(5);
+    if (!Object.hasOwn(responses, key) || responses[key] === undefined)
+      return route.fulfill({ status: 503, body: "CANARY unavailable" });
+    return route.fulfill({ json: responses[key] });
+  });
+  await page.goto(new URL("harness/weekly.html", url).href);
+  const report = await page.evaluate(async () => (await import("/harness/data.ts")).realSizeReport());
+  const { today, actions, calendar, holds, fiveDay } = report;
+  const strategy = { today, actions, calendar, holds, fiveDay, headline: plan.headline, saved: null, sections: [] };
+  responses.strategy = strategy;
+  responses.weekly = report;
+  assert.ok(holds.length && plan.headline.investToday > 0);
+  const open = async (key) => {
+    await page.goto(`${url}#/${key}`);
+    await page.waitForSelector(`main[data-view="${key}"] h2`);
+  };
+  for (const key of ["overview", "plan"]) {
+    await open(key);
+    await page
+      .getByText(/Cash limit today/)
+      .first()
+      .waitFor();
+    await page.getByRole("link", { name: "Check investment holds" }).click();
+    await page.getByText(holds[0].title, { exact: false }).first().waitFor();
+    await page.getByText(/No saved investment plan/).waitFor();
+    if (width < 760) assert.equal(await page.locator(".nav-more").getAttribute("aria-current"), "location");
+  }
+  responses.strategy = undefined;
+  const refresh = page.getByRole("button", { name: "Read again" });
+  await refresh.click();
+  const wait = page.getByText(/Wait for a successful read before acting/);
+  await wait.waitFor();
+  await page
+    .getByText(/Previous actions/)
+    .first()
+    .waitFor();
+  responses.strategy = strategy;
+  await refresh.click();
+  await wait.waitFor({ state: "detached" });
+  await open("forecast");
+  const label = await page.locator(".cash-low p").boundingBox();
+  const number = await page.locator(".cash-low > strong").boundingBox();
+  assert.ok(number.y >= label.y + label.height && Math.abs(number.x - label.x) < 2, "forecast headline split");
+  await open("weekly");
+  const nav = page.locator(".report-nav");
+  await nav.waitFor();
+  const options = await nav.locator("option:not([disabled])").evaluateAll((els) => els.map((el) => el.value));
+  const links = await nav.locator("a:visible").evaluateAll((els) => els.map((el) => el.dataset.id));
+  assert.equal(options.length + links.length, 13);
+  assert.equal(new Set([...options, ...links]).size, 13);
+  const groups = await nav.locator("optgroup").count();
+  assert.ok(groups > 1 && groups <= 7);
+  responses.weekly = undefined;
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await page.getByText(/Account checks did not refresh/).waitFor();
+  await page.getByText(holds[0].title, { exact: false }).first().waitFor();
+  responses.weekly = { ...report, status: null, forecast: { rows: [], low: null, floor: null, accuracy: null } };
+  await page.reload();
+  await page.getByText("Sync status is unknown.").waitFor();
+  await page.getByText("No forecast yet.").first().waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log(
+    `${width} ${colorScheme} passed. Verified holds, stale and empty reports, ${groups} section groups and forecast alignment.`,
+  );
+}
+
+try {
+  await server.listen();
+  const browser = await chromium.launch({
+    channel: "chromium",
+    args: ["--use-mock-keychain", "--password-store=basic"],
+  });
+  try {
+    for (const width of [390, 1440])
+      for (const scheme of ["light", "dark"]) await check(browser, server.resolvedUrls.local[0], width, scheme);
+  } finally {
+    await browser.close();
+  }
+} finally {
+  await server.close();
+}

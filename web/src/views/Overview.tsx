@@ -20,7 +20,7 @@ const PARTS: [string, string][] = [
 ];
 
 /** The main number, first: the net total, its trend, and the best option inside the owner's boundaries. */
-function NetTotalHero({ nt, go }: { nt: NetTotal; go: (view: string) => void }) {
+function NetTotalHero({ nt, go, limitKnown }: { nt: NetTotal; go: (view: string) => void; limitKnown: boolean }) {
   const best = nt.ranked.find((o) => o.netEffect > 0);
   const gaps = nt.stale.length + nt.missing.length;
   // The engine writes "Action (timing) (range; caveat)": show the action alone, the rest as a quiet note.
@@ -66,9 +66,11 @@ function NetTotalHero({ nt, go }: { nt: NetTotal; go: (view: string) => void }) 
           </li>
         ))}
       </ul>
-      {best ? (
+      {!limitKnown ? (
+        <p className="net-best muted">The cash limit is unknown. Check missing evidence before comparing options.</p>
+      ) : best ? (
         <div className="net-best">
-          <p className="net-best-label muted">Best next step inside your boundaries</p>
+          <p className="net-best-label muted">Highest ranked option. Check holds before acting.</p>
           <p className="net-best-action">
             <b>{action}</b>
             {best.cashOut ? ` (${money(best.cashOut)})` : ""}
@@ -100,10 +102,14 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
   const dips = (h.lowestMonthEnd ?? 0) < 0;
   const firstNeg = rows.find((r) => r.end < 0)?.month ?? h.lowestMonth;
   const noPay = rows.length > 0 && rows.every((r) => r.income === 0);
+  const firstGap = h.forecastFloor == null ? undefined : rows.find((r) => r.end < (h.forecastFloor ?? 0));
+  const limitKnown = !h.investNote && h.investToday != null && Number.isFinite(h.investToday);
   const by = rows.length > 0 ? monthLabel(rows[rows.length - 1].month) : null;
-  const later = by ? `Forecast to invest by ${by}: ${h.investNote ? "unknown" : money(h.canInvest)}` : null;
+  const later = by
+    ? `Forecast to invest by ${by}: ${!limitKnown || h.canInvest == null ? "unknown" : money(h.canInvest)}`
+    : null;
   const invest: Tile = {
-    label: "Can invest today",
+    label: "Cash limit today",
     value: h.investNote ? "unknown" : investmentLimit(h.investToday),
     sub: h.investNote
       ? h.investNote
@@ -141,19 +147,37 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
       sub: h.cash?.asOf ? `oldest balance read ${friendlyDates(h.cash.asOf)}` : "spendable accounts, in CAD",
       view: "net",
     },
-    { label: "Invest cash above", value: money(h.investAbove), view: "reserve" },
+    { label: "Reserve threshold", value: money(h.investAbove), view: "reserve" },
     { label: "Marginal tax rate", value: pct(h.marginalRate), view: "tax" },
   ];
   const dated = plan.tasks.filter((t) => t.due);
   const overdue = dated.filter((t) => t.due && t.due < plan.today);
   const next = overdue.length ? overdue : dated.slice(0, 1);
-  const tile = (c: Tile) => (
-    <button type="button" className="card" key={c.label} onClick={() => go(c.view)}>
-      <span className="card-label">{c.label}</span>
-      <span className={`card-value${c.tone ? ` ${c.tone}` : ""}`}>{c.value}</span>
-      {c.sub && <span className="card-sub">{c.sub}</span>}
-    </button>
-  );
+  const tile = (c: Tile) => {
+    const content = (
+      <>
+        <span className="card-label">{c.label}</span>
+        <span className={`card-value${c.tone ? ` ${c.tone}` : ""}`}>{c.value}</span>
+        {c.sub && <span className="card-sub">{c.sub}</span>}
+      </>
+    );
+    if (c === invest)
+      return (
+        <div key={c.label} className="card limit-card">
+          <button type="button" onClick={() => go(c.view)}>
+            {content}
+          </button>
+          <a className="route-link" href="#/strategy">
+            Check investment holds
+          </a>
+        </div>
+      );
+    return (
+      <button type="button" className="card" key={c.label} onClick={() => go(c.view)}>
+        {content}
+      </button>
+    );
+  };
   return (
     <section>
       <div className="page-head">
@@ -176,8 +200,8 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
       )}
       {noPay && (
         <p className="banner">
-          No pay in the forecast yet, so every month looks short. Add a bank export that shows your pay deposits to your
-          inbox, then run <code>bin/cashcast import</code>.
+          No pay in the forecast yet. {firstGap && <>{monthLabel(firstGap.month)} is below the cash floor. </>}
+          Add a bank export that shows your pay deposits to your inbox, then run <code>bin/cashcast import</code>.
         </p>
       )}
       <div className="home-first">
@@ -190,7 +214,7 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
           </div>
           <TaskList tasks={next} today={plan.today} empty="Nothing dated yet." />
         </div>
-        {plan.netTotal && <NetTotalHero nt={plan.netTotal} go={go} />}
+        {plan.netTotal && <NetTotalHero nt={plan.netTotal} go={go} limitKnown={limitKnown} />}
       </div>
       <div className="cards">{primary.map(tile)}</div>
       <div className="panel">
