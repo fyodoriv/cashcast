@@ -398,6 +398,18 @@ Savings accounts: a `[[banking.accounts]]` entry with `kind = "savings"` (`link`
 
 ## US-35: Do the whole Sunday session with one command
 
+- **Hypothesis**: the agent can retire an outdated rent readiness check in
+  the same session. The review currently misses the dated task when a card
+  charge posts. The task remains in the weekly notes.
+- **Measurement**: `bash tests/repo/weekly-expectations.sh` and
+  `heavy-run --browser scripts/e2e.sh us-23`.
+- **Success**: both review routes use the same evidence rule. One matching
+  occurrence closes, zero later occurrences close, and a repeat run leaves
+  zero duplicate completions. Keep the receipt check open.
+- **Pivot**: if any check closes on pending activity alone, or the next
+  month disappears, keep the occurrence open and recheck its evidence.
+- **Anchor**: US-23 task verdicts and US-35 weekly reconciliation.
+
 After separate site checks, `weekly --after-fetch` skips scripted logins, keeps the freshness check and reports each command and exit code on stderr.
 
 Guided weekly and monthly runs start independent checks in parallel and use
