@@ -326,6 +326,16 @@ for term in 'Pay or transfer now' 'payment_decisions' 'scheduled_checked' 'fundi
 done
 echo "ok one confirmation and dated money decisions"
 
+for entry in "$cmd" "$month" "$(cat commands/cashcast-tasks.md)"; do
+  has "$entry" 'skills/money-strategy/references/weekly-reports.md' "shared rent check"
+done
+for rule in 'rent-ready-YYYY-MM-DD' 'bin/cashcast tasks list --json' \
+  'tasks verdict "$id" pass' 'full posted charge' 'pending authorization' \
+  'landlord receipt' 'next occurrence' 'before Apple previews'; do
+  has "$payments" "$rule" "automatic rent readiness"
+done
+echo "ok rent readiness uses the dated occurrence and separates receipt"
+
 for guide in "$cmd" "$skill" "$payments"; do
   has "$guide" "statement_remaining_cents" "statement evidence"
   has "$guide" "optional target" "utilization is separate"

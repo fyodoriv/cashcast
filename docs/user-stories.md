@@ -268,6 +268,7 @@ story and its tests in the same commit.
 | error | `engine/tests/app_tasks.rs` (a failed report leaves its task open) | `tasks_resolved` |
 | agent | `engine/tests/app_tasks.rs` (confirm/check/ensure tasks go to the `agent` lane with the service to check; decisions and money stay blocked) and `commands/cashcast-tasks.md` (done only with evidence) | none |
 | verdict | `tests/e2e/us-16-19-calendar-changes-optimize-start.sh` and `engine/tests/app_tasks.rs` (a pass closes the check; a fail keeps it open; a reason with an amount or score is refused; a check is not taken before its date; a browser check needs `agent:browser-read`) | `task_verdict` |
+| recurring rent | `tests/e2e/us-23-rent.sh` (a verified cycle advances once and preserves the separate receipt check) | `task_verdict` |
 
 ## US-24: Keep every bank at its amount with few, quick transfers
 
@@ -397,6 +398,18 @@ Savings accounts: a `[[banking.accounts]]` entry with `kind = "savings"` (`link`
 | agent | `evals/cases/refund.yaml` (asked to buy it again, the agent refuses and asks Amazon instead) | none |
 
 ## US-35: Do the whole Sunday session with one command
+
+- **Hypothesis**: the agent can retire an outdated rent readiness check in
+  the same session. The review currently misses the dated task when a card
+  charge posts. The task remains in the weekly notes.
+- **Measurement**: `bash tests/repo/weekly-expectations.sh` and
+  `heavy-run --browser scripts/e2e.sh us-23`.
+- **Success**: both review routes use the same evidence rule. One matching
+  occurrence closes, zero later occurrences close, and a repeat run leaves
+  zero duplicate completions. Keep the receipt check open.
+- **Pivot**: if any check closes on pending activity alone, or the next
+  month disappears, keep the occurrence open and recheck its evidence.
+- **Anchor**: US-23 task verdicts and US-35 weekly reconciliation.
 
 After separate site checks, `weekly --after-fetch` skips scripted logins, keeps the freshness check and reports each command and exit code on stderr.
 
