@@ -23,7 +23,7 @@ through an exit listed below, and only after that person says yes.
 | `private/out/web.json`, `private/out/web.log` | the running web app's port and link (the link holds the access token); its error log, never the link | the owner (`bin/cashcast` prints the link in a terminal); agents never open it, and the web app never prints the link to an agent |
 | `private/settings.toml`, `private/users/<name>/data/changes-done.json` | app setting overrides; tasks you marked or ticked done (`changes done`, Reminders, Notion) | the app and the owner |
 | `private/users/<name>/data/sync-state.json`, `logs/sync.log` | each sync target's last run, result and a hash of what it was sent; the hourly run's output | the app and the owner |
-| `private/users/<name>/paperwork/` | citizenship paperwork and application, sealed (`.sqv`, AES-256-GCM, key in the Keychain); `citizenship/evidence.html` for 10 minutes | the owner, in Terminal (`--reveal`); agents get only the redacted `paperwork` and `citizenship` output and never open the folder. Nothing in it ever leaves the computer; `paperwork sources --live` only reads public canada.ca pages (threat model) |
+| `private/users/<name>/paperwork/` | sealed files (`.sqv`), and any plain leftovers, from the paperwork feature that moved to a separate app (decision 0024); cashcast never reads them | the owner, with the separate app; agents never open the folder |
 | `private/` (no `users/`) | the original single-user layout, the user "default" | as above |
 
 `transfers` and `weekly --status` read the MoneyWiz database on this computer

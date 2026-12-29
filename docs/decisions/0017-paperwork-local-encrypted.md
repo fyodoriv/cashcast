@@ -1,6 +1,6 @@
 # 17. Paperwork moves from sidequest: local, encrypted, Terminal only
 
-Date: 2026-11-22 · Status: accepted
+Date: 2026-11-22 · Status: superseded by [decision 0024](0024-paperwork-moved-out.md)
 
 ## Context
 
@@ -28,4 +28,4 @@ ID numbers.
 
 - One new dependency, the RustCrypto `aes-gcm` crate (with `getrandom`).
 - The owner reads full values only in Terminal (`--reveal`) or on the local evidence page.
-- Threat model: [`docs/paperwork-threat-model.md`](../paperwork-threat-model.md).
+- Threat model: `docs/paperwork-threat-model.md` (removed with the feature; see git history).

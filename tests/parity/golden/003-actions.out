@@ -49,8 +49,6 @@
 - `bin/cashcast notion {import} SOURCE [--delete-source]`: import a Notion Markdown & CSV export, offline (import: confirm (imports documents (with delete_source it deletes the export)))
 - `bin/cashcast web [--open-categories] [--open-weekly-orca] [--port PORT]`: run the web app in this terminal (terminal only: it is the web app itself)
 - `bin/cashcast knowledge {check|list|propose|refresh} FILE?`: check, list, propose or refresh (live rates) the sourced facts
-- `bin/cashcast paperwork VERB?`: citizenship steps, presence count and official sources, sealed on this Mac (terminal only) (terminal only: paperwork is private: run `bin/cashcast paperwork` in Terminal on this Mac)
-- `bin/cashcast citizenship VERB?`: the guided citizenship application: answers, judges, proofs and the local evidence page (terminal only) (terminal only: the application holds ID numbers: run `bin/cashcast citizenship` in Terminal on this Mac)
 exit 0
 == users/alex/data/api-balances.json
 {

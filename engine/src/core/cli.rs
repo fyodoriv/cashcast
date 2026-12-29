@@ -67,9 +67,6 @@ MoneyWiz (record cash by hand; one command adds and fixes the rest):
   moneywiz history [--since DAY] [--by year|month] [--large N] [--check]  earned and spent per period in one currency (--large lists rows, owner-only; --check lists anomalies, counts only)
 Documents (private notes, for example moved from Notion):
   notion import EXPORT.zip [--delete-source]   read a Notion "Markdown & CSV" export, offline
-Paperwork (private, sealed on this Mac, Terminal only):
-  paperwork [list | steps | sources | doctor | show | presence | mark | set | trip | attach | files ...]
-  citizenship [status | answers | questions | collect-all DIR | put FILE | proof | report ...]
 Reminders, services, knowledge:
   reminders preview | reminders sync          one Apple Reminders list per user
   calendar preview | calendar sync            dated deadlines in one Apple Calendar per user
@@ -677,50 +674,6 @@ fn today() -> NaiveDate {
     chrono::Local::now().date_naive()
 }
 
-/// `paperwork` and `citizenship` take free words after the verb, so they skip
-/// the parser. They always use the real today: a pinned date could probe the
-/// presence count (threat model T4). Nothing is logged (T3).
-fn run_paperwork(front: &[String]) -> Option<i32> {
-    let mut i = 0;
-    let mut user_arg = None;
-    while i < front.len() && (front[i] == "--user" || front[i] == "--today") {
-        if front[i] == "--user" {
-            user_arg = front.get(i + 1).cloned();
-        }
-        i += 2;
-    }
-    let word = front.get(i)?.as_str();
-    if word != "paperwork" && word != "citizenship" {
-        return None;
-    }
-    let user = match paths::resolve(user_arg.as_deref()) {
-        Ok(u) => u,
-        Err(e) => {
-            eprintln!("error: {}", e.message);
-            return Some(2);
-        }
-    };
-    let args = &front[i + 1..];
-    let result = if word == "paperwork" {
-        crate::paperwork::cli::run(args, &user.home, today())
-    } else {
-        crate::paperwork::citizenship::judge::run(args, &user.home, today())
-    };
-    Some(match result {
-        Ok((out, code)) => {
-            print!("{out}");
-            if !out.is_empty() && !out.ends_with('\n') {
-                println!();
-            }
-            code
-        }
-        Err(e) => {
-            eprintln!("error: {e}");
-            2
-        }
-    })
-}
-
 /// `forecast --json-net-worth`, read where the forecast engine is called.
 static JSON_NET_WORTH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// `backtest --learn`: also print the learning section, with a named method too.
@@ -738,9 +691,6 @@ pub fn run(argv: &[String]) -> i32 {
         }
     }
     front.extend(argv);
-    if let Some(code) = run_paperwork(&front) {
-        return code;
-    }
     let (ns, rest) = match commands::parser().parse_known(&front) {
         Ok(parsed) => parsed,
         Err(exit) => {

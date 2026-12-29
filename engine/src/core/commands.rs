@@ -7,7 +7,7 @@ use super::consent;
 use super::pyjson::Json;
 
 /// One line per command, in parser order.
-pub const SUMMARY: [(&str, &str); 51] = [
+pub const SUMMARY: [(&str, &str); 49] = [
     (
         "start",
         "set up, start the web app, refresh, and print what matters now (also: no command)",
@@ -150,26 +150,10 @@ pub const SUMMARY: [(&str, &str); 51] = [
         "knowledge",
         "check, list, propose or refresh (live rates) the sourced facts",
     ),
-    (
-        "paperwork",
-        "citizenship steps, presence count and official sources, sealed on this Mac (terminal only)",
-    ),
-    (
-        "citizenship",
-        "the guided citizenship application: answers, judges, proofs and the local evidence page (terminal only)",
-    ),
 ];
 
 /// Whole commands, or one choice of a command ("consent.grant"), that need a terminal.
-const TERMINAL_ONLY: [(&str, &str); 7] = [
-    (
-        "paperwork",
-        "paperwork is private: run `bin/cashcast paperwork` in Terminal on this Mac",
-    ),
-    (
-        "citizenship",
-        "the application holds ID numbers: run `bin/cashcast citizenship` in Terminal on this Mac",
-    ),
+const TERMINAL_ONLY: [(&str, &str); 5] = [
     ("web", "it is the web app itself"),
     (
         "start",
@@ -642,9 +626,6 @@ fn command_args(name: &str) -> Vec<Arg> {
                 .default(Val::Int(0))
                 .help("0 picks a free port"),
         ],
-        "paperwork" | "citizenship" => vec![Arg::positional("verb")
-            .maybe()
-            .help("a verb, then its words; `help` lists them")],
         "knowledge" => vec![
             Arg::positional("action").choices(&["check", "list", "propose", "refresh"]),
             Arg::positional("file")
