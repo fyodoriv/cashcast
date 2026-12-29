@@ -268,6 +268,7 @@ story and its tests in the same commit.
 | error | `engine/tests/app_tasks.rs` (a failed report leaves its task open) | `tasks_resolved` |
 | agent | `engine/tests/app_tasks.rs` (confirm/check/ensure tasks go to the `agent` lane with the service to check; decisions and money stay blocked) and `commands/cashcast-tasks.md` (done only with evidence) | none |
 | verdict | `tests/e2e/us-16-19-calendar-changes-optimize-start.sh` and `engine/tests/app_tasks.rs` (a pass closes the check; a fail keeps it open; a reason with an amount or score is refused; a check is not taken before its date; a browser check needs `agent:browser-read`) | `task_verdict` |
+| recurring rent | `tests/e2e/us-23-rent.sh` (a verified cycle advances once and preserves the separate receipt check) | `task_verdict` |
 
 ## US-24: Keep every bank at its amount with few, quick transfers
 

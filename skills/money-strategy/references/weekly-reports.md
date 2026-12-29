@@ -21,6 +21,7 @@ show available strategy guidance and explain any missing access.
    bills, payroll, orders and settlements against fresh evidence. Explain
    differences between the ledger and the provider. Give dated provider totals
    precedence. Exclude other owners, uncertain proceeds and missing cost records.
+   Run the rent readiness check below before Apple previews and before listing open tasks.
 2. Follow `investment-plan.md`. Recompute the reserve and low point using
    remaining flows only. Separate bank minimums from the combined target.
    Reprice all proposed switches and update investment gains, losses, exposure,
@@ -86,6 +87,30 @@ show available strategy guidance and explain any missing access.
    `bin/cashcast reminders sync` and `bin/cashcast calendar sync`.
    Check both current receipts in the weekly result. A preview cannot
    resolve a failed write or a held removal.
+
+## Rent readiness
+
+In weekly, monthly and task reviews, run `bin/cashcast tasks list --json`.
+For each due `rent-ready-YYYY-MM-DD` in the agent lane, use its exact ID
+and the owner's rule. Check the funding and payment method automatically.
+A full posted charge on the expected card for this rent cycle settles
+readiness. Match the biller, currency, amount including fees and charge
+window to the current schedule. Advance charges can cover next month's rent.
+Do not ask the owner to confirm a match again.
+
+An earlier credit, a pending authorization or a balance alone cannot prove
+posting. For a pending charge, close readiness only if the owner's rule
+allows it and both funding and payment method checks pass independently.
+Leave short, disputed, reversed, duplicate or ambiguous charges open
+for automatic recheck.
+
+Outside dry runs, set `id` to the verified occurrence and run
+`bin/cashcast tasks verdict "$id" pass --reason "Rent readiness verified for this cycle"`.
+Append `--source browser` for a site check. Re-read the list. Verify the old
+ID is gone and the next occurrence remains scheduled. Never advance a future
+task. Refresh the session and previews after a change. Keep charge posting,
+card repayment and landlord receipt independent. Only the landlord's own
+evidence can settle a receipt check. Apple writes still require approval.
 
 ## Verify the Cashcast UI and give the owner the next actions
 
