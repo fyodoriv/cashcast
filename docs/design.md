@@ -116,6 +116,22 @@ The weekly and monthly workflows can leave the owner with a separate saved page 
 - **Pivot** — Stop on one missing timeline, decision or card, or one out-of-order section.
 - **Anchor** — US-08 and the monthly review test for incomplete payment checks.
 
+### Prior savings evidence (US-14)
+
+- **Hypothesis** — When one savings account in MoneyWiz spans two bank accounts, checking both sides of each earlier transfer will verify history without importing the earlier account.
+- **Measurement** — Run `heavy-run cargo test --manifest-path engine/Cargo.toml --test moneywiz prior_savings`. Compare coverage and the sync plan with and without the earlier export rule.
+- **Success** — All unique, reciprocal transfers with exact cents, currency and bank dates match. Zero false matches, duplicate bank rows, balance changes or new sync actions.
+- **Pivot** — Keep history open if one ambiguous, missing, stale or unrelated row passes, or if one sync decision changes.
+- **Anchor** — US-14 and `moneywiz_coverage::transfer_pairs`. A linked account needs independent evidence on the receiving side.
+
+### Confirmed gifts on linked deposits (US-14)
+
+- **Hypothesis** — MoneyWiz can link unrelated amounts. Checking an owner's dated confirmation against one exact deposit will separate a gift from the linked withdrawal in reports.
+- **Measurement** — Run `heavy-run cargo test --manifest-path engine/Cargo.toml --test moneywiz_history confirmed_investment_gift`. Compare period totals, transfer checks and excluded counts before and after confirmation.
+- **Success** — One gift for one exact match. Zero changes to earnings, spending, the source ledger or the unrelated withdrawal. Zero private labels or notes in output.
+- **Pivot** — Stop on one ambiguous or unconfirmed match, missing withdrawal, leaked label or duplicated amount.
+- **Anchor** — US-14, `moneywiz_history::classify` and the one-sided treatment of outside investments.
+
 ### Transfer evidence totals (#340)
 
 - **Hypothesis** — A report that shows both rows of one transfer must not add either row a second time from the link.
@@ -169,3 +185,27 @@ Last checked: 2026-10-19
 - **Success** One unique issuer match shows one bank description. Ambiguous or missing matches show zero issuer descriptions. Reopening shows identical evidence with zero ledger writes and zero CLI canary leaks.
 - **Pivot** Withhold the description if any false match or leak occurs.
 - **Anchor** [US-41](user-stories.md), the private open transfers view and the existing MoneyWiz sync pairs.
+
+### Compact CIBC account rows (US-40)
+
+- **Hypothesis** — Reading the account number beside its linked heading and the amount in the same row will restore balances when CIBC omits the Balance label.
+- **Measurement** — Run `cd fetchers && heavy-run --browser node --test test/sites/cibc/cases.ts` against synthetic accounts, reordered downloads and lookalike rows.
+- **Success** — Three of three expected balances retain their own last four digits. Zero false matches, inferred card signs, leaked account numbers or lost downloads.
+- **Pivot** — Reject the fallback on one mismatched or ambiguous amount, lost file or failed existing CIBC case.
+- **Anchor** — US-40 and the existing grouped CIBC tests require separate evidence for each balance.
+
+### Delayed account digits (US-40)
+
+- **Hypothesis** — An account button can appear before its digits. Waiting for those digits will recover the bank balance and name the export using the same evidence.
+- **Measurement** — In `fetchers`, run `heavy-run --browser node --test test/sites/wealthsimple/cases.ts`. Delay only the synthetic account digits. Check both balances, export names and the existing missing and conflicting digit tests.
+- **Success** — Two exact balances and two correctly named exports in the delayed case. Zero accepted missing or conflicting account endings. Zero unsigned cards treated as signed.
+- **Pivot** — Stop if the delayed case does not reproduce, one unsafe read passes, or any existing Wealthsimple test regresses.
+- **Anchor** — US-40, the own-page reader and the masked account-details outline.
+
+### Card payments in a statement gap (US-14)
+
+- **Hypothesis** — The sync leaves rows around a missing statement alone. A separate check of both issuer records can verify genuine payments without changing the sync plan.
+- **Measurement** — Run `heavy-run cargo test --manifest-path engine/Cargo.toml --test moneywiz gap_card`, then compare the edit preview, transfer review and history coverage.
+- **Success** — Verify both bank legs of every unique fixture payment. Produce zero joins for missing, competing, pending, corrected, conflicting or unrelated entries. Preserve all row counts and balances on a copy and propose zero duplicate repairs.
+- **Pivot** — Stop on one false match, changed balance or lost row. Report the failed check when the evidence is incomplete.
+- **Anchor** — US-14, the sync exclusion in `moneywiz::plan_unchecked` and the one-sided card rule in `moneywiz_auto_settle::card_payments`.
