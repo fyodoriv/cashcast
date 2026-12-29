@@ -68,7 +68,8 @@ Results first, improvements second (owner rule, 2026-11-22). Refresh the local
 `bin/cashcast reminders preview` and `bin/cashcast calendar preview` after
 month-end changes without asking for a preference. Show the proposed changes.
 Put nothing into Reminders or
-Calendar until the owner confirms the exact sync. Only after explicit approval
-in chat may `bin/cashcast sync all` run for both apps.
+Calendar until the owner confirms the exact sync. Apple approval excludes Notion.
+After explicit approval in chat, run `bin/cashcast reminders sync` and
+`bin/cashcast calendar sync` for the approved apps. Verify both results.
 
 Use skills/money-strategy/references/weekly-reports.md for the final checks.

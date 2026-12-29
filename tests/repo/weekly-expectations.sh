@@ -60,6 +60,14 @@ for flow in "$month" "$guided" "$(cat skills/monthly-review/SKILL.md)"; do
   has "$flow" 'No manual checkmarks' 'no manual completion'
 done
 has "$guided" 'Keep separate transaction IDs' 'same-day purchases'
+for flow in "$cmd" "$month" "$guided" "$guide_ui" "$(cat skills/apple-sync/SKILL.md)"; do
+  has "$flow" 'bin/cashcast reminders sync' 'approved Reminders write'
+  has "$flow" 'bin/cashcast calendar sync' 'approved Calendar write'
+  has "$flow" 'Apple approval excludes Notion' 'scope of Apple writes'
+done
+if grep -E 'not responding.*sync all|removals held.*sync all' engine/src/tasks/{apple,sync}.rs; then
+  fail 'an Apple recovery message suggests syncing unrelated destinations'
+fi
 for flow in "$guided" "$guide_ui"; do
   for target in '#/forecast?section=plan' '#/forecast?section=strategy' 'Holdings under Records'; do
     has "$flow" "$target" "combined forecast navigation"

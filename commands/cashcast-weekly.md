@@ -59,7 +59,9 @@ The owner expects exactly these 7 results, in this order:
    forecast vs reality each time. Explain the biggest misses. Apply step 4b
    and ask before changing settings. Put nothing
    into Reminders or Calendar until the owner confirms the exact sync.
-   Only then run `bin/cashcast sync all`.
+   Apple approval excludes Notion. After approval, run only
+   `bin/cashcast reminders sync` and `bin/cashcast calendar sync` for the
+   approved apps. Verify both results in the weekly status.
    **Update the investment strategy every week under result 5** when enabled.
    Follow `skills/money-strategy/references/investment-plan.md` and
    `skills/money-strategy/references/weekly-reports.md` for the five-day

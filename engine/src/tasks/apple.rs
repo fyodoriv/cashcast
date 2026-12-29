@@ -298,7 +298,7 @@ pub fn run_jxa(
                 let _ = child.wait();
                 events::log(user, &event, &[("result", Json::Str("timeout".into()))]);
                 return Err(fail(format!(
-                    "{app} is not responding (no answer in {TIMEOUT} s): quit and reopen it, then run bin/cashcast sync all"
+                    "{app} did not respond within {TIMEOUT} s. Check what changed in {app} before retrying that app."
                 )));
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -321,6 +321,22 @@ pub fn run_jxa(
     let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
     let answer = pyjson::loads(if text.is_empty() { "{}" } else { &text })
         .ok_or_else(|| fail("osascript answered with something that is not JSON".into()))?;
+    let key = if command == "reminders" {
+        "list"
+    } else {
+        "calendar"
+    };
+    if !matches!(data.get(key), Some(Json::Str(name)) if !name.is_empty())
+        || answer.get(key) != data.get(key)
+        || !["created", "updated", "removed", "held"]
+            .iter()
+            .all(|k| matches!(answer.get(k), Some(Json::Int(n)) if *n >= 0))
+    {
+        events::log(user, &event, &[("result", Json::Str("failed".into()))]);
+        return Err(fail(
+            "Apple did not confirm the changes. Check the destination before retrying.".into(),
+        ));
+    }
     Ok(answer)
 }
 

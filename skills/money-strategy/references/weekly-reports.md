@@ -66,6 +66,10 @@ show available strategy guidance and explain any missing access.
    `bin/cashcast reminders preview` and `bin/cashcast calendar preview`.
    Explain the proposed tasks and dates. Sync needs separate approval.
    Get explicit approval in chat before writing to either app.
+   Apple approval excludes Notion. Run only the approved commands,
+   `bin/cashcast reminders sync` and `bin/cashcast calendar sync`.
+   Check both current receipts in the weekly result. A preview cannot
+   resolve a failed write or a held removal.
 
 ## Verify the Cashcast UI and give the owner the next actions
 

@@ -94,7 +94,7 @@ fn digest(data: &Json) -> String {
     crate::digest::hex(&crate::digest::sha256(text.as_bytes()))[..16].to_string()
 }
 
-fn parse_at(s: &str) -> Option<NaiveDateTime> {
+pub(crate) fn parse_at(s: &str) -> Option<NaiveDateTime> {
     [
         "%Y-%m-%dT%H:%M:%S%.f",
         "%Y-%m-%dT%H:%M:%S",
@@ -158,7 +158,7 @@ pub fn status(
         }
         if let Some(held) = st.get("held").filter(|h| h.truthy()) {
             problems.push(format!(
-                "{} removals held: check the plan, then run bin/cashcast sync all --allow-removals",
+                "{} removals held. Review the items and confirm any removals for this destination.",
                 held.py_str()
             ));
         }
@@ -275,7 +275,7 @@ fn held(out: &Json) -> String {
     match apple::count(out, "held") {
         0 => String::new(),
         n => format!(
-            "; {n} removals held (more than {} at once: check the plan, then run sync all --allow-removals)",
+            "; {n} removals held (more than {} at once). Review and confirm removals for this destination.",
             apple::MAX_REMOVE
         ),
     }
@@ -345,7 +345,7 @@ fn sync_one(
                 String::new()
             } else {
                 format!(
-                    "; {n} removals held (more than {} at once: check the plan, then run sync all --allow-removals)",
+                    "; {n} removals held (more than {} at once). Review and confirm removals for this destination.",
                     apple::MAX_REMOVE
                 )
             };
@@ -363,6 +363,102 @@ fn stamp(t: NaiveDateTime) -> String {
     t.format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
+/// The hourly job and individual commands share one per-person file.
+/// Hold its writer lock from the first read through publication.
+fn begin_write(user: &UserHome) -> Result<(std::fs::File, Json), AppError> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = user.data();
+    std::fs::create_dir_all(&dir).map_err(AppError::io)?;
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(dir.join("sync-state.lock"))
+        .map_err(AppError::io)?;
+    // A process spawned in another thread can inherit the previous file
+    // descriptor briefly between fork and exec.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(AppError::new(
+                    "runtimeerror",
+                    "A task sync is already running.",
+                ));
+            }
+            Err(std::fs::TryLockError::Error(e)) => return Err(AppError::io(e)),
+        }
+    }
+    let state = match std::fs::read_to_string(dir.join("sync-state.json")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Json::Obj(vec![]),
+        Err(e) => return Err(AppError::io(e)),
+        Ok(text) => pyjson::loads(&text)
+            .filter(|v| matches!(v, Json::Obj(_)))
+            .ok_or_else(|| {
+                AppError::new("runtimeerror", "Cannot read the saved task sync results.")
+            })?,
+    };
+    Ok((lock, state))
+}
+
+/// A standalone write never imports completed tasks. Preserve the full
+/// sync's completion cutoff and closed IDs, even on a failed attempt.
+pub(crate) fn write_apple(user: &UserHome, data: &Json) -> Result<Json, AppError> {
+    let name = match (data.get("list"), data.get("calendar")) {
+        (Some(Json::Str(_)), None) => "reminders",
+        (None, Some(Json::Str(_))) => "calendar",
+        _ => return Err(AppError::new("runtimeerror", "Missing Apple destination.")),
+    };
+    consent::require(
+        user,
+        &format!("local:{name}"),
+        chrono::Local::now().date_naive(),
+    )?;
+    let (_lock, mut state) = begin_write(user)?;
+    let mut entry = Json::Obj(vec![]);
+    for field in ["ok_at", "closed_ids"] {
+        if let Some(value) = state.get(name).and_then(|s| s.get(field)) {
+            entry.set(field, value.clone());
+        }
+    }
+    entry.set("at", Json::Str(stamp(chrono::Local::now().naive_local())));
+    // An interrupted write cannot leave a previous success in the report.
+    entry.set("result", Json::Str("failed".into()));
+    entry.set("error", Json::Str("Apple write unconfirmed".into()));
+    state.set(name, entry.clone());
+    save_state(user, &state)?;
+    let out = if name == "reminders" {
+        apple::reminders_sync(user, data)?
+    } else {
+        apple::calendar_sync(user, data)?
+    };
+    if name == "reminders" {
+        let mut closed = strings(entry.get("closed_ids"));
+        for id in strings(out.get("closed_ids")) {
+            if !closed.contains(&id) {
+                closed.push(id);
+            }
+        }
+        entry.set(
+            "closed_ids",
+            Json::List(closed.into_iter().map(Json::Str).collect()),
+        );
+    }
+    entry.set("result", Json::Str("ok".into()));
+    entry.set("error", Json::Null);
+    entry.set("hash", Json::Str(digest(data)));
+    entry.set("held", Json::Int(apple::count(&out, "held")));
+    state.set(name, entry);
+    save_state(user, &state).map_err(|_| AppError::new("runtimeerror",
+        "Apple may have changed, but the result was not saved. Check the destination before retrying."))?;
+    Ok(out)
+}
+
 /// One `sync all`. `open_tasks` is called on each pass, after new ticks are recorded.
 pub fn run(
     user: &UserHome,
@@ -375,10 +471,6 @@ pub fn run(
     let back = |e: Unported| AppError::new("crash", e.0);
     let mut rep = Report::default();
     let on = enabled(user, chrono::Local::now().date_naive())?;
-    let mut state = match read_state(user) {
-        s @ Json::Obj(_) => s,
-        _ => Json::Obj(Vec::new()),
-    };
     for (name, off) in &on {
         if !off.is_empty() {
             rep.lines.push(format!("- {name}: off ({off})"));
@@ -394,6 +486,7 @@ pub fn run(
             .push("- Nothing to sync yet: turn on at least one target above.".into());
         return Ok(rep);
     }
+    let (_lock, mut state) = begin_write(user)?;
     for _ in 0..2 {
         let tasks = open_tasks()?;
         let data = payloads(user, profile, &tasks, today, &state, allow_removals)?;
@@ -502,7 +595,7 @@ pub fn run(
 fn save_state(user: &UserHome, state: &Json) -> Result<(), AppError> {
     let io = |e: String| AppError::new("oserror", e);
     std::fs::create_dir_all(user.data()).map_err(|e| io(e.to_string()))?;
-    crate::write_private(
+    crate::forecast::learn::write_atomic(
         &user.data().join("sync-state.json"),
         &pyjson::dumps(state, Some(1), true),
     )

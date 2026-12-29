@@ -30,8 +30,12 @@ completed, and never touches another list, calendar, or unmarked event.
 ## Update (after a review, a strategy run, or new exports)
 
 1. `bin/cashcast reminders preview` and `bin/cashcast calendar preview`.
-2. The person runs `bin/cashcast reminders sync && bin/cashcast calendar sync`.
-   Events whose deadline was done or dropped are removed from their calendar.
+2. Apple approval excludes Notion. Explain that obsolete Cashcast reminders
+   and events can be removed. After explicit approval in chat, run only
+   the commands for the approved apps, `bin/cashcast reminders sync` and
+   `bin/cashcast calendar sync`. Check each result before retrying.
+   The weekly check requires two successful writes this week with no held
+   removals. A separate write does not import ticks from other services.
 3. A bank change finished in the browser: `bin/cashcast changes done ID` first,
    so it leaves both.
 

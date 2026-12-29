@@ -926,6 +926,31 @@ fn a_service_with_a_balance_but_no_export_is_open_and_the_label_names_the_real_t
 }
 
 #[test]
+fn apple_weekly_needs_both_current_receipts_and_no_held_changes() {
+    let env = Env::new();
+    let u = env.person(&[("CANARY", 40000.0)]);
+    std::fs::create_dir_all(u.data()).unwrap();
+    let current = serde_json::json!({"result":"ok", "at":"2026-10-18T18:00:00", "held":0});
+    let state = |a: &serde_json::Value, b: &serde_json::Value| {
+        let receipt = serde_json::json!({"reminders":a,"calendar":b});
+        std::fs::write(u.data().join("sync-state.json"), receipt.to_string()).unwrap();
+        let report = status::build(&u, today());
+        find(&report, "reminders-sync")["state"].clone()
+    };
+    assert_eq!(state(&current, &current), "pass");
+    for bad in [
+        serde_json::json!({"result":"ok","at":"2026-10-17T12:00:00"}),
+        serde_json::json!({"result":"ok","at":"2026-10-19T12:00:00"}),
+        serde_json::json!({"result":"ok","at":"2026-10-18Tbad"}),
+        serde_json::json!({"result":"failed","at":"2026-10-18T12:00:00"}),
+        serde_json::json!({"result":"ok","at":"2026-10-18T12:00:00","held":1}),
+    ] {
+        assert_eq!(state(&current, &bad), "open", "Calendar {bad}");
+        assert_eq!(state(&bad, &current), "open", "Reminders {bad}");
+    }
+}
+
+#[test]
 fn reminders_with_no_calendar_state_is_not_a_pass() {
     let env = Env::new();
     let u = env.person(&[("Chequing", 40000.0)]);

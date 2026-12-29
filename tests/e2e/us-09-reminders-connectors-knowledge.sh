@@ -42,7 +42,7 @@ us11_happy_knowledge_check() {
 
 # Both syncs run osascript with the script in engine/data/ and print the counts.
 us09_happy_sync_runs_the_shared_jxa_script() {
-  ok users add alex --province ON
+  ok users add alex --province ON --display Alex
   grant alex local:reminders local:calendar
   mkdir -p "$T/bin"
   cat > "$T/bin/osascript" <<FAKE
@@ -50,16 +50,16 @@ us09_happy_sync_runs_the_shared_jxa_script() {
 # A fake osascript: records the script it got and answers like the JXA sync.
 cp "\$3" "$T/\$(basename "\$3")"
 case "\$(head -c 400 "\$3")" in
-  *calendar*) echo '{"calendar": "Cal", "created": 2, "updated": 1, "removed": 0, "held": 0}' ;;
-  *) echo '{"list": "List", "created": 3, "updated": 1, "completed_kept": 2, "completed": []}' ;;
+  *calendar*) jq '{calendar, created: 2, updated: 1, removed: 0, held: 0}' "\$4" ;;
+  *) jq '{list, created: 3, updated: 1, completed_kept: 2, completed: [], removed: 0, held: 0}' "\$4" ;;
 esac
 FAKE
   chmod 755 "$T/bin/osascript"
   export PATH="$T/bin:$PATH"
   ok reminders sync --today 2026-10-18
-  has "Reminders list 'List': 3 created, 1 updated, 2 already completed."
+  has "Reminders list 'Cashcast · Alex': 3 created, 1 updated, 2 already completed, 0 removed, 0 held."
   ok calendar sync --today 2026-10-18
-  has "Calendar 'Cal': 2 created, 1 updated, 0 removed (no longer due)."
+  has "Calendar 'Cashcast · Alex': 2 created, 1 updated, 0 removed (no longer due), 0 held."
   cmp -s "$T/sync.js" "$ROOT/engine/data/reminders-sync.js" || cmp -s "$T/sync.js" "$ROOT/engine/data/calendar-sync.js" ||
     fail "osascript did not get the shared script"
   eq "$(events alex | jq -s -c '[.[] | select(.event == "reminders_sync" or .event == "calendar_sync") | .result]')" '["ok","ok"]'
