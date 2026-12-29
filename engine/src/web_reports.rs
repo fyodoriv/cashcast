@@ -319,7 +319,12 @@ fn note_entry(n: &Value) -> Value {
     })
 }
 
-fn actions_block(policy: &Value, today: NaiveDate) -> Value {
+fn actions_block(
+    user: &UserHome,
+    policy: &Value,
+    today: NaiveDate,
+    reads: &crate::second_source::Day,
+) -> Value {
     let as_of = policy["actions_as_of"].as_str().unwrap_or("").to_string();
     let rows: Vec<Value> = policy["weekly_actions"]
         .as_array()
@@ -338,7 +343,10 @@ fn actions_block(policy: &Value, today: NaiveDate) -> Value {
         .unwrap_or_default();
     // The investment brief shows these only on the day they were set.
     let stale = as_of != today.to_string();
-    let payments = crate::strategy::investment_review::payment_decisions(policy, today);
+    let wallet = profile_value(user, "wallet");
+    let cards = wallet["cards"].as_array().map_or(&[][..], Vec::as_slice);
+    let payments =
+        crate::strategy::investment_review::payment_decisions(policy, today, cards, reads);
     json!({"asOf": as_of, "stale": stale, "rows": rows,"payments":payments})
 }
 
@@ -404,12 +412,13 @@ fn plan_json(
 ) -> Result<(Value, Option<Value>), Fail> {
     let mut preview = None;
     let mut monthly = None;
+    let mut card_reviews = None;
     let plan = crate::profile::timed("plan (forecast, cards)", || {
         crate::web::plan_payload_with_tasks(user, today, |ctx, tasks| {
             monthly = checks.map(|reads| monthly::facts(ctx, reads));
-            if let Some(token) = preview_token {
-                preview =
-                    automatic::sync_preview(user, ctx.sit.today, &ctx.sit.profile, tasks, token);
+            if preview_token.is_some_and(crate::tasks::start::owner_token_ok) {
+                card_reviews = checks.map(|reads| automatic::card_reviews(ctx, reads));
+                preview = automatic::sync_preview(user, ctx.sit.today, &ctx.sit.profile, tasks);
             }
         })
     })
@@ -418,6 +427,9 @@ fn plan_json(
         .map_err(|e| (500, e.to_string()))?;
     if let Some(facts) = monthly {
         data["monthly"] = facts;
+    }
+    if let Some(cards) = card_reviews {
+        data["cardReviews"] = cards;
     }
     Ok((data, preview))
 }
@@ -507,7 +519,7 @@ pub fn weekly(
             "status": Value::Null,
             "pastBaseline": past,
             "notes": note,
-            "actions": actions_block(&policy, today),
+            "actions": actions_block(user, &policy, today, &Default::default()),
             "holds": holds(&policy),
             "calendar": calendar(&policy),
             "forecast": {"rows": [], "low": Value::Null, "floor": Value::Null, "accuracy": Value::Null},
@@ -578,7 +590,8 @@ pub fn weekly(
     let transfers = if balances.is_empty() {
         let mut why = TRANSFERS_NEED_BALANCES.to_string();
         if !crate::fetch_run::unverified_for(&user.home, today).is_empty() {
-            why += " Some were read on their site and have no second source yet: type those yourself.";
+            why +=
+                " Some were read on their site and have no second source yet: type those yourself.";
         }
         if let Some(line) = crate::second_source::unreadable(&user.home) {
             why = format!("{why} {line}");
@@ -610,7 +623,7 @@ pub fn weekly(
         "numbersAsOf": today.to_string(),
         "status": st,
         "notes": note,
-        "actions": actions_block(&policy, today),
+        "actions": actions_block(user, &policy, today, &checks),
         "holds": holds(&policy),
         "calendar": calendar(&policy),
         "forecast": {
@@ -639,6 +652,9 @@ pub fn weekly(
     // Only live reports carry today's decision and balance checks.
     report["automatic"] = automatic::summarize(user, today, &checks);
     report["monthly"] = plan["monthly"].clone();
+    if let Some(cards) = plan.get("cardReviews") {
+        report["cardReviews"] = cards.clone();
+    }
     report["syncPreview"] = preview.unwrap_or(Value::Null);
     Ok(report)
 }
@@ -671,7 +687,7 @@ pub fn weekly_text(user: &UserHome, today: NaiveDate, week: Option<&str>) -> Res
         "weeks": weeks,
         "live": asked == live_week,
         "notes": note,
-        "actions": actions_block(&policy, today),
+        "actions": actions_block(user, &policy, today, &Default::default()),
         "holds": holds(&policy),
         "calendar": calendar(&policy),
     }))
@@ -715,7 +731,7 @@ pub fn strategy(user: &UserHome, today: NaiveDate) -> Result<Value, Fail> {
         "today": today.to_string(),
         "sections": sections,
         "saved": saved,
-        "actions": actions_block(&policy, today),
+        "actions": actions_block(user, &policy, today, &crate::second_source::resolve(&user.home, today)),
         "holds": holds(&policy),
         "calendar": calendar(&policy),
         "fiveDay": five_day(user, &policy, today),

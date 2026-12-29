@@ -17,6 +17,7 @@ it("puts a working destination on each open item before collapsed passes", () =>
   expect(screen.getByRole("link", { name: "Review transfers" }).getAttribute("href")).toBe(
     "#/fixcategories?group=transfers-to-check",
   );
+  expect(screen.getByText(/Review each transfer separately/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Card evidence" }));
   fireEvent.click(screen.getByRole("button", { name: "Sync status" }));
   expect(onAutomatic).toHaveBeenCalledTimes(2);

@@ -46,6 +46,22 @@ show available strategy guidance and explain any missing access.
    No stale instructions, raw rows, duplicate payments or automatic trades.
 6. Lead with **Pay or transfer now**. Replace `payment_decisions` under
    `[investment_strategy]` with one row per card and transfer route, including holds.
+   For each card, match `card_id` to the wallet. Record the verified
+   `statement_remaining_cents` after posted payments, ISO `statement_due`
+   and `autopay` (on, off or unknown). Omit unverified amounts or dates.
+   Show every card on each review. Record signed `posted_balance_cents`
+   (credit negative) as a reference only. After checking all routes, set
+   `scheduled_checked` and `scheduled_cents` for confirmed upcoming coverage.
+   A verified zero is distinct from missing data. Exclude posted payments
+   from the scheduled amount. The manual shortfall is the unpaid statement
+   less upcoming coverage. Show any optional extra against the posted
+   balance after full statement coverage. Explain unknowns. A calculation
+   alone never authorizes sending money. A dated reference may show the
+   estimated balance if the bill clears. Never use it for an instruction.
+   Never infer a due date from a closing date. Autopay alone does not
+   prove a debit. Keep the optional target at close separate from the bill.
+   An account group can include separate transfers. Verify the amount,
+   date and counterparty of each entry before linking anything.
    Use a unique, stable `subject`, the source date `as_of`, factual `evidence`,
    `status` and a short `next` step. Apply the bank-balances action list.
    Use Check or Hold with `review_on` today for older evidence. Keep the real

@@ -23,6 +23,8 @@ to “Sure”. Ask the remaining questions in Cashcast, one owner decision at a 
 Keep all approvals and require the full reconciliation below to close the month.
 
 1. **Run the whole weekly first** and follow `commands/cashcast-weekly.md` for its 7 results.
+   Include the same card breakdown. Subtract verified scheduled_cents once
+   from the remaining bill. Show any optional extra after full bill coverage.
    Include monthly statements in the same attended batch. Continue directly into
    the month-end checks before giving the owner one final action list.
 2. **Then close the month to 100 %.** Check every condition and explain any exception.

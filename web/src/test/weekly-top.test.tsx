@@ -578,3 +578,84 @@ it.each([
   expect(document.body.textContent).not.toMatch(/CANARY|Do now/);
   expect(document.querySelector(".report-block")).toBeNull();
 });
+
+it("shows statement deadlines separately from optional closing targets during a hold", async () => {
+  const d = weeklyData([
+    check("card-sign", "Downloads", "open"),
+    check("data-check-items", "Data", "open", { items: [{ ...RICH[0], kind: "transfer-pair" }] }),
+  ]);
+  d.actions.payments = [
+    { status: "Pay", subject: "CANARY blocked payment", next: "CANARY unsafe", asOf: d.today, evidence: "" },
+  ];
+  d.cardReviews = [
+    {
+      name: "CANARY second",
+      targetCents: 8000,
+      reviewOn: "2026-01-10",
+      closesOn: "2026-01-12",
+      statement: { remainingCents: 3521, due: null, autopay: "on", asOf: d.today },
+    },
+    {
+      name: "CANARY first",
+      targetCents: 1200,
+      reviewOn: "2026-01-09",
+      closesOn: "2026-01-11",
+      statement: { remainingCents: 9204, due: "2026-01-07", autopay: "unknown", asOf: d.today },
+    },
+  ];
+  await openReport(d);
+  const box = screen.getByRole("region", { name: "Today" });
+  expect(box.textContent).toContain("Payment instructions are on hold");
+  expect(box.textContent).toMatch(
+    /Statement remaining.*Optional target.*CANARY first.*\$92.04.*Jan.? 7.*\$12.*Jan.? 9.*CANARY second.*\$35.21.*Date unconfirmed.*Autopay on/,
+  );
+  expect(box.textContent).not.toMatch(/CANARY blocked|CANARY unsafe|nothing due/i);
+  expect(within(box).getByRole("link", { name: "Review transfers" }).getAttribute("href")).toBe(
+    "#/fixcategories?group=transfers-to-check",
+  );
+  fireEvent.click(within(box).getByRole("button", { name: "View payment checks" }));
+  expect(screen.getByRole("region", { name: "Automatic checks" })).toBeTruthy();
+});
+
+it("does not display a stale bill as today's statement", async () => {
+  const d = weeklyData([check("card-sign", "Downloads", "open")]);
+  d.cardReviews = [
+    {
+      name: "CANARY card",
+      targetCents: null,
+      reviewOn: null,
+      closesOn: null,
+      statement: { remainingCents: 9734, due: "2026-01-08", autopay: "on", asOf: "2026-01-03" },
+    },
+  ];
+  await openReport(d);
+  const box = screen.getByRole("region", { name: "Today" });
+  expect(box.textContent).toContain("Statement unverified");
+  expect(box.textContent).not.toMatch(/97.34|Jan.? 8|Autopay on|nothing due/i);
+});
+
+it("shows per-card top-ups after scheduled payments and separates the optional extra", async () => {
+  const d = readyReport();
+  d.actions.payments = [
+    { status: "Pay", subject: "CANARY card", next: "Verified bill", evidence: "Bank", asOf: d.today },
+  ];
+  d.cardReviews = [
+    {
+      name: "CANARY card",
+      targetCents: 1200,
+      reviewOn: "2026-01-09",
+      closesOn: "2026-01-11",
+      statement: { remainingCents: 9204, due: "2026-01-07", autopay: "off", asOf: d.today },
+      postedCents: 17918,
+      postedAsOf: d.today,
+      scheduledCents: 2000,
+      manualCents: 7204,
+      extraCents: 7514,
+      missing: [],
+    },
+  ];
+  await openReport(d);
+  const box = screen.getByRole("region", { name: "Card payments" });
+  expect(box.textContent).toMatch(/CANARY card.*179.18.*92.04.*Scheduled.*\$20.*Manual.*72.04.*75.14/i);
+  expect(box.textContent).not.toMatch(/on hold|unverified/);
+});

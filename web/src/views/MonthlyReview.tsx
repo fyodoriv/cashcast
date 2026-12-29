@@ -7,6 +7,7 @@ import { ReviewCache, type ReviewStore, useReviewRead } from "../useReviewRead";
 import { useSessionRun } from "../useSessionRun";
 import { SessionTimeline } from "./SessionTimeline";
 import { paymentReady, sessionFailures, syncStage, useLocalDay } from "./Weekly";
+import { WeeklyToday } from "./WeeklyToday";
 import { bankHistory, evidence, knownReview, monthlyProgress, topics } from "./monthlyProgress";
 import { ReportButton } from "./reportParts";
 import { sessionMarkdown } from "./sessionMarkdown";
@@ -74,6 +75,9 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
           </span>
         )}
       </div>
+      {fresh && weekly.cardReviews?.length ? (
+        <WeeklyToday cards={weekly.cardReviews} today={today} ready={ready} />
+      ) : null}
       <SessionTimeline
         label="Monthly progress"
         detail={status}

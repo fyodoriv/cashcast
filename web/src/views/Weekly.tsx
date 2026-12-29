@@ -9,6 +9,7 @@ import { type SessionRun, useSessionRun } from "../useSessionRun";
 import { AccountChecks } from "./AccountChecks";
 import { type SessionStep, SessionTimeline } from "./SessionTimeline";
 import { AutomaticChecks } from "./WeeklyAnswers";
+import { WeeklyToday } from "./WeeklyToday";
 import { bankHistory, knownReview, monthlyProgress } from "./monthlyProgress";
 import { Block, Lines, ReportButton, SectionNav, jumpToSection, usePrintOpen } from "./reportParts";
 import {
@@ -400,6 +401,16 @@ function WeeklyProgress({
   ];
   return (
     <>
+      {!busy && !failures.length && current?.cardReviews?.length ? (
+        <WeeklyToday
+          cards={current.cardReviews}
+          today={today}
+          categories={categories}
+          pairs={pairs}
+          ready={ready}
+          onChecks={openAutomatic}
+        />
+      ) : null}
       <SessionTimeline label="Weekly progress" detail={detail} steps={steps} />
       {panel && current && (
         <section className="panel weekly-detail" ref={target} aria-label="Review details" tabIndex={-1}>

@@ -325,3 +325,12 @@ for term in 'Pay or transfer now' 'payment_decisions' 'scheduled_checked' 'fundi
   has "$payments" "$term" "dated payment decisions"
 done
 echo "ok one confirmation and dated money decisions"
+
+for guide in "$cmd" "$skill" "$payments"; do
+  has "$guide" "statement_remaining_cents" "statement evidence"
+  has "$guide" "optional target" "utilization is separate"
+  has "$guide" "separate transfers" "no inferred account group match"
+done
+for guide in "$cmd" "$month" "$skill" "$payments"; do
+  has "$guide" "scheduled_cents" "show per-card shortfalls without duplicate payments"
+done

@@ -2,7 +2,7 @@
 //! ledger, even if the forecast skipped the normal investment suggestions.
 mod age;
 mod brief;
-pub(crate) use brief::payment_decisions;
+pub(crate) use brief::{card_decisions, payment_decisions};
 mod document;
 mod liquidity;
 mod portfolio;

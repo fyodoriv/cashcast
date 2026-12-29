@@ -99,7 +99,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     let when = next_review(sit.today);
     let steps = [
         "Import: add last month's exports to your inbox, run `bin/cashcast import`.",
-        "Statements: every card closed at or under its target and was paid in full.",
+        "Statements: compare each bill with posted and scheduled payments. Utilization targets are optional.",
         "Bank minimums: no monthly fee was charged; top accounts back up to their keep amounts.",
         "Rent charges: count this cap year's charges per card; switch the rent card when a count is used up.",
         "Credit scores: check Equifax and TransUnion; any drop → find the cause.",

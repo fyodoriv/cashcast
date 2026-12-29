@@ -665,9 +665,8 @@ fn detail_list(detail: &str, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// One open transfer pair as an item: a short title, the months, the rows,
-/// the gap, one plain sentence per reason, the question for the owner and a
-/// link to that pair on the Fix categories page.
+/// Account groups may contain unrelated transfers. Keep their net in the
+/// reconciliation key only. It cannot identify a missing transaction.
 fn pair_item(p: &Value) -> Value {
     let (a, b) = (
         p["key"][0].as_str().unwrap_or(""),
@@ -677,12 +676,12 @@ fn pair_item(p: &Value) -> Value {
     let rows = p["rows"].as_i64().unwrap_or(0);
     let reasons: Vec<String> = p["reasons"]
         .as_array()
-        .map(|r| r.iter().filter_map(|x| x.as_str().map(sentence)).collect())
-        .unwrap_or_default();
-    let gap = p["gap_cents"]
-        .as_i64()
-        .filter(|g| *g != 0)
-        .map(|g| crate::money::fmt_cents(g.abs()));
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str())
+        .filter(|s| !s.starts_with("amounts differ by "))
+        .map(sentence)
+        .collect();
     json!({
         "id": format!("pair:{title}"),
         "kind": "transfer-pair",
@@ -691,12 +690,12 @@ fn pair_item(p: &Value) -> Value {
         "count": rows,
         "rows": rows,
         "months": p["months"],
-        "gap": gap,
+        "gap": Value::Null,
         "reasons": reasons,
         "detail": reasons.join(" "),
-        "ask": "Is each left-over row one real move between these two accounts? If yes, fix the rows in MoneyWiz. If it is right as it is, leave the pair.",
+        "ask": "Which entries belong together? These accounts can have separate transfers.",
         "link": format!("/#/fixcategories?group=transfers-to-check&pair={}", url_encode(&title)),
-        "next": {"text": "Decide this pair in Fix categories.", "who": "you"},
+        "next": {"text": "Review each entry in Fix categories.", "who": "you"},
     })
 }
 
@@ -839,7 +838,7 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
             }
             let mut parts = Vec::new();
             if pairs > 0 {
-                parts.push(plural(pairs, "transfer pair", "transfer pairs"));
+                parts.push(plural(pairs, "account group", "account groups"));
             }
             if dupes > 0 {
                 parts.push(plural(dupes, "duplicate group", "duplicate groups"));

@@ -1,0 +1,65 @@
+.weekly-today {
+  container-type: inline-size;
+  margin-bottom: var(--space-md);
+}
+.weekly-today :is(h3, p) {
+  margin: 0;
+}
+.weekly-today h3 {
+  margin-bottom: var(--space-xs);
+}
+.today-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md);
+  margin-block: var(--space-sm);
+}
+.statement-row {
+  display: grid;
+  grid-template-columns: 1.12fr 1fr 1fr 1fr;
+  gap: var(--space-sm);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  padding-block: var(--space-sm);
+  border-top: 1px solid var(--line);
+}
+.statement-row span,
+.card-reason,
+.statement-note,
+.statement-row small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.card-reason summary {
+  cursor: pointer;
+  text-decoration: underline;
+  padding-block: var(--space-xs);
+}
+.statement-row small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+@container (width < 50rem) {
+  .statement-row.statement-head {
+    display: none;
+  }
+  .statement-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .statement-row small {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+}
+@container (width < 23rem) {
+  .statement-row {
+    grid-template-columns: 1fr;
+  }
+}

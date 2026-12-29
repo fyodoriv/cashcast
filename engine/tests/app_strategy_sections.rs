@@ -220,12 +220,39 @@ fn banking_breakeven() {
 }
 
 #[test]
+fn credit_review_requires_statement_evidence() {
+    let env = Env::new();
+    let review = md(&run(&person(&env), today()), "review");
+    assert!(review.contains("Statements:") && !review.contains("was paid in full"));
+}
+
+#[test]
 fn credit_targets_and_paydown_tasks() {
     let env = Env::new();
     let ctx = run(&person(&env), today());
     let t = md(&ctx, "credit");
-    assert!(t.contains("Target at close") && t.contains("Mortgage in about 10 months"));
-    assert!(task(&ctx, "credit", "paydown-test-flat-2026-10").is_some());
+    assert!(t.contains("Optional target") && t.contains("Mortgage in about 10 months"));
+    assert!(t.contains("Estimated close") && t.contains("Oct 23") && t.contains("Oct 24"));
+    assert!(t.contains("amount due") && t.contains("statement") && t.contains("due date"));
+    assert!(t.contains("score") && t.contains("autopay"));
+    assert!(!t.contains("-0%"), "{t}");
+    for claim in [
+        "Pay down by",
+        "Every card autopays",
+        "perfect history",
+        "Never close",
+        " reported on ",
+    ] {
+        assert!(!t.contains(claim), "{claim}");
+    }
+    let reminder = task(&ctx, "credit", "paydown-test-flat-2026-10").unwrap();
+    assert_eq!(reminder.due, Some(d("2026-10-23")));
+    assert_eq!(reminder.recurs, "month");
+    assert_eq!(reminder.risk, "money");
+    assert!(reminder.title.starts_with("Review ") && reminder.title.contains("Test Flat 2%"));
+    assert!(reminder.notes.contains("optional") && reminder.notes.contains("autopay"));
+    assert!(!reminder.notes.contains("Transfer the card"));
+    assert!(!reminder.notes.contains("Autopay still pays"));
 }
 
 #[test]
@@ -1784,7 +1811,7 @@ fn notion_parity_every_feature_and_the_hand_calculation() {
         ("fee vs minimum", "Break-even"),
         ("downgrade instead of close", "product-change"),
         ("dropped for simplicity", "simplicity threshold"),
-        ("pay-down before close", "Pay down by"),
+        ("optional review before close", "Optional review"),
         ("reserve buckets", "Monthly float"),
         ("mortgage plan", "Mortgage in about"),
         ("monthly review", "Monthly review (5 minutes)"),

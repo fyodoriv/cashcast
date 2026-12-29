@@ -1160,11 +1160,26 @@ nav button:active {
   margin: 0 0 var(--space-xs);
 }
 .transfer-rows {
+  display: grid;
+  gap: var(--space-sm);
+  list-style: none;
   margin: var(--space-xs) 0 var(--space-sm);
-  padding-left: var(--space-lg);
+  padding: 0;
 }
 .transfer-rows li {
+  padding: var(--space-sm);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
   overflow-wrap: anywhere;
+}
+.transfer-evidence {
+  margin-top: var(--space-xs);
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-xs);
+}
+.transfer-warning {
+  color: var(--warn);
 }
 .cat-check {
   display: inline-flex;

@@ -100,7 +100,8 @@ export function ItemCards({ heading, items }: { heading: string; items: RichItem
     <div className="wt-items">
       <div className="wt-items-tools">
         <span className="muted">
-          {items.length} {items.length === 1 ? "item" : "items"}, largest gap first
+          {items.length} {items.length === 1 ? "item" : "items"}
+          {items.some((i) => i.gap !== null) ? ", largest gap first" : ""}
         </span>
         <CopyButton text={allText(heading, items)} label="Copy all" what={heading} />
       </div>

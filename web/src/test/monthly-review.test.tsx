@@ -41,6 +41,22 @@ it("runs the eight checks without acknowledgements and separates owner decisions
   vi.setSystemTime(new Date(2026, 0, 4, 12));
   const report = weeklyData([
     check("category-decisions", "MoneyWiz", "open", { value: "2" }),
+    check("data-check-items", "Data", "open", {
+      items: ["A", "B"].map((id) => ({
+        id,
+        kind: "transfer-pair",
+        title: id,
+        name: id,
+        count: 3,
+        rows: 3,
+        months: [],
+        gap: null,
+        reasons: [],
+        ask: "",
+        link: null,
+        next: { text: "", who: "you" },
+      })),
+    }),
     check("card-sign", "Downloads", "open"),
   ]);
   vi.spyOn(api, "fetchWeekly").mockResolvedValue(report);
@@ -48,6 +64,10 @@ it("runs the eight checks without acknowledgements and separates owner decisions
   await screen.findByText(/Payment checks are incomplete/);
   expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
   expect(screen.getByRole("link", { name: "2 category decisions" }).getAttribute("href")).toBe("#/fixcategories");
+  expect(screen.getByRole("link", { name: "2 account groups with transfers" }).getAttribute("href")).toBe(
+    "#/fixcategories?group=transfers-to-check",
+  );
+  expect(document.body.textContent).not.toMatch(/transfer matches/);
   const evidence = screen.getByText("Automatic checks").closest("details");
   expect(evidence?.open).toBe(false);
   fireEvent.click(screen.getByText("Automatic checks"));
@@ -131,4 +151,34 @@ it("loads the automatic checks when only the task sync needs review and keeps mo
   expect(load).toHaveBeenCalledTimes(1);
   expect(screen.getByText("Automatic checks")).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/CANARY|redeem balances/i);
+});
+
+it("shows the same per-card top-ups on monthly review during a hold", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 0, 4, 12));
+  const report = weeklyData([check("card-sign", "Downloads", "open")]);
+  report.cardReviews = [
+    {
+      name: "CANARY card",
+      targetCents: 1200,
+      reviewOn: "2026-01-09",
+      closesOn: "2026-01-11",
+      statement: { remainingCents: 9204, due: "2026-01-07", autopay: "unknown", asOf: report.today },
+      referenceCents: 17918,
+      afterBillCents: 8714,
+      referenceAsOf: report.today,
+      scheduledCents: null,
+      manualCents: null,
+      extraCents: null,
+      missing: ["No verified schedule."],
+    },
+  ];
+  vi.spyOn(api, "fetchWeekly").mockResolvedValue(report);
+  show();
+  const box = await screen.findByRole("region", { name: "Card payments" });
+  expect(box.textContent).toMatch(/CANARY card.*179.18.*unverified.*92.04.*Jan.? 7/i);
+  expect(box.textContent).toMatch(/No verified schedule/);
+  expect(box.textContent).toContain("If the bill clears · about $87.14 left");
+  expect(box.textContent).not.toMatch(/Manual Unconfirmed|Extra after bill Unconfirmed/);
+  expect(box.textContent).not.toMatch(/\$0|Pay now|Send now|Nothing due/i);
 });

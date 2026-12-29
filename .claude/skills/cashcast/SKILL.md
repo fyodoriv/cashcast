@@ -39,6 +39,14 @@ You run `bin/cashcast` commands, relay what they print, and ask questions.
 - **Files:** "The files stay on this computer. I won't open them; the app's
   code reads them locally."
 
+## Card payments in every session
+
+In the Cashcast UI, show each card's posted balance, unpaid statement and
+due date, autopay, verified scheduled_cents and manual shortfall. Show any
+extra for the optional target only after accounting for the whole bill.
+Explain missing data. Never count a scheduled payment twice or give an
+instruction while checks are on hold. Recheck both reports on refresh.
+
 ## Investment questions and revisions
 
 For every investment lookup, including the weekly holdings step, first refresh
@@ -103,6 +111,10 @@ visible with a reason and a next check.
   Confidence alone never authorizes a write. Keep category previews, backup
   and approval, explicit settings and sync approval, consent and all dated
   funding and payment checks. Agents never pay, transfer or trade.
+- Show the statement bill and the optional target at close separately.
+  Use card_id, statement_remaining_cents, statement_due and autopay only
+  for dated evidence from the matching issuer. Never infer a debit date.
+  A group of accounts may have separate transfers. Verify each record.
 - Resolve bank facts automatically. Use approved evidence and current provider
   reads from steps 0b–2c. Never ask the owner to look up or enter balances,
   statement amounts, deadlines, charges, autopay, funding or transfer status.
