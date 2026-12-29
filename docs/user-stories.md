@@ -230,6 +230,14 @@ story and its tests in the same commit.
 
 - **As** someone who checks money tasks in Reminders, Calendar and Notion, **I want** one hourly sync that keeps all three the same, **so that** a task I tick in one place is done everywhere and I never act on a stale copy.
 - **Metric**: targets out of step after one `sync all` (`sync status`). **Target**: 0.
+- **Hypothesis** (US-21, Apple sync): recording each approved Apple write will
+  let the weekly review recognize two successful writes without syncing another service.
+- **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test app_apple --test web_reports apple_weekly`.
+- **Success**: two current successes clear one weekly check. Zero false passes
+  after a preview, failed write, held removal, or stale result. Zero writes to other services.
+- **Pivot**: one false pass or one unrelated write rules out sharing the current sync record.
+- **Anchor**: `engine/src/core/cli.rs` sends individual Apple requests.
+  `engine/src/web_reports/status.rs` reads the weekly result.
 
 | Case | Test | Log event |
 |---|---|---|
