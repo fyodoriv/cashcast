@@ -230,6 +230,14 @@ story and its tests in the same commit.
 
 - **As** someone who checks money tasks in Reminders, Calendar and Notion, **I want** one hourly sync that keeps all three the same, **so that** a task I tick in one place is done everywhere and I never act on a stale copy.
 - **Metric**: targets out of step after one `sync all` (`sync status`). **Target**: 0.
+- **Hypothesis** (US-21, Apple sync): recording each approved Apple write will
+  let the weekly review recognize two successful writes without syncing another service.
+- **Measurement**: `cargo test --manifest-path engine/Cargo.toml --test app_apple --test web_reports apple_weekly`.
+- **Success**: two current successes clear one weekly check. Zero false passes
+  after a preview, failed write, held removal, or stale result. Zero writes to other services.
+- **Pivot**: one false pass or one unrelated write rules out sharing the current sync record.
+- **Anchor**: `engine/src/core/cli.rs` sends individual Apple requests.
+  `engine/src/web_reports/status.rs` reads the weekly result.
 
 | Case | Test | Log event |
 |---|---|---|
@@ -565,6 +573,17 @@ which decisions were saved and what remains.
 | edge | `engine/tests/web_fix.rs` `stage_writes_an_accounts_file_and_remembers_accounts_left_out` `a_remembered_account_is_listed_back_and_hidden_from_the_account_list` `stage_replaces_its_own_earlier_file_so_a_second_preview_works` `stage_writes_exactly_the_picks_it_is_given` `stage_keeps_earlier_picks_that_are_not_applied_yet` `stage_returns_a_digest_that_changes_with_the_file` `stage_refuses_a_page_delete_with_no_reason` `stage_keeps_the_existing_accepted_rows_and_comments` `stage_refuses_a_pick_with_no_category_or_an_unknown_field` `stage_writes_a_delete_and_a_moved_link_with_their_exact_rows` `stage_refuses_a_delete_or_a_move_that_does_not_name_its_rows` and `engine/tests/moneywiz.rs` `edits_refuses_a_file_that_is_not_the_previewed_one` and `web/src/test/fixcategories.test.tsx` | none |
 
 ## US-42: Read the weekly report and the strategy in the local app
+
+- **Hypothesis**: separate dated statement obligations, optional credit targets
+  and unresolved transfer records so a partial review answers what needs attention.
+  Show each card’s scheduled amount, manual shortfall and optional extra in
+  every weekly and monthly session. Never count the same payment twice.
+- **Measurement**: `cd web && pnpm test weekly-top fixcategories` and
+  `cargo test --manifest-path engine/Cargo.toml --test web_reports` from the repo root.
+- **Success**: show all current bill facts in the held review. Zero double counts, stale or
+  unverified instructions, presumed autopay, or unrelated transfers shown as one gap.
+- **Pivot**: one incorrect instruction or inferred match blocks release.
+- **Anchor**: US-41 and US-42. See `Weekly.tsx` and `FixCategories.tsx`.
 
 - **As** the owner, **I want** the weekly report, the strategy and the forecast as pages of the local web app, rendered from my data when I open them, **so that** no agent hand-builds an HTML file and the page cannot say "done" when the data says otherwise.
 - **Metric**: weekly sync checks that read as pass while their value was not read (`engine/tests/web_reports.rs`). **Target**: 0. In use: `report_shown` events for `weekly`.

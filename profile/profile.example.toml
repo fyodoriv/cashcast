@@ -169,8 +169,12 @@ symbols = []                   # tickers you want screened, e.g. ["XEQT.TO", "VF
 # sunday_file = "sunday.html"
 # actions_as_of = "2026-11-17"
 # One current decision per card or transfer route. Keep the evidence date.
+# For a card, copy its exact wallet id into card_id. Use today's as_of date
+# only for facts checked today. Supply the unpaid statement amount in cents,
+# the due date and autopay ("on", "off" or "unknown") only when known.
+# Omit missing facts. A card balance or target cannot replace the unpaid bill.
 # payment_decisions = [
-#   {subject="Example card", status="Check", as_of="2026-11-16", review_on="2026-11-17", evidence="Statement received.", next="Compare the unpaid amount with scheduled payments."},
+#   {subject="Example card", card_id="td-cash-back-visa-infinite", status="Check", as_of="2026-11-16", review_on="2026-11-17", statement_remaining_cents=4200, statement_due="2026-12-04", autopay="off", evidence="Statement received.", next="Compare the unpaid amount with scheduled payments."},
 # ]
 # weekly_actions = [
 #   { when = "Today", action = "Keep the reserve", why = "Rent is due.", plan_b = "If pay is late, defer purchases." },

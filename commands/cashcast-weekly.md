@@ -34,6 +34,12 @@ Keep the owner's draft. Preview is not a write. Apply only reviewed choices
 with the backup and verify the result. Never ask for a file or a manual rename.
 
 Apply every workflow correction to the source skill, test and sync it.
+Show every card. Separate posted balance, unpaid statement, due date,
+verified scheduled_cents, manual shortfall and optional extra after the bill.
+Explain each unknown and withhold instructions when checks are incomplete.
+Use card_id and today's verified statement_remaining_cents, statement_due
+and autopay. Separate the bill from the optional target at close.
+One account group can hold separate transfers. Never treat its net as a bill.
 Give one dated decision per account. Verify the sign and never pay a credit balance.
 
 The owner expects exactly these 7 results, in this order:
@@ -59,7 +65,9 @@ The owner expects exactly these 7 results, in this order:
    forecast vs reality each time. Explain the biggest misses. Apply step 4b
    and ask before changing settings. Put nothing
    into Reminders or Calendar until the owner confirms the exact sync.
-   Only then run `bin/cashcast sync all`.
+   Apple approval excludes Notion. After approval, run only
+   `bin/cashcast reminders sync` and `bin/cashcast calendar sync` for the
+   approved apps. Verify both results in the weekly status.
    **Update the investment strategy every week under result 5** when enabled.
    Follow `skills/money-strategy/references/investment-plan.md` and
    `skills/money-strategy/references/weekly-reports.md` for the five-day

@@ -17,7 +17,6 @@ import {
   TransferCards,
   headline,
   monthBuckets,
-  pairGap,
   pairMoves,
   summarize,
 } from "../views/FixCategories";
@@ -573,18 +572,23 @@ describe("Transfers to check", () => {
   };
   const tab = () => screen.findByRole("button", { name: /Transfers to check/ });
 
-  it("adds one group with one card per pair: reason, rows, plain MoneyWiz words and the linked row", async () => {
+  const expandOptions = async () => {
+    for (const control of await screen.findAllByText("Options for this account group")) fireEvent.click(control);
+  };
+
+  it("shows bank evidence and the existing MoneyWiz link without implying every row is related", async () => {
     server([pair(), pair({ key: "X / Y", a: "X", b: "Y", lines: [] })]);
     fireEvent.click(await tab());
     const cards = await screen.findByRole("list", { name: "Transfers to check" });
     expect(cards.querySelectorAll(".transfer-card")).toHaveLength(2);
     const text = cards.textContent ?? "";
-    expect(text).toMatch(/Open because the other half is a plain row in Card/);
+    expect(text).not.toMatch(/the other half is a plain row in Card/);
+    expect(text).toContain("Some transaction details are missing");
     expect(text).toMatch(/Mar 1, 2026/);
     expect(text).toMatch(/\$200\.00/);
     expect(text).toContain(`MOVE ${CANARY}77`);
-    expect(text).toMatch(/MoneyWiz: MoneyWiz links it to a row with another amount\./);
-    expect(text).toMatch(/linked to Card .*Mar 3, 2026.*US\$190\.00.*PAY CANARY88/);
+    expect(text).toMatch(/MoneyWiz links it to a row with another amount\./);
+    expect(text).toMatch(/MoneyWiz links this to Card .*Mar 3, 2026.*US\$190\.00.*PAY CANARY88/);
   });
 
   it("opens the transfers group and marks the pair a status link names", async () => {
@@ -609,27 +613,29 @@ describe("Transfers to check", () => {
   it("shows a loading state while the pairs are read", async () => {
     server([], { transfers: () => new Promise(() => undefined) });
     fireEvent.click(await tab());
-    expect(await screen.findByText(/Reading your transfer pairs/)).toBeTruthy();
+    expect(await screen.findByText(/Reading your transfer groups/)).toBeTruthy();
   });
 
   it("says so when the pairs cannot be read, never 'no open pairs'", async () => {
     server([], { transfers: async () => ({ error: "disk gone", pairs: [] }) });
     fireEvent.click(await tab());
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Could not read the transfer pairs: disk gone/);
-    expect(screen.queryByText(/No transfer pairs are open/)).toBeNull();
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Could not read the transfer groups: disk gone/);
+    expect(screen.queryByText(/No transfer groups are open/)).toBeNull();
   });
 
-  it("Leave as it is runs the registry action with a confirm, then the server's state offers Undo", async () => {
+  it("Keeping the group runs the registry action with a confirm, then the server's state offers Undo", async () => {
     const p = pair();
     const calls = server([p]);
     fireEvent.click(await tab());
-    fireEvent.click(await screen.findByRole("button", { name: `Leave as it is: ${p.key}` }));
-    const undo = await screen.findByRole("button", { name: `Undo: ${p.key}` });
+    await expandOptions();
+    fireEvent.click(await screen.findByRole("button", { name: `Keep this account group as is: ${p.key}` }));
+    const undo = await screen.findByRole("button", { name: `Undo for group: ${p.key}` });
     expect(calls.run).toEqual([{ values: { action: "leave-transfer", pair: p.key }, confirm: true }]);
     expect(calls.stage).toHaveLength(0);
     expect(screen.getByRole("list", { name: "Transfers to check" }).textContent).toMatch(/MoneyWiz did not change/);
     fireEvent.click(undo);
-    await screen.findByRole("button", { name: `Leave as it is: ${p.key}` });
+    await expandOptions();
+    await screen.findByRole("button", { name: `Keep this account group as is: ${p.key}` });
     expect(calls.run[1]).toEqual({ values: { action: "leave-transfer", pair: p.key, undo: true }, confirm: true });
   });
 
@@ -637,8 +643,8 @@ describe("Transfers to check", () => {
     const p = pair({ open: false, accepted: LEFT, ours: true });
     server([p]);
     fireEvent.click(await tab());
-    expect(await screen.findByRole("button", { name: `Undo: ${p.key}` })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Leave as it is/ })).toBeNull();
+    expect(await screen.findByRole("button", { name: `Undo for group: ${p.key}` })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Keep this account group/ })).toBeNull();
   });
 
   it("a note the owner wrote by hand shows without an Undo", async () => {
@@ -654,19 +660,21 @@ describe("Transfers to check", () => {
     const p = pair();
     server([p], {}, false);
     fireEvent.click(await tab());
-    fireEvent.click(await screen.findByRole("button", { name: `Leave as it is: ${p.key}` }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/still counts this pair/);
-    expect(screen.queryByRole("button", { name: `Undo: ${p.key}` })).toBeNull();
-    expect(screen.queryByText(/Left as it is\./)).toBeNull();
+    await expandOptions();
+    fireEvent.click(await screen.findByRole("button", { name: `Keep this account group as is: ${p.key}` }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/account group is still open/);
+    expect(screen.queryByRole("button", { name: `Undo for group: ${p.key}` })).toBeNull();
+    expect(screen.queryByText(/You kept this group/)).toBeNull();
   });
 
   it("shows the action's error and keeps the card open", async () => {
     const p = pair();
     server([p], { run: async () => ({ action: "moneywiz", argv: [], exit: 1, output: "cannot be left yet" }) });
     fireEvent.click(await tab());
-    fireEvent.click(await screen.findByRole("button", { name: `Leave as it is: ${p.key}` }));
+    await expandOptions();
+    fireEvent.click(await screen.findByRole("button", { name: `Keep this account group as is: ${p.key}` }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/cannot be left yet/);
-    expect(screen.queryByRole("button", { name: `Undo: ${p.key}` })).toBeNull();
+    expect(screen.queryByRole("button", { name: `Undo for group: ${p.key}` })).toBeNull();
   });
 
   it("while one save runs, every card's button is disabled and only its own shows busy", async () => {
@@ -680,8 +688,9 @@ describe("Transfers to check", () => {
         }),
     });
     fireEvent.click(await tab());
-    const first = await screen.findByRole("button", { name: `Leave as it is: ${a.key}` });
-    const second = screen.getByRole("button", { name: `Leave as it is: ${b.key}` });
+    await expandOptions();
+    const first = await screen.findByRole("button", { name: `Keep this account group as is: ${a.key}` });
+    const second = screen.getByRole("button", { name: `Keep this account group as is: ${b.key}` });
     fireEvent.click(first);
     await waitFor(() => expect(first.getAttribute("aria-busy")).toBe("true"));
     expect((second as HTMLButtonElement).disabled).toBe(true);
@@ -943,7 +952,7 @@ describe("the page leads with the conclusion and handles the writer's refusals",
   });
 });
 
-describe("what a transfer card says is wrong, in dollars from its rows", () => {
+describe("each transfer in an account group", () => {
   const line = (account: string, cents: number, other?: { account: string; cents: number }) => ({
     day: "2026-03-01",
     account,
@@ -954,51 +963,81 @@ describe("what a transfer card says is wrong, in dollars from its rows", () => {
     linked: other ? { ...other, day: "2026-03-02", currency: "CAD", text: "L" } : null,
   });
 
-  it("subtracts the two sides of one linked row", () => {
-    const p = pair({ gap_cents: 1000, lines: [line("Chequing", 20000, { account: "Visa", cents: -19000 })] });
-    expect(pairGap(p)).toMatch(
-      /^The two sides differ by \$10\.00: \$200\.00 came in to Chequing and \$190\.00 left Visa\./,
-    );
+  function show(p: TransferPair) {
+    const leave = vi.fn();
+    render(<TransferCards state={{ status: "ready", pairs: [p] }} busy="" onLeave={leave} onUndo={() => {}} />);
+    const rows = within(screen.getByRole("list", { name: /Rows of/ })).getAllByRole("listitem");
+    return { rows, leave };
+  }
+
+  it("shows an unrelated deposit and two withdrawals separately without netting them", () => {
+    const p = pair({
+      rows: 3,
+      reason: "amounts differ by 165.00",
+      gap_cents: 16500,
+      lines: [line("Alpha", 20000), line("Beta", -2000), line("Beta", -1500)],
+    });
+    const { rows, leave } = show(p);
+    expect(rows).toHaveLength(3);
+    expect(rows[0].textContent).toMatch(/Deposit.*\$200\.00.*Alpha/);
+    expect(rows[1].textContent).toMatch(/Withdrawal.*-\$20\.00.*Beta/);
+    expect(rows[2].textContent).toMatch(/Withdrawal.*-\$15\.00.*Beta/);
+    expect(document.body.textContent).not.toMatch(/165\.00|two sides|other half|↔/i);
+    for (const row of rows) expect(within(row).queryByRole("button")).toBeNull();
+    const more = screen.getByText("Options for all 3 transactions");
+    expect(more.closest("details")?.open).toBe(false);
+    fireEvent.click(more);
+    expect(leave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Keep all 3 transactions/ }));
+    expect(leave).toHaveBeenCalledWith(p);
   });
 
-  it("counts repeated bank rows once each even when each links back to the other side", () => {
-    const a = line("Chequing", 20000, { account: "Visa", cents: -19000 });
-    const b = line("Visa", -19000, { account: "Chequing", cents: 20000 });
+  it("flags a mismatched MoneyWiz link only for the affected transaction", () => {
+    const { rows } = show(
+      pair({
+        rows: 2,
+        lines: [
+          line("Alpha", 20000, { account: "Beta", cents: -19000 }),
+          line("Alpha", 10000, { account: "Beta", cents: -10000 }),
+        ],
+      }),
+    );
+    expect(rows[0].textContent).toMatch(/link may be wrong/i);
+    expect(rows[0].textContent).toContain("-$190.00");
+    expect(rows[1].textContent).not.toMatch(/link may be wrong/i);
+    expect(document.body.textContent).not.toMatch(/\$300\.00|\$290\.00|differ by/);
+  });
+
+  it("preserves duplicate occurrences without adding their values or their linked sides", () => {
+    const a = line("Alpha", 20000, { account: "Beta", cents: -19000 });
+    const b = line("Beta", -19000, { account: "Alpha", cents: 20000 });
     b.day = "2026-03-02";
     if (b.linked) b.linked.day = a.day;
-    const p = pair({ gap_cents: 2000, rows: 4, lines: [a, a, b, b] });
-    expect(pairGap(p)).toMatch(
-      /differ by \$20\.00: \$400\.00 came in to Chequing in 2 rows and \$380\.00 left Visa in 2 rows\./,
+    const { rows } = show(pair({ gap_cents: 2000, rows: 4, lines: [a, a, b, b] }));
+    expect(rows).toHaveLength(4);
+    expect(document.body.textContent).not.toMatch(/\$400\.00|\$380\.00|\$20\.00/);
+  });
+
+  it("keeps currency conversion and incomplete link evidence distinct from a wrong amount", () => {
+    const a = pair().lines[0];
+    const { rows } = show(
+      pair({
+        rows: 2,
+        lines: [
+          { ...a, trace: null },
+          { ...a, trace: null, linked: { account: "Beta", day: null, cents: null, currency: "", text: "" } },
+        ],
+      }),
     );
+    expect(rows[0].textContent).toMatch(/different currencies/i);
+    expect(rows[1].textContent).toMatch(/amount is unavailable/i);
+    expect(document.body.textContent).not.toMatch(/link may be wrong|differ by/);
   });
 
-  it("sums every row of a pair with several rows", () => {
-    const p = pair({
-      lines: [
-        line("Chequing", 20000, { account: "Visa", cents: -19000 }),
-        line("Chequing", 10000, { account: "Visa", cents: -10000 }),
-      ],
-    });
-    expect(pairGap(p)).toMatch(
-      /differ by \$10\.00: \$300\.00 came in to Chequing in 2 rows and \$290\.00 left Visa in 2 rows\./,
-    );
-  });
-
-  it("says what is missing when one side has no row at all", () => {
-    const p = pair({ lines: [line("Savings", -50000), line("Savings", -12000)] });
-    const text = pairGap(p);
-    expect(text).toMatch(/^\$620\.00 left Savings in 2 rows and no account shows it coming in\./);
-    expect(text).not.toMatch(/differ by/);
-    const dep = pair({ lines: [line("Savings", 5000)] });
-    expect(pairGap(dep)).toMatch(/^\$50\.00 came in to Savings and no account shows it going out\./);
-  });
-
-  it("writes the reason as a sentence", async () => {
-    const pairs = [pair({ reason: "no other half in any account", lines: [line("Savings", -500)] })];
-    render(<TransferCards state={{ status: "ready", pairs }} busy="" onLeave={() => {}} onUndo={() => {}} />);
-    const text = (await screen.findByRole("list", { name: "Transfers to check" })).textContent ?? "";
-    expect(text).toMatch(/No account shows the other half\./);
-    expect(text).not.toMatch(/Open because no other half/);
+  it("keeps an unverified transaction open when MoneyWiz evidence is missing", () => {
+    const { rows } = show(pair({ reason: "no other half in any account", lines: [line("Savings", -500)] }));
+    expect(rows[0].textContent).toMatch(/no verified match/i);
+    expect(document.body.textContent).not.toMatch(/No account shows|other half/);
   });
 });
 
@@ -1268,16 +1307,21 @@ describe("Link on a pair card", () => {
     setup({ transfers: async () => ({ pairs: [offered()] }) });
     await open();
     const card = screen.getByRole("list", { name: "Transfers to check" });
-    expect(card.textContent).toMatch(/can join it: Mar 3, 2026, Card .*PAY CANARY88/);
+    expect(card.textContent).toMatch(/Possible match.*Mar 3, 2026, Card .*PAY CANARY88/);
     expect(screen.getAllByRole("button", { name: /^Link rows:/ })).toHaveLength(1);
   });
 
   it("says several candidates exist and offers no link", async () => {
     const p = pair();
-    setup({ transfers: async () => ({ pairs: [pair({ lines: [{ ...p.lines[0], candidates: 3, join: null }] })] }) });
+    setup({
+      transfers: async () => ({
+        pairs: [pair({ lines: [{ ...p.lines[0], linked: null, trace: null, candidates: 3, join: null }] })],
+      }),
+    });
     await open();
     expect(screen.queryByRole("button", { name: /^Link rows:/ })).toBeNull();
     expect(screen.getByRole("list", { name: "Transfers to check" }).textContent).toMatch(/3 rows could join/);
+    expect(document.body.textContent).not.toContain("Pick the right one in MoneyWiz");
   });
 
   it("stages the exact link in the batch, warns when a category goes, and undo takes it out", async () => {
@@ -1289,6 +1333,7 @@ describe("Link on a pair card", () => {
     const text = screen.getByRole("list", { name: "Transfers to check" }).textContent ?? "";
     expect(text).toMatch(/This row's category \(Salary\) goes too/);
     expect(text).toMatch(/That row's category \(Gifts\) goes/);
+    expect(screen.queryByText("Options for this account group")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     await waitFor(() => expect(calls.stage.length).toBeGreaterThan(0));
     expect(calls.stage[0].edits).toEqual([

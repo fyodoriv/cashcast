@@ -10,9 +10,9 @@ strategy sections sam
 - Add your chequing packages to `[[banking.accounts]]` in profile.toml (ids from knowledge/data/banks.toml).
 
 === credit
-## Credit score: statement targets and pay-down dates
+## Credit utilization and optional targets
 
-- Add `limit` and `statement_close_day` to each card in profile.toml to get targets and dates.
+No valid card limits and targets are available for this estimate.
 
 === tax
 ## Tax: rates and moves
@@ -124,7 +124,7 @@ Made on 2026-10-18; oldest evidence as of 2016-08-01.
 Next review: **Mon, Nov 2**.
 
 1. Import: add last month's exports to your inbox, run `bin/cashcast import`.
-2. Statements: every card closed at or under its target and was paid in full.
+2. Statements: compare each bill with posted and scheduled payments. Utilization targets are optional.
 3. Bank minimums: no monthly fee was charged; top accounts back up to their keep amounts.
 4. Rent charges: count this cap year's charges per card; switch the rent card when a count is used up.
 5. Credit scores: check Equifax and TransUnion; any drop → find the cause.
@@ -132,7 +132,7 @@ Next review: **Mon, Nov 2**.
 7. Cash back: redeem balances of $25+ as a statement credit.
 8. Budget: look at the categories over budget; adjust the budget or the habit.
 
-task monthly-review-2026-11 | Monthly money review (5 minutes) | 2026-11-02 | Run: bin/cashcast review. Import: add last month's exports to your inbox, run `bin/cashcast import`. Statements: every card closed at or under its target and was paid in full. Bank minimums: no monthly fee was charged; top accounts back up to their keep amounts. | read |  | 
+task monthly-review-2026-11 | Monthly money review (5 minutes) | 2026-11-02 | Run: bin/cashcast review. Import: add last month's exports to your inbox, run `bin/cashcast import`. Statements: compare each bill with posted and scheduled payments. Utilization targets are optional. Bank minimums: no monthly fee was charged; top accounts back up to their keep amounts. | read |  | 
 === net_total
 ## Net total: $0
 

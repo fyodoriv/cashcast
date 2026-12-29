@@ -24,7 +24,7 @@ function destination(check: SyncCheck, open: () => void) {
       }
       return [
         "Transfers to review",
-        "Compare both sides of each possible transfer.",
+        "Review each transfer separately. Transactions in the same account group may be unrelated.",
         <a key="pairs" className="route-link" href="#/fixcategories?group=transfers-to-check">
           Review transfers
         </a>,

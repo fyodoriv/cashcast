@@ -898,7 +898,31 @@ export interface AutomaticCheck {
   scheduled: BankFact<boolean>;
 }
 
+export interface CardReview {
+  afterBillCents?: number | null;
+  postedCents?: number | null;
+  postedAsOf?: string | null;
+  postedSource?: string | null;
+  referenceCents?: number | null;
+  referenceAsOf?: string | null;
+  scheduledCents?: number | null;
+  manualCents?: number | null;
+  extraCents?: number | null;
+  missing?: string[];
+  name: string;
+  targetCents: number | null;
+  reviewOn: string | null;
+  closesOn: string | null;
+  statement: null | {
+    remainingCents: number | null;
+    due: string | null;
+    autopay: "on" | "off" | "unknown";
+    asOf: string;
+  };
+}
+
 export interface Weekly {
+  cardReviews?: CardReview[];
   /** Aggregate review facts from this live plan. Absent on past and kept reports. */
   monthly?: {
     month: string | null;

@@ -4184,18 +4184,23 @@ Cash is valued at 2% a year (set by `goals.cash_rate`). Holding a minimum costs 
 - Minimums are usually the balance at the end of **every** day; one day below means the full monthly fee.
 - Money moves in before it moves out: transfer first, then pay the card the same day.
 
-## Credit score: statement targets and pay-down dates
+## Credit utilization and optional targets
 
-| Card | Limit | Target at close | Keep balance under (9%) | Usual use if not paid early | Pay down by |
-|---|---|---|---|---|---|
-| Test Flat 2% | $25,000.00 | $750.00 (3%) | $2,250.00 | 13.47% | Oct 23 (closes Oct 24) |
-| Test Grocery 4% | $15,000.00 | $450.00 (3%) | $1,350.00 | 13.89% | Oct 23 (closes Oct 25) |
-| Test Costly | $5,000.00 | $50.00 (1%) | $450.00 | 0% | Oct 16 (closes Oct 18) |
+Utilization is the share of your credit limit you use. A target is an optional balance, not an amount due or a promise about your score.
 
-- Combined: $1,250.00 reported on $45,000.00 of limits (2.78%).
-- Every card autopays its **full statement balance** from a chequing account: no interest, perfect history.
-- Never close an old card; product-change it to a no-fee version to keep its age and limit.
-- Mortgage in about 10 months: no new credit or hard pulls from now; pull both bureau reports 3 months before and dispute errors.
+Use the issuer’s statement for the amount due and due date. Check posted and scheduled payments, including autopay, to avoid paying twice.
+
+Review dates and statement closing dates are estimates. Cashcast cannot confirm when a lender reports a balance.
+
+| Card | Limit | Optional target | 9% example | Planned monthly spending / limit | Optional review | Estimated close |
+|---|---|---|---|---|---|---|
+| Test Flat 2% | $25,000.00 | $750.00 (3%) | $2,250.00 | 13.47% | Oct 23 | Oct 24 |
+| Test Grocery 4% | $15,000.00 | $450.00 (3%) | $1,350.00 | 13.89% | Oct 23 | Oct 25 |
+| Test Costly | $5,000.00 | $50.00 (1%) | $450.00 | 0% | Oct 16 | Oct 18 |
+
+Combined optional target of $1,250.00 across $45,000.00 in limits (2.78%).
+Targets use your saved preferences or Cashcast estimates. Planned spending comes from the cash back plan. The 9% example is for comparison only.
+- Mortgage in about 10 months. Consider checking both credit reports for errors before applying.
 
 ## Tax: rates and moves
 
@@ -4469,7 +4474,7 @@ Month Sep 2026 and the year so far (9 months).
 Next review: **Mon, Nov 2**.
 
 1. Import: add last month's exports to your inbox, run `bin/cashcast import`.
-2. Statements: every card closed at or under its target and was paid in full.
+2. Statements: compare each bill with posted and scheduled payments. Utilization targets are optional.
 3. Bank minimums: no monthly fee was charged; top accounts back up to their keep amounts.
 4. Rent charges: count this cap year's charges per card; switch the rent card when a count is used up.
 5. Credit scores: check Equifax and TransUnion; any drop → find the cause.
@@ -4480,14 +4485,14 @@ Next review: **Mon, Nov 2**.
 ## Dated checklist
 
 - [ ] 2026-10-15: Confirm the TD rent charge landed
-- [ ] 2026-10-16: Pay Test Costly down to $50.00 — you do this (moves money)
+- [ ] 2026-10-16: Review Test Costly utilization (optional) — you do this (moves money)
 - [ ] 2026-10-18: Move $63,157 above your reserve to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA, in savings you can withdraw in time inside it — you do this (moves money)
 - [ ] 2026-10-18: Review 3 recurring payments (about $7,800.00 a year) and cancel the ones you no longer use
 - [ ] 2026-10-18: Invest $63,157.28 of cash above the reserve — you do this (moves money)
 - [ ] 2026-10-19: Use cashcast for the month
 - [ ] 2026-10-20: Pay the canary card — you do this (moves money)
-- [ ] 2026-10-23: Pay Test Flat 2% down to $750.00 — you do this (moves money)
-- [ ] 2026-10-23: Pay Test Grocery 4% down to $450.00 — you do this (moves money)
+- [ ] 2026-10-23: Review Test Flat 2% utilization (optional) — you do this (moves money)
+- [ ] 2026-10-23: Review Test Grocery 4% utilization (optional) — you do this (moves money)
 - [ ] 2026-11-01: Check both credit scores (Equifax and TransUnion)
 - [ ] 2026-11-02: Monthly money review (5 minutes)
 - [ ] 2026-11-05: Verify the monthly transfer
@@ -5512,7 +5517,7 @@ Each option's net total is a long-run planning estimate, not a forecast; investi
 Next review: **Mon, Nov 2**.
 
 1. Import: add last month's exports to your inbox, run `bin/cashcast import`.
-2. Statements: every card closed at or under its target and was paid in full.
+2. Statements: compare each bill with posted and scheduled payments. Utilization targets are optional.
 3. Bank minimums: no monthly fee was charged; top accounts back up to their keep amounts.
 4. Rent charges: count this cap year's charges per card; switch the rent card when a count is used up.
 5. Credit scores: check Equifax and TransUnion; any drop → find the cause.
@@ -5574,9 +5579,9 @@ Each option's net total is a long-run planning estimate, not a forecast; investi
 
 - Add your chequing packages to `[[banking.accounts]]` in profile.toml (ids from knowledge/data/banks.toml).
 
-## Credit score: statement targets and pay-down dates
+## Credit utilization and optional targets
 
-- Add `limit` and `statement_close_day` to each card in profile.toml to get targets and dates.
+No valid card limits and targets are available for this estimate.
 
 ## Tax: rates and moves
 
@@ -5675,7 +5680,7 @@ Made on 2026-10-18; oldest evidence as of 2016-08-01.
 Next review: **Mon, Nov 2**.
 
 1. Import: add last month's exports to your inbox, run `bin/cashcast import`.
-2. Statements: every card closed at or under its target and was paid in full.
+2. Statements: compare each bill with posted and scheduled payments. Utilization targets are optional.
 3. Bank minimums: no monthly fee was charged; top accounts back up to their keep amounts.
 4. Rent charges: count this cap year's charges per card; switch the rent card when a count is used up.
 5. Credit scores: check Equifax and TransUnion; any drop → find the cause.
@@ -5742,9 +5747,9 @@ Each option's net total is a long-run planning estimate, not a forecast; investi
 
 - Add your chequing packages to `[[banking.accounts]]` in profile.toml (ids from knowledge/data/banks.toml).
 
-## Credit score: statement targets and pay-down dates
+## Credit utilization and optional targets
 
-- Add `limit` and `statement_close_day` to each card in profile.toml to get targets and dates.
+No valid card limits and targets are available for this estimate.
 
 ## Tax: rates and moves
 
@@ -5843,7 +5848,7 @@ Made on 2026-10-18; oldest evidence as of 2016-08-01.
 Next review: **Mon, Nov 2**.
 
 1. Import: add last month's exports to your inbox, run `bin/cashcast import`.
-2. Statements: every card closed at or under its target and was paid in full.
+2. Statements: compare each bill with posted and scheduled payments. Utilization targets are optional.
 3. Bank minimums: no monthly fee was charged; top accounts back up to their keep amounts.
 4. Rent charges: count this cap year's charges per card; switch the rent card when a count is used up.
 5. Credit scores: check Equifax and TransUnion; any drop → find the cause.

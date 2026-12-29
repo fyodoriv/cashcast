@@ -1312,6 +1312,8 @@ impl Drop for OwnerRun {
 /// its own `cli` child (so each keeps its consent gate and a failed step
 /// does not stop the rest); then the overlaps and this week's moves. The
 /// whole page is saved to `out/weekly.md` and `out/weekly.html`.
+const ALL_TARGETS_HINT: &str = "\nTo catch up run in Terminal: bin/cashcast sync all";
+
 /// The weekly's task-list step: `sync all` only with `--sync` on a real run.
 fn weekly_sync_step(dry_run: bool, sync: bool) -> &'static [&'static str] {
     if sync && !dry_run {
@@ -1615,8 +1617,7 @@ fn weekly(
 
     }
     step(&mut page, "Tasks cashcast closes itself", resolve);
-    // Reminders and Calendar change only after the owner confirms the week's
-    // direction (`weekly --sync`, or `sync all` later); owner rule, 2026-11-22.
+    // The generic status hint would also sync destinations outside Apple.
     let sync = weekly_sync_step(dry_run, sync_tasks);
     // Nothing turned on yet is a setup choice, not a failed step.
     let (sync_code, sync_out) = run(sync);
@@ -1624,12 +1625,18 @@ fn weekly(
         "\n## Reminders, Calendar and Notion · `bin/cashcast {}`\n",
         sync.join(" ")
     ));
-    page.push(sync_out.trim_end().to_string());
+    page.push(
+        sync_out
+            .trim_end()
+            .trim_end_matches(ALL_TARGETS_HINT)
+            .trim_end()
+            .to_string(),
+    );
     let reads_only = sync == ["sync", "status"];
     if reads_only && !dry_run {
         page.push(
-            "\nNot written to Reminders or Calendar yet: confirm this week's direction, then run \
-             `bin/cashcast sync all` (or next time `bin/cashcast weekly --sync`)."
+            "\nThis check did not write to Apple. Preview the lists and confirm which apps to update. \
+             Apple approval excludes Notion."
                 .into(),
         );
     }
@@ -2202,26 +2209,31 @@ fn tasks(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> {
                 .filter(|t| t.due.is_none_or(|d| d >= on - chrono::Duration::days(7)))
                 .cloned()
                 .collect();
+            let mut done: Vec<_> = finished.iter().map(|(id, _)| id.clone()).collect();
+            done.sort();
+            let open_ids: Vec<_> = synced.iter().map(|t| t.id.clone()).collect();
             let data = crate::tasks::apple::reminders_payload(
                 user,
                 &ctx.sit.profile,
                 &recent,
-                &[],
-                &[],
+                &done,
+                &open_ids,
                 None,
             )
             .map_err(back)?;
             if *which == "reminders-sync" {
-                use crate::tasks::apple::{count, reminders_sync};
-                let out = reminders_sync(user, &data)?;
+                use crate::tasks::apple::count;
+                let out = crate::tasks::sync::write_apple(user, &data)?;
                 println!(
-                    "Reminders list '{}': {} created, {} updated, {} already completed.",
+                    "Reminders list '{}': {} created, {} updated, {} already completed, {} removed, {} held.",
                     out.get("list")
                         .map(Json::py_str)
                         .unwrap_or_else(|| "None".into()),
                     count(&out, "created"),
                     count(&out, "updated"),
-                    count(&out, "completed_kept")
+                    count(&out, "completed_kept"),
+                    count(&out, "removed"),
+                    count(&out, "held")
                 );
                 return Ok(0);
             }
@@ -2250,29 +2262,23 @@ fn tasks(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> {
                 .collect::<Vec<_>>()
                 .join("\n")
             );
-            println!(
-                "{}",
-                if ok {
-                    ""
-                } else {
-                    "\nTo catch up run in Terminal: bin/cashcast sync all"
-                }
-            );
+            println!("{}", if ok { "" } else { ALL_TARGETS_HINT });
             return Ok(if ok { 0 } else { 1 });
         }
         Cmd::Preview(which) => {
             let data = crate::tasks::apple::calendar_payload(user, &ctx.sit.profile, &synced, on);
             if *which == "calendar-sync" {
-                use crate::tasks::apple::{calendar_sync, count};
-                let out = calendar_sync(user, &data)?;
+                use crate::tasks::apple::count;
+                let out = crate::tasks::sync::write_apple(user, &data)?;
                 println!(
-                    "Calendar '{}': {} created, {} updated, {} removed (no longer due).",
+                    "Calendar '{}': {} created, {} updated, {} removed (no longer due), {} held.",
                     out.get("calendar")
                         .map(Json::py_str)
                         .unwrap_or_else(|| "None".into()),
                     count(&out, "created"),
                     count(&out, "updated"),
-                    count(&out, "removed")
+                    count(&out, "removed"),
+                    count(&out, "held")
                 );
                 return Ok(0);
             }

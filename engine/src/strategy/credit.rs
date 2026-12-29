@@ -1,9 +1,5 @@
-//! Credit score: what balance each card should report, and when to pay it
-//! down, as `strategy/credit.py`.
-//!
-//! Bureaus see each card's statement closing balance. About 1–4% of the limit
-//! scores best. Paying down two days before the statement closes keeps the
-//! reported balance on target while every statement is still paid in full.
+//! Optional card utilization targets. The profile supplies planning dates,
+//! not issuer statements, due dates or payment confirmations.
 
 use super::py::{self, list, mon_day, money, obj, pct};
 use super::situation::{Unported, knowledge};
@@ -11,14 +7,14 @@ use super::{Ctx, Data, Section, Task};
 use crate::core::pyjson::Json;
 use chrono::{Datelike, Duration, NaiveDate};
 
-const IDEAL: f64 = 0.03;
-const CEILING: f64 = 0.09;
+const DEFAULT_SHARE: f64 = 0.03;
+const EXAMPLE_SHARE: f64 = 0.09;
 
 pub fn target(limit: f64, small: bool) -> f64 {
     if small {
         return 50.0;
     }
-    let t = py::round0(limit * IDEAL / 50.0) * 50;
+    let t = py::round0(limit * DEFAULT_SHARE / 50.0) * 50;
     if t == 0 { 50.0 } else { t as f64 }
 }
 
@@ -47,6 +43,44 @@ pub fn next_close(today: NaiveDate, day: u32) -> NaiveDate {
     d
 }
 
+/// The optional review day and estimated statement close, in that order.
+pub fn review_dates(card: &Json, today: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
+    let day = py::num(card.get("statement_close_day"))?;
+    if !(1.0..=31.0).contains(&day) || day.fract() != 0.0 {
+        return None;
+    }
+    let close = next_close(today, day as u32);
+    let lead = py::num(card.get("paydown_days_before")).unwrap_or(2.0);
+    if lead < 0.0 || lead.fract() != 0.0 {
+        return None;
+    }
+    Some((
+        close.checked_sub_signed(Duration::try_days(lead as i64)?)?,
+        close,
+    ))
+}
+
+fn planned_use(ctx: &Ctx, card: &Json) -> f64 {
+    let Some(Data::Cashback(plan)) = ctx.result("cashback").map(|s| &s.data) else {
+        return 0.0;
+    };
+    let id = card.get("id").map(Json::py_str);
+    plan.allocations
+        .iter()
+        .filter(|a| Some(&a.card) == id.as_ref())
+        .fold(0.0, |total, a| total + a.amount / 12.0)
+}
+
+/// The profile's balance preference or a planning estimate, in dollars.
+pub fn optional_target(ctx: &Ctx, card: &Json) -> Option<f64> {
+    let limit = py::num(card.get("limit")).filter(|v| v.is_finite() && *v > 0.0)?;
+    let amount = match card.get("target") {
+        Some(value) => py::num(Some(value))?,
+        None => target(limit, planned_use(ctx, card) < 100.0).min(limit),
+    };
+    (0.0..=limit).contains(&amount).then_some(amount)
+}
+
 /// The card's own name, from the profile or else the knowledge catalog.
 pub fn label(card: &Json) -> Result<String, Unported> {
     if let Some(n) = card.get("name").filter(|v| v.truthy()) {
@@ -65,51 +99,38 @@ pub fn label(card: &Json) -> Result<String, Unported> {
 }
 
 pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
-    let mut sec = Section::new(
-        "credit",
-        "Credit score: statement targets and pay-down dates",
-    );
+    let mut sec = Section::new("credit", "Credit utilization and optional targets");
     let sit = &ctx.sit;
     let cards = list(obj(&sit.profile, "wallet"), "cards");
-    let with_limits: Vec<&Json> = cards
+    let targets: Vec<_> = cards
         .iter()
-        .filter(|c| c.get("limit").is_some_and(Json::truthy))
+        .filter_map(|card| {
+            Some((
+                card,
+                py::num(card.get("limit"))?,
+                optional_target(ctx, card)?,
+            ))
+        })
         .collect();
-    if with_limits.is_empty() {
-        sec.line("- Add `limit` and `statement_close_day` to each card in profile.toml to get targets and dates.");
+    if targets.is_empty() {
+        sec.line("No valid card limits and targets are available for this estimate.");
         return Ok(sec);
     }
-    let mut used: Vec<(String, f64)> = Vec::new();
-    if let Some(Data::Cashback(plan)) = ctx.result("cashback").map(|s| &s.data) {
-        for a in &plan.allocations {
-            match used.iter_mut().find(|(k, _)| *k == a.card) {
-                Some(slot) => slot.1 += a.amount / 12.0,
-                None => used.push((a.card.clone(), a.amount / 12.0)),
-            }
-        }
-    }
-    let used_of = |id: Option<&Json>| {
-        let id = id.map(Json::py_str);
-        used.iter()
-            .find(|(k, _)| Some(k) == id.as_ref())
-            .map_or(0.0, |(_, v)| *v)
-    };
-    sec.line("| Card | Limit | Target at close | Keep balance under (9%) | Usual use if not paid early | Pay down by |");
-    sec.line("|---|---|---|---|---|---|");
+    sec.line("Utilization is the share of your credit limit you use. A target is an optional balance, not an amount due or a promise about your score.");
+    sec.line("");
+    sec.line("Use the issuer’s statement for the amount due and due date. Check posted and scheduled payments, including autopay, to avoid paying twice.");
+    sec.line("");
+    sec.line("Review dates and statement closing dates are estimates. Cashcast cannot confirm when a lender reports a balance.");
+    sec.line("");
+    sec.line("| Card | Limit | Optional target | 9% example | Planned monthly spending / limit | Optional review | Estimated close |");
+    sec.line("|---|---|---|---|---|---|---|");
     let (mut total_limit, mut total_target) = (0.0, 0.0);
-    for c in with_limits {
-        let limit = py::num(c.get("limit")).unwrap_or(0.0);
-        let monthly = used_of(c.get("id"));
-        let small = monthly < 100.0;
-        let tgt = py::num(c.get("target")).unwrap_or_else(|| target(limit, small));
+    for (c, limit, tgt) in targets {
         total_limit += limit;
         total_target += tgt;
-        let mut pay_by = "—".to_string();
-        if let Some(day) = c.get("statement_close_day").filter(|v| v.truthy()) {
-            let close = next_close(sit.today, py::num(Some(day)).unwrap_or(1.0) as u32);
-            let pay_on =
-                close - Duration::days(py::num(c.get("paydown_days_before")).unwrap_or(2.0) as i64);
-            pay_by = format!("{} (closes {})", mon_day(pay_on), mon_day(close));
+        let mut dates = "— | —".to_string();
+        if let Some((review, close)) = review_dates(c, sit.today) {
+            dates = format!("{} | {}", mon_day(review), mon_day(close));
             sec.tasks.push(
                 Task::new(
                     format!(
@@ -117,47 +138,41 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
                         c.get("id").map_or("None".into(), Json::py_str),
                         close.format("%Y-%m")
                     ),
-                    format!("Pay {} down to {}", label(c)?, money(tgt)),
+                    format!("Review {} utilization (optional)", label(c)?),
                 )
-                .due(pay_on)
+                .due(review)
                 .notes(
-                    "Transfer the card's current balance minus the target to its bank, then pay \
-                     the card. Autopay still pays the full statement.",
+                    "This optional review uses an estimated statement close. The target is not a bill. \
+                     Check the statement, posted payments and scheduled payments including autopay to avoid paying twice.",
                 )
                 .risk("money")
                 .recurs("month"),
             );
         }
         sec.line(format!(
-            "| {} | {} | {} ({}) | {} | {} | {pay_by} |",
+            "| {} | {} | {} ({}) | {} | {} | {dates} |",
             label(c)?,
             money(limit),
             money(tgt),
             pct(tgt / limit),
-            money(limit * CEILING),
-            if limit != 0.0 {
-                pct(monthly / limit)
-            } else {
-                "—".into()
-            }
+            money(limit * EXAMPLE_SHARE),
+            pct(planned_use(ctx, c) / limit),
         ));
     }
     sec.line("");
     sec.line(format!(
-        "- Combined: {} reported on {} of limits ({}).",
+        "Combined optional target of {} across {} in limits ({}).",
         money(total_target),
         money(total_limit),
         pct(total_target / total_limit)
     ));
-    sec.line("- Every card autopays its **full statement balance** from a chequing account: no interest, perfect history.");
-    sec.line("- Never close an old card; product-change it to a no-fee version to keep its age and limit.");
+    sec.line("Targets use your saved preferences or Cashcast estimates. Planned spending comes from the cash back plan. The 9% example is for comparison only.");
     if let Some(months) = sit
         .goal("mortgage_in_months")
         .filter(|v| !matches!(v, Json::Null))
     {
         sec.line(format!(
-            "- Mortgage in about {} months: no new credit or hard pulls from now; pull both bureau \
-             reports 3 months before and dispute errors.",
+            "- Mortgage in about {} months. Consider checking both credit reports for errors before applying.",
             months.py_str()
         ));
         let m = py::num(Some(months)).unwrap_or(0.0) as i64;

@@ -40,7 +40,7 @@ const EXPECT: Record<string, RegExp> = {
   forecast: /Month-end cash/,
   review: /Next review/,
   cashback: /Test Grocery 4%/,
-  credit: /Target at close/,
+  credit: /Optional target.*Estimated close/s,
   reserve: /Emergency fund/,
   tax: /marginal/,
   relocation: /Compare what you could save after a move/,

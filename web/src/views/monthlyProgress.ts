@@ -160,13 +160,13 @@ export function monthlyProgress(report: Weekly, ready: boolean) {
             : ["Verified", "Last month’s categories stayed within budget."],
   };
   const categories = Number(open("category-decisions")?.value);
-  const pairs = open("data-check-items")?.items?.filter((item) => item.kind === "transfer-pair").length;
+  const groups = open("data-check-items")?.items?.filter((item) => item.kind === "transfer-pair").length;
   const decisions: { label: string; href: string }[] = [];
   if (validCount(categories) && categories > 0)
     decisions.push({ label: `${categories} category decision${categories === 1 ? "" : "s"}`, href: "#/fixcategories" });
-  if (pairs)
+  if (groups)
     decisions.push({
-      label: `${pairs} transfer match${pairs === 1 ? "" : "es"}`,
+      label: `${groups} account group${groups === 1 ? "" : "s"} with transfers`,
       href: "#/fixcategories?group=transfers-to-check",
     });
   const count = (state: Result[0]) => topics.filter((topic) => results[topic][0] === state).length;

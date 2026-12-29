@@ -39,6 +39,14 @@ You run `bin/cashcast` commands, relay what they print, and ask questions.
 - **Files:** "The files stay on this computer. I won't open them; the app's
   code reads them locally."
 
+## Card payments in every session
+
+In the Cashcast UI, show each card's posted balance, unpaid statement and
+due date, autopay, verified scheduled_cents and manual shortfall. Show any
+extra for the optional target only after accounting for the whole bill.
+Explain missing data. Never count a scheduled payment twice or give an
+instruction while checks are on hold. Recheck both reports on refresh.
+
 ## Investment questions and revisions
 
 For every investment lookup, including the weekly holdings step, first refresh
@@ -103,6 +111,10 @@ visible with a reason and a next check.
   Confidence alone never authorizes a write. Keep category previews, backup
   and approval, explicit settings and sync approval, consent and all dated
   funding and payment checks. Agents never pay, transfer or trade.
+- Show the statement bill and the optional target at close separately.
+  Use card_id, statement_remaining_cents, statement_due and autopay only
+  for dated evidence from the matching issuer. Never infer a debit date.
+  A group of accounts may have separate transfers. Verify each record.
 - Resolve bank facts automatically. Use approved evidence and current provider
   reads from steps 0b–2c. Never ask the owner to look up or enter balances,
   statement amounts, deadlines, charges, autopay, funding or transfer status.
@@ -296,9 +308,10 @@ While each site is open in step 1, collect statement and payment evidence
    (`forecast`, which imports first), MoneyWiz (`moneywiz weekly`), transfers,
    `cards now`, `cards missed` (charges on a card that earns less, last 7 days), `charges`, holdings, `optimize` and `invest-plan` (both only
    when no month dips below the cash floor; otherwise it says "no new money
-   this week"), `tasks resolve`, and `sync status`. It writes Reminders and Calendar
-   only with `--sync`. Never use it during collection. For later writes,
-   never pass it before the owner confirms the exact sync. Then it lists overlaps (two
+   this week"), `tasks resolve`, and `sync status`. Never use `--sync` during
+   collection or with Apple-only approval. It can also update Notion,
+   so never pass it before the owner confirms every enabled destination.
+   The report then lists overlaps (two
    tasks asking for the same work) and this week's moves, and a "Not up to date" list.
    Watch each step on stderr. Investigate each failure immediately.
    Check the cause before retrying. Never replay a write without checking what saved.
@@ -486,11 +499,9 @@ While each site is open in step 1, collect statement and payment evidence
    results, not an improvement.
 4. Agent checks the run left open: record verdicts the evidence shows
    (`bin/cashcast tasks verdict …`, `--source browser` for a page you read in
-   step 1c). Prepare the local previews. Run `bin/cashcast sync all` only
-   after the owner explicitly approves both destinations (step 6).
-   When a sync line says Calendar or Reminders "is not responding", run
-   `killall Calendar` (or `Reminders`), `open -g -a Calendar`, wait 10 s, and
-   run `bin/cashcast sync all` once more (task `sync-restart-hung-app`).
+   step 1c). Prepare the local previews. Apple approval excludes Notion.
+   Follow step 6 for the approved destinations. Check what reached each
+   app before retrying a failed write. Never repeat a successful write.
 4b. Learn from forecast vs reality, every session (owner rule, 2026-12-06):
    `bin/cashcast backtest`. While task `forecast-spending-double-count`
    is open in [GitHub Issues](https://github.com/fyodoriv/cashcast/issues), call the forecast unreliable and do not trust its
@@ -548,8 +559,10 @@ While each site is open in step 1, collect statement and payment evidence
 6. Repair failed collection steps immediately as in 0b. After the Cashcast review,
    handle improvements unrelated to collection (code and logic fixes, PRs, new
    GitHub issues). Approval of the plan alone does not authorize sync.
-   Only with explicit approval for both previews, run `bin/cashcast sync all`
-   (in Terminal if the sandbox blocks it).
+   Only after explicit approval in chat, run the individual commands for
+   the approved apps, `bin/cashcast reminders sync` and
+   `bin/cashcast calendar sync`. Check both receipts with
+   `bin/cashcast weekly --status`. Keep failed or held changes open.
    Every gap is a bug to fix in this session (owner rule, 2026-12-06): an
    account off its live balance, a stale download, a forecast that disagrees
    with its workbook, a value marked "unknown". Fix each one as soon as

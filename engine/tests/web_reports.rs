@@ -926,6 +926,31 @@ fn a_service_with_a_balance_but_no_export_is_open_and_the_label_names_the_real_t
 }
 
 #[test]
+fn apple_weekly_needs_both_current_receipts_and_no_held_changes() {
+    let env = Env::new();
+    let u = env.person(&[("CANARY", 40000.0)]);
+    std::fs::create_dir_all(u.data()).unwrap();
+    let current = serde_json::json!({"result":"ok", "at":"2026-10-18T18:00:00", "held":0});
+    let state = |a: &serde_json::Value, b: &serde_json::Value| {
+        let receipt = serde_json::json!({"reminders":a,"calendar":b});
+        std::fs::write(u.data().join("sync-state.json"), receipt.to_string()).unwrap();
+        let report = status::build(&u, today());
+        find(&report, "reminders-sync")["state"].clone()
+    };
+    assert_eq!(state(&current, &current), "pass");
+    for bad in [
+        serde_json::json!({"result":"ok","at":"2026-10-17T12:00:00"}),
+        serde_json::json!({"result":"ok","at":"2026-10-19T12:00:00"}),
+        serde_json::json!({"result":"ok","at":"2026-10-18Tbad"}),
+        serde_json::json!({"result":"failed","at":"2026-10-18T12:00:00"}),
+        serde_json::json!({"result":"ok","at":"2026-10-18T12:00:00","held":1}),
+    ] {
+        assert_eq!(state(&current, &bad), "open", "Calendar {bad}");
+        assert_eq!(state(&bad, &current), "open", "Reminders {bad}");
+    }
+}
+
+#[test]
 fn reminders_with_no_calendar_state_is_not_a_pass() {
     let env = Env::new();
     let u = env.person(&[("Chequing", 40000.0)]);
@@ -1319,7 +1344,7 @@ fn the_statistics_check_lists_each_open_pair_as_data_and_says_the_rest_in_one_se
         {"name":"possible duplicate groups inside one file","count":1,"detail":"months: 2026-04; accounts: Bank C"},
         {"name":"own-account transfer pairs that do not net to zero","count":2,"detail":"total gap 80.00 (long text that is not read)"}],
         "transfer_pairs":[
-        {"key":["Bank A","Card B"],"gap_cents":5000,"rows":2,"months":["2026-03"],"reasons":["the other half is a plain row in Bank X (counted as income)","two possible partners"],"open":true},
+        {"key":["Bank A","Card B"],"gap_cents":5000,"rows":2,"months":["2026-03"],"reasons":["the other half is a plain row in Bank X (counted as income)","two possible partners","amounts differ by 50.00"],"open":true},
         {"key":["Bank A","Cash"],"gap_cents":3000,"rows":1,"months":["2026-04"],"reasons":["no other half in any account"],"open":true},
         {"key":["Bank A","Done"],"gap_cents":100,"rows":1,"months":["2026-02"],"reasons":["x"],"open":false}]}"#,
     )
@@ -1328,7 +1353,7 @@ fn the_statistics_check_lists_each_open_pair_as_data_and_says_the_rest_in_one_se
     let c = find(&s, "data-check-items");
     assert_eq!(c["value"], "3", "two pairs and one duplicate group: {c}");
     assert_eq!(
-        c["why"], "2 transfer pairs and 1 duplicate group need a look.",
+        c["why"], "2 account groups and 1 duplicate group need a look.",
         "{c}"
     );
     let items = c["items"].as_array().unwrap();
@@ -1339,13 +1364,13 @@ fn the_statistics_check_lists_each_open_pair_as_data_and_says_the_rest_in_one_se
     assert_eq!(pair["kind"], "transfer-pair");
     assert_eq!(pair["rows"], 2);
     assert_eq!(pair["months"][0], "2026-03");
-    assert_eq!(pair["gap"], "50.00");
+    assert!(pair["gap"].is_null());
     assert_eq!(pair["reasons"].as_array().unwrap().len(), 2, "{pair}");
     assert_eq!(
         pair["reasons"][0],
         "The other half is a plain row in Bank X (counted as income)."
     );
-    assert!(!pair["ask"].as_str().unwrap().is_empty());
+    assert!(pair["ask"].as_str().unwrap().contains("separate transfers"));
     assert_eq!(
         pair["link"],
         "/#/fixcategories?group=transfers-to-check&pair=Bank%20A%20%2F%20Card%20B"
@@ -1360,7 +1385,7 @@ fn the_statistics_check_lists_each_open_pair_as_data_and_says_the_rest_in_one_se
     let text = status::cli_text(&s);
     assert!(!text.contains(".. "), "no doubled full stop: {text}");
     assert!(
-        text.contains("    - Bank A / Card B: 2 row(s) in 2026-03, gap 50.00."),
+        text.contains("    - Bank A / Card B: 2 row(s) in 2026-03."),
         "{text}"
     );
 }
@@ -1417,8 +1442,15 @@ keep = 500
         &u,
     );
     let to: Vec<&str> = rows.iter().filter_map(|r| r["toId"].as_str()).collect();
-    assert!(to.contains(&"one-acct") && to.contains(&"two-acct"), "{rows:?}\n{text}");
-    assert!(rows.iter().all(|r| r["fromId"].is_string() && r["toId"].is_string()), "{rows:?}");
+    assert!(
+        to.contains(&"one-acct") && to.contains(&"two-acct"),
+        "{rows:?}\n{text}"
+    );
+    assert!(
+        rows.iter()
+            .all(|r| r["fromId"].is_string() && r["toId"].is_string()),
+        "{rows:?}"
+    );
 }
 
 #[test]
@@ -1487,14 +1519,20 @@ fn a_new_users_status_names_the_step_that_helps() {
     for id in ["downloads", "data-check-items", "forecast-run"] {
         let c = find(&s, id);
         assert!(
-            c["next"]["text"].as_str().unwrap().contains("Add a bank export"),
+            c["next"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Add a bank export"),
             "{c}"
         );
     }
     for id in ["moneywiz-coverage", "budgets", "category-decisions"] {
         let c = find(&s, id);
         assert!(
-            c["next"]["text"].as_str().unwrap().contains("Connect MoneyWiz"),
+            c["next"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Connect MoneyWiz"),
             "{c}"
         );
     }
@@ -1513,5 +1551,288 @@ fn a_card_read_only_on_its_page_is_not_shown_as_verified() {
     let s = status::build(&u, today());
     let c = find(&s, "card-sign");
     assert_eq!(c["state"], "open", "{c}");
-    assert!(c["why"].as_str().unwrap().contains("no downloaded file to compare"), "{c}");
+    assert!(
+        c["why"]
+            .as_str()
+            .unwrap()
+            .contains("no downloaded file to compare"),
+        "{c}"
+    );
+}
+
+#[test]
+fn weekly_card_reviews_keep_statement_facts_separate_from_targets_and_owner_only() {
+    use cashcast_engine::web_reports;
+    let env = Env::new();
+    let u = env.person(&[]);
+    let token = web::new_token().unwrap();
+    app::write_json(
+        &env.root.join("out/web.json"),
+        &serde_json::json!({"url":format!("http://127.0.0.1/#t={token}")}),
+    );
+    let profile = app::read(&u.profile())
+        .replace("Test Flat 2%", "CANARY Blue")
+        .replace(
+            "statement_close_day = 24",
+            "statement_close_day = 1\ntarget = 12.34",
+        );
+    std::fs::write(u.profile(), profile).unwrap();
+    append(
+        &u.profile(),
+        r#"
+[investment_strategy]
+payment_decisions = [
+  {card_id="test-flat", subject="CANARY first", status="Check", as_of="2026-10-18", evidence="CANARY read", next="CANARY check", statement_remaining_cents=0, statement_due="2026-10-29", autopay="on"},
+  {card_id="test-grocery", subject="CANARY second", status="Hold", as_of="2026-10-18", evidence="CANARY read", next="CANARY check", statement_remaining_cents=1599},
+  {subject="Test Costly", status="Check", as_of="2026-10-18", evidence="CANARY read", next="CANARY check", statement_remaining_cents=4999, autopay="off"},
+]
+"#,
+    );
+    let read = |auth, week| web_reports::weekly(&u, today(), week, auth, false).unwrap();
+    let report = read(Some(&token), None);
+    assert_eq!(
+        report["cardReviews"][0],
+        serde_json::json!({
+            "name":"CANARY Blue", "reviewOn":"2026-10-31", "closesOn":"2026-11-01", "targetCents":1234,
+            "postedCents":null,"postedAsOf":null,"postedSource":null,"afterBillCents":null,
+            "scheduledCents":null,"manualCents":null,"extraCents":null,
+            "referenceCents":null,"referenceAsOf":null,
+            "missing":["No verified posted balance today.","Scheduled payments unverified."],
+            "statement":{"remainingCents":0,"due":"2026-10-29","autopay":"on","asOf":"2026-10-18"}
+        })
+    );
+    assert_eq!(
+        report["cardReviews"][1]["statement"],
+        serde_json::json!({
+            "remainingCents":1599,"due":null,"autopay":"unknown","asOf":"2026-10-18"
+        })
+    );
+    assert!(report["cardReviews"][2]["statement"].is_null());
+    assert!(!report["cardReviews"].to_string().contains("CANARY read"));
+    assert!(read(None, None).get("cardReviews").is_none());
+    assert!(
+        read(Some("CANARY-invalid"), None)
+            .get("cardReviews")
+            .is_none()
+    );
+    assert!(
+        read(Some(&token), Some("2026-10-11"))
+            .get("cardReviews")
+            .is_none()
+    );
+    assert!(
+        web_reports::weekly_text(&u, today(), None)
+            .unwrap()
+            .get("cardReviews")
+            .is_none()
+    );
+    if let Ok(kept) = web_reports::weekly_kept(&u, today(), None) {
+        assert!(kept["report"].get("cardReviews").is_none());
+    }
+}
+
+#[test]
+fn weekly_card_reviews_reject_stale_duplicate_and_malformed_statements() {
+    let env = Env::new();
+    let u = env.person(&[]);
+    let token = web::new_token().unwrap();
+    app::write_json(
+        &env.root.join("out/web.json"),
+        &serde_json::json!({"url":format!("http://127.0.0.1/#t={token}")}),
+    );
+    append(
+        &u.profile(),
+        r#"
+[investment_strategy]
+payment_decisions = [
+  {card_id="test-flat", subject="CANARY stale", status="Check", as_of="2026-10-17", review_on="2026-10-18", evidence="CANARY read", next="CANARY check", statement_remaining_cents=777},
+  {card_id="test-grocery", subject="CANARY one", status="Check", as_of="2026-10-18", evidence="CANARY read", next="CANARY check", autopay="off"},
+  {card_id="test-grocery", subject="CANARY two", status="Check", as_of="2026-10-18", evidence="CANARY read", next="CANARY check", autopay="on"},
+  {card_id="test-costly", subject="CANARY bad", status="Check", as_of="2026-10-18", evidence="CANARY read", next="CANARY check", statement_remaining_cents=-20, statement_due="2026-02-31", autopay="maybe"},
+]
+"#,
+    );
+    let w = cashcast_engine::web_reports::weekly(&u, today(), None, Some(&token), false).unwrap();
+    let cards = w["cardReviews"]
+        .as_array()
+        .expect("live owner card reviews");
+    assert_eq!(cards.len(), 3);
+    assert!(cards.iter().all(|c| c["statement"].is_null()));
+}
+
+fn canary_card_read(env: &Env, decisions: &str, reads: serde_json::Value) -> serde_json::Value {
+    let u = env.person(&[]);
+    let token = web::new_token().unwrap();
+    app::write_json(
+        &env.root.join("out/web.json"),
+        &serde_json::json!({"url":format!("http://127.0.0.1/#t={token}")}),
+    );
+    let profile = app::read(&u.profile()).replace(
+        "statement_close_day = 24",
+        "statement_close_day = 24\ntarget = 10",
+    );
+    std::fs::write(u.profile(), profile).unwrap();
+    append(
+        &u.profile(),
+        &format!("\n[investment_strategy]\npayment_decisions = [\n{decisions}\n]\n"),
+    );
+    app::write_json(&u.data().join("site-balances.json"), &reads);
+    cashcast_engine::web_reports::weekly(&u, today(), None, Some(&token), false).unwrap()
+}
+
+#[test]
+fn card_top_ups_count_scheduled_money_once_and_preserve_a_credit() {
+    let env = Env::new();
+    let report = canary_card_read(
+        &env,
+        r#"
+  {card_id="test-flat", subject="CANARY bill", status="Check", as_of="2026-10-18", evidence="CANARY posted", next="CANARY review", statement_remaining_cents=4321, statement_due="2026-11-08", autopay="off", scheduled_checked=true, scheduled_cents=1234},
+  {card_id="test-grocery", subject="CANARY credit", status="No action", as_of="2026-10-18", evidence="CANARY posted", next="CANARY review", statement_remaining_cents=0, scheduled_checked=true, scheduled_cents=0},
+  {card_id="test-costly", subject="CANARY covered", status="Covered", as_of="2026-10-18", evidence="CANARY posted", next="CANARY review", statement_remaining_cents=100, statement_due="2026-10-22", autopay="on", scheduled_checked=true, scheduled_cents=100},
+"#,
+        serde_json::json!({
+            "td":{"fetched_on":"2026-10-18","accounts":[{"kind":"card","profile":"test-flat","cents":8237,"page_only":false}]},
+            "cibc":{"fetched_on":"2026-10-18","accounts":[{"kind":"card","profile":"test-grocery","cents":-317,"page_only":false}]},
+            "scotiabank":{"fetched_on":"2026-10-18","accounts":[{"kind":"card","profile":"test-costly","cents":100,"page_only":false}]}
+        }),
+    );
+    let cards = &report["cardReviews"];
+    assert_eq!(cards[0]["postedCents"], 8237);
+    assert_eq!(cards[0]["postedAsOf"], "2026-10-18");
+    assert_eq!(cards[0]["postedSource"], "Bank site and download");
+    assert_eq!(cards[0]["scheduledCents"], 1234);
+    assert_eq!(cards[0]["manualCents"], 3087);
+    assert_eq!(cards[0]["afterBillCents"], 3916);
+    assert_eq!(cards[0]["extraCents"], 2916);
+    assert_eq!(cards[0]["missing"], serde_json::json!([]));
+    assert_eq!(cards[1]["postedCents"], -317);
+    assert_eq!(cards[1]["manualCents"], 0);
+    assert_eq!(cards[1]["extraCents"], 0);
+    assert_eq!(cards[2]["manualCents"], 0);
+    assert_eq!(cards[2]["extraCents"], 0);
+    assert_eq!(report["automatic"][2]["payment"]["value"], "Covered");
+}
+
+#[test]
+fn card_top_ups_never_count_an_autopay_switch_or_profile_as_bank_proof() {
+    let env = Env::new();
+    let report = canary_card_read(
+        &env,
+        r#"
+  {card_id="test-flat", subject="CANARY bill", status="Check", as_of="2026-10-18", evidence="CANARY posted", next="CANARY review", statement_remaining_cents=4321, statement_due="2026-11-08", autopay="on", scheduled_checked=false, scheduled_cents=4321},
+  {card_id="test-grocery", subject="CANARY held", status="Check", as_of="2026-10-18", evidence="CANARY posted", next="CANARY review", posted_balance_cents=888, statement_remaining_cents=500, scheduled_checked=true, scheduled_cents=0},
+  {card_id="test-costly", subject="CANARY conflict", status="Check", as_of="2026-10-18", evidence="CANARY posted", next="CANARY review", statement_remaining_cents=100, scheduled_checked=true, scheduled_cents=500},
+"#,
+        serde_json::json!({
+            "td":{"fetched_on":"2026-10-18","accounts":[{"kind":"card","profile":"test-flat","cents":8237,"page_only":false}]},
+            "cibc":{"fetched_on":"2026-10-17","accounts":[{"kind":"card","profile":"test-grocery","cents":500,"page_only":false}]},
+            "scotiabank":{"fetched_on":"2026-10-18","accounts":[{"kind":"card","profile":"test-costly","cents":250,"page_only":false}]}
+        }),
+    );
+    let cards = &report["cardReviews"];
+    assert!(cards[0]["scheduledCents"].is_null());
+    assert!(cards[1]["postedCents"].is_null());
+    assert_eq!(cards[1]["afterBillCents"], 388);
+    assert!(cards[1]["postedAsOf"].is_null());
+    assert_eq!(cards[1]["referenceCents"], 888);
+    assert_eq!(cards[1]["referenceAsOf"], "2026-10-18");
+    for card in cards.as_array().unwrap() {
+        assert!(card["manualCents"].is_null());
+        assert!(card["extraCents"].is_null());
+        assert!(!card["missing"].as_array().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn card_top_ups_refuse_matching_conflicting_subjects_and_duplicate_ids() {
+    let env = Env::new();
+    let report = canary_card_read(
+        &env,
+        r#"
+  {card_id="test-flat", subject="Test Grocery 4%", status="Covered", as_of="2026-10-18", evidence="CANARY read", next="CANARY review", statement_remaining_cents=0},
+  {card_id="test-costly", subject="Test Costly", status="Covered", as_of="2026-10-18", evidence="CANARY read", next="CANARY review", statement_remaining_cents=0},
+  {card_id="test-costly", subject="CANARY second", status="Check", as_of="2026-10-18", evidence="CANARY read", next="CANARY review", statement_remaining_cents=100},
+"#,
+        serde_json::json!({
+            "td":{"fetched_on":"2026-10-18","accounts":[{"kind":"card","profile":"test-flat","cents":0,"page_only":false}]},
+            "cibc":{"fetched_on":"2026-10-18","accounts":[{"kind":"card","profile":"test-grocery","cents":0,"page_only":false}]},
+            "scotiabank":{"fetched_on":"2026-10-18","accounts":[{"kind":"card","profile":"test-costly","cents":0,"page_only":false}]}
+        }),
+    );
+    assert!(
+        report["automatic"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["payment"]["value"].is_null())
+    );
+    assert!(
+        report["cardReviews"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["statement"].is_null())
+    );
+}
+
+#[test]
+fn card_top_ups_require_compatible_posted_amounts_currency_and_schedule() {
+    let env = Env::new();
+    let report = canary_card_read(
+        &env,
+        r#"
+  {card_id="test-flat", subject="CANARY credit", status="Check", as_of="2026-10-18", evidence="CANARY read", next="CANARY review", statement_remaining_cents=999, statement_due="2026-11-08", scheduled_checked=true, scheduled_cents=0, autopay="off"},
+  {card_id="test-grocery", subject="CANARY currency", status="Check", as_of="2026-10-18", evidence="CANARY read", next="CANARY review", statement_currency="USD", statement_remaining_cents=50, scheduled_checked=true, scheduled_cents=0, autopay="off"},
+  {card_id="test-costly", subject="CANARY automatic", status="Check", as_of="2026-10-18", evidence="CANARY read", next="CANARY review", statement_remaining_cents=300, statement_due="2026-10-22", scheduled_checked=true, scheduled_cents=50, autopay="on"},
+"#,
+        serde_json::json!({
+            "td":{"fetched_on":"2026-10-18","accounts":[{"kind":"card","profile":"test-flat","cents":-200,"page_only":false}]},
+            "cibc":{"fetched_on":"2026-10-18","accounts":[{"kind":"card","profile":"test-grocery","cents":400,"page_only":false}]},
+            "scotiabank":{"fetched_on":"2026-10-18","accounts":[{"kind":"card","profile":"test-costly","cents":800,"page_only":false}]}
+        }),
+    );
+    let cards = &report["cardReviews"];
+    assert!(cards[1]["statement"].is_null());
+    for card in cards.as_array().unwrap() {
+        assert!(card["manualCents"].is_null());
+        assert!(card["extraCents"].is_null());
+        assert!(!card["missing"].as_array().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn card_top_ups_block_payment_if_the_bank_shows_less_than_the_bill() {
+    for balance in [-200, 350, 795] {
+        let env = Env::new();
+        let report = canary_card_read(
+            &env,
+            r#"{card_id="test-flat", subject="CANARY bill", status="Pay", as_of="2026-10-18", evidence="CANARY posted", next="CANARY payment", posted_balance_cents=770, statement_remaining_cents=500, statement_due="2026-11-08", autopay="off", scheduled_checked=true, scheduled_cents=0, source="CANARY source", amount_cents=500, currency="CAD", due="2026-11-08", funding_checked=true},"#,
+            serde_json::json!({
+                "td":{"fetched_on":"2026-10-18","accounts":[{"kind":"card","profile":"test-flat","cents":balance,"page_only":false}]}
+            }),
+        );
+        assert_eq!(report["actions"]["payments"][0]["status"], "Check");
+        assert!(report["cardReviews"][0]["manualCents"].is_null());
+        assert!(report["cardReviews"][0]["afterBillCents"].is_null());
+        assert!(report["cardReviews"][0]["extraCents"].is_null());
+    }
+}
+
+#[test]
+fn a_scheduled_bill_on_a_card_in_credit_needs_a_check() {
+    for status in ["Covered", "No action"] {
+        let env = Env::new();
+        let report = canary_card_read(
+            &env,
+            &format!(
+                r#"{{card_id="test-flat", subject="CANARY bill", status="{status}", as_of="2026-10-18", evidence="CANARY debit", next="CANARY review", statement_remaining_cents=500, statement_due="2026-11-08", autopay="on", scheduled_checked=true, scheduled_cents=500}},"#
+            ),
+            serde_json::json!({
+                "td":{"fetched_on":"2026-10-18","accounts":[{"kind":"card","profile":"test-flat","cents":-200,"page_only":false}]}
+            }),
+        );
+        assert_eq!(report["actions"]["payments"][0]["status"], "Check");
+        assert!(report["cardReviews"][0]["afterBillCents"].is_null());
+        assert!(report["automatic"][0]["payment"]["value"].is_null());
+    }
 }

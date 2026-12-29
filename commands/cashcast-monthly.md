@@ -23,6 +23,8 @@ to “Sure”. Ask the remaining questions in Cashcast, one owner decision at a 
 Keep all approvals and require the full reconciliation below to close the month.
 
 1. **Run the whole weekly first** and follow `commands/cashcast-weekly.md` for its 7 results.
+   Include the same card breakdown. Subtract verified scheduled_cents once
+   from the remaining bill. Show any optional extra after full bill coverage.
    Include monthly statements in the same attended batch. Continue directly into
    the month-end checks before giving the owner one final action list.
 2. **Then close the month to 100 %.** Check every condition and explain any exception.
@@ -68,7 +70,8 @@ Results first, improvements second (owner rule, 2026-11-22). Refresh the local
 `bin/cashcast reminders preview` and `bin/cashcast calendar preview` after
 month-end changes without asking for a preference. Show the proposed changes.
 Put nothing into Reminders or
-Calendar until the owner confirms the exact sync. Only after explicit approval
-in chat may `bin/cashcast sync all` run for both apps.
+Calendar until the owner confirms the exact sync. Apple approval excludes Notion.
+After explicit approval in chat, run `bin/cashcast reminders sync` and
+`bin/cashcast calendar sync` for the approved apps. Verify both results.
 
 Use skills/money-strategy/references/weekly-reports.md for the final checks.

@@ -2,9 +2,10 @@
 
 [meta]
 title = "Credit score rules (Canada)"
-as_of = 2026-10-19
+as_of = 2026-12-28
 review_by = 2027-10-31
 sources = [
+  "https://www.canada.ca/en/financial-consumer-agency/services/credit-cards/pay-off-credit-card.html",
   "https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/improve-credit-score.html",
   "https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/order-credit-report.html",
   "https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/information-credit-report.html",
@@ -14,42 +15,42 @@ sources = [
 [[rules]]
 id = "utilization-30"
 topic = "utilization"
-rule = "Keep each card's reported balance under 30% of its limit, and total utilization under 30%."
-why = "FCAC's guidance for a healthy credit utilization rate."
+rule = "FCAC suggests using less than 30% of your total credit limit."
+why = "Utilization compares credit used with credit available."
 source = "https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/improve-credit-score.html"
 confidence = "verified"
 
 [[rules]]
 id = "utilization-top-tier"
 topic = "utilization"
-rule = "For the best scores, keep reported utilization under 10%, ideally 1-4% on at least one card (not 0% on all cards)."
-why = "Scoring models reward low but non-zero use. Industry rule of thumb, not an FCAC figure."
-source = "https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/improve-credit-score.html"
+rule = "Treat card targets as optional planning estimates. No single percentage guarantees a particular score."
+why = "Credit bureaus and lenders use different scoring formulas."
+source = "https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/credit-report-score-basics.html"
 confidence = "heuristic"
-notes = "Rule of thumb, no official source. FCAC and Equifax Canada state only the under-30% target; neither names 10% or 'non-zero' use."
+notes = "Cashcast uses the saved card target when available. The comparison shown in the app is illustrative."
 
 [[rules]]
 id = "statement-close"
 topic = "utilization"
-rule = "Card issuers report your balance to the bureaus once a month, usually the statement balance, not what is left on the due date. Make extra payments during the billing cycle, before the statement closes, to lower reported utilization, then pay the rest by the due date."
-why = "You can spend a lot, pay in full, and still look highly utilized if the statement balance is high."
-source = "https://www.equifax.ca/personal/education/credit-score/articles/-/learn/what-is-credit-utilization/"
+rule = "Use the statement for the amount due and payment due date. Check posted and scheduled payments, including autopay, to avoid paying twice."
+why = "Processing times depend on the payment method and issuer."
+source = "https://www.canada.ca/en/financial-consumer-agency/services/credit-cards/pay-off-credit-card.html"
 confidence = "verified"
-notes = "Equifax Canada: issuers report once a month, and several payments in a billing cycle can lower the reported balance. That the reported figure is the statement balance is common practice, not stated by Equifax."
+notes = "The estimated review and statement closing dates do not establish a due date or a credit bureau reporting date."
 
 [[rules]]
 id = "payment-history"
 topic = "payment history"
-rule = "Never miss a minimum payment; set autopay for at least the minimum on every card and loan. A payment 30+ days late is reported and stays for about 6 years."
+rule = "Make payments on time. If you cannot pay in full, make at least the minimum payment."
 why = "Payment history is the most important part of the score."
-source = "https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/information-credit-report.html"
+source = "https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/improve-credit-score.html"
 confidence = "verified"
 
 [[rules]]
 id = "account-age-product-change"
 topic = "account age"
-rule = "To drop a fee card, ask for a product change to a no-fee card from the same issuer instead of closing it. Keep your oldest card open and use it a little every few months."
-why = "Closing old accounts can shorten history and cut available credit, which raises utilization. FCAC says keeping old accounts open can help."
+rule = "Consider keeping an older account if it has no fee and is easy to manage."
+why = "Closing an older account can reduce your available credit and shorten your credit history."
 source = "https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/improve-credit-score.html"
 confidence = "verified"
 
@@ -64,7 +65,7 @@ confidence = "verified"
 [[rules]]
 id = "mortgage-prep"
 topic = "mortgage"
-rule = "12 months before: pull both bureau reports and fix errors; stop opening accounts. 6 months before: keep utilization under 10%, no late payments, keep the same job if possible. 1-3 months before: no new credit, no big purchases on credit, keep down-payment funds in one documented account."
+rule = "12 months before: pull both bureau reports and fix errors; stop opening accounts. 6 months before: review total utilization and payment history. 1-3 months before: no new credit, no big purchases on credit, keep down-payment funds in one documented account."
 why = "Lenders price and approve on score, debt ratios and stability."
 source = "https://www.canada.ca/en/financial-consumer-agency/services/mortgages/preparing-mortgage.html"
 confidence = "heuristic"

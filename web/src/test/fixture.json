@@ -3770,7 +3770,7 @@
      "title": "Canadian credit cards (cash back focus)"
     },
     {
-     "asOf": "2026-10-19",
+     "asOf": "2026-12-28",
      "name": "credit_score",
      "reviewBy": "2027-10-31",
      "title": "Credit score rules (Canada)"
@@ -4462,8 +4462,8 @@
    },
    {
     "id": "credit",
-    "markdown": "## Credit score: statement targets and pay-down dates\n\n| Card | Limit | Target at close | Keep balance under (9%) | Usual use if not paid early | Pay down by |\n|---|---|---|---|---|---|\n| Test Flat 2% | $25,000.00 | $750.00 (3%) | $2,250.00 | 8.41% | Oct 23 (closes Oct 24) |\n| Test Grocery 4% | $15,000.00 | $450.00 (3%) | $1,350.00 | 13.89% | Oct 23 (closes Oct 25) |\n| Test Costly | $5,000.00 | $150.00 (3%) | $450.00 | 6.75% | Oct 16 (closes Oct 18) |\n\n- Combined: $1,350.00 reported on $45,000.00 of limits (3%).\n- Every card autopays its **full statement balance** from a chequing account: no interest, perfect history.\n- Never close an old card; product-change it to a no-fee version to keep its age and limit.\n- Mortgage in about 10 months: no new credit or hard pulls from now; pull both bureau reports 3 months before and dispute errors.\n",
-    "title": "Credit score: statement targets and pay-down dates"
+    "markdown": "## Credit utilization and optional targets\n\nUtilization is the share of your credit limit you use. A target is an optional balance, not an amount due or a promise about your score.\n\nUse the issuer’s statement for the amount due and due date. Check posted and scheduled payments, including autopay, to avoid paying twice.\n\nReview dates and statement closing dates are estimates. Cashcast cannot confirm when a lender reports a balance.\n\n| Card | Limit | Optional target | 9% example | Planned monthly spending / limit | Optional review | Estimated close |\n|---|---|---|---|---|---|---|\n| Test Flat 2% | $25,000.00 | $750.00 (3%) | $2,250.00 | 8.41% | Oct 23 | Oct 24 |\n| Test Grocery 4% | $15,000.00 | $450.00 (3%) | $1,350.00 | 13.89% | Oct 23 | Oct 25 |\n| Test Costly | $5,000.00 | $150.00 (3%) | $450.00 | 6.75% | Oct 16 | Oct 18 |\n\nCombined optional target of $1,350.00 across $45,000.00 in limits (3%).\nTargets use your saved preferences or Cashcast estimates. Planned spending comes from the cash back plan. The 9% example is for comparison only.\n- Mortgage in about 10 months. Consider checking both credit reports for errors before applying.\n",
+    "title": "Credit utilization and optional targets"
    },
    {
     "id": "tax",
@@ -4527,7 +4527,7 @@
    },
    {
     "id": "review",
-    "markdown": "## Monthly review (5 minutes)\n\nNext review: **Mon, Nov 2**.\n\n1. Import: add last month's exports to your inbox, run `bin/cashcast import`.\n2. Statements: every card closed at or under its target and was paid in full.\n3. Bank minimums: no monthly fee was charged; top accounts back up to their keep amounts.\n4. Rent charges: count this cap year's charges per card; switch the rent card when a count is used up.\n5. Credit scores: check Equifax and TransUnion; any drop → find the cause.\n6. Cash sweep: invest cash above the reserve, in the account order of your strategy.\n7. Cash back: redeem balances of $25+ as a statement credit.\n8. Budget: look at the categories over budget; adjust the budget or the habit.\n",
+    "markdown": "## Monthly review (5 minutes)\n\nNext review: **Mon, Nov 2**.\n\n1. Import: add last month's exports to your inbox, run `bin/cashcast import`.\n2. Statements: compare each bill with posted and scheduled payments. Utilization targets are optional.\n3. Bank minimums: no monthly fee was charged; top accounts back up to their keep amounts.\n4. Rent charges: count this cap year's charges per card; switch the rent card when a count is used up.\n5. Credit scores: check Equifax and TransUnion; any drop → find the cause.\n6. Cash sweep: invest cash above the reserve, in the account order of your strategy.\n7. Cash back: redeem balances of $25+ as a statement credit.\n8. Budget: look at the categories over budget; adjust the budget or the habit.\n",
     "title": "Monthly review (5 minutes)"
    },
    {
@@ -4541,10 +4541,10 @@
     "action": "",
     "due": "2026-10-16",
     "id": "paydown-test-costly-2026-10",
-    "notes": "Transfer the card's current balance minus the target to its bank, then pay the card. Autopay still pays the full statement.",
+    "notes": "This optional review uses an estimated statement close. The target is not a bill. Check the statement, posted payments and scheduled payments including autopay to avoid paying twice.",
     "risk": "money",
     "service": "",
-    "title": "Pay Test Costly down to $150.00"
+    "title": "Review Test Costly utilization (optional)"
    },
    {
     "action": "",
@@ -4586,19 +4586,19 @@
     "action": "",
     "due": "2026-10-23",
     "id": "paydown-test-flat-2026-10",
-    "notes": "Transfer the card's current balance minus the target to its bank, then pay the card. Autopay still pays the full statement.",
+    "notes": "This optional review uses an estimated statement close. The target is not a bill. Check the statement, posted payments and scheduled payments including autopay to avoid paying twice.",
     "risk": "money",
     "service": "",
-    "title": "Pay Test Flat 2% down to $750.00"
+    "title": "Review Test Flat 2% utilization (optional)"
    },
    {
     "action": "",
     "due": "2026-10-23",
     "id": "paydown-test-grocery-2026-10",
-    "notes": "Transfer the card's current balance minus the target to its bank, then pay the card. Autopay still pays the full statement.",
+    "notes": "This optional review uses an estimated statement close. The target is not a bill. Check the statement, posted payments and scheduled payments including autopay to avoid paying twice.",
     "risk": "money",
     "service": "",
-    "title": "Pay Test Grocery 4% down to $450.00"
+    "title": "Review Test Grocery 4% utilization (optional)"
    },
    {
     "action": "",
@@ -4613,7 +4613,7 @@
     "action": "",
     "due": "2026-11-02",
     "id": "monthly-review-2026-11",
-    "notes": "Run: bin/cashcast review. Import: add last month's exports to your inbox, run `bin/cashcast import`. Statements: every card closed at or under its target and was paid in full. Bank minimums: no monthly fee was charged; top accounts back up to their keep amounts.",
+    "notes": "Run: bin/cashcast review. Import: add last month's exports to your inbox, run `bin/cashcast import`. Statements: compare each bill with posted and scheduled payments. Utilization targets are optional. Bank minimums: no monthly fee was charged; top accounts back up to their keep amounts.",
     "risk": "read",
     "service": "",
     "title": "Monthly money review (5 minutes)"

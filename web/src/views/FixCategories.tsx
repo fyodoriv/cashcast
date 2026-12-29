@@ -193,62 +193,36 @@ export type TransferState =
   | { status: "error"; message: string }
   | { status: "ready"; pairs: TransferPair[] };
 
-/** What is wrong with an open pair, in dollars, added up from the rows the card shows. */
-export function pairGap(p: TransferPair): string {
-  const cur = p.lines[0]?.currency ?? "CAD";
-  const dollars = (c: number) => money(Math.abs(c), cur);
-  const sides = new Map<string, { cents: number; rows: number }>();
-  const add = (account: string, cents: number) => {
-    const s = sides.get(account) ?? { cents: 0, rows: 0 };
-    sides.set(account, { cents: s.cents + cents, rows: s.rows + 1 });
-  };
-  // A linked side may already be one of the bank rows. Match each occurrence
-  // once so two identical transfers still contribute two rows.
-  const key = (account: string, day: string | null, currency: string, cents: number) =>
-    JSON.stringify([account, day, currency, cents]);
-  const bankRows = new Map<string, number>();
-  let mixed = false;
-  for (const l of p.lines) {
-    add(l.account, l.cents);
-    const id = key(l.account, l.day, l.currency, l.cents);
-    bankRows.set(id, (bankRows.get(id) ?? 0) + 1);
-    if (l.currency !== cur) mixed = true;
+/** Only compare a transaction with its own recorded link. An account group can span unrelated transfers. */
+function TransferEvidence({ line }: { line: TransferLine }) {
+  const { linked, currency, trace } = line;
+  if (!linked) {
+    return (
+      <>
+        {!line.join && !line.candidates && <div>No verified match for this transaction.</div>}
+        {trace && <div className="muted fix-detail">{trace}</div>}
+      </>
+    );
   }
-  for (const { linked, currency } of p.lines) {
-    if (!linked || linked.cents === null) continue;
-    const unit = linked.currency || currency;
-    if (unit !== cur) mixed = true;
-    const id = key(linked.account, linked.day, unit, linked.cents);
-    const count = bankRows.get(id) ?? 0;
-    if (count) bankRows.set(id, count - 1);
-    else add(linked.account, linked.cents);
-  }
-  const part = (account: string, s: { cents: number; rows: number }) =>
-    `${dollars(s.cents)} ${s.cents < 0 ? "left" : "came in to"} ${account}${s.rows > 1 ? ` in ${s.rows} rows` : ""}`;
-  const list = [...sides].filter(([, s]) => s.cents !== 0);
-  const net = list.reduce((n, [, s]) => n + s.cents, 0);
-  const one = list.every(([, s]) => s.cents < 0) || list.every(([, s]) => s.cents > 0);
-  let gap = "";
-  if (list.length > 0 && !mixed) {
-    const said = list.map(([a, s]) => part(a, s));
-    if (one) {
-      gap = `${said.join(" and ")} and no account shows it ${list[0][1].cents < 0 ? "coming in" : "going out"}.`;
-    } else {
-      gap = `The two sides differ by ${dollars(net)}: ${said.join(" and ")}.`;
-    }
-  } else if (p.gap_cents > 0) {
-    gap = `The two sides differ by ${money(p.gap_cents, cur)}.`;
-  }
-  const missing =
-    !one && p.lines.some((x) => !x.linked) ? " At least one bank row has no row linked to it in MoneyWiz." : "";
-  return `${gap}${missing} "Leave as it is" changes nothing: the totals stay as they are and the check stops asking about this pair.`.trim();
-}
-
-/** Why a pair is open, as a sentence. */
-function pairWhy(reason: string): string {
-  if (!reason) return "Open because the bank files cannot settle it.";
-  if (/^no other half/i.test(reason)) return "No account shows the other half.";
-  return `Open because ${reason}.`;
+  const differentCurrency = linked.currency && currency && linked.currency !== currency;
+  return (
+    <div className="transfer-evidence">
+      {linked.cents === null ? (
+        <strong>The linked amount is unavailable.</strong>
+      ) : differentCurrency ? (
+        <strong>These entries use different currencies.</strong>
+      ) : linked.cents !== -line.cents ? (
+        <strong className="transfer-warning">This MoneyWiz link may be wrong. The amounts do not balance.</strong>
+      ) : null}
+      <div>
+        MoneyWiz links this to {linked.account}
+        {linked.day && `, ${dateLabel(linked.day)}`}
+        {linked.cents !== null && `, ${money(linked.cents, linked.currency || currency)}`}
+        {linked.text && `, ${linked.text}`}
+      </div>
+      {trace && <div className="muted fix-detail">{trace}</div>}
+    </div>
+  );
 }
 
 /** One query value of the page link (`#/fixcategories?name=value`), or "". */
@@ -461,8 +435,8 @@ function LinkOffer({
   if (!j) {
     return l.candidates && l.candidates > 1 ? (
       <div className="muted fix-detail">
-        {l.candidates} rows could join this one in {p.a === l.account ? p.b : p.a}, so no one-click link is offered.
-        Pick the right one in MoneyWiz.
+        {l.candidates} rows could join this one in {p.a === l.account ? p.b : p.a}. Cashcast keeps the transfer open
+        until it can identify the right one.
       </div>
     ) : null;
   }
@@ -483,7 +457,7 @@ function LinkOffer({
   return (
     <div className="fix-detail">
       {refused[j.gid] && <span role="alert">{refused[j.gid]} </span>}
-      The one plain row that can join it: {other}.{" "}
+      <strong>Possible match</strong> · {other}.{" "}
       <Btn onClick={() => onLink(p, l)} label={`Link rows: ${j.text}`}>
         Link these two rows
       </Btn>
@@ -491,7 +465,55 @@ function LinkOffer({
   );
 }
 
-/** One card per open account pair: why it is open, its rows, and one action. What a card says comes from the server. */
+/** The saved decision covers the entire account group. Keep it separate from transaction links. */
+function TransferGroupAction({
+  group,
+  busy,
+  staged,
+  onLeave,
+  onUndo,
+}: {
+  group: TransferPair;
+  busy: string;
+  staged: boolean;
+  onLeave: (p: TransferPair) => void;
+  onUndo: (p: TransferPair) => void;
+}) {
+  const { key, rows, lines } = group;
+  const pending = { busy: busy === key, disabled: busy !== "" };
+  if (!group.open) {
+    return (
+      <>
+        <p>
+          {group.ours
+            ? "You kept this group as is. MoneyWiz did not change."
+            : `Kept with your own note: ${group.accepted}`}
+        </p>
+        {group.ours && (
+          <Btn onClick={() => onUndo(group)} {...pending} label={`Undo for group: ${key}`}>
+            Reopen this account group
+          </Btn>
+        )}
+      </>
+    );
+  }
+  if (!rows || rows !== lines.length) return <p>Some transaction details are missing. This group stays open.</p>;
+  if (staged) return <p>Preview or undo the selected links before deciding on this group.</p>;
+  const scope = rows === 1 ? "this account group" : `all ${rows} transactions`;
+  return (
+    <details className="fix-more">
+      <summary>Options for {scope}</summary>
+      <p>
+        Cashcast stops asking about {scope}. MoneyWiz stays unchanged. If any entry looks wrong, keep the group open.
+      </p>
+      <Btn onClick={() => onLeave(group)} {...pending} label={`Keep ${scope} as is: ${key}`}>
+        Keep {scope} as is
+      </Btn>
+    </details>
+  );
+}
+
+/** The group identifies the accounts to review. Each bank transaction stands on its own. */
 export function TransferCards({
   state,
   busy,
@@ -516,9 +538,9 @@ export function TransferCards({
   const scrolled = useRef(false);
   // The loading words and the placeholder come from the page's LoadLine.
   if (state.status === "loading") return null;
-  if (state.status === "error") return <p role="alert">Could not read the transfer pairs: {state.message}</p>;
+  if (state.status === "error") return <p role="alert">Could not read the transfer groups: {state.message}</p>;
   const shown = state.pairs.filter((p) => p.open || p.accepted);
-  if (shown.length === 0) return <p className="muted">No transfer pairs are open.</p>;
+  if (shown.length === 0) return <p className="muted">No transfer groups are open.</p>;
   return (
     <ul className="transfer-cards" aria-label="Transfers to check">
       {shown.map((p) => (
@@ -534,55 +556,34 @@ export function TransferCards({
           }}
         >
           <h4>
-            {p.a} ↔ {p.b}
+            {p.a} / {p.b}
           </h4>
-          <p>
-            {p.open
-              ? pairWhy(p.reason)
-              : p.ours
-                ? "Left as it is. MoneyWiz did not change."
-                : `Left as it is, with your own note: ${p.accepted}`}
-          </p>
-          {p.open && <p>{pairGap(p)}</p>}
-          <p className="muted">
-            {p.rows} {p.rows === 1 ? "row" : "rows"} in {p.months.join(", ")}.
-          </p>
+          <p className="muted">{p.rows === 1 ? "1 transaction" : `${p.rows} transactions`} in this account group</p>
           <ul className="transfer-rows" aria-label={`Rows of ${p.key}`}>
             {p.lines.map((l, i) => (
               // Two identical bank rows are possible, so the position is part of the key.
               <li key={`${i}|${l.day}|${l.account}|${l.cents}|${l.text}`}>
-                {dateLabel(l.day)}, {l.account}, {money(l.cents, l.currency)}, {l.text}
-                {l.trace && <div className="muted">MoneyWiz: {l.trace}</div>}
-                {l.linked && (
-                  <div className="muted">
-                    Already linked to {l.linked.account}
-                    {l.linked.day && `, ${dateLabel(l.linked.day)}`}
-                    {l.linked.cents !== null && `, ${money(l.linked.cents, l.linked.currency || l.currency)}`}
-                    {l.linked.text && `, ${l.linked.text}`}
-                  </div>
-                )}
-                {p.open && onLink && (
+                <strong>
+                  {l.cents < 0 ? "Withdrawal" : "Deposit"} · {money(l.cents, l.currency)}
+                </strong>
+                <div>
+                  {l.account} · {dateLabel(l.day)}
+                </div>
+                {l.text && <div className="muted">{l.text}</div>}
+                <TransferEvidence line={l} />
+                {p.open && !l.linked && onLink && (
                   <LinkOffer p={p} l={l} links={links} refused={linkRefused} onLink={onLink} onUnlink={onUnlink} />
                 )}
               </li>
             ))}
           </ul>
-          {p.open ? (
-            <Btn
-              onClick={() => onLeave(p)}
-              busy={busy === p.key}
-              disabled={busy !== ""}
-              label={`Leave as it is: ${p.key}`}
-            >
-              Leave as it is
-            </Btn>
-          ) : (
-            p.ours && (
-              <Btn onClick={() => onUndo(p)} busy={busy === p.key} disabled={busy !== ""} label={`Undo: ${p.key}`}>
-                Undo
-              </Btn>
-            )
-          )}
+          <TransferGroupAction
+            group={p}
+            busy={busy}
+            staged={Object.values(links).some((link) => link.pair === p.key)}
+            onLeave={onLeave}
+            onUndo={onUndo}
+          />
         </li>
       ))}
     </ul>
@@ -1533,7 +1534,8 @@ export function FixCategories({
       if (fresh.error) throw new Error(fresh.error);
       setTransfers({ status: "ready", pairs: fresh.pairs });
       const now = fresh.pairs.find((x) => x.key === p.key);
-      if (!undo && now?.open) throw new Error("The check still counts this pair, so nothing was saved for it.");
+      if (!undo && now?.open)
+        throw new Error("This account group is still open. Cashcast could not verify the change.");
       onChanged?.();
     } catch (e) {
       setTError(e instanceof Error ? e.message : String(e));
@@ -1577,7 +1579,7 @@ export function FixCategories({
             title: "Transfers to check",
             count: transfers.status === "ready" ? transfers.pairs.filter((p) => p.open).length : 0,
             status: "needs-decision" as const,
-            note: "The bank files cannot settle these pairs. Read the rows. If they look right, leave the pair as it is. Nothing changes in MoneyWiz.",
+            note: "Review each transaction separately. Transfers are grouped by account and may be unrelated.",
           },
         ]
       : []),
@@ -2215,8 +2217,8 @@ export function FixCategories({
             {tError && <p role="alert">{tError}</p>}
             <LoadLine
               read={tRead}
-              what="Reading your transfer pairs"
-              failed="Could not read the transfer pairs."
+              what="Reading your transfer groups"
+              failed="Could not read the transfer groups."
               minHeight="10rem"
             />
             <TransferCards

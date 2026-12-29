@@ -2,29 +2,38 @@
 
 How to build and protect your score. Data: `data/credit_score.toml`.
 
-Last checked: 2026-10-18
+Last checked: 2026-10-18. Utilization and payments checked again on 2026-12-28.
 
 ## What matters most
 
-1. **Payment history**: never miss a minimum. Set autopay for at least the minimum.
+1. **Payment history** matters most. The statement shows the minimum and the payment due date.
 2. **Utilization**: how much of your limit you use.
-3. **Account age**: keep old accounts open.
+3. **Account age** can matter. Weigh an older card’s fees and how easy it is to manage.
 4. **New credit**: few applications.
 5. **Mix**: cards plus a loan helps a little. Do not borrow just for this.
 
 ## Utilization targets
 
-- Under **30%**: FCAC's healthy target.
-- Under **10%**: top tier.
-- **1–4%** on at least one card: often the best score. Not 0% on everything.
-- Card companies report the **statement balance**, not the balance on the due date.
-- Pay down the balance **before the statement closes** to lower the reported number. Then pay the rest by the due date.
+Utilization measures how much of your available credit you use. The
+[Financial Consumer Agency of Canada](https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/improve-credit-score.html)
+suggests using less than **30% of your total credit limit**. Your score
+also depends on other factors. [Scoring formulas vary](https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/credit-report-score-basics.html).
+
+Cashcast uses your optional card targets when set. Otherwise it estimates
+a target from the credit limit and planned spending. The 9% column shows
+a comparison. No target guarantees a score or requires carrying debt.
+
+The review date and statement closing date are planning estimates. Neither
+confirms a bureau reporting date. The [issuer’s statement](https://www.canada.ca/en/financial-consumer-agency/services/credit-cards/pay-off-credit-card.html)
+shows the bill and payment due date. Check posted payments and scheduled
+payments, including autopay, before considering a manual payment. Avoid
+paying the same bill twice.
 
 ## Old accounts
 
 - Want to drop an annual fee? Ask for a **product change** to a no-fee card.
 - Closing your oldest card can shorten your history and raise utilization.
-- Use each card a little every few months so it stays open.
+- An older card may be worth keeping if it has no fee and is easy to manage.
 
 ## Hard inquiries and mortgages
 
@@ -32,7 +41,7 @@ Last checked: 2026-10-18
 - Avoid new credit for **6–12 months** before a mortgage.
 - Mortgage prep:
   - 12 months out: pull both reports, fix errors, stop new applications.
-  - 6 months out: keep utilization under 10%, no late payments.
+  - 6 months out: review total utilization and payment history.
   - 1–3 months out: no new credit or big purchases on credit.
 
 ## Free access in Canada
@@ -54,6 +63,7 @@ Last checked: 2026-10-18
 
 ## Sources
 
+- https://www.canada.ca/en/financial-consumer-agency/services/credit-cards/pay-off-credit-card.html
 - https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/improve-credit-score.html
 - https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/order-credit-report.html
 - https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/information-credit-report.html

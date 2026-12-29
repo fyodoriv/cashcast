@@ -665,9 +665,8 @@ fn detail_list(detail: &str, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// One open transfer pair as an item: a short title, the months, the rows,
-/// the gap, one plain sentence per reason, the question for the owner and a
-/// link to that pair on the Fix categories page.
+/// Account groups may contain unrelated transfers. Keep their net in the
+/// reconciliation key only. It cannot identify a missing transaction.
 fn pair_item(p: &Value) -> Value {
     let (a, b) = (
         p["key"][0].as_str().unwrap_or(""),
@@ -677,12 +676,12 @@ fn pair_item(p: &Value) -> Value {
     let rows = p["rows"].as_i64().unwrap_or(0);
     let reasons: Vec<String> = p["reasons"]
         .as_array()
-        .map(|r| r.iter().filter_map(|x| x.as_str().map(sentence)).collect())
-        .unwrap_or_default();
-    let gap = p["gap_cents"]
-        .as_i64()
-        .filter(|g| *g != 0)
-        .map(|g| crate::money::fmt_cents(g.abs()));
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str())
+        .filter(|s| !s.starts_with("amounts differ by "))
+        .map(sentence)
+        .collect();
     json!({
         "id": format!("pair:{title}"),
         "kind": "transfer-pair",
@@ -691,12 +690,12 @@ fn pair_item(p: &Value) -> Value {
         "count": rows,
         "rows": rows,
         "months": p["months"],
-        "gap": gap,
+        "gap": Value::Null,
         "reasons": reasons,
         "detail": reasons.join(" "),
-        "ask": "Is each left-over row one real move between these two accounts? If yes, fix the rows in MoneyWiz. If it is right as it is, leave the pair.",
+        "ask": "Which entries belong together? These accounts can have separate transfers.",
         "link": format!("/#/fixcategories?group=transfers-to-check&pair={}", url_encode(&title)),
-        "next": {"text": "Decide this pair in Fix categories.", "who": "you"},
+        "next": {"text": "Review each entry in Fix categories.", "who": "you"},
     })
 }
 
@@ -839,7 +838,7 @@ fn data_items_check(user: &UserHome, today: NaiveDate) -> Check {
             }
             let mut parts = Vec::new();
             if pairs > 0 {
-                parts.push(plural(pairs, "transfer pair", "transfer pairs"));
+                parts.push(plural(pairs, "account group", "account groups"));
             }
             if dupes > 0 {
                 parts.push(plural(dupes, "duplicate group", "duplicate groups"));
@@ -1055,66 +1054,47 @@ fn consent_check(user: &UserHome, today: NaiveDate) -> Check {
 }
 
 fn reminders_check(user: &UserHome, today: NaiveDate) -> Check {
+    use crate::core::pyjson::Json;
+    use crate::tasks::sync::parse_at;
     let (id, group, label) = ("reminders-sync", "Tasks", "Reminders and Calendar sync");
     let state = crate::tasks::sync::read_state(user);
     let one = |name: &str| state.get(name).filter(|s| s.truthy()).cloned();
-    let (Some(reminders), calendar) = (one("reminders"), one("calendar")) else {
+    let next = "Preview both Apple lists. After approval, sync only the approved apps.";
+    let (Some(reminders), Some(calendar)) = (one("reminders"), one("calendar")) else {
         return Check::new(id, group, label, State::Open)
             .value("never synced", "last run ok")
-            .why("Nothing goes into Reminders or Calendar until you confirm.")
-            .next(
-                "Confirm the week's tasks, then run bin/cashcast sync all.",
-                "you",
-            );
+            .why(if one("reminders").is_some() {
+                "Calendar never synced."
+            } else {
+                "Reminders never synced."
+            })
+            .next(next, "you");
     };
-    let result =
-        |s: &crate::core::pyjson::Json| s.get("result").map(|r| r.py_str()) == Some("ok".into());
-    let at = reminders.get("at").map(|a| a.py_str()).unwrap_or_default();
-    let day = at.get(..10).unwrap_or("").to_string();
-    let fresh = day
-        .parse::<NaiveDate>()
-        .is_ok_and(|d| d >= week_start(today));
-    // A Calendar state that was never written is a value not read: not a pass.
-    let calendar_missing = calendar.is_none();
-    let ok = result(&reminders) && calendar.as_ref().is_some_and(result);
-    let c = Check::new(
-        id,
-        group,
-        label,
-        if ok && fresh {
-            State::Pass
-        } else {
-            State::Open
-        },
-    )
-    .value(
-        if ok {
-            format!("last run ok, {day}")
-        } else if calendar_missing && result(&reminders) {
-            "Calendar never synced".into()
-        } else {
-            "last run failed".into()
-        },
-        "ok this week",
-    )
-    .on(&day);
-    if ok && fresh {
-        c
-    } else {
-        let c = if calendar_missing {
-            c.why("Calendar never synced: there is no Calendar state in data/sync-state.json.")
-        } else if !ok {
-            c.why("the last Reminders or Calendar run did not end ok.")
-        } else {
-            c.why(format!(
-                "the last sync was {day}, before this week started."
-            ))
+    let mut oldest = today;
+    for (app, record) in [("Reminders", reminders), ("Calendar", calendar)] {
+        let open = |why: &str| {
+            Check::new(id, group, label, State::Open)
+                .value(format!("{app} unconfirmed"), "ok this week")
+                .why(format!("{app} {why}"))
+                .next(next, "you")
         };
-        c.next(
-            "Run bin/cashcast sync status, then bin/cashcast sync all after you confirm.",
-            "you",
-        )
+        if !matches!(record.get("result"), Some(Json::Str(s)) if s == "ok") {
+            return open("did not confirm the last sync.");
+        }
+        if !matches!(record.get("held"), None | Some(Json::Int(0))) {
+            return open("has unconfirmed removals. Review the proposed changes.");
+        }
+        let Some(at) = record.get("at").and_then(|s| parse_at(&s.py_str())) else {
+            return open("has no valid sync date.");
+        };
+        if !(week_start(today)..=today).contains(&at.date()) {
+            return open("has no confirmed sync this week.").on(&at.date().to_string());
+        }
+        oldest = oldest.min(at.date());
     }
+    Check::new(id, group, label, State::Pass)
+        .value(format!("both synced since {oldest}"), "ok this week")
+        .on(&oldest.to_string())
 }
 
 /// Last successful forecast and backtest days in local time, in that order.
