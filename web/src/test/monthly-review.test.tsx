@@ -153,10 +153,13 @@ it("loads the automatic checks when only the task sync needs review and keeps mo
   expect(document.body.textContent).not.toMatch(/CANARY|redeem balances/i);
 });
 
-it("shows the same per-card top-ups on monthly review during a hold", async () => {
+it("shows monthly progress and owner decisions before card details during a hold", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 0, 4, 12));
-  const report = weeklyData([check("card-sign", "Downloads", "open")]);
+  const report = weeklyData([
+    check("category-decisions", "MoneyWiz", "open", { value: "2" }),
+    check("card-sign", "Downloads", "open"),
+  ]);
   report.cardReviews = [
     {
       name: "CANARY card",
@@ -176,6 +179,13 @@ it("shows the same per-card top-ups on monthly review during a hold", async () =
   vi.spyOn(api, "fetchWeekly").mockResolvedValue(report);
   show();
   const box = await screen.findByRole("region", { name: "Card payments" });
+  const timeline = screen.getByRole("region", { name: "Monthly progress" });
+  const decisions = screen.getByRole("region", { name: "Owner decisions" });
+  expect(within(decisions).getByRole("link", { name: "2 category decisions" }).getAttribute("href")).toBe(
+    "#/fixcategories",
+  );
+  expect(timeline.compareDocumentPosition(decisions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(decisions.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(box.textContent).toMatch(/CANARY card.*179.18.*unverified.*92.04.*Jan.? 7/i);
   expect(box.textContent).toMatch(/No verified schedule/);
   expect(box.textContent).toContain("If the bill clears · about $87.14 left");

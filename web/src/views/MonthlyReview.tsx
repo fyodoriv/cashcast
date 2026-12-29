@@ -75,9 +75,6 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
           </span>
         )}
       </div>
-      {fresh && weekly.cardReviews?.length ? (
-        <WeeklyToday cards={weekly.cardReviews} today={today} ready={ready} />
-      ) : null}
       <SessionTimeline
         label="Monthly progress"
         detail={status}
@@ -128,6 +125,9 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
           )}
         </section>
       )}
+      {fresh && weekly.cardReviews?.length ? (
+        <WeeklyToday cards={weekly.cardReviews} today={today} ready={ready} />
+      ) : null}
       {!busy && !failed && !complete && <ReportButton onClick={read.reload}>Refresh checks</ReportButton>}
       <nav className="review-links" aria-label="Related reviews">
         <a className="route-link" href="#/weekly">
