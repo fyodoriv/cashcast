@@ -2,13 +2,56 @@
 // the Download transactions form (account, date range, Quicken format).
 // connectors/playbooks/cibc.md describes the same steps by hand.
 
-import { promo, Stop, type Site } from "../site.ts";
+import { parseCents, promo, Stop, type Session, type Site } from "../site.ts";
 import { MONEY_PAGES } from "../money-guard.ts";
-import { daysBefore, readAccounts } from "./common.ts";
+import { cadField, daysBefore, readAccounts } from "./common.ts";
 
 const grouped = (p: Parameters<Site["signedIn"]>[0]) => p.locator("body")
   .filter({ has: p.getByRole("heading", { name: /^deposit accounts$/i }) })
   .filter({ has: p.getByRole("link", { name: /^download transactions$/i }) });
+
+// Take one snapshot. A grouped account must own its heading and a labelled
+// balance. The download menu can be sorted differently from the home page.
+async function groupedBalances(s: Session) {
+  const labels = s.page.getByText(/^(current )?balance:?$/i).filter({ visible: true });
+  // The menu can appear first, and each account can load at a different time.
+  // Share a deadline. Missing balances must not prevent statement downloads.
+  const deadline = Date.now() + Math.min(s.opts.stepMs, 2000);
+  const remaining = () => Math.max(1, deadline - Date.now());
+  try {
+    await labels.first().waitFor({ state: "visible", timeout: remaining() });
+    await Promise.all((await labels.all()).map(label => label.locator("xpath=following-sibling::*[1]")
+      .filter({ hasText: cadField }).waitFor({ state: "visible", timeout: remaining() })));
+  } catch (e) {
+    if (!(e instanceof Error) || e.name !== "TimeoutError") throw e;
+  }
+  const rows = await s.page.getByRole("heading").evaluateAll((headings) => {
+    const group = 'section, article, li, [role="listitem"], [role="region"]';
+    const visible = (el: Element) => el.getClientRects().length && getComputedStyle(el).visibility === "visible";
+    const shown = headings.filter(visible);
+    return shown.map((heading) => {
+      const title = (heading as HTMLElement).innerText.trim();
+      const root = heading.closest(group);
+      if (!root || shown.some(h => h !== heading && root.contains(h))) return { title };
+      const fields = [...root.querySelectorAll<HTMLElement>("dt, p, span, div, th, label")]
+        .filter(el => visible(el) && el.closest(group) === root && /^(current )?balance:?$/i.test(el.innerText.trim())
+          && !el.querySelector("dt, p, span, div, th, label"));
+      const value = fields.length === 1 ? fields[0].nextElementSibling : null;
+      if (!(value instanceof HTMLElement) || !visible(value) || value.closest(group) !== root ||
+          value.querySelector(group)) return { title };
+      return { title, amount: value.innerText };
+    });
+  });
+  const keys = rows.map(({ title }) => title.match(/(?:^|\D)(\d{4})$/)?.[1]);
+  for (const [i, { title, amount }] of rows.entries()) {
+    const key = keys[i];
+    if (!key || keys.filter(k => k === key).length !== 1 || !amount || !cadField.test(amount)) continue;
+    const card = /\b(?:visa|mastercard|credit card)\b/i.test(title);
+    const bank = /\b(?:chequing|savings)\b/i.test(title);
+    if (bank === card || /\b(?:USD\b|U\.?S(?:\b|\$))/i.test(title)) continue;
+    s.balance(key, card ? "card" : "bank", parseCents(amount), !card);
+  }
+}
 
 export const cibc: Site = {
   id: "cibc",
@@ -28,11 +71,9 @@ export const cibc: Site = {
     const p = s.page;
     const account = p.getByRole("combobox", { name: /^account:?$/i });
     await s.soft("read balances", async () => {
-      // Grouped cards need a separate live check. Never infer IDs from order.
       if (await grouped(p).isVisible()) {
-        // Keep only the masked layout so the next reader can check what identifies each row.
         await s.outline("read balances").catch(() => {});
-        return;
+        return groupedBalances(s);
       }
       await readAccounts(s, p.getByRole("table", { name: /bank accounts/i }), "bank", /^account$/i, /^balance$/i);
       await readAccounts(s, p.getByRole("table", { name: /credit cards/i }), "card", /^account$/i, /^balance$/i);

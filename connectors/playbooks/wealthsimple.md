@@ -84,7 +84,11 @@ The agent does not do this. It creates a reminder for you with the amount and da
 ### read-balances
 
 1. Sign in at https://my.wealthsimple.com/ (the person signs in).
-2. The home page lists each account. Open **Chequing** and read its available balance; open the credit card and read its current balance.
+2. The home page lists each account. Open **Chequing** and read its available balance; open the credit card and read **Total balance** on its own page.
+   Use **Manage card** or **View card details** to identify the card without
+   opening the control. Exclude pending amounts, reward balances and available
+   credit. If the total is absent, leave it unverified. The total alone does
+   not establish whether the balance is owed or in credit.
 3. Report each as `--balance ID=AMOUNT` with the profile ids (for example `wealthsimple-chequing-premium`, `wealthsimple-visa-infinite-plus`). Do not report account numbers.
 
 ## API

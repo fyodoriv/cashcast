@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { namesMoney } from "../../../src/money-guard.ts";
+import { accountOf } from "../../../src/sites/wealthsimple.ts";
 import { SITES } from "../../../src/sites/index.ts";
 import { balances, ls, run, TODAY as D } from "../../helpers.ts";
 import { wealthsimple } from "./fixture.ts";
@@ -154,4 +155,46 @@ test("wealthsimple: no digits read for the chequing page means its file is not g
   files[page] = String(files[page]).replace(/<button type="button" aria-label="View account details">.*?<\/button>/s, "");
   const r = await run(site, files, { ...OK, stepMs: 2500 });
   assert.ok(!(await ls(r.inbox)).some((n) => n.includes("chequing")), JSON.stringify(r.result));
+});
+
+test("wealthsimple: labelled total beside View card details excludes pending charges and rewards", async () => {
+  const files = wealthsimple();
+  const key = "my.wealthsimple.com/app/account-details/id-1.html";
+  files[key] = String(files[key]).replace("Manage card", "View card details")
+    .replace('<p>Total balance</p><h2>$40.00</h2>', '<h2>Total balance</h2><span>$40.00</span><p>Pending</p><h2>$9.00</h2>');
+  const r = await run(site, files, OK);
+  assert.deepEqual((await balances(r.balances)).filter(b => b.kind === "card"),
+    [{ key: "9012", kind: "card", amount: 4000, signed: false }]);
+  assert.equal((await ls(r.inbox)).length, 2);
+});
+
+test("wealthsimple: a missing card total never falls back to a reward heading", async () => {
+  const files = wealthsimple();
+  const key = "my.wealthsimple.com/app/account-details/id-1.html";
+  files[key] = String(files[key]).replace('<h2>$40.00</h2><h2>Cash back</h2>', '<span>Unavailable</span><h2>Cash back</h2><h2>$9.00</h2>');
+  const r = await run(site, files, { ...OK, stepMs: 2500 });
+  assert.deepEqual((await balances(r.balances)).filter(b => b.kind === "card"), []);
+  assert.equal((await ls(r.inbox)).length, 2);
+});
+
+test("wealthsimple: missing first balance preserves both file names and the other balance", async () => {
+  const files = wealthsimple();
+  const key = "my.wealthsimple.com/app/account-details/id-0.html";
+  files[key] = String(files[key]).replace('<h1>$300.00</h1>', '<h1>Unavailable</h1>');
+  const r = await run(site, files, { ...OK, stepMs: 2500 });
+  assert.deepEqual(await ls(r.inbox), [`wealthsimple-chequing-activities-${D}.csv`, `wealthsimple-credit-card-activities-${D}.csv`]);
+  assert.deepEqual((await balances(r.balances)).filter(b => b.kind !== "investment"),
+    [{ key: "9012", kind: "card", amount: 4000, signed: false }]);
+});
+
+test("wealthsimple: conflicting tails in the card control cannot identify a balance", async () => {
+  const files = wealthsimple();
+  const key = "my.wealthsimple.com/app/account-details/id-1.html";
+  files[key] = String(files[key]).replace('type="button"><p>Manage card', 'type="button" aria-label="Manage card 2222"><p>Manage card');
+  const r = await run(site, files, OK);
+  assert.deepEqual((await balances(r.balances)).filter(b => b.kind === "card"), []);
+});
+
+test("wealthsimple: a shared tail does not identify an export", () => {
+  assert.equal(accountOf(Buffer.from("account_number\nXXXX1111\n"), { bank: "1111", card: "1111" }), undefined);
 });

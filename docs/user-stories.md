@@ -488,6 +488,17 @@ with a dated action list, the forecast and the investment strategy in Cashcast.
 
 ## US-40: Download bank exports with no AI model on the bank pages
 
+- **Hypothesis**: a grouped account page or a labelled card summary can
+  provide a live reading when the account and its balance appear together.
+  The grouped reader currently skips all balances and the card reader
+  requires an amount heading.
+- **Measurement**: in `fetchers`, run `heavy-run --browser node --test --test-concurrency=1 test/sites/cibc/cases.ts test/sites/wealthsimple/cases.ts`.
+- **Success**: read every unambiguous fixture once, with zero mismatched
+  accounts, zero inferred card signs and zero lost downloads.
+- **Pivot**: reject any layout with even one ambiguous match. Preserve downloads
+  and the independent verification requirement.
+- **Anchor**: #325 and the US-40 same-account balance check.
+
 A history-only download requires a separate balance check. Casa can export from Vaults without showing a total. An ambiguous or malformed total stops that script.
 
 When a wallet card has no explicit MoneyWiz name, one exact export mapping can identify its CAD card account. The site balance must agree with the populated account on the read date. A conflict leaves the weekly check open. See `engine/tests/fetch_run.rs` and the [second source rules](scripted-downloads-plan.md).

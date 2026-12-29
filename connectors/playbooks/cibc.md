@@ -46,9 +46,12 @@ The agent does not do this. It creates a reminder for you with the amount and da
 `bin/cashcast fetch run cibc` runs these steps as a script: `fetchers/src/sites/cibc.ts`, tested on synthetic pages in `fetchers/test/sites/cibc/fixture.ts`. The agent sees only done, waiting or stopped with the step name. When this page changes, update the script and its fixture with this playbook; `bin/cashcast fetch shape cibc` prints a masked outline of the page where it stopped (decision 0018).
 
 The grouped Home page shows **Deposit accounts** and **Download
-Transactions**. On a digital offer use **Remind me later**. Check each
-balance separately when there is no reliable account identifier. On this
-layout, the script saves a masked outline for `bin/cashcast fetch shape cibc`.
+Transactions**. On a digital offer use **Remind me later**. The script reads a grouped balance only when the account
+heading identifies one account and its own section has one labelled
+balance. Check each balance separately if the page groups several accounts
+together or repeats an identifier. A card amount needs a separate check
+against the same account’s QFX closing balance. Inspect the masked page
+layout with `bin/cashcast fetch shape cibc`.
 It never pairs balances with accounts by their order. For each
 account in the menu choose **All available**, **Quicken**, then **Download
 Transactions**. Verify the selected period before saving.

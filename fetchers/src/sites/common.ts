@@ -3,6 +3,10 @@
 import type { BalanceKind, Session } from "../site.ts";
 import { lastFour, parseCents } from "../site.ts";
 
+// An entire field. A second number, a foreign currency or extra words
+// invalidate the reading instead of allowing parseCents to pick a substring.
+export const cadField = /^\s*(?:[-−]\s*)?(?:CA)?\$\s*(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?:\s*CAD)?\s*$/i;
+
 /** YYYY-MM-DD, `days` before `today`. */
 export function daysBefore(today: string, days: number): string {
   const d = new Date(`${today}T12:00:00Z`);
