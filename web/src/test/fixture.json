@@ -1931,50 +1931,6 @@
    "terminal_only": null,
    "terminal_only_choices": {},
    "ui": true
-  },
-  {
-   "agent_note": null,
-   "args": [
-    {
-     "choices": null,
-     "default": null,
-     "flag": null,
-     "help": "a verb, then its words; `help` lists them",
-     "kind": "text",
-     "name": "verb",
-     "required": false
-    }
-   ],
-   "command": "bin/cashcast paperwork",
-   "confirm": null,
-   "confirm_choices": {},
-   "help": "citizenship steps, presence count and official sources, sealed on this Mac (terminal only)",
-   "name": "paperwork",
-   "terminal_only": "paperwork is private: run `bin/cashcast paperwork` in Terminal on this Mac",
-   "terminal_only_choices": {},
-   "ui": false
-  },
-  {
-   "agent_note": null,
-   "args": [
-    {
-     "choices": null,
-     "default": null,
-     "flag": null,
-     "help": "a verb, then its words; `help` lists them",
-     "kind": "text",
-     "name": "verb",
-     "required": false
-    }
-   ],
-   "command": "bin/cashcast citizenship",
-   "confirm": null,
-   "confirm_choices": {},
-   "help": "the guided citizenship application: answers, judges, proofs and the local evidence page (terminal only)",
-   "name": "citizenship",
-   "terminal_only": "the application holds ID numbers: run `bin/cashcast citizenship` in Terminal on this Mac",
-   "terminal_only_choices": {},
-   "ui": false
   }
  ],
  "bankSync": {

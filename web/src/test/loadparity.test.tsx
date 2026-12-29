@@ -14,7 +14,6 @@ const FILE: Record<string, string> = {
   actions: "Actions",
   banksync: "BankSync",
   categories: "Categories",
-  citizenship: "CitizenshipTest",
   documents: "Documents",
   fixcategories: "FixCategories",
   groceries: "Groceries",
@@ -39,19 +38,15 @@ const FROM_PLAN = [
   "knowledge",
   "privacy",
 ];
-/** Views with no engine call at all. */
-const LOCAL = ["citizenship"];
-
 it("keeps the Holdings route in Records", () => {
   expect(VIEWS.filter((v) => v.id === "holdings").map((v) => v.group)).toEqual(["Records"]);
 });
 
-const calls = (text: string) => /from "\.\.\/api"|api\.(load|list|read|run)\(/.test(text);
 const shared = (text: string) => /from "\.\.?\/LoadStatus"/.test(text) && /useRead|useTask/.test(text);
 
 describe("every view handles every loading state through the shared status", () => {
-  it("lists every view in the menu: from the plan, local, or a view file", () => {
-    const known = new Set([...FROM_PLAN, ...LOCAL, ...Object.keys(FILE)]);
+  it("lists every view in the menu: from the plan or a view file", () => {
+    const known = new Set([...FROM_PLAN, ...Object.keys(FILE)]);
     expect(VIEWS.map((v) => v.id).filter((id) => !known.has(id))).toEqual([]);
     expect(Object.keys(sources).length).toBeGreaterThan(10);
   });
@@ -63,13 +58,9 @@ describe("every view handles every loading state through the shared status", () 
     expect(app).not.toMatch(/Loading your plan/);
   });
 
-  for (const [id, file] of Object.entries(FILE)) {
+  for (const file of Object.values(FILE)) {
     const view = src(file);
     const text = view.includes("useReviewRead(") ? `${view}\n${sources["../useReviewRead.ts"]}` : view;
-    if (LOCAL.includes(id)) {
-      it(`${file} makes no engine call`, () => expect(calls(text)).toBe(false));
-      continue;
-    }
     it(`${file} reads and acts through the shared status`, () => {
       expect(shared(text)).toBe(true);
       // No bare "Loading…" and no private copy of a spinner.

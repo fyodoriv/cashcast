@@ -40,7 +40,7 @@ Use the [routing table](docs/agent-reference.md#where-to-change-what) to find th
    in a user's `inbox/`, `downloads/`, `data/`, `out/` or `docs/` (`private/inbox|downloads|data|out|docs` and
    `private/users/*/inbox|downloads|data|out|docs`). Learn about data only from
    `bin/cashcast` output. Never open a user's `paperwork/` folder or any
-   `.sqv` file: use the redacted `paperwork` and `citizenship` output.
+   `.sqv` file: a separate app reads them.
 2. You may read and edit a user's `profile.toml` and `cashcast.toml`. Never
    edit `consent.toml` or `.env`: only the owner grants consent and stores tokens.
 3. When `bin/cashcast` says a report was withheld, tell the user the

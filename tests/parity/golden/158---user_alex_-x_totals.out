@@ -37,9 +37,6 @@ MoneyWiz (record cash by hand; one command adds and fixes the rest):
   moneywiz history [--since DAY] [--by year|month] [--large N] [--check]  earned and spent per period in one currency (--large lists rows, owner-only; --check lists anomalies, counts only)
 Documents (private notes, for example moved from Notion):
   notion import EXPORT.zip [--delete-source]   read a Notion "Markdown & CSV" export, offline
-Paperwork (private, sealed on this Mac, Terminal only):
-  paperwork [list | steps | sources | doctor | show | presence | mark | set | trip | attach | files ...]
-  citizenship [status | answers | questions | collect-all DIR | put FILE | proof | report ...]
 Reminders, services, knowledge:
   reminders preview | reminders sync          one Apple Reminders list per user
   calendar preview | calendar sync            dated deadlines in one Apple Calendar per user

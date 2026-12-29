@@ -43,7 +43,7 @@ Never copy a pay row into cashcast, and never redo the tax by hand or in a new s
    - Without careerbrew, say that market pay is missing. Never guess it.
 5. **Check the block.** Can the person legally work there? Use the permit facts
    in the report, then the live official page. For citizenship dates use
-   `bin/cashcast citizenship`. Never assume a visa.
+   the owner's separate app. Never assume a visa.
 6. **Answer.** Follow "The answer" below. Save it with "Private side".
 
 ## The answer
