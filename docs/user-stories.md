@@ -86,9 +86,13 @@ story and its tests in the same commit.
 - **As** a person, **I want** Cashcast to check the monthly records automatically and show me only the decisions I can resolve, **so that** I can review changes without checking off each item.
 - **Metric**: monthly reviews done per month. **Target**: 1.
 
+Monthly review shows progress first, followed by decisions you can make.
+Card details come next and stay visible while payment instructions are on hold.
+
 | Case | Test | Log event |
 |---|---|---|
 | happy | `tests/e2e/us-07-strategy.sh` | `report_shown` |
+| payment checks on hold | `web/src/test/monthly-review.test.tsx` (progress and decisions before card details) | `report_shown` |
 | error | `engine/tests/app_strategy_sections.rs` (two missed predictions flag a pivot) | `section_built` |
 
 ## US-09: Get financial tasks in their own Reminders list
