@@ -4,6 +4,7 @@
 // (every account), and (monthly) the newest month's statement CSVs.
 // connectors/playbooks/wealthsimple.md has the same steps by hand.
 
+import { cadField } from "./common.ts";
 import { MONEY_PAGES } from "../money-guard.ts";
 import { parseCents, promo, Stop, type BalanceKind, type Site } from "../site.ts";
 
@@ -16,7 +17,7 @@ export function accountOf(bytes: Buffer, digits: { bank?: string; card?: string 
   const at = cols.indexOf("account_number");
   if (at >= 0) {
     const four = (first.split(",")[at] ?? "").match(/(\d{4})\D*$/)?.[1];
-    if (!four) return undefined;
+    if (!four || digits.bank === digits.card) return undefined;
     if (four === digits.bank) return "chequing";
     return four === digits.card ? "credit-card" : undefined;
   }
@@ -119,22 +120,36 @@ export const wealthsimple: Site = {
         else s.balance(b, "investment", cents);
       }
     });
-    await s.soft("read bank and card balances", async () => {
-      for (const { kind, href } of cash) {
+    for (const { kind, href } of cash) {
+      await s.soft("read bank and card balances", async () => {
         await s.click(rail(/(^|, )home$/i));
         await s.click(p.locator(`a[href="${href}"]`));
-        // Seen live: the page's own button holds "•••• 1234" (card: "Manage card •• 1234"); the
-        // balance is the one heading that is only an amount. Digits and amount, one account.
-        const digits = p.getByRole("button", { name: kind === "bank" ? /view account details/i : /manage card/i });
+        // The card page also has headings for rewards and pending activity.
+        // Read only the value attached to Total balance, even while it loads.
+        const digits = p.getByRole("button", {
+          name: kind === "bank" ? /view account details/i : /^(?:manage card|view card details)\b/i,
+        });
         await s.see(digits);
-        const four = ((await digits.first().innerText()).match(/(\d{4})\s*$/) ?? [])[1];
-        const amount = p.getByRole("heading").filter({ hasText: /^\s*[-−]?\s*\$\s*[\d,]+\.\d{2}\s*$/ });
-        await s.see(amount);
-        if (!four) throw new Stop("drift", "read bank and card balances");
+        const four = await digits.evaluateAll((buttons) => {
+          if (buttons.length !== 1) return;
+          const button = buttons[0] as HTMLElement;
+          const tails = [button.innerText, button.getAttribute("aria-label")]
+            .map(text => text?.match(/(?:^|\D)(\d{4})\s*$/)?.[1]).filter(Boolean);
+          return new Set(tails).size === 1 ? tails[0] : undefined;
+        });
+        if (!four) throw new Stop("drift", s.current);
+        // The export can be identified even if its balance is unavailable.
         if (kind === "bank" || kind === "card") lastFour[kind] = four;
-        s.balance(four, kind, parseCents(await amount.first().innerText()), kind !== "card");
-      }
-    });
+        const amount = kind === "card"
+          ? p.getByText(/^total balance$/i).filter({ visible: true })
+            .locator("xpath=following-sibling::*[1]").filter({ hasText: cadField, visible: true })
+          : p.getByRole("heading").filter({ hasText: cadField, visible: true });
+        await s.see(amount);
+        const values = await amount.allInnerTexts();
+        if (values.length !== 1 || !cadField.test(values[0])) throw new Stop("drift", s.current);
+        s.balance(four, kind, parseCents(values[0]), kind !== "card");
+      });
+    }
     await s.soft("read other investment balances", async () => {
       if (ambiguous) throw new Stop("drift", "read other investment balances");
     });

@@ -40,3 +40,73 @@ for (const delay of [0, 450]) {
     assert.doesNotMatch(outline, /CANARY|7890/);
   });
 }
+
+test("cibc: grouped balances stay with their own account when the download order differs", async () => {
+  const files = cibc();
+  files["www.cibconline.cibc.com/index.html"] = `
+    <h2>Deposit accounts</h2>
+    <section><h3>Dividend Visa CANARY **** 1234</h3>
+      <dl><dt>Available credit</dt><dd>$650.00</dd><dt>Current balance</dt><dd>$50.25</dd></dl>
+    </section>
+    <article><h3>Chequing CANARY 01-23456 7890</h3>
+      <p>Balance</p><p>$1,000.00</p><p>Available balance</p><p>$999.00</p>
+    </article>
+    <a href="/download.html">Download transactions</a>`;
+  const r = await run(SITES.cibc, files);
+  assert.equal((await ls(r.inbox)).length, 2);
+  assert.deepEqual(await balances(r.balances), [
+    { key: "1234", kind: "card", amount: 5025, signed: false },
+    { key: "7890", kind: "bank", amount: 100000 },
+  ]);
+});
+
+test("cibc: grouped balances reject repeated keys, shared amounts and ambiguous account labels", async () => {
+  const files = cibc();
+  files["www.cibconline.cibc.com/index.html"] = `
+    <h2>Deposit accounts</h2>
+    <ul><li><h3>Chequing 7890</h3><p>Balance</p><p>$100.00</p></li>
+        <li><h3>Savings 7890</h3><p>Balance</p><p>$100.00</p></li></ul>
+    <section><h3>Visa 1234</h3><h3>Visa 9876</h3><p>Current balance</p><p>$20.00</p></section>
+    <section><h3>Visa 0012</h3><p>Current balance</p><p>$20.00 $30.00</p></section>
+    <section><h3>Visa 2345</h3><p>Available credit</p><p>$99.00</p></section>
+    <section><h3>Visa 3456</h3><p>Balance</p><p>$50.00 USD</p></section>
+    <a href="/download.html">Download transactions</a>`;
+  const r = await run(SITES.cibc, files);
+  assert.equal((await ls(r.inbox)).length, 2);
+  assert.deepEqual(await balances(r.balances), []);
+});
+
+test("cibc: reject foreign currencies and balances owned by a nested account", async () => {
+  const files = cibc();
+  files["www.cibconline.cibc.com/index.html"] = `
+    <h2>Deposit accounts</h2>
+    <section><h3>Visa 1234</h3><article><h4>Savings</h4><p>Balance</p><p>$10.00</p></article></section>
+    <section><h3>Visa 2345</h3><h4>Chequing</h4><p>Balance</p><p>$10.00</p></section>
+    <section><h3>Visa 3456</h3><article><p>Balance</p><p>$10.00</p></article></section>
+    <section><h3>U.S. Dollar Savings 7890</h3><p>Balance</p><p>$10.00</p></section>
+    <section><h3>US$ Savings 8901</h3><p>Balance</p><p>$10.00</p></section>
+    <section><h3>USD Chequing 9012</h3><p>Balance</p><p>$10.00</p></section>
+    <a href="/download.html">Download transactions</a>`;
+  const r = await run(SITES.cibc, files);
+  assert.deepEqual(await balances(r.balances), []);
+  assert.equal((await ls(r.inbox)).length, 2);
+});
+
+test("cibc: delayed grouped current balance after another account is ready", async () => {
+  const files = cibc();
+  files["www.cibconline.cibc.com/index.html"] = `
+    <h2>Deposit accounts</h2>
+    <section><h3>Chequing 7890</h3><p>Balance</p><p>$100.00</p></section>
+    <section><h3>Visa 1234</h3>
+    <p>Available credit</p><p>$999.00</p><p>Current balance</p><p id="total">Loading</p></section>
+    <a href="/download.html">Download transactions</a>`;
+  const r = await run({ ...SITES.cibc, async run(s) {
+    // Start the delay after sign-in so browser startup cannot hide the race.
+    await s.page.evaluate(() => { setTimeout(() => { document.getElementById("total")!.textContent = "$50.25"; }, 950); });
+    await SITES.cibc.run(s);
+  } }, files, { shapeDir: undefined });
+  assert.deepEqual(await balances(r.balances), [
+    { key: "7890", kind: "bank", amount: 10000 },
+    { key: "1234", kind: "card", amount: 5025, signed: false },
+  ]);
+});
