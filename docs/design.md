@@ -161,3 +161,11 @@ summaries of them. Copilot's colors come from a third-party teardown, not from
 Copilot itself.
 
 Last checked: 2026-10-19
+
+## Transfer description evidence (US-41)
+
+- **Hypothesis** Showing the source of each description helps people spot a wrong transfer link. The current trace loses the bank wording for a MoneyWiz entry.
+- **Measurement** Run `cargo test --manifest-path engine/Cargo.toml --test moneywiz transfer_description` and `cd web && pnpm exec vitest run src/test/fixcategories.test.tsx`.
+- **Success** One unique issuer match shows one bank description. Ambiguous or missing matches show zero issuer descriptions. Reopening shows identical evidence with zero ledger writes and zero CLI canary leaks.
+- **Pivot** Withhold the description if any false match or leak occurs.
+- **Anchor** [US-41](user-stories.md), the private open transfers view and the existing MoneyWiz sync pairs.
