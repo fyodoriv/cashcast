@@ -108,6 +108,14 @@ The weekly and monthly workflows can leave the owner with a separate saved page 
 - **Pivot** — Reject the change on one false completion, actionable dead end or stale result after a revision.
 - **Anchor** — MonthlyReview reads the same current report revision and bank history as Weekly.
 
+### Monthly review order (US-08)
+
+- **Hypothesis** — Showing progress and owner decisions before the card table makes the next step visible even when payment checks are on hold.
+- **Measurement** — Run `cd web && heavy-run pnpm exec vitest run src/test/monthly-review.test.tsx` and compare the order on the monthly page.
+- **Success** — In 1 of 1 reviews with decisions and card evidence, the timeline comes first, then decisions, then all card evidence.
+- **Pivot** — Stop on one missing timeline, decision or card, or one out-of-order section.
+- **Anchor** — US-08 and the monthly review test for incomplete payment checks.
+
 ### Transfer evidence totals (#340)
 
 - **Hypothesis** — A report that shows both rows of one transfer must not add either row a second time from the link.
