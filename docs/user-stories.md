@@ -83,7 +83,7 @@ story and its tests in the same commit.
 
 ## US-08: Do the monthly review in five minutes
 
-- **As** a person, **I want** one dated checklist with signals (stale data, missed predictions, stale facts), **so that** I keep the plan on track and pivot when it stops fitting.
+- **As** a person, **I want** Cashcast to check the monthly records automatically and show me only the decisions I can resolve, **so that** I can review changes without checking off each item.
 - **Metric**: monthly reviews done per month. **Target**: 1.
 
 | Case | Test | Log event |
@@ -140,6 +140,7 @@ story and its tests in the same commit.
 | Case | Test | Log event |
 |---|---|---|
 | happy | `tests/e2e/us-14-moneywiz.sh` (one sync adds rows and one transfer and corrects an amount and the opening balance; `fixes = "list"` only lists) and `engine/tests/moneywiz.rs` | `moneywiz_sync` |
+| edge | `engine/tests/moneywiz.rs` and `engine/tests/moneywiz_history.rs` (Adjust Balance affects balances only. A purchase with the same label still counts and can need a category.) | `moneywiz_coverage` |
 | happy | `tests/e2e/us-14-moneywiz.sh` (the sync collects an export from Downloads first and lists rows with no category) | `fetch_collect`, `moneywiz_sync` |
 | happy | `tests/e2e/us-14-moneywiz.sh` (`moneywiz edit` changes a row and adds, renames and deletes categories after a test on a copy; `fixes = "edit"` edits a wrong amount and the opening balance in place) and `engine/tests/moneywiz_edit.rs` | `moneywiz_edit` |
 | happy | `tests/e2e/us-14-moneywiz.sh` (`moneywiz status` shows each account's net worth and archived flags; `moneywiz edit --accounts-file` sets both for many accounts in one write and counts the ones already so; `--account NAME --net-worth` sets one; a wrong name or key plans nothing) and `engine/tests/moneywiz_edit.rs` (`net_worth_*`, `accounts_file_*`) | `moneywiz_edit` |
@@ -391,6 +392,12 @@ Savings accounts: a `[[banking.accounts]]` entry with `kind = "savings"` (`link`
 
 After separate site checks, `weekly --after-fetch` skips scripted logins, keeps the freshness check and reports each command and exit code on stderr.
 
+Guided weekly and monthly runs start independent checks in parallel and use
+one writer per shared store. The agent investigates each unresolved transaction
+and asks for the owner's decisions. Row choices stay in Fix categories.
+After each answer it rechecks affected results. The month-end session adds
+statement, history, unit and balance checks plus Monthly review. Both end
+with a dated action list, the forecast and the investment strategy in Cashcast.
 
 - **As** a person with weekly money tasks, **I want** one command to run every check, the forecast and the investing review, and to list this week's moves without duplicates, **so that** Sunday takes one step and no two reminders ask for the same work.
 - **Metric**: overlaps in the open task list after the run (`bin/cashcast weekly`, the `weekly` event's `overlaps`). **Target**: 0 once the listed tasks are removed.
@@ -458,6 +465,8 @@ After separate site checks, `weekly --after-fetch` skips scripted logins, keeps 
 
 A history-only download requires a separate balance check. Casa can export from Vaults without showing a total. An ambiguous or malformed total stops that script.
 
+When a wallet card has no explicit MoneyWiz name, one exact export mapping can identify its CAD card account. The site balance must agree with the populated account on the read date. A conflict leaves the weekly check open. See `engine/tests/fetch_run.rs` and the [second source rules](scripted-downloads-plan.md).
+
 The attended batch tests cover isolated sign-ins, partial completion, stale retries and simultaneous runs. A headed run is one plain Chrome process: one window, a tab per bank, in the kept profile with the password manager; a second batch reuses the window (`fetchers/test/one-window.test.ts`).
 The download tests cover grouped account selection and the two-step CSV dialog. For CIBC the Quicken menu can load after each account selection. Test both form layouts in `fetchers/test/sites/cibc/cases.ts`.
 
@@ -467,6 +476,11 @@ The download tests cover grouped account selection and the two-step CSV dialog. 
 - A run stages bank files in `downloads/` in your private data folder. `bin/cashcast fetch downloads` lists, per bank, what was saved to the inbox, left over, or saved by Chrome itself (counts, sizes and times only). Tests: `engine/tests/fetch_run.rs` `a_run_stages_in_the_users_downloads_folder_and_the_command_reports_it` and `fetchers/test/shutdown.test.ts`.
 - The TD card page's own Download opens a guarded address once. Only a file or the known dialog is used; anything else gets no click and a named gap. The live page behind it is not proven yet. Tests: `fetchers/test/sites/td/cases.ts` and `fetchers/test/money-guard.test.ts`.
 - A service in `fetch.monthly` is downloaded once a month. The weekly asks for no sign-in until it is due and shows its last value with that date. Tests: `engine/tests/fetch_monthly.rs`.
+- A partial Wealthsimple activity export keeps the files and leaves the gap
+  open. `bin/cashcast fetch shape wealthsimple` shows a masked outline with
+  counts of account boxes, files, unidentified accounts and duplicate names.
+  The synthetic cases in `fetchers/test/sites/wealthsimple/cases.ts` check
+  that the outline contains no canary text or account identifiers.
 - Sun Life opens its member sign-in page directly. The public host root can return an error before sign-in.
 - **Metric**: canary strings from the synthetic bank pages that reach any output, log or shape the agent can see (`fetchers/test/cli.test.ts` leak test, US-40 e2e), and page balances kept that disagree with their download (`engine/tests/fetch_run.rs`). **Target**: 0 and 0. In use: `fetch_run` events (`result`, `reason`, `verified`, `refused`) and the count of agent Chrome calls on finance sites in the weekly.
 - Wealthsimple can export from the grouped dashboard without assuming which balance belongs to a profile.
@@ -482,9 +496,9 @@ The download tests cover grouped account selection and the two-step CSV dialog. 
 
 ### US-35 investment strategy coverage
 
-Weekly result 5 updates the same private HTML and Markdown investment strategy
-for each enabled profile, even when the forecast blocks investing. The weekly
-report links to the current strategy. Only the comparison data gets a dated file. A preview leaves the previous
+Weekly result 5 updates the private investment strategy for each enabled
+profile, even when the forecast blocks investing. Guided reviews use the
+Investment strategy section of Forecast. Only the comparison data gets a dated file. A preview leaves the previous
 comparison date untouched. `tests/e2e/us-35-weekly.sh` verifies both paths and the
 standalone refresh. `cargo test --manifest-path engine/Cargo.toml --lib investment_review`
 checks ownership, exclusion of other owners' sales before calculating gains,
@@ -496,6 +510,14 @@ The strategy integration test checks the same staged dates on a repeat run,
 a preview and the following week.
 
 ## US-41: Fix the category of each MoneyWiz row that needs a decision
+
+The default review shows the groups in one stream. A direct link can still
+select a single group. Preview prepares a batch. It never writes to MoneyWiz.
+The review shows progress, the preview result and any failure where the
+owner can see them. Only confirmation applies the reviewed batch. Keep
+unresolved picks after a failed write. A successful write must identify
+which decisions were saved and what remains.
+
 
 - **As** the owner, **I want** one page that lists every MoneyWiz row whose category needs a decision (refunds filed under an income category, rows with no category, wrong-kind rows, own moves booked as plain rows, loans, outliers), with a suggestion and a one-line reason for each, **so that** I can fix them all with one pick per row and one confirmed batch instead of editing rows in MoneyWiz by hand.
 - **Metric**: rows that still need a decision after a review (`moneywiz history --check` counts). **Target**: 0 in the groups the page lists. The page shows the left and done counts as you work.
@@ -548,9 +570,13 @@ a preview and the following week.
 - **Metric**: weekly sync checks that read as pass while their value was not read (`engine/tests/web_reports.rs`). **Target**: 0. In use: `report_shown` events for `weekly`.
 - The Weekly view (`#/weekly`, `GET /api/weekly?user=&week=`) opens with the sync status: one computed line ("Weekly sync: finished" only when every check passes; otherwise "not finished, N of M checks pass", in a warning style) a glance row (N of M pass, how many checks need you and how many the agent, when it was read), one card per open check (what is wrong in one line, the count, who does the next step, one button; a check that names items shows one small card per item, largest gap first, each with **Decide this one** and **Copy**, and **Copy all** on the check) and the passed checks as one closed line per group ("20 of 20 pass", the oldest read day; Downloads lists one line per bank). A group with an open check says "4 of 5 pass, 1 open" and links to that card; an open check is never inside a closed fold. Then Today, the rest of the week, what changed, improvements, MoneyWiz, cards, forecast, investments and RRSP, open items with steps, and how the review was checked. A week picker shows once there is more than one week. A past week shows its notes and the numbers stored when its run started, and says live numbers are not kept for past weeks. Today and This week are short lists (when, the action in bold; Why and Plan B fold). Today holds the transfer plan table (from, to, amount, by when, why). MoneyWiz holds a table of each account against its bank (MoneyWiz, bank, difference, last export day) and one line, "N items need a decision", that links to Fix categories (the same number as the status check). The page opens with the last good report of the week at once, under "Read at HH:MM, refreshing…" (`GET /api/weekly-kept`, kept in `data/weekly-last-WEEK.json`); a read from another day also shows its date; "Older data, read at HH:MM. Refreshing…" when the MoneyWiz file, an export, the config, the profile or the engine build changed after it was read; its checks say they were measured at that time, not now. With none kept, the profile's text parts (today, rest of the week, changes, improvements; `GET /api/weekly-text`) show first. The fresh report then replaces the kept one in place, without moving the page. The status table paints first (`GET /api/weekly-status`) while the rest loads. Slow reads are kept until MoneyWiz, the inbox or the config changes (an hour at most); **Refresh** reads them again. "Print or save as PDF" opens a print style sheet.
 - The section menu of a report is one sticky row that marks the section on screen. Checks that are not finished show first; passed checks are folded under one line.
-- The Strategy view (`#/strategy`, `GET /api/strategy?user=`) shows the actions, holds, dated steps, the five-day account evidence, the saved investment plan and the strategy sections, with tables and warnings kept visible.
+- Forecast combines month-end cash, net worth and the monthly amount to invest on one CAD chart. Plan ahead (`#/forecast?section=plan`) compares a temporary scenario. Investment strategy (`#/forecast?section=strategy`, `GET /api/strategy?user=`) checks holds and five-day account evidence before showing decisions. A failed refresh hides the prior strategy. Existing `#/plan` and `#/strategy` links focus the corresponding heading. Holdings stays available at `#/holdings` under Records.
 - `bin/cashcast weekly --status [--json]` prints the same status. `bin/cashcast weekly` prints the link to open and writes no standalone file (`weekly.standalone_file` is off by default; files written earlier stay; `config set weekly.standalone_file true` restores it).
 - The agent's weekly text lives in `[[weekly_notes]]` in the private profile (`profile/profile.example.toml`). Numbers are never written there.
+- Guided reviews set `CASHCAST_GUIDED_UI=1` for the session's commands.
+  This keeps the handoff in Cashcast even when standalone exports are enabled.
+  It leaves the saved preference unchanged. Monthly review in `#/review`
+  checks current evidence automatically. These checks grant no approval.
 - The baseline (`data/weekly-baseline.json`) is stored by a real `weekly` run, never a dry run. A stored baseline that is mostly unread is replaced by a read with a smaller share unread. A file that does not parse is kept as `weekly-baseline.json.bad`, and the new file is written beside it and renamed. The Sunday weekly check "Rows needing a category decision" and the other slow reads are cleared by a stage or an action.
 - Status honesty: the forecast and the backtest are two checks, and each counts only a run that ended ok. The download checks list every service that has an export, is turned on in `fetch.scripts` or has a recorded balance, and name the real rule ("newest row or saved file within N days"; the value gives both the newest row and the day the file was saved, so a Pass never shows a value outside its target); a service with no export is open with the cause "no export in the inbox". A live balance counts as read when `fetch run` wrote it or when the API store (`api balances`, `api record`) holds it this week; the row says "API read" and its day, and shows no amount. The statistics check says its cause in one sentence ("5 transfer pairs and 1 duplicate group need a look.") and lists each open item as data: a short title, the months, the number of rows, the gap, one plain sentence per reason, what you have to answer, and a link to that pair on Fix categories (`#/fixcategories?group=transfers-to-check&pair=A%20%2F%20B` opens the group and marks the pair); `weekly --status` prints one line per item; information lines (rows converted to the base currency, accounts with a guessed class, split candidates, rows passed through another account) never count. The Reminders check is open until Calendar has synced too ("Calendar never synced"). The five-day check is unknown when the list of investment accounts cannot be built; it never falls back to dates typed in `account_checks`. The CLI never borrows the running app's token: the transfer read runs only with the web app's own token.
 - Tests named here are checked by `tests/repo/story-tests.sh`.

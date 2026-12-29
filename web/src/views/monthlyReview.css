@@ -1,0 +1,50 @@
+.monthly .session-timeline {
+  margin-bottom: var(--space-sm);
+}
+
+.monthly-decisions,
+.monthly-signals {
+  margin-bottom: var(--space-sm);
+}
+
+.monthly-decisions > :is(p, h3),
+.monthly .review-list p {
+  margin: 0;
+}
+
+.monthly-evidence > summary,
+.monthly-signals > summary {
+  color: var(--accent);
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+  padding: var(--space-sm);
+  border-radius: var(--radius);
+}
+
+.monthly-evidence {
+  border-top: 1px solid var(--line);
+}
+
+.monthly-outcome {
+  display: inline-block;
+  margin-inline-start: var(--space-xs);
+  font-weight: 500;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.monthly-outcome[data-outcome="Verified"] {
+  color: var(--accent);
+}
+
+.monthly-outcome[data-outcome="On hold"] {
+  color: var(--warn);
+}
+
+@media (max-width: 760px) {
+  .monthly .review-list > li > a {
+    grid-column: 2;
+    justify-self: start;
+  }
+}

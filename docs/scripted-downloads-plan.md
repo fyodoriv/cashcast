@@ -103,6 +103,12 @@ A second source can also verify a balance (`engine/src/second_source.rs`):
   account on the fetched day. A card with no sign takes MoneyWiz's sign. An
   account named in `[moneywiz.balances]` does not count: its balance came from a
   site read. A download that disagrees is never overridden.
+- **Cards without a MoneyWiz name.** A wallet card can use its export name
+  from `accounts` if only that card uses it and `[moneywiz.accounts]` maps
+  exactly one MoneyWiz account to it. That account must be an active CAD
+  credit card with a posted transaction by the day of the read. An opening
+  balance or a Cashcast correction alone cannot verify it. The check leaves
+  the profile and settings unchanged.
 - **An unlinked card** is checked when the page shows one unlinked card and the
   profile holds one card of that bank with no link, and the balance is not zero.
 

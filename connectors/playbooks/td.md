@@ -120,6 +120,11 @@ format** menu. Choose **Quicken**, check **Select all** under each
 account group and use the dialog's **Download** button. If a footer covers
 it, enlarge the window. Leave cookie choices unchanged.
 
+If EasyWeb asks for an account type instead of opening the card, the script
+reports **account type prompt** with the account's position. It leaves the
+choice to the owner, skips that download and continues with other accounts.
+Keep the card on hold until its balance and sign are verified.
+
 For a monthly run, the script uses the statement links on the overview.
 If they are missing, it opens **Statements & Documents** and selects each
 account in turn. It compares dates on rows with the selected account's

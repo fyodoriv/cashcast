@@ -12,7 +12,11 @@ const next: Record<string, [string, string, string]> = {
   net_total: ["What do you own after debts, and what could change that total?", "forecast", "See the forecast"],
   cashback: ["Which card earns the most for each kind of purchase?", "credit", "Check card targets"],
   credit: ["How close are your cards to their targets?", "weekly", "Check balances"],
-  reserve: ["How much cash do you need to keep for later bills?", "strategy", "Check investment holds"],
+  reserve: [
+    "How much cash do you need to keep for later bills?",
+    "forecast?section=strategy",
+    "Check investment holds",
+  ],
   tax: ["Which tax estimates need a closer look?", "holdings", "Review holdings"],
   payments: ["Which payments are coming up?", "budget", "Compare with budget"],
   budget: ["Where has spending moved away from your budget?", "fixcategories", "Check category decisions"],

@@ -60,6 +60,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         .map(Json::py_str)
         .collect();
     let month = months.get(last).cloned().unwrap_or_default();
+    let mut over_count = 0;
     if !budget.is_empty() {
         let actual = roll_up(&actuals(summary, last), &keys);
         let year: String = month.chars().take(4).collect();
@@ -87,6 +88,7 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         sec.line("|---|---|---|---|---|---|---|");
         for (i, (k, b)) in budget.iter().enumerate() {
             let diff = actual[i] - b;
+            over_count += usize::from(diff > 0.0);
             let year_budget = b * 12.0;
             sec.line(format!(
                 "| {k} | {} | {} | {}{} | {} | {} | {} |",
@@ -147,6 +149,9 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
         sec.line("");
         sec.line(format!("- {}", crate::budget_rules::FOOD_BUDGET_NOTE));
     }
-    sec.data = Data::Budget;
+    sec.data = Data::Budget {
+        categories: budget.len(),
+        over: over_count,
+    };
     Ok(sec)
 }

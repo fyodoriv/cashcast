@@ -1,19 +1,100 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Weekly } from "../views/Weekly";
+import { StatusBlock, Weekly } from "../views/Weekly";
+import { usePrintOpen } from "../views/reportParts";
 import { withoutActions } from "../views/weekly/top/ActionsList";
 import { allText, bySize, gapSize, isRich, itemText } from "../views/weekly/top/ItemCards";
 import { downloadLines, relDay, splitCause, whoCounts } from "../views/weekly/top/groups";
-import { bigChecks, check, weeklyData } from "./weeklyTopFixture";
+import { bigChecks, check, readyReport, weeklyData } from "./weeklyTopFixture";
+
+it.each(["Check", "Hold"] as const)("withholds every instruction until a %s is resolved", async (status) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-04T12:00:00"));
+  const d = weeklyData([check("card-sign", "Downloads", "pass")]);
+  const base = { asOf: d.today, next: "CANARY private instructions", evidence: "CANARY evidence" };
+  d.actions.payments = [
+    { ...base, status: "Pay", subject: "CANARY pay" },
+    { ...base, status, subject: "CANARY pending" },
+  ];
+  d.notes.today = ["CANARY money move"];
+  d.actions.rows = [{ when: "Today", action: "CANARY move", why: "", planB: "" }];
+  const { container } = render(<Weekly user="alex" api={{ load: async () => d }} />);
+  await screen.findByRole("button", { name: "Questions" });
+  expect(container.textContent).not.toMatch(/CANARY|Pay or transfer now|Do now|Today/);
+  expect(container.querySelectorAll(".report-block, .report-nav, .review-links")).toHaveLength(0);
+  expect(screen.queryByRole("region", { name: "Your answers" })).toBeNull();
+  expect(screen.getByText("Questions").closest("li")?.dataset.state).toBe("done");
+  expect(screen.getByText("Payment checks").closest("li")?.dataset.state).toBe("blocked");
+  fireEvent.click(screen.getByRole("button", { name: "Payment checks" }));
+  expect(screen.getByRole("region", { name: "Review details" }).textContent).toContain("CANARY pending");
+  expect(container.querySelector("input, select, textarea")).toBeNull();
+  expect(container.textContent).not.toContain("CANARY private instructions");
+});
+
+it("keeps automatic bank and sync holds out of Questions and shows their evidence from Account checks", async () => {
+  const data = weeklyData([check("card-sign", "Downloads", "open"), check("reminders-sync", "Tasks", "open")]);
+  await openReport(data);
+  expect(screen.getByText("Questions").closest("li")?.dataset.state).toBe("done");
+  expect(screen.getByText("Account checks").closest("li")?.dataset.state).toBe("blocked");
+  expect(screen.queryByText("Needs input")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Questions" }));
+  expect(screen.getByText("No transaction decisions left.")).toBeTruthy();
+  for (const name of ["Card evidence", "Sync status"]) {
+    fireEvent.click(screen.getByRole("button", { name: "Account checks" }));
+    fireEvent.click(screen.getByRole("button", { name }));
+    const panel = screen.getByRole("region", { name: "Review details" });
+    expect(document.activeElement).toBe(panel);
+    expect(panel.querySelector("input, select, textarea")).toBeNull();
+    expect(panel.textContent).not.toMatch(/Choose whether|Check the remaining|Your answers/);
+  }
+});
+
+it("asks only about open category and transfer pair decisions", async () => {
+  const data = weeklyData([
+    check("category-decisions", "MoneyWiz", "open", { value: "1" }),
+    check("data-check-items", "Data", "open", { items: [{ ...RICH[0], kind: "transfer-pair" }] }),
+    check("reminders-sync", "Tasks", "open"),
+  ]);
+  await openReport(data);
+  fireEvent.click(screen.getByRole("button", { name: "Needs input for Questions" }));
+  const panel = screen.getByRole("region", { name: "Review details" });
+  expect(within(panel).getByRole("link", { name: "Fix categories" }).getAttribute("href")).toBe("#/fixcategories");
+  expect(within(panel).getByRole("link", { name: "Review transfers" }).getAttribute("href")).toBe(
+    "#/fixcategories?group=transfers-to-check",
+  );
+  expect(panel.querySelector("input, select, textarea")).toBeNull();
+});
+
+it("keeps unread transaction checks on hold without asking for a category", async () => {
+  await openReport(weeklyData([check("category-decisions", "Data", "unknown", { link: "/#/fixcategories" })]));
+  expect(screen.getByText("Questions").closest("li")?.dataset.state).toBe("blocked");
+  fireEvent.click(screen.getByRole("button", { name: "Questions" }));
+  expect(screen.getByText("Transaction checks unavailable.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Fix categories" })).toBeNull();
+});
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
 
+function TestStatus({ data }: { data: ReturnType<typeof weeklyData> }) {
+  usePrintOpen();
+  return (
+    <div className="report">
+      {data.status && <StatusBlock status={data.status} today={data.today} readOn={data.numbersAsOf} />}
+    </div>
+  );
+}
 async function open(data = weeklyData(bigChecks())) {
-  render(<Weekly user="alex" api={{ load: async () => data }} />);
+  render(<TestStatus data={data} />);
   await screen.findByText(/^Weekly sync:/);
+}
+async function openReport(data = readyReport()) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-04T12:00:00"));
+  render(<Weekly user="alex" api={{ load: async () => data }} />);
+  await screen.findByRole("button", { name: "Questions" });
 }
 
 describe("weekly top: pure helpers", () => {
@@ -347,13 +428,30 @@ describe("weekly top: item cards", () => {
 });
 
 describe("weekly top: Today and This week", () => {
+  const fiveDay = {
+    allVerified: true,
+    rows: [
+      {
+        account: "CANARY",
+        holdings: "2026-01-04",
+        balance: "2026-01-04",
+        orders: "none",
+        status: "Verified",
+        cause: "",
+      },
+    ],
+  };
   const rows = [
     { when: "Today", action: "Move money", why: "Rent is due", planB: "Use the card" },
     { when: "Friday", action: "Pay the card", why: "", planB: "" },
   ];
 
   it("shows when and the action in bold, with Why and Plan B in view", async () => {
-    await open(weeklyData([check("a", "Data", "pass")], { actions: { asOf: "2026-01-04", stale: false, rows } }));
+    await openReport(
+      readyReport(
+        weeklyData([check("a", "Data", "pass")], { fiveDay, actions: { asOf: "2026-01-04", stale: false, rows } }),
+      ),
+    );
     const today = document.getElementById("report-today") as HTMLElement;
     const li = within(today).getByText("Move money").closest("li") as HTMLElement;
     expect(within(li).getByText("Today")).toBeTruthy();
@@ -367,6 +465,7 @@ describe("weekly top: Today and This week", () => {
 
   it("shows an action once: a note line that repeats an action is dropped", async () => {
     const data = weeklyData([check("a", "Data", "pass")], {
+      fiveDay,
       notes: {
         today: ["Move money.", "Check the rent site.", "move money"],
         restOfWeek: [],
@@ -377,7 +476,7 @@ describe("weekly top: Today and This week", () => {
       },
       actions: { asOf: "2026-01-04", stale: false, rows },
     });
-    await open(data);
+    await openReport(readyReport(data));
     const today = document.getElementById("report-today") as HTMLElement;
     expect(within(today).getAllByText(/^move money\.?$/i)).toHaveLength(1);
     expect(within(today).getByText("Check the rent site.")).toBeTruthy();
@@ -399,21 +498,23 @@ describe("weekly top: Today and This week", () => {
     expect(withoutActions(["Pay"], block)).toEqual(["Pay"]);
   });
 
-  it("keeps the stale warning visible, never folded", async () => {
-    await open(weeklyData([check("a", "Data", "pass")], { actions: { asOf: "2025-12-28", stale: true, rows } }));
-    for (const id of ["report-today", "report-rest"]) {
-      const note = within(document.getElementById(id) as HTMLElement).getByText(/not today/);
-      expect(note.closest("details")).toBeNull();
-      expect(document.getElementById(id)?.querySelector(".wt-actions")?.closest("details")?.open).toBe(false);
-    }
+  it("does not mount stale actions even in collapsed or printable content", async () => {
+    const data = readyReport();
+    data.actions = { ...data.actions, asOf: "2025-12-28", stale: true, rows };
+    await openReport(data);
+    fireEvent(window, new Event("beforeprint"));
+    expect(document.body.textContent).not.toMatch(/Move money|Pay the card/);
+    expect(document.querySelector(".report-block")).toBeNull();
   });
 
   it("folds only the entries past six in Changes, and counts them", async () => {
     const changed = Array.from({ length: 8 }, (_, i) => `Change ${i + 1}`);
-    await open(
-      weeklyData([check("a", "Data", "pass")], {
-        notes: { today: [], restOfWeek: [], changed, improvements: ["One"], checked: [], asks: [] },
-      }),
+    await openReport(
+      readyReport(
+        weeklyData([check("a", "Data", "pass")], {
+          notes: { today: [], restOfWeek: [], changed, improvements: ["One"], checked: [], asks: [] },
+        }),
+      ),
     );
     const block = document.getElementById("report-changed") as HTMLElement;
     expect(within(block).getByText("2 more").closest("details")?.open).toBe(false);
@@ -422,62 +523,58 @@ describe("weekly top: Today and This week", () => {
   });
 });
 
-it("shows checked payments first and keeps old instructions out of the current decision", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2026-01-04T12:00:00"));
-  const d = weeklyData(bigChecks());
+it("retires confirmed payments and all instructions when the tab returns a day later", async () => {
+  const d = readyReport();
   d.actions.payments = [
-    {
-      status: "Check",
-      subject: "CANARY bill",
-      evidence: "CANARY balance",
-      next: "Check the scheduled debit",
-      asOf: d.today,
-    },
+    { status: "Covered", subject: "CANARY scheduled", asOf: d.today, next: "Check the debit", evidence: "Checked" },
     {
       status: "Pay",
-      subject: "CANARY past",
-      evidence: "Old bill",
-      next: "CANARY stale instruction",
-      asOf: "2020-01-01",
+      subject: "CANARY bill",
+      asOf: d.today,
+      next: "CANARY manual step due 2026-01-05",
+      evidence: "Checked",
     },
   ];
-  await open(d);
-  const panel = screen.getByRole("region", { name: "Pay or transfer now" });
-  expect(panel.textContent).toContain("No manual payment or transfer is confirmed");
-  expect(panel.textContent).toContain("Check the scheduled debit");
-  expect(panel.textContent).not.toContain("CANARY stale instruction");
-  expect(
-    panel.compareDocumentPosition(document.getElementById("report-status") as HTMLElement) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-});
-
-it("retires manual instructions when the tab returns a day later", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2026-01-04T12:00:00"));
-  const d = weeklyData([check("card-sign", "Downloads", "pass")]);
-  d.actions.payments = [
-    { status: "Pay", subject: "CANARY bill", evidence: "Checked", asOf: d.today, next: "CANARY manual step" },
-  ];
-  await open(d);
-  const panel = screen.getByRole("region", { name: "Pay or transfer now" });
-  expect(panel.textContent).toContain("CANARY manual step");
+  await openReport(d);
+  const panel = screen.getByRole("region", { name: "Payments" });
+  expect(panel.textContent).toMatch(/Do now.*CANARY manual step due Jan 5.*No manual step.*CANARY scheduled/);
   vi.setSystemTime(new Date("2026-01-05T09:00:00"));
   fireEvent.focus(window);
-  expect(panel.textContent).not.toContain("CANARY manual step");
-  expect(panel.textContent).toContain("Refresh");
+  await screen.findByText("Review date has passed.");
+  expect(document.body.textContent).not.toMatch(/CANARY|Do now/);
+  expect(document.querySelector(".report-block")).toBeNull();
 });
 
-it("blocks a manual payment while the card check is open", async () => {
+it.each([
+  "old balance",
+  "old decision",
+  "missing checks",
+  "incomplete plan",
+  "open card",
+  "funding hold",
+  "empty decision",
+])("keeps instructions hidden with %s", async (reason) => {
+  const d = readyReport();
+  d.actions.payments = [
+    {
+      status: "Pay",
+      subject: "CANARY bill",
+      asOf: reason === "old decision" ? "2026-01-03" : d.today,
+      next: "CANARY unsafe",
+      evidence: "Checked",
+    },
+  ];
+  if (reason === "old balance") d.numbersAsOf = "2026-01-03";
+  if (reason === "missing checks") d.status = null;
+  if (reason === "empty decision") d.actions.payments = [];
+  if (reason === "incomplete plan") d.transfers.caveat = "CANARY incomplete";
+  if (reason === "funding hold") d.transfers.holds = ["Wait for pay · CANARY"];
+  if (reason === "open card") d.status = weeklyData([check("card-sign", "Downloads", "open")]).status;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-01-04T12:00:00"));
-  const d = weeklyData([check("card-sign", "Downloads", "open")]);
-  d.actions.payments = [
-    { status: "Pay", subject: "CANARY bill", asOf: d.today, next: "CANARY do not send", evidence: "Statement" },
-  ];
-  await open(d);
-  const panel = screen.getByRole("region", { name: "Pay or transfer now" });
-  expect(panel.textContent).not.toContain("CANARY do not send");
-  expect(panel.textContent).toContain("Verify");
+  render(<Weekly user="alex" api={{ load: async () => d }} />);
+  await screen.findByText(/checks passed ·|Account checks unavailable|Review date has passed/);
+  expect(screen.getByText("Payment checks").closest("li")?.textContent).toContain("On hold");
+  expect(document.body.textContent).not.toMatch(/CANARY|Do now/);
+  expect(document.querySelector(".report-block")).toBeNull();
 });

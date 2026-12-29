@@ -19,7 +19,7 @@ export function HoldingsView({ plan }: { plan: Plan }) {
     <section>
       <div className="page-head">
         <h2>Holdings</h2>
-        <a href="#/strategy" className="route-link">
+        <a href="#/forecast?section=strategy" className="route-link">
           Check investment evidence
         </a>
         <p className="lead">

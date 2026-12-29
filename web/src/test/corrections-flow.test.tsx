@@ -24,7 +24,7 @@ async function review(data: FixRows = cardData, onChanged?: () => void) {
         load: async () => data,
         categories,
         transfers: async () => ({ pairs: [] }),
-        run: async () => saved,
+        run: async () => ({ ...saved, output: "Verified 1 of 1 changes." }),
         stage,
       }}
     />,

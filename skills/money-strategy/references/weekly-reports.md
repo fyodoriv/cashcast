@@ -1,18 +1,22 @@
-# Finish the two weekly reports together
+# Finish a weekly or monthly session in Cashcast
 
-Use this for result 5 and result 7 of every guided weekly, including the
-last Sunday and any retry. Run after the final data corrections. A dry run
-never publishes. Keep the schedule, consent and transfer rules unchanged.
+Use this for results 5 and 7 of every guided session, including month-end,
+scheduled runs and retries. Keep `CASHCAST_GUIDED_UI=1` set only for session
+commands. Never create, open or share custom HTML, artifacts or standalone
+files. Leave export settings alone. A dry run changes nothing.
 
-Start with the five calendar days rule in investment-plan.md. Obtain fresh
-account_checks, quotes and FX before drafting either page. Replace stale
-numbers in the calendar and cards. Publish the hold and next retry on both
-pages if evidence stays incomplete. Repeat this after any correction.
+Check the forecast and import status first. Apply the five calendar days
+rule in `investment-plan.md` before any investment check. Refresh account
+evidence, quotes and FX. If a check fails, retain the hold, give a safe
+action now and explain what evidence would change it. Recheck after corrections.
 
 ## Reconcile and recommend
 
-1. Read the prior Sunday page at the existing local destination and the
-   permitted `invest-plan` output. Never open private out, inbox, data or docs.
+Use steps 2–5 only for an enabled investment review. Always check payments,
+show available strategy guidance and explain any missing access.
+
+1. Compare prior decisions in the private profile with permitted Cashcast
+   output. Never open private out, inbox, downloads, data or docs.
    Use the earlier plan for continuity only. Check the dates on bank balances,
    bills, payroll, orders and settlements against fresh evidence. Explain
    differences between the ledger and the provider. Give dated provider totals
@@ -28,7 +32,7 @@ pages if evidence stays incomplete. Repeat this after any correction.
    and the alternatives to selling. Finally test tax, fees, timing and clarity.
    Revise after each round. Record the result and change in the Sunday review.
    If a reviewer is unavailable, say so and retain the affected hold.
-4. Update the active private profile in place. Preserve `sunday_file`. Replace
+4. Update approved planning text in the active private profile. Replace
    `weekly_hold` entries with the remaining dated discrepancies and reasons.
    Include any failed weekly checks even when the standalone command succeeds.
    Clear only resolved holds. An unresolved hold means no optional allocation.
@@ -37,10 +41,9 @@ pages if evidence stays incomplete. Repeat this after any correction.
    with three short rows in decision order. Give each a `when`, `action`,
    `why` and `plan_b`. Start each action with a verb and a specific amount
    or limit. Include today's recommendation, next funding priority and the
-   investment decision with the next check. Explain the consequence of waiting.
+   investment decision with the next check. Explain the risk of a delay.
    Name a trigger and an alternative in each Plan B. Keep each sentence short.
    No stale instructions, raw rows, duplicate payments or automatic trades.
-
 6. Lead with **Pay or transfer now**. Replace `payment_decisions` under
    `[investment_strategy]` with one row per card and transfer route, including holds.
    Use a unique, stable `subject`, the source date `as_of`, factual `evidence`,
@@ -52,58 +55,55 @@ pages if evidence stays incomplete. Repeat this after any correction.
    `scheduled_checked` and `funding_checked` after reconciling both.
    Use Covered or No action only with fresh proof. Use no payment instructions
    in the other notes or proposed actions. Keep scenarios separate.
+   Resolve Check and Hold automatically using approved records and current provider
+   reads. Never ask the owner to look up or enter bank facts. If proof is
+   missing, keep the hold. Record dated evidence in `evidence`. In `next`,
+   name the next automatic check and deadline. Never put a payment instruction
+   in either field. Distinguish a rent charge posting from a scheduled payment
+   and a transfer sent from cleared cash. Match each event to its own source.
+   A charge posting never proves the card was paid.
+   Prepare local previews without asking which apps to include. Run
+   `bin/cashcast reminders preview` and `bin/cashcast calendar preview`.
+   Explain the proposed tasks and dates. Sync needs separate approval.
+   Get explicit approval in chat before writing to either app.
 
-## The Weekly and Strategy views
+## Verify the Cashcast UI and give the owner the next actions
 
-The local web app shows both reports from the engine: `#/weekly` and
-`#/strategy` of `bin/cashcast web`. Write this week's text under
-`[[weekly_notes]]` in the private profile (see `profile/profile.example.toml`)
-and keep `weekly_actions`, `weekly_hold` and `calendar` as above. Never paste
-numbers into the notes. The view reads them from the engine.
-`bin/cashcast weekly --status` prints the sync status the view shows first.
-While `weekly.standalone_file` is on (it is off by default), also publish the standalone page below.
-When it is off, the command prints "Sunday page not written" and the steps
-below about the standalone file do not apply.
-
-## Publish in place
-
-Only for an enabled personal investment review. For a standalone question, leave the Sunday page alone.
-Use the default user's existing `sunday_file` basename in the local reports
-folder even if it contains a date. Other users keep their own folder.
-Always show the actual date in the page. Never generate a fresh filename.
-
-Write the complete current seven-result Sunday HTML as input to the command
-below. Keep the existing sections and local links up to date, including
-category review, outstanding tasks, payments, forecast, investment decision
-and blockers. Put monthly close results in the same page when due. Include
-the three markers exactly once. Substitute today's ISO date. Keep the two
-slots outside details and above diagnostics. Do not copy a previous card
-grid or strategy links into the draft. Cashcast supplies them.
-
-~~~html
-<!--cashcast-review YYYY-MM-DD-->
-<!--cashcast-actions-->
-<!--cashcast-strategy-->
-~~~
-
-Place the actions just below the short page heading. Put the strategy link
-in the visible investment section. Use a self-contained page with a viewport
-and local styles. Put the review marker in the head. Cashcast inserts the
-system palette there. Use the variables from `web/src/palette.css` for all
-colors. Keep the reasons visible on a phone without opening proof.
-
-Validate with `bin/cashcast config`. Pipe the full page on stdin to
-`CASHCAST_PUBLISH_SUNDAY=1 bin/cashcast invest-plan` using a quoted heredoc
-so dollar amounts stay intact. For an installed report runner use its
-equivalent command. Do not save a second HTML draft. Never publish a preview.
-
-Require both “Sunday report updated” and “Saved” for the expected paths.
-Verify the CLI strategy contains this week's decisions before its save line.
-Inspect the Sunday page with details closed. Require the same dated priorities
-and working local links to the original HTML and Markdown. Confirm any prior
-payments, estimates and expired actions are gone. Compare the forecast opening
-balance with the live total. Remove obsolete low points and buy dates. Check
-the navigation and checklist against the final category counts. Remove asks
-for work already verified. If a write fails, disclose
-which report is stale, repair the inputs and retry the same destinations.
-Only then share the two local links. Never post the private pages online.
+1. Update the current `[[weekly_notes]]` in the private profile in place
+   (see `profile/profile.example.toml`). Keep one decision per item. Use
+   `checked` for review results, including month-end checks, and `asks` for
+   remaining owner steps. Remove resolved asks and outdated actions.
+   Keep numbers and transaction details out of notes. Do not enable a
+   disabled investment review or change a setting without explicit approval.
+2. Validate with `bin/cashcast config`. Recheck `bin/cashcast weekly --status`
+   and the consent-gated forecast, tasks and strategy after the final edit.
+   Check the current review date and selected person. Never promote a preview,
+   a prior week, a failed refresh or an incomplete import to a current result.
+3. Reuse the signed-in Cashcast tab from before the attended batch.
+   The Orca launch command `bin/cashcast web --open-weekly-orca` belongs
+   only to initial setup when no tab is open. Refresh the same views.
+   In Weekly and Monthly review, verify exactly one loading state in the
+   active timeline row. Keep unfinished rows unclickable until complete.
+   Never repeat the loader in the header or footer or in separate blocks.
+   Show no stale data or incomplete payment instructions. Never put a
+   private URL or token in chat.
+   If the app fails, repair and retry it. Name any unresolved failure and
+   give verified instructions in chat without creating a replacement page.
+4. Show **Weekly report** (`#/weekly`) and **Forecast** (`#/forecast`).
+   Compare cash, net worth and monthly investment amounts in one chart.
+   Plan ahead (`#/forecast?section=plan`) shows temporary scenarios.
+   Show **Investment strategy** in Forecast (`#/forecast?section=strategy`,
+   formerly `#/strategy`). Find Holdings under Records.
+   Check current actions and dates against tasks,
+   payment coverage and the final category review. Explain the next three
+   month ends, the cash low and its date, the floor and any shortfall. Show
+   the investment decision, reserve, risk, next trigger and Plan B. For any
+   withheld or disabled result, state its status and how to unlock it. Keep
+   optional moves on hold when evidence is missing.
+5. In the app and in a short chat recap, lead with **Today** and **Rest of
+   this week** in date order. For each verified manual payment or transfer,
+   give the owner the source, destination, amount, currency, deadline, reason
+   and how to check completion. Show funding before payment. Exclude covered
+   bills and unverified scenarios from instructions. If no move is safe or
+   due, say so and give a specific check or the next review date. Never move
+   money. Include the forecast and investment decision in the recap.

@@ -3,7 +3,14 @@ description: Start cashcast (web app, refresh) and walk through what it needs fr
 allowed-tools: Bash(bin/cashcast:*)
 ---
 
-Run `bin/cashcast` from the cashcast repo. It sets up what is missing, starts the local web app in the
+For a weekly session ("weekly", `/cashcast weekly`, `/cashcast-weekly` or
+the Sunday reminder), start with `commands/cashcast-weekly.md`. For a monthly session
+("monthly", "monthly review", "full month sync", `/cashcast monthly`,
+`/cashcast-monthly` or the last Sunday reminder), use `commands/cashcast-monthly.md`.
+Both routes run the full interactive review in the Cashcast UI. Skip the
+generic start below.
+
+Otherwise run `bin/cashcast` from the cashcast repo. It sets up what is missing, starts the local web app in the
 background (or reuses the running one), reads new exports from the inbox, and prints what is coming up,
 what it needs from the person, and the next action.
 
@@ -14,16 +21,6 @@ Then, answer first:
 2. Each "Needed from you" item, in plain words, with the exact command. Consent is granted only by the person,
    in a terminal (`bin/cashcast consent grant SCOPE`); never grant it yourself.
 3. The next action. For a first run or a full session, follow `.claude/skills/cashcast/SKILL.md` from Step 0.
-
-The Sunday session ("weekly", "do the weekly", `/cashcast-weekly`, `/cashcast weekly`, or the scheduled Sunday run):
-follow `commands/cashcast-weekly.md` (the 7 results the owner expects) and the
-"Weekly session" section of `.claude/skills/cashcast/SKILL.md` from step 0 without asking: fresh exports from every
-bank, today's balances, `bin/cashcast weekly --balance …` once, MoneyWiz checked on disk, agent checks, and end with
-this week's moves. For attended refreshes, use weekly step 0b to open all eligible Playwright windows together.
-
-The month-end session ("monthly", "full month sync", `/cashcast-monthly`, the "Monthly cashcast session (full
-month)" reminder, or the scheduled run on the last Sunday of a month): follow `commands/cashcast-monthly.md`. It
-runs the whole weekly, then brings every MoneyWiz account and investment to 100 % for the month.
 
 Every other thing cashcast can do is in its action catalog: `bin/cashcast actions` (or `--json` for the
 arguments). Run any of them as the CLI command it names; the web app's Actions view runs the same list.

@@ -42,14 +42,14 @@ giving advice, even if a saved report says everything passed.
    activity. Keep historical trades, acquisition costs, prior performance
    and annual tax documents dated to their actual periods.
 4. Run invest-plan. Read Five-day data check, Account evidence and market
-   dates. Refresh and retry failures before publishing. Treat missing, future
+   dates. Refresh and retry failures before the review. Treat missing, future
    or older dates as unavailable. List the affected account or symbol, date,
    reason and next retry. Exclude unverified numbers from current totals,
    gains, sizing and text, including old calendar examples and other tools'
    estimates. Preserve long-term targets. If any check fails, keep optional
-   trades and deposits at zero in both pages and all cards. Use verified
+   trades and deposits at zero in all views. Use verified
    balances only for essential bills. Show the oldest accepted date and
-   coverage on both pages. Never turn a partial subtotal into a portfolio total.
+   coverage in Cashcast. Never turn a partial subtotal into a portfolio total.
 
 ## Identify the decision
 
@@ -148,9 +148,10 @@ permissions or overrides. Never trade, transfer or sync reminders here.
 
 After authorized edits validate with `bin/cashcast config`. Refresh with
 `bin/cashcast invest-plan` and inspect only its permitted output. Verify the
-decision and dates appear **before the Saved line**, in the report itself.
-Check the same HTML and Markdown paths, the first action, its arithmetic and
-the fallback. Generic suggestions after the save line cannot repair the report.
+decision and dates appear in the strategy **before the Saved line** if present.
+Check the first action, its arithmetic and the fallback. Generic suggestions
+after the save line cannot repair the report. During weekly and monthly
+sessions follow [the Cashcast UI checks](weekly-reports.md).
 Preserve weekly holds even when the standalone command lacks that context.
 When provider records supersede the forecast, maintain dated `title` and
 `text` entries in `weekly_hold` in the existing private strategy table.

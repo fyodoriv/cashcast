@@ -127,6 +127,7 @@ pub fn pair_reason(
             .iter()
             .filter(|r| {
                 r.account != t.account
+                    && !r.is_correction()
                     && r.cents == -t.cents
                     && (r.date - t.date).num_days().abs() <= MOVE_DAYS
                     && cur(r) == cur(t)
@@ -182,6 +183,7 @@ pub fn outlier_reasons(
             .iter()
             .filter(|r| {
                 r.account != t.account
+                    && !r.is_correction()
                     && (r.cents > 0) != (t.cents > 0)
                     && r.cents != 0
                     && (r.date - t.date).num_days().abs() <= OWN_MOVE_DAYS
@@ -316,6 +318,7 @@ mod tests {
             txns: rows,
             categories: Vec::new(),
             category_types: HashMap::new(),
+            category_nodes: Default::default(),
             path_kinds: HashMap::new(),
             category_links: HashMap::new(),
             trades: HashMap::new(),

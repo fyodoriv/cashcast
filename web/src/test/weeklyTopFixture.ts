@@ -100,3 +100,17 @@ export function weeklyData(checks: SyncCheck[], over: Partial<WeeklyData> = {}):
     ...over,
   } as WeeklyData;
 }
+
+/** A fully dated weekly decision for tests of the released report. */
+export function readyReport(data = weeklyData([check("card-sign", "Downloads", "pass")])): WeeklyData {
+  return {
+    ...data,
+    actions: {
+      ...data.actions,
+      asOf: data.today,
+      stale: false,
+      payments: [{ status: "No action", subject: "Test bill", evidence: "Checked", next: "Covered", asOf: data.today }],
+    },
+    status: weeklyData([check("card-sign", "Downloads", "pass", { measuredOn: data.today })]).status,
+  };
+}

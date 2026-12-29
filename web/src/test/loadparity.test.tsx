@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { VIEWS } from "../App";
 
-const sources = import.meta.glob(["../App.tsx", "../views/*.tsx"], {
+const sources = import.meta.glob(["../App.tsx", "../views/*.tsx", "../useReviewRead.ts"], {
   query: "?raw",
   import: "default",
   eager: true,
@@ -19,14 +19,12 @@ const FILE: Record<string, string> = {
   fixcategories: "FixCategories",
   groceries: "Groceries",
   relocation: "Relocation",
-  strategy: "Strategy",
+  forecast: "Strategy",
   weekly: "Weekly",
 };
 /** Views that draw from the plan: App reads the plan once, with the shared status. */
 const FROM_PLAN = [
   "overview",
-  "plan",
-  "forecast",
   "net",
   "review",
   "cashback",
@@ -44,8 +42,12 @@ const FROM_PLAN = [
 /** Views with no engine call at all. */
 const LOCAL = ["citizenship"];
 
+it("keeps the Holdings route in Records", () => {
+  expect(VIEWS.filter((v) => v.id === "holdings").map((v) => v.group)).toEqual(["Records"]);
+});
+
 const calls = (text: string) => /from "\.\.\/api"|api\.(load|list|read|run)\(/.test(text);
-const shared = (text: string) => /from "\.\.\/LoadStatus"/.test(text) && /useRead|useTask/.test(text);
+const shared = (text: string) => /from "\.\.?\/LoadStatus"/.test(text) && /useRead|useTask/.test(text);
 
 describe("every view handles every loading state through the shared status", () => {
   it("lists every view in the menu: from the plan, local, or a view file", () => {
@@ -62,7 +64,8 @@ describe("every view handles every loading state through the shared status", () 
   });
 
   for (const [id, file] of Object.entries(FILE)) {
-    const text = src(file);
+    const view = src(file);
+    const text = view.includes("useReviewRead(") ? `${view}\n${sources["../useReviewRead.ts"]}` : view;
     if (LOCAL.includes(id)) {
       it(`${file} makes no engine call`, () => expect(calls(text)).toBe(false));
       continue;

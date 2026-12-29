@@ -102,7 +102,7 @@ describe("the Fix categories view", () => {
   it("shows the groups, each row, and a left and done counter", async () => {
     setup();
     const t = await table();
-    expect(within(t).getAllByRole("row")).toHaveLength(1 + 2);
+    expect(within(t).getAllByRole("row")).toHaveLength(1 + 4);
     expect(screen.getByRole("button", { name: /Refunds/ }).textContent).toMatch(/2/);
     expect(counter()).toMatch(/4 left/);
     expect(counter()).toMatch(/0 done/);
@@ -113,6 +113,7 @@ describe("the Fix categories view", () => {
   it("pre-selects the suggestion with its why line, and Enter accepts it", async () => {
     setup();
     const t = await table();
+    fireEvent.click(screen.getByRole("button", { name: /Refunds/ }));
     expect(t.textContent).toMatch(/Food\/Groceries/);
     expect(t.textContent).toMatch(/same payee, earlier purchase/);
     fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
@@ -165,6 +166,7 @@ describe("the Fix categories view", () => {
   it("previews, asks for a confirm showing the exact change, applies, and shows Verified and the backup", async () => {
     const calls = setup();
     await table();
+    fireEvent.click(screen.getByRole("button", { name: /Refunds/ }));
     fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     expect((await screen.findByLabelText("preview")).textContent).toMatch(/2 rows will change/);
@@ -771,7 +773,7 @@ describe("the transfer pick makes a real link", () => {
     await waitFor(() => expect(document.activeElement).toBe(box));
   });
 
-  it("opens on the group with the most one-click answers, under short names", async () => {
+  it("opens on all groups and lists the most one-click answers first", async () => {
     setup({
       load: async () => ({
         decisions: 3,
@@ -785,7 +787,8 @@ describe("the transfer pick makes a real link", () => {
     });
     await table();
     const tabs = screen.getAllByRole("button").filter((b) => b.className.includes("fix-tab"));
-    expect(tabs[0].textContent).toMatch(/^Refunds/);
+    expect(tabs[0].textContent).toMatch(/^All groups/);
+    expect(tabs[1].textContent).toMatch(/^Refunds/);
     expect(tabs[0].getAttribute("aria-pressed")).toBe("true");
   });
 
@@ -906,6 +909,7 @@ describe("the page leads with the conclusion and handles the writer's refusals",
     expect(await screen.findByText(/Not linked: no equal and opposite row in Bank X/)).toBeTruthy();
     expect(counter()).toMatch(/1 left/);
     await waitFor(() => expect(calls.stage.at(-1)?.forget).toHaveLength(1));
+    expect(calls.stage.at(-1)?.forget?.[0]).toMatchObject({ gid: r.gid });
     expect(calls.stage.at(-1)?.accepted).toEqual([]);
   });
 
@@ -954,6 +958,17 @@ describe("what a transfer card says is wrong, in dollars from its rows", () => {
     const p = pair({ gap_cents: 1000, lines: [line("Chequing", 20000, { account: "Visa", cents: -19000 })] });
     expect(pairGap(p)).toMatch(
       /^The two sides differ by \$10\.00: \$200\.00 came in to Chequing and \$190\.00 left Visa\./,
+    );
+  });
+
+  it("counts repeated bank rows once each even when each links back to the other side", () => {
+    const a = line("Chequing", 20000, { account: "Visa", cents: -19000 });
+    const b = line("Visa", -19000, { account: "Chequing", cents: 20000 });
+    b.day = "2026-03-02";
+    if (b.linked) b.linked.day = a.day;
+    const p = pair({ gap_cents: 2000, rows: 4, lines: [a, a, b, b] });
+    expect(pairGap(p)).toMatch(
+      /differ by \$20\.00: \$400\.00 came in to Chequing in 2 rows and \$380\.00 left Visa in 2 rows\./,
     );
   });
 
@@ -1314,7 +1329,7 @@ describe("Link on a pair card", () => {
       ),
     );
     expect(calls_.at(-1)?.forget).toEqual([
-      { account: `Bank ${CANARY}`, day: "2026-03-01", cents: 20000, text: `MOVE ${CANARY}77` },
+      { gid: "gL1", account: `Bank ${CANARY}`, day: "2026-03-01", cents: 20000, text: `MOVE ${CANARY}77` },
     ]);
     expect(screen.getByRole("button", { name: /^Link rows:/ })).toBeTruthy();
   });
@@ -1444,6 +1459,7 @@ describe("Review one by one", () => {
   const start = async () => {
     const calls = setup();
     await table();
+    fireEvent.click(screen.getByRole("button", { name: /Refunds/ }));
     fireEvent.click(screen.getByRole("button", { name: "Review one by one" }));
     return calls;
   };
@@ -1502,6 +1518,7 @@ describe("picks kept across a reload", () => {
   it("saves a pick on this computer as soon as it is made", async () => {
     setup();
     await table();
+    fireEvent.click(screen.getByRole("button", { name: /Refunds/ }));
     fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
     await waitFor(() => expect(JSON.parse(localStorage.getItem(KEEP) ?? "[]")).toHaveLength(1));
     expect(localStorage.getItem(KEEP)).not.toContain(CANARY);
@@ -1510,6 +1527,7 @@ describe("picks kept across a reload", () => {
   it("brings the picks back after a reload and says how many", async () => {
     const first = setup();
     await table();
+    fireEvent.click(screen.getByRole("button", { name: /Refunds/ }));
     fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
     await waitFor(() => expect(localStorage.getItem(KEEP)).not.toBeNull());
     cleanup();
@@ -1525,6 +1543,7 @@ describe("picks kept across a reload", () => {
   it("drops a pick whose row changed and says so", async () => {
     setup();
     await table();
+    fireEvent.click(screen.getByRole("button", { name: /Refunds/ }));
     fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
     await waitFor(() => expect(localStorage.getItem(KEEP)).not.toBeNull());
     cleanup();
@@ -1541,6 +1560,7 @@ describe("picks kept across a reload", () => {
   it("forgets the picks once they are applied", async () => {
     setup();
     await table();
+    fireEvent.click(screen.getByRole("button", { name: /Refunds/ }));
     fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
     await screen.findByLabelText("preview");
@@ -1560,6 +1580,7 @@ describe("picks stay with the person who made them", () => {
     };
     const { rerender } = render(<FixCategories user="alex" api={api} />);
     await table();
+    fireEvent.click(screen.getByRole("button", { name: /Refunds/ }));
     fireEvent.keyDown(screen.getByRole("group", { name: "Fix rows" }), { key: "Enter" });
     await waitFor(() => expect(localStorage.getItem("cashcast-fix-picks:alex")).not.toBeNull());
     rerender(<FixCategories user="sam" api={api} />);
@@ -1580,6 +1601,7 @@ describe("small review details", () => {
   it("says 'Last row' when a skip cannot go further", async () => {
     setup();
     await table();
+    fireEvent.click(screen.getByRole("button", { name: /Refunds/ }));
     fireEvent.click(screen.getByRole("button", { name: "Review one by one" }));
     const keys = screen.getByRole("group", { name: "Fix rows" });
     fireEvent.keyDown(keys, { key: "s" });

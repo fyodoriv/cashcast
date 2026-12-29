@@ -1870,6 +1870,15 @@
     "default": null
    },
    {
+    "name": "open_weekly_orca",
+    "flag": "--open-weekly-orca",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "open the weekly session in Orca on this Mac",
+    "default": null
+   },
+   {
     "name": "port",
     "flag": "--port",
     "kind": "int",

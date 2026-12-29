@@ -477,7 +477,7 @@ fn a_shared_leaf_name_or_mixed_rows_is_not_a_duplicate() {
 }
 
 /// Two categories with one path but different types must give the same
-/// fingerprint on every read: the first one (lowest key) gives the type.
+/// fingerprint on every read, including both types.
 #[test]
 fn the_fingerprint_is_stable_when_two_categories_share_a_path() {
     let (_home, db) = home("same-path");
@@ -536,7 +536,7 @@ fn a_shared_path_is_left_alone_and_wrong_type_moves_stay_among_siblings() {
     let s = moneywiz::open(&db).unwrap();
     let out = cats::write_suggestions(&s, &home, "2026-11-01").unwrap();
     assert!(
-        out.contains("Two MoneyWiz categories are named \"Other\": rename one in MoneyWiz"),
+        out.contains("Two MoneyWiz categories are named \"Other\": choose a branch to rename in Cashcast Categories"),
         "missing note in\n{out}"
     );
     assert!(
@@ -573,7 +573,10 @@ fn a_shared_path_is_left_alone_and_wrong_type_moves_stay_among_siblings() {
         let e = cats::compile(&s, &migration(&s, ops))
             .err()
             .unwrap_or_default();
-        assert!(e.contains("rename one in MoneyWiz"), "{ops:?} gave {e:?}");
+        assert!(
+            e.contains("choose a branch to rename in Cashcast Categories"),
+            "{ops:?} gave {e:?}"
+        );
     }
 }
 
@@ -674,4 +677,255 @@ fn duplicate_names_cannot_enter_by_adding_or_renaming() {
         assert!(cats::compile(&s, &migration(&s, ops)).is_err());
     }
     std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn guided_shared_parent_selects_one_branch_and_checks_undo() {
+    let (home, db) = home("guided-shared");
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZNAME2,ZPARENTCATEGORY,ZTYPE2) VALUES
+        (80,20,'canary-a','Canary',NULL,1),(81,20,'canary-b','Canary',NULL,2),
+        (82,20,'canary-c','Nested',80,1),(83,20,'canary-d','Nested',81,2),
+        (84,20,'canary-e','Deep',83,2);
+        UPDATE ZCATEGORYASSIGMENT SET ZCATEGORY=84 WHERE ZTRANSACTION=100;
+        UPDATE ZCATEGORYASSIGMENT SET ZCATEGORY=80 WHERE ZTRANSACTION=101;",
+    )
+    .unwrap();
+    let s = moneywiz::open(&db).unwrap();
+    let read = |store: &Store| {
+        serde_json::from_str::<serde_json::Value>(&cats::view_json(store, &home).unwrap()).unwrap()
+    };
+    let view = read(&s);
+    let branches: Vec<_> = view["categories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["variants"].as_array().is_some_and(|v| v.len() > 1))
+        .collect();
+    assert_eq!(
+        branches.len(),
+        1,
+        "Only the duplicate parent needs a question"
+    );
+    let variants = branches[0]["variants"].as_array().unwrap();
+    let target = variants.iter().find(|v| v["kind"] == "income").unwrap();
+    assert_eq!(target["subcategories"], 1);
+    assert_eq!(target["childNames"], serde_json::json!(["Nested"]));
+    assert_eq!(target["rows"], 0);
+    assert_eq!(target["totalRows"], 1);
+    assert_eq!(branches[0]["rows"], 1);
+    assert_eq!(branches[0]["subcategories"], 2);
+    let ops =
+        serde_json::json!([{"rename":"Canary","to":"Canary returns","source_id":target["id"]}]);
+    let selected: Vec<Op> = serde_json::from_value(ops.clone()).unwrap();
+    cats::write_ops(&s, &home, None, &selected).unwrap();
+    assert_eq!(read(&s)["pendingOps"], ops);
+    cats::check_review(&home, &ops.to_string()).unwrap();
+    let compiled = cats::compile(
+        &s,
+        &Migration {
+            op: selected,
+            expect_tree: cats::fingerprint(&s),
+            description: None,
+        },
+    )
+    .unwrap();
+    let plan = serde_json::to_value(&compiled.plan).unwrap();
+    assert_eq!(plan["categories"][0]["source_id"], "canary-b");
+    conn.execute(
+        "UPDATE ZSYNCOBJECT SET ZNAME2='Canary returns' WHERE Z_PK=81",
+        [],
+    )
+    .unwrap();
+    let after = moneywiz::open(&db).unwrap();
+    assert_eq!(cats::fingerprint(&after), compiled.after);
+    assert!(
+        cats::write_ops(
+            &after,
+            &home,
+            None,
+            &serde_json::from_value::<Vec<Op>>(ops).unwrap()
+        )
+        .is_err()
+    );
+    assert!(
+        cats::write_ops(&after, &home, None, &compiled.inverse).is_err(),
+        "only a recorded undo can restore duplicates"
+    );
+    cats::plan(&s, &home, false).unwrap();
+    cats::commit(&after, &home, None).unwrap();
+    cats::plan(&after, &home, true).unwrap();
+}
+
+#[test]
+fn guided_same_type_twins_verify_the_right_branch() {
+    let (home, db) = home("guided-twins");
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZNAME2,ZPARENTCATEGORY,ZTYPE2) VALUES
+        (80,20,'canary-a','Canary',NULL,1),(81,20,'canary-b','Canary',NULL,1);",
+    )
+    .unwrap();
+    let s = moneywiz::open(&db).unwrap();
+    let op = Op {
+        rename: Some("Canary".into()),
+        to: Some("Distinct".into()),
+        source_id: Some("canary-b".into()),
+        ..Default::default()
+    };
+    let compiled = cats::compile(
+        &s,
+        &Migration {
+            op: vec![op],
+            expect_tree: cats::fingerprint(&s),
+            description: None,
+        },
+    )
+    .unwrap();
+    conn.execute("UPDATE ZSYNCOBJECT SET ZNAME2='Distinct' WHERE Z_PK=80", [])
+        .unwrap();
+    let wrong = moneywiz::open(&db).unwrap();
+    assert_ne!(
+        moneywiz_edit::verify(&wrong, &compiled.plan).1,
+        0,
+        "a twin with the same name and type was renamed instead"
+    );
+    cats::write_suggestions(&s, &home, "2026-11-01").unwrap();
+    let view: serde_json::Value =
+        serde_json::from_str(&cats::view_json(&s, &home).unwrap()).unwrap();
+    cats::check_review(&home, &view["pendingOps"].to_string()).unwrap();
+}
+
+#[test]
+fn old_plans_with_shared_roots_only_use_unique_templates() {
+    let (home, db) = home("shared-templates");
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZNAME2,ZPARENTCATEGORY,ZTYPE2) VALUES
+        (80,20,'canary-a','Alpha',NULL,1),(81,20,'canary-b','Alpha',NULL,2);",
+    )
+    .unwrap();
+    let s = moneywiz::open(&db).unwrap();
+    let add = migration(&s, "[[op]]\nadd=\"Canary\"\nkind=\"expense\"\n");
+    let compiled = cats::compile(&s, &add).unwrap();
+    assert_ne!(
+        compiled.plan.categories[0].like.as_ref().unwrap(),
+        &["Alpha"]
+    );
+    let dir = home.join("inbox").join(cats::DIR);
+    std::fs::create_dir_all(&dir).unwrap();
+    // The earlier tree kept only the first type of each path.
+    let legacy = |s: &Store| {
+        let mut first = s.categories.clone();
+        first.sort();
+        first.dedup();
+        let lines = first
+            .into_iter()
+            .map(|p| format!("{}\t{}", p.join("/"), s.category_types[&p]))
+            .collect::<Vec<_>>();
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for b in lines.join("\n").bytes() {
+            h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+        format!("{h:016x}")
+    };
+    std::fs::write(
+        dir.join("0001-web.toml"),
+        format!(
+            "expect_tree=\"{}\"\n[[op]]\nadd=\"Canary\"\nkind=\"expense\"\n",
+            legacy(&s)
+        ),
+    )
+    .unwrap();
+    cats::plan(&s, &home, false).unwrap();
+    write(&db, &compiled.plan);
+    let after = moneywiz::open(&db).unwrap();
+    cats::commit(&after, &home, None).unwrap();
+    let mut old = cats::load_applied(&home.join("data")).unwrap();
+    old.migrations[0].before = legacy(&s);
+    old.migrations[0].after = legacy(&after);
+    std::fs::write(
+        home.join("data").join(cats::APPLIED_FILE),
+        serde_json::to_vec(&old).unwrap(),
+    )
+    .unwrap();
+    cats::plan(&after, &home, true).unwrap();
+    cats::commit(&s, &home, None).unwrap();
+}
+
+#[test]
+fn never_show_row_ids_or_broaden_a_pending_move() {
+    let (home, db) = home("guided-row-privacy");
+    let s = moneywiz::open(&db).unwrap();
+    let dir = home.join("inbox").join(cats::DIR);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ops = "[[op]]\nmove=\"Fun\"\nto=\"Food\"\nrows=[\"CANARY_ROW\"]\n";
+    std::fs::write(
+        dir.join("0001-web.toml"),
+        format!("expect_tree=\"{}\"\n{ops}", cats::fingerprint(&s)),
+    )
+    .unwrap();
+    let view = cats::view_json(&s, &home).unwrap();
+    assert!(!view.contains("CANARY_ROW"));
+    assert!(cats::write_ops(&s, &home, None, &migration(&s, ops).op).is_err());
+}
+
+#[test]
+fn creation_proof_is_not_just_an_imported_transaction() {
+    let (home, db) = home("origin-audit");
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch("ALTER TABLE ZSYNCOBJECT ADD COLUMN ZOBJECTCREATIONDATE FLOAT;
+        UPDATE ZSYNCOBJECT SET ZNOTES1='Added by cashcast', ZOBJECTCREATIONDATE=121212.5 WHERE Z_PK=100;
+        UPDATE ZSYNCOBJECT SET ZOBJECTCREATIONDATE=121212.5 WHERE Z_PK=5;").unwrap();
+    let s = moneywiz::open(&db).unwrap();
+    let inspect = |store: &Store| -> serde_json::Value {
+        serde_json::from_str(&cats::view_json(store, &home).unwrap()).unwrap()
+    };
+    assert_eq!(
+        inspect(&s)["origins"]["path:Food/Groceries"]["status"],
+        "likely"
+    );
+    c.execute(
+        "UPDATE ZSYNCOBJECT SET ZOBJECTCREATIONDATE=11111 WHERE Z_PK=5",
+        [],
+    )
+    .unwrap();
+    let now = inspect(&moneywiz::open(&db).unwrap());
+    assert_eq!(now["origins"]["path:Food/Groceries"]["status"], "unknown");
+    assert!(!now.to_string().contains("CANARYMC"));
+    let ops = [Op {
+        add: Some("Food/Canary".into()),
+        ..Default::default()
+    }];
+    cats::write_ops(&s, &home, None, &ops).unwrap();
+    cats::plan(&s, &home, false).unwrap();
+    write(
+        &db,
+        &cats::compile(
+            &s,
+            &Migration {
+                description: None,
+                expect_tree: cats::fingerprint(&s),
+                op: ops.to_vec(),
+            },
+        )
+        .unwrap()
+        .plan,
+    );
+    let applied = moneywiz::open(&db).unwrap();
+    cats::commit(&applied, &home, None).unwrap();
+    assert_eq!(
+        inspect(&applied)["origins"]["path:Food/Canary"]["status"],
+        "cashcast"
+    );
+}
+
+#[test]
+fn bulk_move_rejects_split_transactions() {
+    let (_home, db) = home("split-move");
+    let mut s = moneywiz::open(&db).unwrap();
+    s.txns.iter_mut().find(|t| t.pk == 100).unwrap().split = true;
+    let change = migration(&s, "[[op]]\nmove=\"Food/Groceries\"\nto=\"Food\"");
+    assert!(cats::compile(&s, &change).is_err());
 }

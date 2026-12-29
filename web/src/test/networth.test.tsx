@@ -153,10 +153,7 @@ describe("net worth by month", () => {
     expect(heads.some((h) => /MonthTo investPayrollGrowthCashInvestmentsCryptoDebtsNet worthRange/.test(h ?? ""))).toBe(
       true,
     );
-    expect([...container.querySelectorAll("h2")].map((h) => h.textContent)).toEqual([
-      "Balance forecast",
-      "Net worth by month",
-    ]);
+    expect([...container.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Balance forecast"]);
   });
 
   it("no-net-total: start is null, says why, shows no chart or table", () => {
@@ -164,7 +161,7 @@ describe("net worth by month", () => {
     const { container } = show(synthetic({ status: "no-net-total", start: null, months: [], warnings: [warn] }));
     expect(container.textContent).toContain("there is no net total to start from");
     expect(container.textContent).toContain(warn);
-    expect(container.querySelector("figure[aria-label^='Net worth']")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Net worth" })).toBeNull();
     expect(screen.getByText("Balance forecast")).toBeTruthy();
   });
 
@@ -232,7 +229,7 @@ describe("net worth by month", () => {
     expect(container.textContent).toContain("the cash forecast is blocked");
     expect(container.textContent).toMatch(/Where you start today: net worth\s*\$61,000/);
     expect(container.textContent).toContain(warn);
-    expect(container.querySelector("figure[aria-label^='Net worth']")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Net worth" })).toBeNull();
   });
 
   it("shows every warning the engine can send, and no empty one", () => {
@@ -275,7 +272,7 @@ describe("net worth by month", () => {
     const lead = container.querySelector(".networth .lead:not(.assumptions .lead)") as HTMLElement;
     expect(lead.textContent).toMatch(/inside a range of \$60,600 to \$65,000\.\s*Range note from the engine\./);
     expect(lead.textContent).toContain("Do-nothing note from the engine.");
-    expect(container.querySelector(".networth .legend")?.textContent).toContain("Do-nothing note from the engine.");
+    expect(container.querySelectorAll("figure")).toHaveLength(1);
   });
 
   it("shows a fund fee and a flat exchange rate as plain rows, and estimate as estimate", () => {

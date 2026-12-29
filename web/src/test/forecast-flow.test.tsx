@@ -45,17 +45,13 @@ describe("Scenario allocation", () => {
     expect(result.canInvest).toBe(amounts[0] + amounts[1]);
   });
 
-  it("shows only money available after later bills on both chart lines", () => {
+  it("shows only money available after later bills in each scenario month", () => {
     render(<PlanAhead plan={plan} />);
     fireEvent.change(screen.getByLabelText("one-off month"), { target: { value: forecast[1].month } });
     fireEvent.change(screen.getByLabelText("one-off cost"), { target: { value: "150" } });
-    const chart = screen.getByRole("slider", { name: /Cumulative room/ });
-    fireEvent.focus(chart);
-    expect(screen.getByRole("tooltip").textContent).toContain("Room so far $50");
-    expect(screen.getByRole("tooltip").textContent).toContain("Without the change $100");
-    fireEvent.keyDown(chart, { key: "ArrowRight" });
-    expect(screen.getByRole("tooltip").textContent).toContain("Room so far $50");
-    expect(screen.getByRole("tooltip").textContent).toContain("Without the change $200");
+    const months = document.querySelectorAll(".timeline li > p");
+    expect(months[0].textContent).toBe("Room so far $50 · Without the change $100");
+    expect(months[1].textContent).toBe("Room so far $50 · Without the change $200");
   });
 
   const reserved = [
@@ -70,9 +66,7 @@ describe("Scenario allocation", () => {
     expect([...container.querySelectorAll(".tl-invest b")].map((e) => e.textContent)).toEqual(["$100", "$0"]);
     expect(container.textContent).toMatch(/protected cash/i);
     expect(container.textContent).toContain("$650");
-    fireEvent.focus(screen.getByRole("slider", { name: /Cumulative room/ }));
-    expect(screen.getByRole("tooltip").textContent).toContain("Room so far $100");
-    expect(screen.getByRole("tooltip").textContent).toContain("Without the change $0");
+    expect(container.querySelector(".timeline li > p")?.textContent).toBe("Room so far $100 · Without the change $0");
   });
 
   it("dates the gap when cash actually runs short and keeps each negative amount", () => {
@@ -91,7 +85,7 @@ describe("Scenario allocation", () => {
     expect(screen.getByRole("status").textContent).toContain("short");
     expect(screen.getByRole("status").textContent).toContain("$50");
     expect(screen.getByText(/Cash limit today/).textContent).toContain("$25");
-    expect(container.querySelector('a[href="#/forecast"]')).toBeTruthy();
+    expect(container.querySelector('a[href="#/forecast?section=strategy"]')).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Reset/ }));
     expect([...container.querySelectorAll(".tl-invest b")].map((e) => e.textContent)).toEqual(["$100", "$100"]);
   });
@@ -112,6 +106,18 @@ describe("Scenario allocation", () => {
     );
     expect(container.textContent).toContain("below zero");
     expect(screen.getByRole("status").textContent).toContain("unknown");
+  });
+
+  it("uses the saved allocation for the baseline and after a reset", () => {
+    const kept = forecast.map((row) => ({ ...row, toInvest: 0, end: 800 }));
+    const { container } = render(<PlanAhead plan={{ ...plan, forecast: kept }} />);
+    const amounts = () => [...container.querySelectorAll(".tl-invest b")].map((el) => el.textContent);
+    expect(amounts()).toEqual(["$0", "$0"]);
+    expect(screen.getByRole("status").querySelector("strong")?.textContent).toBe("$0");
+    fireEvent.change(screen.getByLabelText("one-off cost"), { target: { value: "50" } });
+    expect(screen.getByRole("status").textContent).toContain("Without changes $0");
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(amounts()).toEqual(["$0", "$0"]);
   });
 
   it("rounds cumulative amounts once so the displayed dollars add up", () => {
@@ -155,15 +161,50 @@ describe("Scheduled tasks", () => {
 });
 
 describe("Forecast decisions", () => {
+  it("compares changed spending on the same chart without overwriting the monthly baseline", () => {
+    const scenario = applyWhatIf(forecast, cost, 600).months;
+    const { container } = render(
+      <Forecast plan={plan} scenario={scenario}>
+        <span>Try a change</span>
+      </Forecast>,
+    );
+    expect(screen.getByText("Try a change")).toBeTruthy();
+    expect(screen.getByRole("figure").getAttribute("aria-label")).toContain("after spending changes");
+    expect(screen.queryByText("Check investment holds")).toBeNull();
+    const first = container.querySelector("table tbody tr");
+    expect(first?.querySelector('[data-label="To invest"]')?.textContent).toEqual("$100");
+    expect(first?.querySelector('[data-label="After change"]')?.textContent).toEqual("$0");
+  });
+  it("aligns all three forecasts by month on one chart and lets the reader isolate one scale", () => {
+    const net = base.netWorthForecast;
+    if (!net) throw new Error("Missing forecast fixture");
+    const { container } = render(
+      <Forecast plan={{ ...plan, netWorthForecast: { ...net, months: [{ ...net.months[1], netWorth: 1234.56 }] } }} />,
+    );
+    expect(container.querySelectorAll("figure")).toHaveLength(1);
+    const chart = screen.getByRole("figure");
+    expect(chart.getAttribute("aria-label")).toMatch(/cash.*net worth.*invest/i);
+    const table = screen.getByRole("table", { name: /forecast by month.*CAD/i });
+    const values = [...table.querySelectorAll("tbody tr")].map((row) => row.textContent);
+    expect(values).toHaveLength(2);
+    expect(values[0]).not.toContain("$1,234.56");
+    expect(values[1]).toContain("$1,234.56");
+    for (const name of ["Cash", "Net worth"]) fireEvent.click(screen.getByRole("button", { name }));
+    expect(chart.getAttribute("aria-label")).not.toMatch(/cash|net worth/i);
+    const last = screen.getByRole("button", { name: "To invest" });
+    fireEvent.click(last);
+    expect(last.getAttribute("aria-pressed")).toBe("true");
+    expect(chart.getAttribute("aria-label")).toMatch(/invest/i);
+  });
   it("advertises only available chart series when the investment or range is missing", () => {
     const { container, rerender } = render(
       <Forecast plan={{ ...plan, headline: { ...plan.headline, investNote: "Missing input" } }} />,
     );
     const chart = () => container.querySelector("figure")?.getAttribute("aria-label");
-    expect(chart()).toBe("Month-end cash forecast");
+    expect(chart()).toBe("Month-end cash forecast and expected net worth (CAD)");
     expect(container.querySelector(".legend .swatch.invest")).toBeNull();
     expect(container.querySelector(".legend .swatch.range")).toBeNull();
-    expect(container.querySelector(".networth figure")?.getAttribute("aria-label")).not.toContain("range");
+    expect(chart()).not.toContain("range");
     rerender(
       <Forecast
         plan={{ ...plan, forecast: forecast.map((row) => ({ ...row, toInvest: null, low: 400, high: 800 })) }}
@@ -176,7 +217,7 @@ describe("Forecast decisions", () => {
     expect(chart()).not.toContain("80 percent range");
   });
 
-  it("shows the cash gap, date and next steps before the net worth chart", () => {
+  it("shows the cash gap, date and next steps before the shared chart", () => {
     const { container } = render(
       <Forecast
         plan={{
@@ -196,13 +237,10 @@ describe("Forecast decisions", () => {
     expect(summary).toContain("$80 below");
     expect(summary).toContain(monthLabel(forecast[1].month));
     expect(summary).toContain(money(plan.headline.forecastFloor));
-    expect(container.querySelector('a[href="#/plan"]')).toBeTruthy();
+    expect(container.querySelector('a[href="#/forecast?section=plan"]')).toBeTruthy();
     expect(container.querySelector("figure")?.getAttribute("aria-label")).toMatch(/cash forecast/);
-    const jump = screen.getByRole("button", { name: /Net worth by month/ });
-    const target = screen.getByRole("heading", { name: "Net worth by month" });
-    expect(jump.getAttribute("aria-controls")).toBe(target.id);
-    fireEvent.click(jump);
-    expect(document.activeElement).toBe(target);
+    const breakdown = screen.getByRole("heading", { name: "Net worth by month" });
+    expect(breakdown.closest(".panel")).toBe(container.querySelector("figure")?.closest(".panel"));
   });
   it("keeps warnings visible, opens every table for print and restores the reader's choices", () => {
     const { container } = render(<Forecast plan={base} />);

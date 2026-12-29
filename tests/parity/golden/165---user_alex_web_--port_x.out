@@ -1,4 +1,5 @@
-usage: bin/cashcast web [-h] [--open-categories] [--port PORT]
+usage: bin/cashcast web [-h] [--open-categories] [--open-weekly-orca]
+                        [--port PORT]
 bin/cashcast web: error: argument --port: invalid int value: 'x'
 exit 2
 == users/alex/data/api-balances.json

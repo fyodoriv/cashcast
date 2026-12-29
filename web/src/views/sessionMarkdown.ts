@@ -6,16 +6,21 @@ import type { Plan } from "../types";
 export function sessionMarkdown(id: string, text: string, headline?: Plan["headline"], previous = false) {
   if (id === "review") {
     return text
+      .replace(
+        "Import: add last month's exports to your inbox, run `bin/cashcast import`.",
+        "Import: check last month’s exports in Bank sync. Resolve missing dates and gaps before relying on totals.",
+      )
       .replace("Statements: every card", "Statements: Check that every card")
+      .replace("; top accounts back up to their keep amounts.", ". Review weekly payments before moving money.")
       .replace("Bank minimums: no monthly fee", "Bank minimums: Check that no monthly fee")
       .replace(
         "invest cash above the reserve, in the account order of your strategy.",
         "check the forecast limit and investment holds before considering a transfer.",
       );
   }
-  if (id === "invest_plan") {
-    // The ranked table retains the individual options, reasoning and exclusions.
-    // Its generated lead repeats an earlier estimate before the forecast cap.
+  if (id === "invest_plan" || id === "forecast") {
+    // Both saved sections can repeat the estimate made before the forecast cap.
+    // The live header supplies today's limit. Keep the reasons and comparisons.
     const reference = text
       .replace(
         /; if it is for a first home, put up to (\$[\d,.]+) of it in your FHSA/g,

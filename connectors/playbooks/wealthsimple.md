@@ -21,7 +21,7 @@ Monthly statements (best for chequing and the credit card):
 4. Click **Download CSV** next to each month. For many months, use **Generate document** to get a ZIP.
 5. Save the CSVs into `private/users/<you>/inbox/`.
 
-Activity export (all transactions in one file):
+Activity export (one or more files):
 
 1. Open the **Activity** tab.
 2. Filter by account and set a custom date range.
@@ -41,6 +41,16 @@ First setup: download every month back to 24 months ago (or the account's first 
 
 1. Follow "Activity export" above. Or use **Profile > Documents > Generate document > custom statement > CSV**.
 2. Verify: the date range on screen matches. This file has no running cash balance.
+3. If the script flags **export activity** or **name activity files**, run
+   `bin/cashcast fetch shape wealthsimple`. Check the date and step first.
+   A partial export keeps the files and records a masked page outline.
+   Compare the account box count with the file count. The note distinguishes
+   files with an unidentified account from extra files for an account already
+   named. Neither result proves which account is missing.
+4. Check coverage in Cashcast before retrying. Export only missing accounts
+   or dates. Never assign files by download order. If the card page leaves
+   the sign unclear, keep the payment on hold until you can confirm whether
+   the balance is owed or in credit.
 
 ### set-card-autopay
 

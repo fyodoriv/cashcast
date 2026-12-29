@@ -288,6 +288,7 @@ pub fn check(store: &Store, budgets: &[Budget], today: NaiveDate) -> String {
             !t.is_correction()
                 && !t.entity.contains("Transfer")
                 && t.category_kind != Some(2)
+                && !crate::moneywiz_history::outside_investment(t)
                 && store
                     .account(t.account)
                     .is_some_and(|a| b.currency.is_empty() || a.currency == b.currency)
@@ -457,6 +458,7 @@ pub fn fix_edits(
             let counts = !t.is_correction()
                 && !t.entity.contains("Transfer")
                 && t.category_kind != Some(2)
+                && !crate::moneywiz_history::outside_investment(t)
                 && store
                     .account(t.account)
                     .is_some_and(|a| b.currency.is_empty() || a.currency == b.currency)

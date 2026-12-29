@@ -58,6 +58,7 @@ fn store(txns: Vec<MwTxn>) -> Store {
         txns,
         categories: Vec::new(),
         category_types: Default::default(),
+        category_nodes: Default::default(),
         path_kinds: Default::default(),
         category_links: Default::default(),
         trades: Default::default(),
@@ -504,4 +505,20 @@ fn a_food_or_dining_group_is_never_proposed_a_budget() {
     let named = render(&store(rows), &["Food & Dining".into(), "Leisure".into()], day("2026-11-30"), 0);
     assert!(!named.contains("| Food & Dining |"), "{named}");
     assert!(named.contains("| Leisure |"), "{named}");
+}
+
+#[test]
+fn outside_investment_stays_out_of_budget_checks_and_edits() {
+    let top = "Untracked investment transfer";
+    let s = store(vec![
+        txn(1, 1, "2026-12-03", -4_000, &[top], 1),
+        txn(2, 1, "2026-12-04", -6_000, &[top, "CANARY"], 1),
+    ]);
+    let today = day("2026-12-20");
+    let b = budget("CANARY", 150_000, &[&[top], &[top, "CANARY"]], &[1]);
+    let out = check(&s, &[b], today);
+    assert!(row(&out, "CANARY").contains("| 60 | 60 |"), "{out}");
+    let child = budget("CANARY", 150_000, &[&[top, "CANARY"]], &[1]);
+    let (edits, problems) = fix_edits(&s, &[child], &[], today);
+    assert!(edits.is_empty() && problems.is_empty());
 }

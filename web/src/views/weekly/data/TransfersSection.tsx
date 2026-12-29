@@ -16,11 +16,19 @@ export function TransfersSection({ data }: { data: WeeklyData }) {
   // The reason sits under headings of the full plan, which this page lacks.
   const caveat = t.caveat?.replace(/ See "[^.]*" below\.$/, "");
   const holds = t.holds?.length ? (
-    <ul className="report-list">
-      {t.holds.map((h) => (
-        <li key={h}>{friendlyDates(h)}</li>
-      ))}
-    </ul>
+    <>
+      {t.holds.some((h) => h.startsWith("Wait for pay · ")) && (
+        <p>
+          Confirm the deposit is available and the sending account can keep its minimum after the move. Then refresh the
+          review.
+        </p>
+      )}
+      <ul className="report-list">
+        {t.holds.map((h) => (
+          <li key={h}>{friendlyDates(h)}</li>
+        ))}
+      </ul>
+    </>
   ) : null;
   if (!t.rows.length && holds)
     return wrap(

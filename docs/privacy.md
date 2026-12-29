@@ -32,6 +32,52 @@ to check those balances. This check sends nothing off the computer.
 Folders are mode 700, files 600. Git never tracks `private/` (the
 `.gitignore` is an allowlist).
 
+### Guided sessions
+
+The app uses a new tab in the local Orca browser. The launch command supplies
+the new server’s session key to that loopback tab through a short-lived,
+owner-readable file. The launcher removes it on return. The key stays in
+tab session storage with the selected person. The public launch URL contains no private link.
+
+Weekly and Monthly read the same local progress record for the selected person.
+It contains a date and step names, with no arguments or amounts. The next run
+replaces it. An interrupted process releases its lock.
+
+Weekly and Monthly share one completed read in memory for the current plan.
+The app checks an opaque server revision before reuse. Changes to source
+metadata, balances, the day, the person or the run invalidate it. The browser
+does not persist the report cache. Explicit refresh skips the cache.
+
+Weekly and Monthly check bank facts automatically using approved records and
+current provider reads. You do not need to enter balances or payment status.
+Existing permissions still apply. Information an agent reads under those
+permissions can reach its model provider. If Cashcast cannot verify a fact,
+the affected action stays on hold.
+
+The agent prepares local Reminders and Calendar previews automatically.
+Previews do not write to Apple. You must explicitly approve the proposed
+sync in chat before either app changes. Only you move money.
+
+### Category review
+
+Categories shows the local names, their child categories and transaction
+counts. The running local app also shows dated transactions, signed amounts,
+account names and descriptions under the category they belong to. The
+category list command excludes those examples. The app keeps them in the
+mounted page only. Category origin counts distinguish recorded additions,
+possible origins and unknown creators. A local category identifier distinguishes entries with the same
+name and type. The page never receives transaction IDs from a pending
+category migration. The browser remembers choices to keep a name for that
+person and question. Other unpreviewed choices stay in the current tab.
+A matching draft restores the choices and requires a fresh preview.
+
+Fix categories stores transaction decisions for the selected person in
+this browser. Preview does not update MoneyWiz. The two reviews lock the
+same per-person writer plan while they prepare or apply changes. The empty
+`moneywiz-plan.lock` file stays beside the profile, outside report data.
+The process releases the lock on exit. Applying
+tests a copy first, backs up the live store, and verifies the result.
+
 ## Exits
 
 Every way data can leave the computer, the consent scope that opens it, and

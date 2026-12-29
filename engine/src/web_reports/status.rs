@@ -541,11 +541,39 @@ struct SummaryRead {
     pairs: Vec<Value>,
 }
 
+/// Leave and Undo change the config without rewriting the import. Use the
+/// importer's matching rule on each pair, including previously closed pairs.
+fn open_pairs(user: &UserHome, imported: &[Value]) -> Result<Vec<Value>, String> {
+    #[derive(serde::Deserialize)]
+    struct Facts {
+        key: (String, String),
+        gap_cents: i64,
+        rows: usize,
+        months: Vec<String>,
+    }
+    let cfg = load_cfg(user).map_err(|_| "Cannot read transfer decisions in cashcast.toml.")?;
+    let accepted = cfg.statistics.accepted;
+    let mut open = Vec::new();
+    for pair in imported {
+        let facts: Facts = serde::Deserialize::deserialize(pair)
+            .map_err(|_| "Cannot read the imported transfer pairs. Run bin/cashcast import.")?;
+        let key = format!("{} / {}", facts.key.0, facts.key.1);
+        let settled = accepted
+            .get(&key)
+            .and_then(|value| crate::summarize::parse_accepted(&key, value).ok())
+            .is_some_and(|a| a.holds(Some(facts.gap_cents), facts.rows, &facts.months));
+        if !settled {
+            open.push(pair.clone());
+        }
+    }
+    Ok(open)
+}
+
 fn summary_checks(user: &UserHome) -> Result<SummaryRead, String> {
     let text = std::fs::read_to_string(user.data().join("summary.json"))
         .map_err(|_| "no data/summary.json yet: run bin/cashcast import".to_string())?;
     let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let checks = v["checks"]
+    let mut checks: Vec<_> = v["checks"]
         .as_array()
         .map(|a| {
             a.iter()
@@ -558,15 +586,16 @@ fn summary_checks(user: &UserHome) -> Result<SummaryRead, String> {
                 .collect()
         })
         .unwrap_or_default();
-    let pairs = v["transfer_pairs"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter(|p| p["open"].as_bool().unwrap_or(false))
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default();
+    // Older summaries only have a check count and detail. Keep those intact.
+    let mut pairs = Vec::new();
+    if let Some(imported) = v["transfer_pairs"].as_array().filter(|a| !a.is_empty()) {
+        pairs = open_pairs(user, imported)?;
+        for (name, count, _) in &mut checks {
+            if name.starts_with(PAIRS_CHECK) {
+                *count = pairs.len() as i64;
+            }
+        }
+    }
     Ok(SummaryRead { checks, pairs })
 }
 
@@ -1088,23 +1117,31 @@ fn reminders_check(user: &UserHome, today: NaiveDate) -> Check {
     }
 }
 
-/// The last day the CLI command `name` ran and succeeded, from the event log.
-/// A run with `result` other than "ok" does not count.
-fn last_command_day(user: &UserHome, name: &[&str]) -> Option<NaiveDate> {
-    let text = std::fs::read_to_string(user.logs().join("events.jsonl")).ok()?;
-    text.lines()
+/// Last successful forecast and backtest days in local time, in that order.
+pub(crate) fn command_days(user: &UserHome) -> [Option<NaiveDate>; 2] {
+    let mut days = [None; 2];
+    let Ok(text) = std::fs::read_to_string(user.logs().join("events.jsonl")) else {
+        return days;
+    };
+    for v in text
+        .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|v| {
-            v["event"] == "command"
-                && v["result"] == "ok"
-                && name.contains(&v["command"].as_str().unwrap_or(""))
-        })
-        .filter_map(|v| {
-            let ts = v["ts"].as_f64()?;
-            chrono::DateTime::from_timestamp(ts as i64, 0)
-                .map(|t| t.with_timezone(&chrono::Local).date_naive())
-        })
-        .max()
+    {
+        if v["event"] != "command" || v["result"] != "ok" {
+            continue;
+        }
+        let index = match v["command"].as_str() {
+            Some("forecast") => 0,
+            Some("backtest") => 1,
+            _ => continue,
+        };
+        let day = v["ts"]
+            .as_f64()
+            .and_then(|ts| chrono::DateTime::from_timestamp(ts as i64, 0))
+            .map(|t| t.with_timezone(&chrono::Local).date_naive());
+        days[index] = days[index].max(day);
+    }
+    days
 }
 
 fn run_day_check(
@@ -1770,11 +1807,12 @@ pub fn collect_with(
         })
         .unwrap_or(Value::Null);
     checks.push(five_day_check(user, &policy, today));
+    let [forecast, backtest] = command_days(user);
     checks.push(run_day_check(
         "forecast-run",
         "Forecast",
         "Forecast run",
-        last_command_day(user, &["forecast"]),
+        forecast,
         today,
         "no successful forecast run in the event log",
         "Run bin/cashcast forecast.",
@@ -1783,7 +1821,7 @@ pub fn collect_with(
         "backtest-run",
         "Forecast",
         "Backtest run",
-        last_command_day(user, &["backtest"]),
+        backtest,
         today,
         "no successful backtest run in the event log",
         "Run bin/cashcast backtest.",

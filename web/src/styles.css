@@ -124,7 +124,7 @@ th.num {
   font-size: var(--text-sm);
   color: var(--ink);
 }
-nav {
+.sidebar nav {
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
@@ -844,7 +844,7 @@ article + article {
   .person select {
     width: auto;
   }
-  nav {
+  .sidebar nav {
     position: fixed;
     left: 0;
     right: 0;
@@ -2224,7 +2224,6 @@ tr.fix-done {
 }
 
 /* Weekly and strategy reports (US-42) */
-/* The app menu styles every `nav` (a column; fixed to the bottom on a phone), so undo that here. */
 .report-nav {
   position: sticky;
   inset: 0 auto auto auto;
@@ -3295,7 +3294,7 @@ main :is(a, summary, button:not(:disabled)):active {
 .review-list h3 {
   margin: 0 0 var(--space-2xs);
 }
-.review-list .md p {
+.review-list p {
   color: var(--muted);
   margin: 0;
   max-width: 64ch;
@@ -3338,11 +3337,6 @@ main :is(.action-field, .cat-confirm, label):has(input[type="checkbox"]) {
     gap: var(--space-2xs) var(--space-sm);
     padding: var(--space-sm) 0 var(--space-2xs);
   }
-  .review-list .route-link {
-    grid-column: 2;
-    justify-self: start;
-    margin-left: calc(-1 * var(--space-xs));
-  }
 }
 @media print {
   .session-return,
@@ -3355,9 +3349,12 @@ main :is(.action-field, .cat-confirm, label):has(input[type="checkbox"]) {
   }
 }
 
+.money-now h4 {
+  margin: var(--space-sm) 0 var(--space-2xs);
+}
 .money-now ul {
   padding: 0;
-  margin-bottom: 0;
+  margin: 0;
   list-style: none;
 }
 .money-now li {

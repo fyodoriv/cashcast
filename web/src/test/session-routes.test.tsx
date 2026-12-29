@@ -1,9 +1,12 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Shell, VIEWS } from "../App";
+import * as api from "../api";
 import type { Action, Plan, UserSummary } from "../types";
+import * as session from "../useSessionRun";
 import { Actions } from "../views/Actions";
 import fixture from "./fixture.json";
+import { check, weeklyData } from "./weeklyTopFixture";
 
 const plan = fixture.plan as unknown as Plan;
 globalThis.ResizeObserver ??= class {
@@ -13,8 +16,34 @@ globalThis.ResizeObserver ??= class {
 } as unknown as typeof ResizeObserver;
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
   history.replaceState(null, "", "/");
 });
+
+function readyReview(data: Plan) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 0, 4, 12));
+  const report = weeklyData([
+    check("card-sign", "Downloads", "pass"),
+    check("moneywiz-coverage", "MoneyWiz", "pass", {
+      value: "10 of 10 MoneyWiz rows (100.0 %), 0 bank rows not in MoneyWiz",
+    }),
+  ]);
+  report.actions.payments = [
+    { status: "No action", subject: "Test", asOf: report.today, next: "Checked", evidence: "Test bill" },
+  ];
+  vi.spyOn(session, "useSessionRun").mockReturnValue(undefined);
+  vi.spyOn(api, "fetchWeekly").mockResolvedValue(report);
+  vi.spyOn(api, "fetchPlan").mockResolvedValue({ ...data, today: report.today });
+  return open("review", data);
+}
+
+function pendingReview() {
+  vi.spyOn(session, "useSessionRun").mockReturnValue(undefined);
+  vi.spyOn(api, "fetchPlan").mockResolvedValue(plan);
+  vi.spyOn(api, "fetchWeekly").mockReturnValue(new Promise(() => {}));
+}
 
 function open(view: string, data = plan) {
   history.replaceState(null, "", `#/${view}`);
@@ -26,25 +55,32 @@ function open(view: string, data = plan) {
 
 it("opens the weekly, monthly and investment reviews directly from home", () => {
   const home = open("overview");
-  for (const path of ["weekly", "review", "strategy"]) {
+  for (const path of ["weekly", "review", "forecast?section=strategy"]) {
     expect(home.getAllByRole("link").some((a) => a.getAttribute("href") === `#/${path}`)).toBe(true);
   }
 });
 
-it("links every monthly step to existing evidence, keeping signals ahead of the checklist", () => {
+it("links every monthly step to existing evidence, keeping signals before the automatic details", async () => {
   const sections = plan.sections.map((s) =>
     s.id !== "review" ? s : { ...s, markdown: `${s.markdown}\n\n**Signals this month:**\n- Verify CANARY\n` },
   );
-  const main = open("review", { ...plan, sections });
+  const main = readyReview({ ...plan, sections });
+  fireEvent.click(main.getByText("Automatic checks"));
   const list = main.getByRole("list", { name: "Monthly checks" });
   expect(within(list).getAllByRole("listitem")).toHaveLength(8);
   for (const li of within(list).getAllByRole("listitem")) {
     const link = within(li).getByRole("link");
-    expect(VIEWS.some((v) => link.getAttribute("href") === `#/${v.id}`)).toBe(true);
+    expect(VIEWS.some((v) => link.getAttribute("href")?.split("?")[0] === `#/${v.id}`)).toBe(true);
   }
-  expect(main.getByText(/Verify CANARY/).compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    (await main.findByText(/Verify CANARY/)).compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(main.getByText(/Next review/)).toBeTruthy();
   expect(main.queryByText(/invest cash above the reserve/i)).toBeNull();
+  expect(main.queryByText(/bin\/cashcast import/i)).toBeNull();
+  expect(main.getByRole("link", { name: "Investment strategy" }).getAttribute("href")).toBe(
+    "#/forecast?section=strategy",
+  );
 });
 
 it("shows the forecast limit before describing reserve surplus and never promises the full surplus", () => {
@@ -55,7 +91,7 @@ it("shows the forecast limit before describing reserve surplus and never promise
   expect(source?.textContent).toMatch(/forecast keeps/);
 });
 
-it("keeps additional instructions when the review format changes", () => {
+it("keeps additional instructions when the review format changes", async () => {
   const sections = [
     {
       id: "review",
@@ -63,8 +99,8 @@ it("keeps additional instructions when the review format changes", () => {
       markdown: "## Review\n\n1. Verify the CANARY receipt.\n\nKeep this note.",
     },
   ];
-  const main = open("review", { ...plan, sections });
-  expect(main.getByText(/Verify the CANARY/)).toBeTruthy();
+  const main = readyReview({ ...plan, sections });
+  expect(await main.findByText(/Verify the CANARY/)).toBeTruthy();
   expect(main.getByText(/Keep this note/)).toBeTruthy();
 });
 
@@ -74,6 +110,7 @@ it("uses real history entries, restores the originating page and closes More wit
   fireEvent.keyDown(window, { key: "Escape" });
   expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-expanded")).toBe("false");
   const before = history.length;
+  fireEvent.click(main.getByText("Automatic checks"));
   fireEvent.click(main.getByRole("link", { name: "Budget" }));
   expect(location.hash).toBe("#/budget");
   expect(history.length).toBeGreaterThan(before);
@@ -116,16 +153,32 @@ it("can narrow the full catalog to session commands without running one", async 
 
 it("returns focus to the exact monthly step when two steps share a page", async () => {
   const main = open("review");
+  fireEvent.click(main.getByText("Automatic checks"));
   fireEvent.click(main.getByRole("link", { name: "Credit" }));
   fireEvent.click(main.getByRole("button", { name: "Back to Monthly review" }));
   const credit = await main.findByRole("link", { name: "Credit" });
   expect(document.activeElement?.textContent).toBe(credit.textContent);
 });
 
-it("asks for verification instead of treating monthly statements and bank fees as verified", () => {
-  const review = open("review");
-  expect(review.getByText(/Check that every card/)).toBeTruthy();
-  expect(review.getByText(/Check that no monthly fee/)).toBeTruthy();
+it("keeps automatic evidence reachable on return without asking for any marks", async () => {
+  const main = readyReview(plan);
+  await main.findByText("Current records loaded.");
+  fireEvent.click(main.getByText("Automatic checks"));
+  expect(main.queryAllByRole("checkbox")).toHaveLength(0);
+  fireEvent.click(main.getByRole("link", { name: "Budget" }));
+  fireEvent.click(main.getByRole("button", { name: "Back to Monthly review" }));
+  await main.findByText("Current records loaded.");
+  expect(main.getByText("Automatic checks").closest("details")?.open).toBe(true);
+  expect(main.queryAllByRole("checkbox")).toHaveLength(0);
+});
+
+it("shows unverified records without making the owner check statements or bank fees", async () => {
+  const review = readyReview(plan);
+  await review.findByText("Current records loaded.");
+  fireEvent.click(review.getByText("Automatic checks"));
+  expect(review.getByText(/Current card balances or payment decisions are missing/)).toBeTruthy();
+  expect(review.getByText(/Account targets are unavailable/)).toBeTruthy();
+  expect(review.queryByText(/Check that every card|Check that no monthly fee/)).toBeNull();
 });
 
 it.each(["overview", "reserve", "plan"])("keeps the exact investment limit in %s", (view) => {
@@ -134,6 +187,7 @@ it.each(["overview", "reserve", "plan"])("keeps the exact investment limit in %s
 });
 
 it("keeps a deep link intact when the current view is selected again", () => {
+  pendingReview();
   open("review");
   history.replaceState(null, "", "#/review?step=statements");
   fireEvent.click(screen.getByRole("button", { name: "Monthly review" }));
@@ -157,7 +211,9 @@ it("never revives the pre-forecast offer in printed or expanded comparisons", ()
 
 it.each(["overview", "plan"])("pairs today's ceiling on %s with a link to check holds", (view) => {
   const page = open(view);
-  expect(page.getByRole("link", { name: /Check investment holds/i }).getAttribute("href")).toBe("#/strategy");
+  expect(page.getByRole("link", { name: /Check investment holds/i }).getAttribute("href")).toBe(
+    "#/forecast?section=strategy",
+  );
 });
 
 it("does not infer a shortfall from missing pay", () => {
@@ -216,7 +272,7 @@ it.each([
   const main = open(id, { ...plan, sections });
   const nav = within(screen.getByRole("navigation", { name: "views" }));
   expect(nav.queryByRole("button", { name: label })).toBeNull();
-  expect(nav.getByRole("button", { name: "Investment strategy" }).getAttribute("aria-current")).toBe("location");
+  expect(nav.getByRole("button", { name: "Forecast" }).getAttribute("aria-current")).toBe("location");
   expect(main.getByRole("heading", { level: 2, name: label })).toBeTruthy();
   expect(main.getByText("CANARY detail")).toBeTruthy();
 });
@@ -228,6 +284,6 @@ it.each(["net", "reserve", "tax", "cashback", "credit", "payments", "budget", "a
     const head = document.querySelector("main .page-head");
     expect(head?.querySelector(".lead")?.textContent).toMatch(/\?$/);
     const target = head?.querySelector("a")?.getAttribute("href");
-    expect(VIEWS.some((v) => target === `#/${v.id}`)).toBe(true);
+    expect(VIEWS.some((v) => target?.split("?")[0] === `#/${v.id}`)).toBe(true);
   },
 );

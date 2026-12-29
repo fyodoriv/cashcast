@@ -167,7 +167,7 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
           <button type="button" onClick={() => go(c.view)}>
             {content}
           </button>
-          <a className="route-link" href="#/strategy">
+          <a className="route-link" href="#/forecast?section=strategy">
             Check investment holds
           </a>
         </div>
@@ -191,7 +191,7 @@ export function Overview({ plan, go }: { plan: Plan; go: (view: string) => void 
         <a href="#/review">
           Monthly review{h.nextReview && <time dateTime={h.nextReview}>{weekdayLabel(h.nextReview)}</time>}
         </a>
-        <a href="#/strategy">Investment strategy</a>
+        <a href="#/forecast?section=strategy">Investment strategy</a>
       </div>
       {h.pivot && (
         <p className="banner" role="alert">

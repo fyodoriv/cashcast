@@ -812,7 +812,9 @@ impl Review {
 }
 
 pub fn guided_refresh(user: &UserHome, ctx: &Ctx) -> Result<Option<Review>, AppError> {
-    if std::env::var("CASHCAST_PUBLISH_SUNDAY").as_deref() != Ok("1") {
+    if crate::web_reports::guided_ui()
+        || std::env::var("CASHCAST_PUBLISH_SUNDAY").as_deref() != Ok("1")
+    {
         return refresh(user, ctx, false, false);
     }
     let day = ctx.sit.today;

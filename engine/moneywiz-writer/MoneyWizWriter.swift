@@ -31,6 +31,7 @@ struct Fail: Error, CustomStringConvertible {
 }
 
 struct Plan: Decodable {
+    let expect_tree: String?
     let contract: Int
     let rows: [RowEdit]
     let accounts: [AccountEdit]
@@ -176,6 +177,7 @@ struct AccountEdit: Decodable {
 }
 
 struct CategoryOp: Decodable {
+    let source_id: String?
     let op: String
     let path: [String]
     let to: String?
@@ -374,9 +376,12 @@ final class Categories {
         return c
     }
 
-    func add(_ path: [String], like: [String]?, kind: Int? = nil) throws {
+    func add(_ path: [String], like: [String]?, kind: Int? = nil, requireNew: Bool) throws {
         let user = try user()
-        if try find(path, user: user, kind: kind) != nil { return }
+        if try find(path, user: user, kind: kind) != nil {
+            if requireNew { throw Fail("This category was added after preview. Review the names again.") }
+            return
+        }
         // kind picks between two parents of one name (an expense and an income one).
         let parent = path.count > 1 ? try require(Array(path.dropLast()), user: user, kind: kind) : nil
         // A new category copies the required settings (such as income or
@@ -400,8 +405,21 @@ final class Categories {
         inserted.append(c)
     }
 
-    func rename(_ path: [String], to name: String) throws {
-        try set(try require(path, user: try user()), "name", name)
+    func rename(_ path: [String], to name: String, sourceID: String?) throws {
+        let owner = try user()
+        if let sourceID {
+            let matches = live().filter {
+                ($0.value(forKey: "GID") as? String) == sourceID
+                    && same($0.value(forKey: "user") as? NSManagedObject, owner)
+            }
+            guard !sourceID.isEmpty, matches.count == 1, let category = matches.first,
+                  self.path(category) == path else {
+                throw Fail("The selected category changed. Review the names again.")
+            }
+            try set(category, "name", name)
+        } else {
+            try set(try require(path, user: owner), "name", name)
+        }
     }
 
     func delete(_ path: [String], moveTo: [String]?, kind: Int? = nil, moveKind: Int? = nil) throws {
@@ -591,10 +609,10 @@ func signedShare(of amount: Double, _ ctx: NSManagedObjectContext) throws -> Dou
 func apply(_ plan: Plan, _ ctx: NSManagedObjectContext) throws -> [String: Int] {
     guard plan.contract == 1 else { throw Fail("this writer reads plan contract 1, not \(plan.contract)") }
     let cats = try Categories(ctx)
-    for op in plan.categories where op.op == "add" { try cats.add(op.path, like: op.like, kind: op.kind) }
+    for op in plan.categories where op.op == "add" { try cats.add(op.path, like: op.like, kind: op.kind, requireNew: plan.expect_tree != nil) }
     for op in plan.categories where op.op == "rename" {
         guard let to = op.to else { throw Fail("a rename has no new name") }
-        try cats.rename(op.path, to: to)
+        try cats.rename(op.path, to: to, sourceID: op.source_id)
     }
     // Holdings are checked before any change: a new trade moves its
     // holding's price, and the plan's market price is set after it.

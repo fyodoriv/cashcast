@@ -260,6 +260,46 @@ fn payments_flags_fees_and_rising_categories() {
     assert!(t.contains("avoidable fee") && t.contains("Rising fast"));
 }
 
+#[test]
+fn payments_require_whole_fee_words() {
+    use cashcast_engine::strategy::payments::analyze;
+
+    let ordinary = [
+        "CANARY > Transfer",
+        "E-transfers",
+        "Coffee",
+        "Chocolate",
+        "Recharge",
+        "Interesting books",
+    ];
+    let fees = [
+        "Bank > Fee",
+        "TRANSFER FEES",
+        "Interest",
+        "Penalty",
+        "Penalties",
+        "Overdrafts",
+        "Service charges",
+        "Bank (NSF)",
+        "Late-payment",
+    ];
+    let spending = Json::Obj(
+        ordinary
+            .iter()
+            .chain(&fees)
+            .map(|&name| (name.to_string(), Json::List(vec![Json::Int(100)])))
+            .collect(),
+    );
+    let rows = analyze(&spending, &[0]);
+    assert_eq!(rows.len(), ordinary.len() + fees.len());
+    let flagged: Vec<_> = rows
+        .iter()
+        .filter(|r| r.avoidable)
+        .map(|r| r.category.as_str())
+        .collect();
+    assert_eq!(flagged, fees);
+}
+
 fn recurring() -> serde_json::Value {
     json!([
         {"label": "Payments #1", "cadence": "weekly", "category": "(Uncategorized)", "median_cents": 7900,

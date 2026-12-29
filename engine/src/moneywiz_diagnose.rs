@@ -228,7 +228,7 @@ pub fn render(store: &Store, inbox: &Inbox, plan: &Plan) -> String {
         {
             if !t.is_cash() || t.is_correction() {
                 let e = by
-                    .entry(if t.is_correction() {
+                    .entry(if t.is_cashcast_correction() {
                         "cashcast correction"
                     } else {
                         t.entity.as_str()

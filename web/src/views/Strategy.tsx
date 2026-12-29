@@ -3,9 +3,10 @@ import { fetchStrategy } from "../api";
 import { dateLabel } from "../format";
 import { Markdown } from "../markdown";
 import type { StrategyReport } from "../types";
+import { useLocalDay } from "./Weekly";
 import { Block, ReportButton, SectionNav, usePrintOpen } from "./reportParts";
 import { sessionMarkdown } from "./sessionMarkdown";
-import { Calendar, InvestmentWarnings, VerifiedAccounts } from "./weekly/data/InvestingSection";
+import { Calendar, InvestmentWarnings, VerifiedAccounts, verified } from "./weekly/data/InvestingSection";
 import { Fold } from "./weekly/data/parts";
 import { ActionsList } from "./weekly/top/ActionsList";
 
@@ -17,15 +18,30 @@ const realApi: StrategyApi = { load: fetchStrategy };
 
 /** The strategy report: the strategy sections and the saved investment plan, with every warning kept visible. */
 export function Strategy({ user, api = realApi }: { user: string; api?: StrategyApi }) {
-  const read = useRead(`strategy|${user}`, (signal) => api.load(user, signal), { route: "/api/strategy" });
-  const data = read.data;
+  const today = useLocalDay();
+  const read = useRead(
+    `strategy|${user}|${today}`,
+    async (signal) => {
+      const report = await api.load(user, signal);
+      if (report.user?.name !== user) throw new Error("The report does not match the selected person.");
+      return report;
+    },
+    { route: "/api/strategy" },
+  );
   const busy = reading(read);
-  const previous = read.refreshing || Boolean(read.error);
-  usePrintOpen();
+  const data = busy || read.error ? undefined : read.data;
+  const current = data?.today === today && data.actions.asOf === today && !data.actions.stale;
+  const ready =
+    current &&
+    !data.holds.length &&
+    data.fiveDay.allVerified &&
+    data.fiveDay.rows.length > 0 &&
+    data.fiveDay.rows.every((r) => verified(r, today));
+  usePrintOpen(".forecast-strategy details:not([open])");
 
   const nav = [
     { id: "evidence", label: "Account checks", shortcut: true },
-    { id: "decide", label: "What to do", shortcut: true },
+    { id: "decide", label: ready ? "What to do" : "On hold", shortcut: true },
     ...(data?.saved ? [{ id: "plan", label: "Saved plan", shortcut: true }] : []),
     ...(data?.sections ?? []).map((s) => ({
       id: s.id,
@@ -34,31 +50,26 @@ export function Strategy({ user, api = realApi }: { user: string; api?: Strategy
     })),
   ];
   return (
-    <section className="report">
+    <section className="report forecast-strategy" aria-labelledby="forecast-strategy">
       <div className="page-head">
-        <h2>Strategy report</h2>
-        <p className="lead">Check holds before choosing a step.</p>
-        <div className="report-tools">
-          <ReportButton onClick={read.reload} busy={busy}>
-            {busy ? "Reading…" : "Read again"}
-          </ReportButton>
-          <ReportButton onClick={() => window.print()}>Print or save as PDF</ReportButton>
-        </div>
+        <h2 id="forecast-strategy" tabIndex={-1}>
+          Investment strategy
+        </h2>
+        {data && (
+          <div className="report-tools">
+            <ReportButton onClick={read.reload}>Read again</ReportButton>
+            <ReportButton onClick={() => window.print()}>Print or save as PDF</ReportButton>
+          </div>
+        )}
       </div>
       <LoadLine
-        read={read}
+        read={{ ...read, data, loading: busy, refreshing: false }}
         what="Reading the strategy report"
         failed="Could not read the strategy report."
         minHeight="16rem"
       />
       {data && (
         <>
-          {previous && (
-            <p className="banner" role="alert">
-              {read.refreshing ? "Reading the strategy again." : "The strategy did not refresh."} Evidence and actions
-              may be out of date. Wait for a successful read before acting.
-            </p>
-          )}
           <SectionNav items={nav} />
           <Block id="evidence" title="Account evidence (five-day check)">
             <InvestmentWarnings data={data} />
@@ -69,10 +80,23 @@ export function Strategy({ user, api = realApi }: { user: string; api?: Strategy
             )}
             <VerifiedAccounts data={data} />
           </Block>
-          <Block id="decide" title={previous ? "Previous actions. Wait for a successful refresh." : "What to do"}>
-            <ActionsList block={data.actions} />
-            <h4>Dated steps</h4>
-            <Calendar steps={data.calendar} today={data.today} />
+          <Block id="decide" title={ready ? "What to do" : "Decisions on hold"}>
+            {ready ? (
+              <>
+                <ActionsList block={data.actions} />
+                <h4>Dated steps</h4>
+                <Calendar steps={data.calendar} today={data.today} />
+              </>
+            ) : (
+              <p className="banner" role="note">
+                {current
+                  ? "Resolve the holds and account checks above before investing."
+                  : "Today’s decisions are missing or out of date."}{" "}
+                <a className="route-link" href="#/weekly">
+                  Review weekly checks
+                </a>
+              </p>
+            )}
             <a className="route-link" href="#/forecast">
               Check the forecast
             </a>
@@ -92,7 +116,7 @@ export function Strategy({ user, api = realApi }: { user: string; api?: Strategy
                   These comparisons use the reserve surplus. Check the forecast limit and current holds before you act.
                 </p>
               )}
-              <StrategyMarkdown text={sessionMarkdown(s.id, s.markdown, data.headline, previous)} />
+              <StrategyMarkdown text={sessionMarkdown(s.id, s.markdown, data.headline, false)} />
               {s.id === "review" && (
                 <a className="route-link" href="#/review">
                   Open monthly review

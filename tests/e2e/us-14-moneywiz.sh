@@ -441,6 +441,32 @@ us14_happy_bank_sync_view_previews_then_sends() {
   stop_pid "$WEB_PID"
 }
 
+us14_category_examples_only_in_the_owner_view() {
+  setup
+  db "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME2,ZPARENTCATEGORY,ZGID,ZTYPE2) VALUES
+        (60,20,'Food',NULL,'canary60',2),(61,20,'Groceries',60,'canary61',2);
+      INSERT INTO ZCATEGORYASSIGMENT (ZTRANSACTION,ZCATEGORY,ZAMOUNT) VALUES
+        (100,51,-1800.0),(101,61,-40.0);"
+  web_start || { [ $? -eq 2 ] && skip "no local port"; }
+  web_get "/api/moneywiz-categories?user=alex"
+  eq "$STATUS" 401
+  web_get "/api/moneywiz-categories?user=alex" "$TOKEN"
+  eq "$STATUS" 200
+  jq -e '
+    (.transactions.gcat50 | length == 1) and
+    (.transactions.canary60 | length == 1) and
+    (.transactions.gcat50[0] | .date == "2026-09-01" and .currency == "CAD" and
+       .account == "Chequing" and .cents == -180000 and .path == "Food/Groceries" and
+       (.description | contains("RENT")) and (has("gid") | not)) and
+    (.transactions.canary60[0].cents == -4000) and
+    (.transactions["path:Old"][0].description | contains("COFFEE"))' <<< "$BODY" >/dev/null \
+    || fail "category examples must follow the actual parent, even with identical child names"
+  "$ENGINE" moneywiz categories json --home "$H" | jq -e 'has("transactions") | not' >/dev/null \
+    || fail "category examples reached the CLI"
+  no_canary_on_disk alex
+}
+
+run_test us14_category_examples_only_in_the_owner_view
 run_test us14_happy_one_command_adds_bank_rows_and_keeps_cash
 run_test us14_error_sync_needs_the_owners_consent
 run_test us14_happy_sync_collects_downloads_then_lists_category_fixes

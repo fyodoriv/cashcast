@@ -29,6 +29,8 @@ fn edits_toml_is_a_valid_edits_file_with_one_row_per_pick() {
     ]);
     let file: moneywiz_edit::EditsFile = toml::from_str(&text).unwrap();
     assert_eq!(file.row.len(), 2);
+    assert_eq!(file.row[0].gid.as_deref(), Some("g1"));
+    assert_eq!(file.row[1].gid.as_deref(), Some("g2"));
     assert_eq!(file.row[0].set_category.as_deref(), Some("Food/Groceries"));
     assert_eq!(file.row[0].date, "2026-03-04");
     assert!((file.row[0].amount - 12.34).abs() < 1e-9);
@@ -91,12 +93,72 @@ fn stage_replaces_its_own_earlier_file_so_a_second_preview_works() {
     web_fix::stage(&u, &body(vec![pick("g1", "Work")], vec![]), today()).unwrap();
     web_fix::stage(
         &u,
-        &body(vec![pick("g2", "Food"), pick("g3", "Food")], vec![]),
+        &json!({"replace": true, "edits": [pick("g2", "Food"), pick("g3", "Food")]}).to_string(),
         today(),
     )
     .unwrap();
     let file = moneywiz_edit::load(&u.inbox().join(moneywiz_edit::EDITS_FILE)).unwrap();
     assert_eq!(file.row.len(), 2);
+}
+
+#[test]
+fn identical_purchases_keep_separate_choices_when_revised_or_forgotten() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let path = u.inbox().join(moneywiz_edit::EDITS_FILE);
+    let stage = |gid, category| {
+        web_fix::stage(&u, &body(vec![pick(gid, category)], vec![]), today()).unwrap()
+    };
+    let first = stage("g1", "Food");
+    let both = stage("g2", "Food");
+    assert_eq!(both["edits"], 2);
+    assert_ne!(first["digest"], both["digest"]);
+    assert_eq!(stage("g1", "Work")["edits"], 2);
+    let rows = moneywiz_edit::load(&path).unwrap().row;
+    assert_eq!(rows[0].gid.as_deref(), Some("g2"));
+    assert_eq!(rows[0].set_category.as_deref(), Some("Food"));
+    assert_eq!(rows[1].gid.as_deref(), Some("g1"));
+    assert_eq!(rows[1].set_category.as_deref(), Some("Work"));
+
+    let mut remove = pick("g1", "");
+    remove.as_object_mut().unwrap().remove("category");
+    let mut legacy = remove.clone();
+    legacy.as_object_mut().unwrap().remove("gid");
+    let before = std::fs::read(&path).unwrap();
+    let ambiguous = json!({"forget": [legacy]});
+    assert!(web_fix::stage(&u, &ambiguous.to_string(), today()).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let exact = json!({"forget": [remove]});
+    web_fix::stage(&u, &exact.to_string(), today()).unwrap();
+    let rows = moneywiz_edit::load(&path).unwrap().row;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].gid.as_deref(), Some("g2"));
+    assert!(web_fix::accepted_gids(&u).is_empty());
+    let verified = body(vec![], vec![json!({"gid": "g2", "reason": CANARY})]);
+    web_fix::stage(&u, &verified, today()).unwrap();
+    let raw = json!({"rows": [pick("g1", ""), pick("g2", "")]});
+    let review = web_fix::rows_payload(&u, &raw.to_string()).unwrap();
+    assert_eq!(review["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(review["rows"][0]["gid"], "g1");
+    assert_eq!(review["settled"][0]["gid"], "g2");
+}
+
+#[test]
+fn identical_purchases_cannot_silently_replace_an_ambiguous_legacy_pick() {
+    let env = Env::new();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    let path = u.inbox().join(moneywiz_edit::EDITS_FILE);
+    web_fix::stage(&u, &body(vec![pick("", "Food")], vec![]), today()).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    assert!(moneywiz_edit::load(&path).unwrap().row[0].gid.is_none());
+    let twins = body(vec![pick("g1", "Work"), pick("g2", "Pets")], vec![]);
+    assert!(web_fix::stage(&u, &twins, today()).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let unique = body(vec![pick("g1", "Work")], vec![]);
+    web_fix::stage(&u, &unique, today()).unwrap();
+    let rows = moneywiz_edit::load(&path).unwrap().row;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].gid.as_deref(), Some("g1"));
 }
 
 /// The edits file holds exactly the picks the page shows: a pick the owner
@@ -474,6 +536,7 @@ fn a_link_names_its_exact_other_row_and_a_refused_one_can_be_forgotten() {
     web_fix::stage(&u, &body(vec![p], vec![]), today()).unwrap();
     let path = u.inbox().join(moneywiz_edit::EDITS_FILE);
     let file = moneywiz_edit::load(&path).unwrap();
+    assert_eq!(file.row[0].gid.as_deref(), Some("g1"));
     assert_eq!(file.row[0].other_gid.as_deref(), Some("gOTHER"));
     let forget = json!({"forget": [{
         "account": format!("Acct {CANARY}"), "day": "2026-03-04", "cents": 1234,
@@ -658,8 +721,12 @@ fn stage_keeps_earlier_picks_that_are_not_applied_yet() {
 fn stage_returns_a_digest_that_changes_with_the_file() {
     let env = Env::new();
     let u = env.person(&[("Chequing", 40000.0)]);
-    let one = web_fix::stage(&u, &body(vec![pick("g1", "Work")], vec![]), today()).unwrap();
-    let two = web_fix::stage(&u, &body(vec![pick("g2", "Food")], vec![]), today()).unwrap();
+    let preview = |gid| {
+        let request = json!({"replace": true, "edits": [pick(gid, "Work")]});
+        web_fix::stage(&u, &request.to_string(), today()).unwrap()
+    };
+    let one = preview("g1");
+    let two = preview("g2");
     let (one, two) = (one["digest"].as_str(), two["digest"].as_str());
     assert!(
         one.is_some() && two.is_some() && one != two,

@@ -101,6 +101,7 @@ In the web app, the **Bank sync** view does every step below on one page: collec
     - more than a quarter of its bank rows would get a fix over 5 % (the pairs look like guesses).
     A transfer with one side in a held account waits with it, and so does the other account's balance correction; the report names those accounts ("Rows of other accounts in a transfer with a held account wait too"). A 0.00 bank row moves no money and MoneyWiz does not save one, so it is never added (test `a_zero_bank_row_is_never_added`). The balance corrections line names each account and amount. A bank balance dated before the last row still gets one: it compares on its own day, with the changes dated up to it (test `an_older_bank_balance_still_corrects_a_wrong_start`). When several files give one account's balance (a statement per period, or downloads on different days), the newest day wins; a balance with no day is current and beats any dated one (test `etrade_statement_closing_cash_is_the_balance_when_the_rows_lead_to_it`). A balance dated after the last row with a gap the rows do not explain means rows are missing after that row: download them before you sync, or the balance correction lands before the period.
 11. **Reconcile rows.** A MoneyWiz reconcile row inside a synced period stood in for rows the bank lists. When the sync adds those rows, it offsets the reconcile row with a correction (memo `cashcast fix #<row>`). Nothing is deleted.
+    MoneyWiz records **Adjust Balance** as a `ReconcileTransaction`. The database import keeps its effect on the account balance. Cashcast excludes the adjustment and its offset from spending, income, transfer matches and category review. A purchase called “New balance” or marked reconciled still counts. A description alone cannot identify an adjustment in a CSV.
 12. **Check again.** `bin/cashcast moneywiz resync [--account NAME] [--from YYYY-MM-DD] [--to YYYY-MM-DD]` asks the next sync to check that range again, and to send again rows you deleted in MoneyWiz there. The web app has a "Check this account again" button per account.
 13. **One row for several purchases.** With `match = "loose"`, a MoneyWiz row left over after the other passes pairs with 2 to 6 free bank rows of the same direction within a week, when their sum is within $1 and 0.5 % of it. None of them is added again.
 14. **Rows with no bank row (loose).** A MoneyWiz row in the synced period that no bank row pairs with is offset (memo `cashcast fix #<row>`; nothing is deleted) when that brings MoneyWiz closer to the bank balance, or, with no balance, when the sync then moves MoneyWiz less. Ties of the same amount pair in date order. Strict mode only lists both.
@@ -205,7 +206,11 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
 
    `moneywiz edit --expect-edits <digest>` applies only the files the web page previewed (the page passes it); any other file changes nothing.
 
-   The sync never names a category with a slash in a link, or a category of the other type (an expense category on a deposit): MoneyWiz would read each slash as a level and make new categories. Such a row comes in uncategorized, and `moneywiz categorize` sets it with exact parts. A `set_category` edit with no `text` that matches two rows picks the one with no category yet. `set_category_kind = "expense"` (or `"income"`) picks between two categories that share a path. To keep the edits file out of the inbox (an agent may not write there), point `CASHCAST_MONEYWIZ_EDITS=<path>` at it.
+   MoneyWiz can create missing categories from a sync link. Cashcast includes a category only when every level exists under the right parent and has one match for the row's type. It skips empty names and names with a slash or spaces at either end. A short name can identify a subcategory only when it points to one branch. If the path fails these checks, sync sends the row without a category. It never substitutes another branch or a learned guess for a rejected path. Use `moneywiz categorize` to assign an existing category by its exact parts.
+
+   **Matching purchases.** Fix categories keeps each MoneyWiz transaction ID through preview, apply and undo. Two rows may have the same date, amount and merchant. Choose each separately. If an older choice could apply to either row, review both before previewing again. A refused change remains open.
+
+   A `set_category` edit with no `text` that matches two rows picks the one with no category yet. `set_category_kind = "expense"` (or `"income"`) picks between two categories that share a path. To keep the edits file out of the inbox (an agent may not write there), point `CASHCAST_MONEYWIZ_EDITS=<path>` at it.
 
    **Move every row of a vendor to one category.** A `[[recategorize]]` block moves each expense, income or refund row since a day whose payee, memo, or paired bank row text holds one of the words (case-insensitive). Transfers stay. The bank text counts because a row you typed by hand keeps your own payee. The preview prints how many rows each word matched, so a word that matches too much shows up. Words are tried in order, so each row counts once. An earlier `[[row]]` or `[[recategorize]]` edit of the same row wins.
 
@@ -299,13 +304,26 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
 
 ### Picking categories and transfers
 
-In **Fix categories**, choose **New category** from the search list. Pick a parent, or select a type for a top-level category. **Create and select** queues the choice on this browser for this person. Undoing its last use removes the draft. **Review MoneyWiz changes** previews the whole batch. **Back up and apply** is the only confirmation for that batch.
+In **Fix categories**, choose **New category** from the search list. Pick a parent, or select a type for a top-level category. **Create and select** queues the choice on this browser for this person. Undoing its last use removes the draft. **Preview changes** checks the whole batch. **Back up and apply** is the only confirmation for that batch.
 
 - Compare paths including the parent. Case and whitespace changes do not justify a second path. Review similar names separately. Keep distinct meanings and income and expense types apart.
 - For two tracked accounts, link only the exact other row. If it is missing, check the other account in **Bank sync**. Leave the choice open until the import shows the matching row.
 - For an incoming gift earmarked for investing, choose **Gift received for investing**. For the outgoing movement choose **Sent to an untracked investment account**. Each choice assigns one category in MoneyWiz. Cashcast excludes these exact, direction-specific categories from MoneyWiz history earnings, spending and budget estimates. The balance still changes. MoneyWiz may include these categories in its own totals. Cashcast creates no holding or second account and makes no tax determination.
 
 ### manage-categories
+
+In Cashcast, start in **Records → Categories**. The two columns show the actual
+transactions in each category, including the ones in its subcategories. A
+split shows the whole transaction amount. Use the full list for context
+before changing the name.
+
+**Category creation history** compares identities saved at the end of a
+verified category migration. Older additions matched only by name and
+categories created within two seconds of an import into them are possible
+matches. Neither the sign of a transaction nor a Cashcast memo establishes
+the creator. Check refunds against the original expense. Keep unclear
+assignments separate. The same profile cannot apply a category plan while
+a transaction edit uses the writer plan.
 
 Keeps your income and expense categories tidy through numbered migrations, each with a computed rollback ([decision 0012](../../docs/decisions/0012-moneywiz-category-migrations.md)). It uses the same writer and safety steps as `edit-in-place`, so do steps 3 and 4 there once first.
 
@@ -317,7 +335,9 @@ Keeps your income and expense categories tidy through numbered migrations, each 
    - a rarely used top-level category whose rows look like another one: move it under that one;
    - an empty category nothing uses: delete it. When MoneyWiz still links it to rows cashcast does not read (such as scheduled transactions), it only adds a note: a rollback could not bring those links back, so `migrate` refuses to delete it.
 
-   When two MoneyWiz categories share one name at one level (for example two top-level "Other"), cashcast cannot tell them apart. It lists them, and leaves them and their subcategories alone: rename one in MoneyWiz, then suggest again. `migrate` refuses any op on such a path.
+   **Category creation history** separates confirmed Cashcast additions, possible additions and unknown creators. The import count shows which transactions Cashcast added. It cannot establish who created a category. The evidence stays in the open page. Review any proposed repair separately. A positive amount can be a refund. A move filtered by sign uses the amount alone. Review split amounts individually before moving transactions.
+
+   When two categories share a name, review them in **Categories**. Compare what each name represents, its transaction count and the subcategories under it. Cashcast shows up to three recent transactions for each name. Expand a short list or browse longer lists 20 at a time. Each example shows the date, signed amount and currency, account, description and full category path. For split transactions, the amount covers the entire transaction. These examples stay in the open review and never enter saved choices or drafts. Cashcast suggests renaming the less-used category when it can compare both totals, including all subcategories. A tie leaves the choice open. Check the old and new names before previewing. **Keep both names** leaves them unchanged. Changing a parent name also changes its children's paths. Cashcast reads the updated tree before offering changes to those children.
 3. Open the file in your editor. Delete the `[[op]]` blocks you do not want, or change names. Do not edit `expect_tree`. To write your own, run `bin/cashcast moneywiz categories new --name merge-food` and fill it:
 
    ```toml
@@ -342,7 +362,9 @@ Keeps your income and expense categories tidy through numbered migrations, each 
 4. Preview: `bin/cashcast moneywiz categories migrate --dry-run`. It shows the counts, and refuses a file written for another tree ("changed since this migration was written"): suggest again or run `new`.
 5. Apply: `bin/cashcast moneywiz categories migrate --yes`. Each pending file, in number order, is tested on a copy, then written with a backup, checked as a whole tree, and recorded in `data/moneywiz-migrations.json`.
 6. Verify: `bin/cashcast moneywiz categories` shows the new tree and "N applied, 0 pending", and MoneyWiz sync shows **Up to Date**.
-   In the web app, the **Categories** view does steps 1 to 5 in one place: it shows each MoneyWiz category beside the cashcast category it matches, marks the unmatched ones and the suggestions, and lets you pick a change per row (rename, merge into another, match to a cashcast category) or add the ones MoneyWiz lacks. **Preview plan** writes `inbox/moneywiz-migrations/NNNN-web.toml` and shows the dry run. **Back up and apply** confirms the reviewed plan once, tests it on a copy and shows the backup. A changed plan requires another preview.
+   The **Categories** view asks about shared names, missing categories, suggestions and specific warnings. MoneyWiz names with no budget match or other issue stay unchanged. **Review other names** lets you check each of them. **Back to main questions** returns to the remaining issues. Both reviews share one plan. **Back** lets you revise an answer. **Undo last answer** removes it, including a choice to keep a name. **Skip for now** defers it. This tab restores unpreviewed changes for the same person when the category tree and questions still match. Applying them clears the draft. **Keep** remembers the decision in this browser for this person while the issue stays the same. Use **Review kept choices** to reconsider.
+
+   **Preview saved plan** checks a waiting plan without replacing it. To change a generated plan, review its suggestions first. **Replace suggestions and preview** replaces the generated draft with only the selected changes. Other pending plans stay protected. **Preview plan** checks a new draft. Preview never updates MoneyWiz. **Back up and apply** confirms the reviewed plan, tests it on a copy and shows the backup. If anything changes, preview again.
 7. Undo the last migration: `bin/cashcast moneywiz categories rollback --yes` (or **Undo last change** in the Categories view). It applies the computed inverse the same safe way: categories come back, and every moved row goes back by its id. Run it again to undo the one before.
 8. If the rollback says the categories changed since, undo your own change in MoneyWiz first, or as the last resort restore the backup it names (step 8 of `edit-in-place`).
 
@@ -472,7 +494,11 @@ Leave warnings, edit prompts and unrecognized dialogs for the owner.
 
 ## Review changes once
 
-Use **Preview changes** for picked corrections. **Back up and apply** is the single confirmation. Cancel clears the staged preview and keeps your picks. A changed file needs another preview.
+**Fix categories** starts with all groups. Use the group filter to focus on one reason. Return to the same browser, address, port and Cashcast person to recover draft transaction picks. Cashcast checks each row again before restoring a pick. Account picks and links from transfer cards last only while this view stays open.
+
+1. Select **Preview changes**. Wait for **Preview ready** or a reason to review a row. Preview checks the staged changes without updating MoneyWiz. Cancel keeps your choices. Editing a choice or changing the file requires another preview.
+2. Check the summary. Choose **Back up and apply** once to update MoneyWiz. For choices that only affect Cashcast, choose **Save decisions**.
+3. Wait for **Changes verified and saved**. Only a fully verified run lets Cashcast remember the confirmed category for a row. Partial or unverified changes need review in MoneyWiz before another attempt. If saving the decisions fails after verification, choose **Retry saving decisions**. This only saves the review record in Cashcast.
 
 In **Bank sync**, **Send to MoneyWiz** sends only the batch shown. Account holds include statement corrections. Recheck a changed batch before sending. The full sync estimate includes deferred work. Collect new exports and review in-place repairs separately.
 

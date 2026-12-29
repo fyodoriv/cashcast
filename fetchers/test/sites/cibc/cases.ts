@@ -21,7 +21,7 @@ for (const delay of [0, 450]) {
   test(`cibc: wait for each grouped account to load the Quicken menu (delay ${delay} ms)`, async () => {
     const files = cibc();
     const root = "www.cibconline.cibc.com/";
-    files[root + "index.html"] = `<h2>DEPOSIT ACCOUNTS</h2><h3>Chequing</h3>
+    files[root + "index.html"] = `<h2>DEPOSIT ACCOUNTS</h2><h3>Chequing CANARY-ACCOUNT 7890</h3>
       <a href="/download.html">Download Transactions</a>`;
     files[root + "download.html"] = `<h1>DOWNLOAD TRANSACTIONS</h1>
       <label>Account:<select id="acct" onchange="controls.hidden=true; if (${delay}) setTimeout(() => controls.hidden=false, ${delay}); else controls.hidden=false"><option value="empty">Choose an account</option>
@@ -35,5 +35,8 @@ for (const delay of [0, 450]) {
     assert.match(await readFile(join(r.inbox, `cibc-account-1-${D}.qfx`), "utf8"), /<ACCTID>0007890/);
     assert.match(await readFile(join(r.inbox, `cibc-account-2-${D}.qfx`), "utf8"), /<ACCTID>0001234/);
     assert.deepEqual(await balances(r.balances), []);
+    const outline = await readFile(join(r.shapes, `cibc-${D}-read-balances.txt`), "utf8");
+    assert.match(outline, /h3 /);
+    assert.doesNotMatch(outline, /CANARY|7890/);
   });
 }

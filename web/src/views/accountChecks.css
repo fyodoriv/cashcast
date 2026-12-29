@@ -1,0 +1,21 @@
+.account-checks > section {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  border-top: 1px solid var(--line);
+  padding-block: var(--space-md);
+}
+.account-checks section > div {
+  flex: 1 1 22rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account-checks p {
+  margin: var(--space-xs) 0 0;
+}
+.account-checks summary {
+  cursor: pointer;
+  padding-block: var(--space-sm);
+}

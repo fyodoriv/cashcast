@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import { ForecastFan } from "../ForecastFan";
 import { TableWrap } from "../TableWrap";
-import { friendlyDates, money, monthLabel, pct, sign } from "../format";
+import { friendlyDates, investmentLimit, money, monthLabel, pct, sign } from "../format";
 import type { Plan } from "../types";
 import { NetWorthForecastView } from "./NetWorthForecast";
+import type { PlannedMonth } from "./PlanAhead";
 import { SectionText } from "./SectionView";
 import { usePrintOpen } from "./reportParts";
 import "./forecast.css";
@@ -13,15 +15,29 @@ function gap(amount: number, floor: number) {
   return `${distance < 0.5 ? "less than $1" : money(distance)} ${amount < floor ? "below" : "above"} the floor`;
 }
 
-export function Forecast({ plan }: { plan: Plan }) {
+type Props = { plan: Plan; children?: ReactNode; scenario?: PlannedMonth[] };
+
+export function Forecast({ plan, children, scenario }: Props) {
   const thisMonth = plan.today.slice(0, 7);
   const rows = plan.forecast.filter((r) => r.month >= thisMonth);
   const acc = plan.forecastAccuracy;
   const { cash, forecastFloor: floor, lowestMonth: month, lowestMonthEnd: low, investNote } = plan.headline;
-  const chartRows = investNote ? rows.map((row) => ({ ...row, toInvest: null })) : rows;
+  // A missing projection is a gap. Never shift a later balance into an earlier month.
+  const nw = plan.netWorthForecast;
+  const byMonth = new Map(nw?.status === "ok" ? nw.months.map((m) => [m.month, m]) : []);
+  const changes = new Map(scenario?.map((m) => [m.month, m.toInvest]));
+  const chartRows = rows.map((r) => ({
+    ...r,
+    toInvest: investNote ? null : r.toInvest,
+    worth: byMonth.get(r.month),
+    changed: investNote || r.toInvest == null ? undefined : changes.get(r.month),
+  }));
+  const hasChange = chartRows.some((r) => r.changed != null);
+  const hasWorth = chartRows.some((r) => r.worth);
+  const hasInvest = chartRows.some((r) => r.toInvest != null);
   const firstDip = rows.find((row) => row.end < (floor ?? 0));
   const firstNegative = rows.find((row) => row.end < 0);
-  usePrintOpen();
+  usePrintOpen(".cash-forecast details:not([open])");
   // The 80 % range comes from past forecast misses; with too little history there is none to show.
   const hasRange = rows.some((r) => r.low != null && r.high != null);
   return (
@@ -66,28 +82,17 @@ export function Forecast({ plan }: { plan: Plan }) {
           </p>
         )}
         {firstNegative && <p className="neg">Cash goes below zero in {monthLabel(firstNegative.month)}.</p>}
-        <div className="forecast-links">
-          <a className="route-link" href="#/plan">
+        <nav className="forecast-links" aria-label="Forecast sections">
+          <a className="route-link" href="#/forecast?section=plan">
             Test a spending change
           </a>
-          {plan.netWorthForecast && (
-            <button
-              type="button"
-              className="link"
-              aria-controls="net-worth-forecast"
-              onClick={() => {
-                const heading = document.getElementById("net-worth-forecast");
-                heading?.focus({ preventScroll: true });
-                heading?.scrollIntoView?.({ block: "start" });
-              }}
-            >
-              Net worth by month
-            </button>
-          )}
+          <a className="route-link" href="#/forecast?section=strategy">
+            Investment strategy
+          </a>
           <a className="route-link" href="#/weekly">
             Weekly report
           </a>
-        </div>
+        </nav>
       </div>
       {investNote && <p className="banner">{friendlyDates(investNote)}</p>}
       {rows.length > 0 && rows.every((r) => r.income === 0) && (
@@ -96,117 +101,106 @@ export function Forecast({ plan }: { plan: Plan }) {
           <code>bin/cashcast import</code>.
         </p>
       )}
-      {rows.length > 0 && (
-        <div className="panel">
-          <ForecastFan rows={chartRows} floor={floor} />
-          <p className="legend">
-            <span>
-              <span className="swatch end" />
-              month-end cash
-            </span>
-            {hasRange && (
-              <span>
-                <span className="swatch range" />
-                80 % range
-              </span>
-            )}
-            {chartRows.some((r) => r.toInvest != null) && (
-              <span>
-                <span className="swatch invest" />
-                to invest
-              </span>
-            )}
-            {floor != null && (
-              <span>
-                <span className="swatch floor" />
-                floor plus margin {money(floor)}
-              </span>
-            )}
-          </p>
-          {chartRows.some((r) => r.toInvest != null) && (
-            <p className="muted">
-              Projected investments depend on the forecast income arriving.{" "}
-              <a className="route-link" href="#/strategy">
-                Check investment holds
-              </a>
-            </p>
-          )}
-          <p className="muted">
-            {hasRange
-              ? "The band uses past misses. Actual cash fell inside a band this wide 8 times out of 10."
-              : "A likely range appears once there are a few months of history."}
-          </p>
-          {rows[0].partMonth && (
-            <p className="muted">
-              The first month counts only what is still ahead of {friendlyDates(rows[0].partMonth.asOf)} (
-              {rows[0].partMonth.daysLeft} of {rows[0].partMonth.daysInMonth} days of spending).
-            </p>
-          )}
-          <details>
-            <summary>Cash by month ({rows.length})</summary>
-            <TableWrap>
-              <table>
-                <caption className="sr-only">Cash by month</caption>
-                <thead>
-                  <tr>
-                    <th>Month</th>
-                    <th className="num">Cheques</th>
-                    <th className="num">Income</th>
-                    <th className="num">Expenses</th>
-                    <th className="num">Net</th>
-                    <th className="num">Forecast to invest</th>
-                    <th className="num">Month end</th>
-                    {hasRange && <th className="num">Likely range (80 %)</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.month}>
-                      <td>
-                        {monthLabel(r.month)}
-                        {r.partMonth && <span className="muted"> (rest of the month)</span>}
-                      </td>
-                      <td className="num">{r.paycheques}</td>
-                      <td className="num">{money(r.income)}</td>
-                      <td className="num">{money(r.expenses)}</td>
-                      <td className={`num ${sign(r.net) ?? ""}`}>{money(r.net)}</td>
-                      <td className="num">{investNote || r.toInvest == null ? "unknown" : money(r.toInvest)}</td>
-                      <td
-                        className={`num ${sign(r.end) ?? (floor != null && r.end < floor ? "low" : "")}`}
-                        title={floor != null && r.end < floor ? "under your floor plus margin" : undefined}
-                      >
-                        <b>{money(r.end)}</b>
-                      </td>
-                      {hasRange && (
-                        <td className="num">
-                          {r.low != null && r.high != null ? `${money(r.low)} to ${money(r.high)}` : "—"}
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
-          </details>
-          <details className="md-panel" open={Boolean(investNote)}>
-            <summary>Forecast inputs and accuracy</summary>
-            {acc && (
-              <p>
-                Past accuracy was <b>{pct(acc.netQuarterly, 0)}</b> for cash flow over 3 months,{" "}
-                <b>{pct(acc.monthEnd, 0)}</b> for month-end cash and <b>{pct(acc.netMonthly, 0)}</b> for monthly cash
-                flow.
+      {children}
+      <div className="panel">
+        {rows.length > 0 ? (
+          <>
+            <ForecastFan
+              key={`${plan.user.name}|${hasWorth}|${hasInvest}`}
+              rows={chartRows}
+              floor={floor}
+              doNothingNote={nw?.doNothingNote}
+            />
+            {hasInvest && (
+              <p className="muted">
+                Projected investments depend on the forecast income arriving.{" "}
+                {!children && (
+                  <a className="route-link" href="#/forecast?section=strategy">
+                    Check investment holds
+                  </a>
+                )}
               </p>
             )}
+            <p className="muted">
+              {hasRange
+                ? "The band uses past misses. Actual cash fell inside a band this wide 8 times out of 10."
+                : "A likely range appears once there are a few months of history."}
+            </p>
+            {rows[0].partMonth && (
+              <p className="muted">
+                The first month counts only what is still ahead of {friendlyDates(rows[0].partMonth.asOf)} (
+                {rows[0].partMonth.daysLeft} of {rows[0].partMonth.daysInMonth} days of spending).
+              </p>
+            )}
+            <details>
+              <summary>Forecast by month ({rows.length})</summary>
+              <TableWrap>
+                <table>
+                  <caption className="sr-only">Forecast by month in CAD</caption>
+                  <thead>
+                    <tr>
+                      <th>Month</th>
+                      <th className="num">Month-end cash</th>
+                      {hasWorth && <th className="num">Net worth</th>}
+                      <th className="num">To invest</th>
+                      {hasChange && <th className="num">After change</th>}
+                      <th className="num">Cheques</th>
+                      <th className="num">Income</th>
+                      <th className="num">Expenses</th>
+                      <th className="num">Net</th>
+                      {hasRange && <th className="num">Likely range (80 %)</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {chartRows.map((r) => (
+                      <tr key={r.month}>
+                        <td>
+                          {monthLabel(r.month)}
+                          {r.partMonth && <span className="muted"> (rest of the month)</span>}
+                        </td>
+                        <td
+                          className={`num ${sign(r.end) ?? (floor != null && r.end < floor ? "low" : "")}`}
+                          title={floor != null && r.end < floor ? "under your floor plus margin" : undefined}
+                        >
+                          <b>{investmentLimit(r.end)}</b>
+                        </td>
+                        {hasWorth && <td className="num">{investmentLimit(r.worth?.netWorth)}</td>}
+                        <td className="num">{investmentLimit(r.toInvest)}</td>
+                        {hasChange && <td className="num">{investmentLimit(r.changed)}</td>}
+                        <td className="num">{r.paycheques}</td>
+                        <td className="num">{money(r.income)}</td>
+                        <td className="num">{money(r.expenses)}</td>
+                        <td className={`num ${sign(r.net) ?? ""}`}>{money(r.net)}</td>
+                        {hasRange && (
+                          <td className="num">
+                            {r.low != null && r.high != null ? `${money(r.low)} to ${money(r.high)}` : "—"}
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+            </details>
+            <details className="md-panel" open={Boolean(investNote)}>
+              <summary>Forecast inputs and accuracy</summary>
+              {acc && (
+                <p>
+                  Past accuracy was <b>{pct(acc.netQuarterly, 0)}</b> for cash flow over 3 months,{" "}
+                  <b>{pct(acc.monthEnd, 0)}</b> for month-end cash and <b>{pct(acc.netMonthly, 0)}</b> for monthly cash
+                  flow.
+                </p>
+              )}
+              <SectionText plan={plan} id="forecast" />
+            </details>
+          </>
+        ) : (
+          <div className="md-panel">
             <SectionText plan={plan} id="forecast" />
-          </details>
-        </div>
-      )}
-      {rows.length === 0 && (
-        <div className="panel md-panel">
-          <SectionText plan={plan} id="forecast" />
-        </div>
-      )}
-      {plan.netWorthForecast && <NetWorthForecastView data={plan.netWorthForecast} />}
+          </div>
+        )}
+        {nw && <NetWorthForecastView data={nw} />}
+      </div>
     </section>
   );
 }

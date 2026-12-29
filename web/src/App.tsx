@@ -1,7 +1,9 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { LoadLine, useRead } from "./LoadStatus";
+import { LoadLine, reading, useRead } from "./LoadStatus";
 import { fetchPlan, fetchUsers } from "./api";
 import type { Plan, UserSummary } from "./types";
+import { useReviewRead } from "./useReviewRead";
+import { useSessionRun } from "./useSessionRun";
 import { Actions } from "./views/Actions";
 import { BankSync } from "./views/BankSync";
 import { Categories } from "./views/Categories";
@@ -10,14 +12,14 @@ import { Documents } from "./views/Documents";
 import { FixCategories } from "./views/FixCategories";
 import { Forecast } from "./views/Forecast";
 import { Groceries } from "./views/Groceries";
-import { MonthlyReview } from "./views/MonthlyReview";
+import { MonthlyReview, MonthlySession } from "./views/MonthlyReview";
 import { Overview } from "./views/Overview";
 import { PlanAhead } from "./views/PlanAhead";
 import { HoldingsView, KnowledgeView, PrivacyView, ServicesView } from "./views/Reference";
 import { Relocation } from "./views/Relocation";
 import { SectionView } from "./views/SectionView";
 import { Strategy } from "./views/Strategy";
-import { Weekly } from "./views/Weekly";
+import { Weekly, useLocalDay } from "./views/Weekly";
 import { usePrintOpen } from "./views/reportParts";
 
 export interface View {
@@ -36,15 +38,14 @@ const section = (id: string, label: string, ids: string[]): View => ({
 
 export const VIEWS: View[] = [
   { id: "overview", label: "Home", group: "Reviews", render: (plan, go) => <Overview plan={plan} go={go} /> },
-  { id: "plan", label: "Plan ahead", group: "Plan", render: (plan) => <PlanAhead plan={plan} /> },
-  { id: "forecast", label: "Forecast", group: "Plan", render: (plan) => <Forecast plan={plan} /> },
-  { id: "weekly", label: "Weekly report", group: "Reviews", render: (plan) => <Weekly user={plan.user.name} /> },
   {
-    id: "strategy",
-    label: "Investment strategy",
-    group: "Strategy",
-    render: (plan) => <Strategy user={plan.user.name} />,
+    id: "forecast",
+    label: "Forecast",
+    group: "Plan",
+    render: (plan, _go, onChanged) =>
+      onChanged ? <LiveForecast user={plan.user.name} /> : <ForecastWorkspace plan={plan} />,
   },
+  { id: "weekly", label: "Weekly report", group: "Reviews", render: (plan) => <Weekly user={plan.user.name} /> },
   section("net", "Net total", ["net_total"]),
   { id: "review", label: "Monthly review", group: "Reviews", render: (plan) => <MonthlyReview plan={plan} /> },
   section("cashback", "Where to pay", ["cashback"]),
@@ -83,7 +84,7 @@ export const VIEWS: View[] = [
     ),
   },
   { id: "citizenship", label: "Citizenship test", group: "Reference", render: () => <CitizenshipTest /> },
-  { id: "holdings", label: "Holdings", group: "Plan", render: (plan) => <HoldingsView plan={plan} /> },
+  { id: "holdings", label: "Holdings", group: "Records", render: (plan) => <HoldingsView plan={plan} /> },
   { id: "services", label: "Services", group: "Reference", render: (plan) => <ServicesView plan={plan} /> },
   { id: "knowledge", label: "Knowledge", group: "Reference", render: (plan) => <KnowledgeView plan={plan} /> },
   { id: "privacy", label: "Privacy", group: "Reference", render: (plan) => <PrivacyView plan={plan} /> },
@@ -96,16 +97,14 @@ const STRATEGY_DETAILS = new Set(["net", "reserve", "tax"]);
 /** The views in the mobile tab bar; the rest sit behind "More". */
 const PRIMARY = new Set(["overview", "weekly", "review", "forecast"]);
 /** One-line tab bar labels on a phone; the full label stays the button's name. */
-const SHORT: Record<string, string> = { plan: "Plan", review: "Review", weekly: "Weekly" };
+const SHORT: Record<string, string> = { review: "Review", weekly: "Weekly" };
 
 // 24px stroke icons, one per view.
 const ICONS: Record<string, string> = {
   net: "M3 20h18M6 16l4-5 4 3 6-8",
   overview: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
-  plan: "M4 5h16M4 12h10M4 19h6M18 15l3 3-3 3",
   forecast: "M3 17l5-5 4 4 8-8M15 8h5v5",
   weekly: "M5 4h14v16H5zM9 9h6M9 13h6M9 17h3",
-  strategy: "M4 20V10M10 20V4M16 20v-8M22 20H2",
   review: "M9 11l2 2 4-4M5 4h14v16H5z",
   cashback: "M3 7h18v10H3zM3 11h18M7 15h3",
   credit: "M12 3a9 9 0 1 0 9 9M12 12l6-6",
@@ -144,9 +143,13 @@ function Icon({ id }: { id: string }) {
   );
 }
 
+// The engine sends root-relative decision links. Both forms use the same return path.
+const routeLinks = 'a[href^="#/"], a[href^="/#/"]';
+
 /** A deep link such as #/weekly opens that view; an unknown name falls back to the last view. */
 function linkedView(): string | undefined {
   const id = window.location.hash.match(/^#\/([\w-]+)/)?.[1];
+  if (id === "plan" || id === "strategy") return "forecast";
   return id && VIEWS.some((v) => v.id === id) ? id : undefined;
 }
 
@@ -156,6 +159,89 @@ function storedView(): string {
   } catch {
     return "overview";
   }
+}
+
+function ForecastWorkspace({ plan, holdStrategy }: { plan: Plan; holdStrategy?: boolean }) {
+  return (
+    <>
+      <PlanAhead plan={plan}>
+        {(form, scenario) => (
+          <Forecast plan={plan} scenario={scenario}>
+            {form}
+          </Forecast>
+        )}
+      </PlanAhead>
+      {holdStrategy ? (
+        <h2 id="forecast-strategy" tabIndex={-1}>
+          Investment strategy on hold
+        </h2>
+      ) : (
+        <Strategy user={plan.user.name} />
+      )}
+    </>
+  );
+}
+
+function LiveForecast({ user }: { user: string }) {
+  const today = useLocalDay();
+  const run = useSessionRun(user);
+  const failed = !!run?.failed.some((stage) => stage === "Forecast" || stage === "Session progress unavailable");
+  const read = useReviewRead({ user, today, run, failed, view: "forecast" });
+  if (read.running) return <output>{run?.stage || "Checking forecast…"}</output>;
+  if (reading(read) || read.error)
+    return (
+      <LoadLine
+        read={{ ...read, data: undefined }}
+        what="Reading the latest forecast"
+        failed="Forecast unavailable."
+        minHeight="12rem"
+      />
+    );
+  const plan = read.data?.current;
+  const weekly = read.data?.weekly;
+  const passed = (id: string) => {
+    const matches = weekly?.status?.checks.filter((check) => check.id === id);
+    return matches?.length === 1 && matches[0].state === "pass";
+  };
+  if (
+    !plan ||
+    plan.user.name !== user ||
+    plan.today !== today ||
+    !weekly?.live ||
+    weekly.user.name !== user ||
+    weekly.today !== today ||
+    weekly.numbersAsOf !== today ||
+    !passed("forecast-run")
+  )
+    return (
+      <p role="alert">
+        Forecast unavailable.{" "}
+        <a className="route-link" href="#/weekly">
+          Weekly checks
+        </a>
+      </p>
+    );
+  const holdStrategy = run?.failed.some((stage) => stage.startsWith("Investment ")) || !passed("strategy-run");
+  return <ForecastWorkspace key={read.key} plan={plan} holdStrategy={holdStrategy} />;
+}
+
+function forecastSection(id: string) {
+  return id === "plan" || id === "strategy" ? id : undefined;
+}
+
+function linkedSection(hash: string) {
+  const [path, query] = hash.split("?");
+  return forecastSection(path.slice(2)) ?? forecastSection(new URLSearchParams(query).get("section") ?? "");
+}
+
+function focusForecastSection(part: string) {
+  const heading = document.getElementById(`forecast-${part}`);
+  if (!heading) return false;
+  const fold = heading.closest("details");
+  if (fold) fold.open = true;
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView?.({ block: "start" });
+  return true;
 }
 
 export function Shell({
@@ -173,7 +259,9 @@ export function Shell({
   initialView?: string;
   onChanged?: () => void;
 }) {
-  const [view, setView] = useState(initialView ?? linkedView() ?? storedView());
+  const start = initialView ?? linkedView() ?? storedView();
+  const [view, setView] = useState(forecastSection(start) ? "forecast" : start);
+  const [section, setSection] = useState(() => forecastSection(start) ?? linkedSection(location.hash));
   const [more, setMore] = useState(false);
   const [back, setBack] = useState<string>();
   const moreButton = useRef<HTMLButtonElement>(null);
@@ -197,6 +285,7 @@ export function Shell({
     const onHash = () => {
       const id = linkedView();
       if (!id) return;
+      setSection(linkedSection(location.hash));
       setBack(history.state?.fromView);
       setMore(false);
       setView(id);
@@ -209,12 +298,14 @@ export function Shell({
   useEffect(() => {
     const root = main.current;
     if (!root || root.dataset.view !== view) return;
+    const part = view === "forecast" && section && forecastSection(section);
+    if (part && !location.hash.startsWith("#/forecast"))
+      history.replaceState(history.state, "", `#/forecast?section=${part}`);
     const from = history.state?.returnTo;
     const target = () => {
+      if (part && !from) return focusForecastSection(part);
       if (!from) return false;
-      const matches = Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href^="#/"]')).filter(
-        (a) => a.hash === from,
-      );
+      const matches = Array.from(root.querySelectorAll<HTMLAnchorElement>(routeLinks)).filter((a) => a.hash === from);
       const link = matches[history.state?.returnIndex ?? 0];
       if (!link) return false;
       for (let fold = link.closest("details"); fold; fold = fold.parentElement?.closest("details") ?? null) {
@@ -227,22 +318,26 @@ export function Shell({
     if (target()) return;
     root.focus({ preventScroll: true });
     root.scrollIntoView?.({ block: "start" });
-    if (!from) return;
+    if (!from && !part) return;
     const observer = new MutationObserver(() => {
       if (target()) observer.disconnect();
     });
     observer.observe(root, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [view]);
+  }, [view, section]);
 
   const go = useCallback(
-    (id: string, destination = `#/${id}`, related = true, returnIndex = 0) => {
+    (target: string, url = `#/${target}`, related = true, returnIndex = 0) => {
+      const part = forecastSection(target);
+      const id = part ? "forecast" : target;
+      const destination = part ? `#/forecast?section=${part}` : url;
       // The current page owns filters such as the selected week. A pushState
       // would clear its URL without notifying its hashchange listener.
       if (!related && id === view) {
         setMore(false);
         return;
       }
+      setSection(linkedSection(destination));
       const fromView = related ? view : undefined;
       if (location.hash !== destination) {
         history.replaceState(
@@ -278,12 +373,22 @@ export function Shell({
         event.altKey
       )
         return;
-      const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#/"]');
+      const link = (event.target as Element).closest<HTMLAnchorElement>(routeLinks);
       if (!link || link.target) return;
       const id = link.hash.slice(2).split("?")[0];
-      if (id === view || !VIEWS.some((v) => v.id === id)) return;
+      if (id === view) {
+        // Moving inside Forecast keeps the originating review in history.
+        const part = id === "forecast" && linkedSection(link.hash);
+        if (part && focusForecastSection(part)) {
+          event.preventDefault();
+          history.replaceState({ ...history.state, returnTo: undefined }, "", link.hash);
+          setSection(part);
+        }
+        return;
+      }
+      if (!VIEWS.some((v) => v.id === id)) return;
       event.preventDefault();
-      const peers = Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href^="#/"]')).filter(
+      const peers = Array.from(root.querySelectorAll<HTMLAnchorElement>(routeLinks)).filter(
         (a) => a.hash === link.hash,
       );
       go(id, link.hash, true, peers.indexOf(link));
@@ -327,7 +432,7 @@ export function Shell({
                   aria-current={
                     v.id === current.id
                       ? "page"
-                      : v.id === "strategy" && STRATEGY_DETAILS.has(current.id)
+                      : v.id === "forecast" && STRATEGY_DETAILS.has(current.id)
                         ? "location"
                         : undefined
                   }
@@ -344,8 +449,8 @@ export function Shell({
                   ) : (
                     v.label
                   )}
-                  {v.id === "plan" && overdue > 0 && (
-                    <span className="nav-badge" title={`${overdue} overdue`}>
+                  {v.id === "forecast" && overdue > 0 && (
+                    <span className="nav-badge" aria-hidden="true" title={`${overdue} overdue`}>
                       {overdue}
                     </span>
                   )}
@@ -373,7 +478,7 @@ export function Shell({
           </button>
         )}
         <h1 className="visually-hidden">Cashcast: {current.label}</h1>
-        {current.render(plan, go, onChanged)}
+        <MonthlySession plan={plan}>{current.render(plan, go, onChanged)}</MonthlySession>
         <footer className="muted">{plan.disclaimer}</footer>
       </main>
     </div>
@@ -390,8 +495,10 @@ export default function App() {
 
   useEffect(() => {
     if (!usersRead.data || user) return;
-    const first = usersRead.data.find((u) => u.ready);
+    const requested = sessionStorage.getItem("cashcast-person");
+    const first = usersRead.data.find((u) => u.ready && (!requested || requested === u.name));
     if (first) setUser(first.name);
+    else if (requested) setError("The selected profile is unavailable. Reopen Cashcast for this person.");
     else setError("No person has a profile yet. Run: bin/cashcast users add NAME --province XX");
   }, [usersRead.data, user]);
 
@@ -420,7 +527,17 @@ export default function App() {
       {planRead.error || planRead.refreshing ? (
         <LoadLine read={planRead} what="Reading your plan" failed="Could not refresh your plan." minHeight="0" />
       ) : null}
-      <Shell key={user} onChanged={planRead.reload} plan={plan} users={users} user={user} setUser={setUser} />
+      <Shell
+        key={user}
+        onChanged={planRead.reload}
+        plan={plan}
+        users={users}
+        user={user}
+        setUser={(name) => {
+          if (sessionStorage.getItem("cashcast-person")) sessionStorage.setItem("cashcast-person", name);
+          setUser(name);
+        }}
+      />
     </>
   );
 }

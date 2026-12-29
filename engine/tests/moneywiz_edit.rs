@@ -58,6 +58,30 @@ fn file(text: &str) -> EditsFile {
 }
 
 #[test]
+fn identical_purchases_resolve_by_the_reviewed_gid_instead_of_position() {
+    use cashcast_engine::web_fix;
+    let s = store("identical-purchases");
+    let picks = ["g105", "g104"].map(|gid| {
+        serde_json::from_value(serde_json::json!({
+            "gid": gid, "account": "Chequing", "day": "2026-09-04", "cents": -700,
+            "text": "ETRANSFER CANARYMW5", "category": "Fun"
+        }))
+        .unwrap()
+    });
+    let mut staged = file(&web_fix::edits_toml(&picks));
+    let r = moneywiz_edit::resolve(&s, &staged, None);
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    assert_eq!(r.plan.rows.len(), 2);
+    assert_eq!(r.plan.rows[0].gid, "g105");
+    assert_eq!(r.plan.rows[1].gid, "g104");
+    staged.row[0].gid = Some("missing".into());
+    let stale = moneywiz_edit::resolve(&s, &staged, None);
+    assert_eq!(stale.problems.len(), 1);
+    assert_eq!(stale.plan.rows.len(), 1);
+    assert_eq!(stale.plan.rows[0].gid, "g104");
+}
+
+#[test]
 fn rows_resolve_to_exactly_one_row_by_gid() {
     let s = store("rows");
     let r = moneywiz_edit::resolve(
@@ -1154,6 +1178,7 @@ fn a_typed_delete_is_done_while_the_twin_of_the_other_type_stays() {
     s.path_kinds.insert(food.clone(), vec![1]);
     let plan = moneywiz_edit::WriterPlan {
         categories: vec![moneywiz_edit::CategoryOp {
+            source_id: None,
             op: "delete".into(),
             path: food.clone(),
             to: None,
@@ -1997,6 +2022,7 @@ mod payroll {
             txns,
             categories: Vec::new(),
             category_types: Default::default(),
+            category_nodes: Default::default(),
             path_kinds: Default::default(),
             category_links: Default::default(),
             trades: Default::default(),
@@ -2378,6 +2404,7 @@ mod transfer_join {
             txns,
             categories: Vec::new(),
             category_types: Default::default(),
+            category_nodes: Default::default(),
             path_kinds: Default::default(),
             category_links: Default::default(),
             trades: Default::default(),
@@ -2396,6 +2423,18 @@ mod transfer_join {
         amount = 300.00
         transfer_with = "CANARYB"
     "#;
+
+    #[test]
+    fn identical_purchases_only_link_the_exact_selected_side() {
+        let a = row(1, 1, "2026-04-01", 30_000);
+        let mut b = row(3, 1, "2026-04-01", 30_000);
+        b.text.clone_from(&a.text);
+        let s = store(vec![a, b, row(2, 2, "2026-04-03", -30_000)]);
+        let r = moneywiz_edit::resolve(&s, &file(&format!("{PICK}\ngid = \"g3\"")), None);
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        assert_eq!(r.plan.to_transfers[0].gid, "g3");
+        assert_eq!(r.plan.to_transfers[0].from_gid.as_deref(), Some("g2"));
+    }
 
     #[test]
     fn a_transfer_pick_joins_the_row_with_its_equal_and_opposite_row() {

@@ -255,7 +255,7 @@ impl<'a> Evidence<'a> {
         let mut by_payee_yearly: HashMap<String, Vec<&MwTxn>> = HashMap::new();
         let mut by_cents: HashMap<i64, Vec<&MwTxn>> = HashMap::new();
         let mut by_date: Vec<&MwTxn> = Vec::new();
-        for t in &store.txns {
+        for t in store.txns.iter().filter(|t| !t.is_correction()) {
             let key = payee_key(&t.text);
             if !key.is_empty() && !t.category.is_empty() && !reads_like_transfer(t) {
                 if voters.contains(&t.pk) {

@@ -65,6 +65,7 @@ fn store(txns: Vec<MwTxn>) -> Store {
         txns,
         categories: Vec::new(),
         category_types: Default::default(),
+        category_nodes: Default::default(),
         path_kinds: Default::default(),
         category_links: Default::default(),
         trades: Default::default(),
@@ -177,6 +178,29 @@ fn a_real_transfer_and_a_plain_pair_are_not_earned_or_spent() {
         row(moves, "2026").starts_with("| 2026 | 2 | 1 | 0 | 0 |"),
         "{moves}"
     );
+}
+
+#[test]
+fn balance_adjustments_are_excluded_from_income_spending_and_transfer_evidence() {
+    let mut incoming = txn(1, 2, "2026-04-01", 1_234, &["CANARYIN"], 2);
+    incoming.entity = "ReconcileTransaction".into();
+    incoming.text = "New balance".into();
+    let mut outgoing = txn(2, 1, "2026-04-01", -8_000, &[], 0);
+    outgoing.entity = "ReconcileTransaction".into();
+    let mut purchase = txn(3, 1, "2026-04-02", -1_234, &[], 0);
+    purchase.text = "New balance".into();
+    let s = store(vec![incoming, outgoing, purchase]);
+    let o = recent("2026-04-01");
+    let out = render(&s, &ctx(), &o);
+    let r = earned_row(&out, "2026");
+    assert_eq!((r[6].as_str(), r[7].as_str()), ("0.00", "12.34"));
+    let fixes = check(&s, &ctx(), &o);
+    assert_eq!(fixes.rows.len(), 1);
+    let story = &story_row(&fixes, 3).story;
+    assert!(story.others.is_empty());
+    assert!(story.before.is_empty());
+    let income = cashcast_engine::moneywiz_income::render(&s, "CANARYIN", o.today, 1);
+    assert!(income.contains("No rows under"));
 }
 
 #[test]

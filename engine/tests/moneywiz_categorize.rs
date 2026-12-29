@@ -258,15 +258,76 @@ fn transfer_rows_get_no_spending_category() {
 
 #[test]
 fn rows_the_sync_adds_get_the_learned_category() {
-    let (home, store, exports, plan) = setup("add");
-    let links = moneywiz::add_links(&store, &exports, &plan);
-    let added: Vec<&String> = links.iter().map(|l| &l.url).collect();
+    let (home, ..) = setup("add");
+    let added = links_after(
+        &home,
+        "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZTYPE2 INTEGER; UPDATE ZSYNCOBJECT SET ZTYPE2=1 WHERE Z_ENT=20;",
+        EXPORT,
+    );
     assert_eq!(added.len(), 1, "{added:?}");
     assert!(
         added[0].contains("category=Food%2FGroceries"),
         "{}",
         added[0]
     );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn sync_never_substitutes_a_different_branch_for_a_named_category() {
+    let (home, _, mut exports, plan) = setup("branch");
+    let db = home.join("ipadMoneyWiz.sqlite");
+    Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZTYPE2 INTEGER;
+             UPDATE ZSYNCOBJECT SET ZTYPE2=1 WHERE Z_ENT=20;
+             INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME2,ZPARENTCATEGORY,ZTYPE2)
+               VALUES (10,20,'Other',NULL,2),(11,20,'Dining',10,2),(12,20,'Bonus',10,2);",
+        )
+        .unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let mut category = |parts: &[&str]| {
+        let row = &mut exports.txns[plan.accounts[0].add[0]];
+        row.category = parts.iter().map(|p| p.to_string()).collect();
+        row.category_from_file = true;
+        let links = moneywiz::add_links(&store, &exports, &plan);
+        assert_eq!(links.len(), 1);
+        links[0]
+            .url
+            .split('&')
+            .find_map(|p| p.strip_prefix("category="))
+            .map(str::to_owned)
+    };
+    // The payee teaches Groceries. Neither that guess nor Food/Dining
+    // should replace a rejected, missing or ambiguous path.
+    assert_eq!(
+        [
+            category(&["Other", "Dining"]),
+            category(&["Other", "Bonus"]),
+            category(&["Missing", "Dining"]),
+            category(&["Dining"]),
+        ],
+        [None, None, None, None]
+    );
+    assert_eq!(
+        category(&["food", "dining"]).as_deref(),
+        Some("Food%2FDining")
+    );
+    assert_eq!(
+        category(&["Groceries"]).as_deref(),
+        Some("Food%2FGroceries")
+    );
+    assert_eq!(category(&["Unmapped"]).as_deref(), Some("Food%2FGroceries"));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn an_unknown_category_type_is_left_off_the_learned_link() {
+    let (home, store, exports, plan) = setup("unknown-type");
+    let links = moneywiz::add_links(&store, &exports, &plan);
+    assert_eq!(links.len(), 1);
+    assert!(!links[0].url.contains("category="));
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -649,7 +710,9 @@ fn a_category_name_with_a_slash_is_left_off_the_link() {
     // categories "Groceries" > "Market" under "Food".
     let urls = links_after(
         &home,
-        "UPDATE ZSYNCOBJECT SET ZNAME2='Groceries/Market' WHERE Z_PK=5;",
+        "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZTYPE2 INTEGER;
+         UPDATE ZSYNCOBJECT SET ZTYPE2=1 WHERE Z_ENT=20;
+         UPDATE ZSYNCOBJECT SET ZNAME2='Groceries/Market' WHERE Z_PK=5;",
         EXPORT,
     );
     assert_eq!(urls.len(), 1, "{urls:?}");

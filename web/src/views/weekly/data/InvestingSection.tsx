@@ -7,7 +7,7 @@ import { Answer, type Col, DataTable, DatedText, Fold, ageDays } from "./parts";
 type Checks = Pick<Weekly, "today" | "holds" | "fiveDay">;
 const limitOf = (r: FiveDayRow) => (r.status.startsWith("Monthly, from ") ? 35 : 5);
 
-function verified(r: FiveDayRow, today: string) {
+export function verified(r: FiveDayRow, today: string) {
   const old = [r.holdings, r.balance, r.orders].some(
     (value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && ageDays(value, today) > limitOf(r),
   );
@@ -156,9 +156,13 @@ export function InvestingSection({ data }: { data: Weekly }) {
       </Answer>
       {warning && <ReportButton onClick={() => jumpToSection("today")}>Review investment warnings</ReportButton>}
       <VerifiedAccounts data={data} />
-      <h4>Dated steps</h4>
-      <Calendar steps={data.calendar} today={data.today} />
-      <a className="route-link" href="#/strategy">
+      {!warning && (
+        <>
+          <h4>Dated steps</h4>
+          <Calendar steps={data.calendar} today={data.today} />
+        </>
+      )}
+      <a className="route-link" href="#/forecast?section=strategy">
         Open the strategy report
       </a>
     </Block>

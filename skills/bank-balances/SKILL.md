@@ -11,7 +11,8 @@ You read balances; the code plans; the person sends every e-Transfer.
 
 1. `bin/cashcast consent list`: reading bank pages needs `agent:browser-read`
    (1 day), and the plan needs `agent:strategy`. Missing? Give the person the
-   `bin/cashcast consent grant SCOPE` line for their own Terminal, then wait.
+   `bin/cashcast consent grant SCOPE` line for their own Terminal. Continue
+   other approved work while access is pending.
 2. Read the ids from the person's `profile.toml`: `[[banking.accounts]]` (each
    with `keep`) and `[[wallet.cards]]` (each with `target`). `[transfers]` sets
    `hub` (the account that funds the others), `daily_limit` (default 3000
@@ -39,17 +40,21 @@ it; the reserve section turns it into one "open a new savings account" task.
 When `fetch.scripts` is on (`bin/cashcast config show`), run
 `bin/cashcast fetch run` first (needs `actions:site-fetch`). Each balance that
 equals its own download is saved, and `bin/cashcast transfers` with no
-`--balance` uses them. A balance "read on the site, no file to compare" (today
-Wealthsimple) is not used: the plan names it, so ask the person to type it or
-read it yourself (step 2) and pass `--balance ID=AMOUNT` for that account only.
+`--balance` uses them. For a balance marked "read on the site, no file to
+compare", look for a second source before using it. Reuse approved records
+and current provider reads. Never ask the owner to look up or enter bank facts.
+If proof is missing or conflicts, keep the hold and retry only the affected read.
 A balance with no file (page-only, or a card with no file or no sign) is also
 used when MoneyWiz agrees to the cent. So import the downloads and sync MoneyWiz
-first (needs the profile entry's `moneywiz` name). Never type a balance into
-MoneyWiz from the same site read to make them agree. A balance of zero also
+first. Use the profile entry's `moneywiz` name when set. A card without that
+name can also use a unique exact link from its `accounts` export names through
+`[moneywiz.accounts]` to an active CAD credit card with a posted transaction.
+Never type a balance into MoneyWiz from the same site read to make them agree.
+A balance of zero also
 needs at least one row in that MoneyWiz account.
 An account whose last read was refused is never filled from a recorded balance of
 that day or older, also when that read was on an earlier day. The plan names it
-under "Not checked" with the reason: read it again, or type it.
+under "Not checked" with the reason. Retry the read and verify the result.
 `weekly --status` keeps "Card balances verified" open for each card of a bank in
 `fetch.scripts` that its last run did not read, or read more than 7 days ago
 (35 for a `fetch.monthly` bank). Run `bin/cashcast fetch run` for it. Only
@@ -59,7 +64,7 @@ ends with which were read by the run and which were typed. An account with no
 balance sends nothing, and a hub with none gets nothing back; a deposit into a
 savings account needs no balance of that account. "The plan is not complete"
 means a needed balance is missing: see "Not checked". This includes every card
-in `[[wallet.cards]]`, also when the plan has moves: read it, or type it. Do not
+in `[[wallet.cards]]`, also when the plan has moves. Read missing balances. Do not
 call the accounts fine while the plan says so. Do not repeat a completed download. With browser consent and the
 person's approval, use an existing authorized session to check missing
 statement fields even after a successful export. If the session closed,
@@ -68,7 +73,7 @@ a bill covered on the strength of a balance check.
 
 ## 2. Read each bank
 
-For attended weekly runs use the weekly batch and reuse ready sessions.
+For attended weekly and monthly runs use the weekly batch and reuse ready sessions.
 For each active card, collect these fields before sign-out, with source and
 as-of date. A successful download alone does not establish statement coverage.
 
@@ -80,13 +85,17 @@ as-of date. A successful download alone does not establish statement coverage.
 
 Use approved read-only views. If a script lacks these fields, use an authorized
 statement or the card payment summary while signed in. Never enter a payment
-form. Mark missing fields unknown and name the exact screen to check.
+form. Mark missing fields unknown. Give the next automatic check and its date.
 A previous session supports a dated recap only. Do not renew its timestamp.
+Verify funding independently against the chequing account. Only a validated
+Covered or No action decision dated today with an exact card subject can
+confirm its review status. A text label never proves a payment posted.
 
 For each bank in the profile:
 
-1. Open its `login_url` (`bin/cashcast connectors show SERVICE`). The person
-   signs in. Never type a password or a code.
+1. Reuse authorized access first. For a required sign-in, open the provider's
+   `login_url` (`bin/cashcast connectors show SERVICE`). The person signs in.
+   Never type a password or a code.
 2. Follow the playbook's `read-balances` action
    (`connectors/playbooks/<id>.md`; Wise: `check-balances`). Wise's bot
    check often blocks an embedded browser: prefer
@@ -133,8 +142,8 @@ For each card reconcile these three decisions in order.
    that will arrive on time and are not already reflected. Never subtract a
    posted payment twice. A fully covered bill needs no manual payment.
    For an uncovered bill show the shortfall, funding source, issuer deadline
-   and when to act given processing time. If coverage is unknown, say **Check
-   today**, what to compare and what to do for each outcome. Never assume zero.
+   and when to act given processing time. If coverage is unknown, state which
+   source you will recheck and when. Never assume zero.
    Flag a funding conflict immediately. A reserve hold cannot defer a bill.
 2. **Optional paydown.** Label the target date separately from the due date.
    Use the positive excess of posted debt over target after accounting once
@@ -169,9 +178,9 @@ A full-balance estimate can overlap with a scheduled debit.
   transfer route. Resolve contradictions, check arithmetic and verify that
   each action names who, when, where and what changes the decision. On update
   replace obsolete actions and move completed ones out of the checklist.
-- Offer a dated reminder (`[[tasks]]`, `kind = "money"`) for a move on day 2
-  or later. Add it after a yes. Reminders reach Apple Reminders only after the
-  person runs `bin/cashcast sync all` in Terminal.
+- Include dated tasks for later moves in the local preview. Prepare Reminders
+  and Calendar without asking for a preference. Get explicit approval for the
+  exact changes before an external sync. Never schedule the money move.
 
 Never send, schedule or approve an e-Transfer. Never put balances in git,
 memory or notes.

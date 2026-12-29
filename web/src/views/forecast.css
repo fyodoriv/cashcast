@@ -28,12 +28,62 @@
   gap: 0 var(--space-md);
   flex-wrap: wrap;
 }
-.forecast-links .link {
-  margin-block: 0;
-  padding-inline: var(--space-xs);
-  border-radius: var(--space-xs);
-  text-decoration: underline;
-  text-underline-offset: var(--space-2xs);
+.cash-forecast .fan {
+  --worth: #7446a2;
+}
+@media screen and (prefers-color-scheme: dark) {
+  .cash-forecast .fan {
+    --worth: #c6a2ff;
+  }
+}
+.forecast-series {
+  margin-block: 0 var(--space-xs);
+  gap: var(--space-xs);
+}
+.forecast-series button {
+  color: var(--ink);
+  padding-inline: var(--space-sm);
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-weight: 600;
+  background-color: var(--surface-2);
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+.forecast-series button[aria-pressed="false"] {
+  background: var(--surface);
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.forecast-series button:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.forecast-series button:enabled:hover {
+  background: var(--accent-soft);
+}
+.forecast-series button:enabled:active {
+  background: var(--line);
+}
+.forecast-series button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: var(--space-2xs);
+}
+.forecast-series .end {
+  border: 2px solid var(--accent);
+  background-color: var(--surface);
+  border-radius: 50%;
+}
+.fan .swatch.worth {
+  background-color: var(--worth);
+  border-radius: 50%;
+}
+.fan .swatch.changed {
+  border-color: var(--invest);
+}
+.fan figcaption p {
+  font-size: var(--text-sm);
 }
 .cash-forecast .panel > .muted,
 .cash-forecast .lead > span,
@@ -42,7 +92,9 @@
   margin-top: var(--space-xs);
 }
 .cash-forecast .networth {
-  margin-top: var(--space-xl);
+  border-top: 1px solid var(--line);
+  margin-block: var(--space-sm) 0;
+  padding-top: var(--space-md);
 }
 .forecast-warnings {
   flex-basis: 100%;
@@ -62,9 +114,7 @@
   margin: var(--space-xs) 0 0;
   overflow-wrap: anywhere;
 }
-.cash-forecast details.panel {
-  padding-block: var(--space-xs);
-}
+.cash-forecast .networth > :is(details, .learning),
 .cash-forecast .panel > details {
   border-top: 1px solid var(--line);
   margin-top: var(--space-sm);
@@ -163,6 +213,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .forecast-series button,
   .cash-forecast summary,
   .scenario .whatif :is(input, select, button) {
     transition: none;

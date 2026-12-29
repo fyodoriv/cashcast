@@ -1,13 +1,116 @@
 #!/usr/bin/env bash
 # The Sunday weekly does what the owner asked for on 2026-11-22: 7 results in
 # order, MoneyWiz written without asking, nothing in Reminders or Calendar
-# before the owner confirms, and the results page before any improvements.
+# before the owner confirms, and the Cashcast UI before any improvements.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 fail() { echo "FAIL: $*" >&2; exit 1; }
 has() { grep -qF -- "$2" <<< "$1" || fail "$3: missing: $2"; }
 
 cmd="$(cat commands/cashcast-weekly.md)"
+[ "${#cmd}" -le 8000 ] || fail "weekly command exceeds AgentBrew's 8000 character limit"
+month="$(cat commands/cashcast-monthly.md)"
+guide_ui="$(cat skills/money-strategy/references/weekly-reports.md)"
+guided="$(cat .claude/skills/cashcast/SKILL.md)"
+# One owner request starts the whole session, even when a specialized skill
+# or the month-end reminder is the first route the agent sees.
+legacy_instruction() {
+  local normalized
+  normalized="$(tr -s '[:space:]' ' ' <<< "$1")"
+  grep -Eiq 'without asking questions|from step 0 without asking|CASHCAST_PUBLISH_SUNDAY|cashcast-review YYYY|sunday\.html|self-contained HTML|publish both pages|paired publication|ask which next actions' <<< "$normalized"
+}
+for stale in 'Do every step without asking questions.' $'Ask which\n next actions to take.' 'Write a self-contained HTML report.'; do
+  legacy_instruction "$stale" || fail "missed a stale session instruction"
+done
+for route in commands/cashcast{,-weekly,-monthly}.md .claude/skills/cashcast/SKILL.md \
+  skills/{monthly-review,start-session}/SKILL.md skills/money-strategy/references/{weekly-reports,investment-plan}.md; do
+  content="$(cat "$route")"
+  if legacy_instruction "$content"; then
+    fail "$route suppresses questions, hands off early or requests a separate report"
+  fi
+done
+for entry in "$cmd" "$month" "$guided"; do
+  for phrase in 'CASHCAST_GUIDED_UI=1' 'interactive' 'in parallel' 'forecast' 'investment strategy' 'Cashcast UI'; do
+    has "$entry" "$phrase" "full guided session"
+  done
+done
+for flow in "$cmd" "$month" "$guided"; do
+  rule="$(tr -s '[:space:]' ' ' <<< "$flow")"
+  for phrase in 'owner sets a 95% minimum' 'automatically resolve' 'approved scope' \
+    'at least 95%' 'verify before and after' 'remaining questions in Cashcast'; do
+    has "$rule" "$phrase" "owner-selected confidence threshold"
+  done
+done
+rule="$(tr -s '[:space:]' ' ' <<< "$guided")"
+for phrase in '94.9% stays open' '95% qualifies' 'Never invent a score' \
+  '“Sure” has no numeric value' 'Conflicting evidence' 'never authorizes a write' \
+  'never pay, transfer or trade'; do
+  has "$rule" "$phrase" "confidence boundary and approvals"
+done
+echo "ok both guided reviews use the owner's exact confidence threshold within existing approvals"
+for entry in "$(cat commands/cashcast.md)" "$(cat skills/start-session/SKILL.md)" "$guided"; do
+  has "$entry" 'weekly session' "weekly routing"
+  has "$entry" 'monthly session' "monthly routing"
+done
+has "$(cat skills/monthly-review/SKILL.md)" 'commands/cashcast-monthly.md' 'full month route'
+has "$month" 'bin/cashcast review' "monthly checklist"
+has "$month" '#/review' "monthly checklist in Cashcast"
+for flow in "$month" "$guided" "$(cat skills/monthly-review/SKILL.md)"; do
+  has "$flow" 'Resolve monthly checks automatically' 'automatic monthly review'
+  has "$flow" 'No manual checkmarks' 'no manual completion'
+done
+has "$guided" 'Keep separate transaction IDs' 'same-day purchases'
+for flow in "$guided" "$guide_ui"; do
+  for target in '#/forecast?section=plan' '#/forecast?section=strategy' 'Holdings under Records'; do
+    has "$flow" "$target" "combined forecast navigation"
+  done
+done
+for phrase in 'agent:strategy' 'timeline' 'loading state' 'payment checks'; do
+  has "$guided" "$phrase" "guided checks and progress"
+done
+for flow in "$cmd" "$month" "$guided" "$guide_ui" "$(cat skills/bank-balances/SKILL.md)" "$(cat skills/monthly-review/SKILL.md)"; do
+  rule="$(tr -s '[:space:]' ' ' <<< "$flow")"
+  for phrase in 'current provider' 'Never ask the owner to look up or enter' 'keep the hold'; do
+    has "$rule" "$phrase" "automatic bank checks"
+  done
+  if grep -Eiq 'weekly --answers|one factual question|ask the person to type|ask for a phone match|one missing fact at a time|ask (for|about) (a |the )?sync preference' <<< "$rule"; then
+    fail "guided sessions must not delegate bank checks or ask for a preview preference"
+  fi
+done
+for flow in "$cmd" "$month" "$guided" "$guide_ui" "$(cat skills/monthly-review/SKILL.md)"; do
+  rule="$(tr -s '[:space:]' ' ' <<< "$flow")"
+  for phrase in 'bin/cashcast reminders preview' 'bin/cashcast calendar preview' 'without asking' 'explicit approval'; do
+    has "$rule" "$phrase" "automatic local preview and owner-approved Apple writes"
+  done
+done
+for phrase in 'dated evidence' 'rent charge' 'scheduled payment' 'cleared cash' 'separate approval'; do
+  has "$(tr -s '[:space:]' ' ' <<< "$guide_ui")" "$phrase" "specific payment evidence"
+done
+echo "ok weekly and monthly sessions check bank facts and preview Apple changes automatically"
+for entry in "$guided" "$guide_ui"; do
+  review="$(tr -s '[:space:]' ' ' <<< "$entry")"
+  for phrase in 'one loading state' 'active timeline row' 'unclickable until complete' 'header or footer' 'signed-in Cashcast tab'; do
+    has "$review" "$phrase" "weekly and monthly progress"
+  done
+  if grep -Fq 'Give every unfinished block a loading state' <<< "$review"; then
+    fail "only the active timeline row shows loading"
+  fi
+done
+order="$(awk '
+  /web --open-weekly-orca/ { opens++; opened=NR }
+  /CASHCAST_GUIDED_UI=1 bin\/cashcast fetch run td,cibc --headed/ { batch=NR }
+  /After all API and bank checks/ { checked=NR }
+  /CASHCAST_GUIDED_UI=1 bin\/cashcast weekly --after-fetch/ { weekly=NR }
+  END { print (opens == 1 && opened < batch && batch < checked && checked < weekly) }
+' <<< "$guided")"
+[ "$order" = 1 ] || fail "open once before the batch and run weekly only after API and bank checks"
+for phrase in 'every unresolved' 'after each answer' 'Never tell the owner to wait' 'one writer' 'verify the result' 'weekly --after-fetch' 'Questions to ask' 'bin/cashcast forecast'; do
+  has "$guided" "$phrase" "interactive resolution"
+done
+for phrase in 'web --open-weekly-orca' '#/weekly' '#/forecast' '#/forecast?section=strategy' 'Never create' 'custom HTML' 'source' 'destination' 'amount' 'deadline'; do
+  has "$guide_ui" "$phrase" "Cashcast handoff"
+done
+echo "ok both guided sessions resolve questions and show dated actions in Cashcast"
 n=0
 for want in "Real data from every bank today" "Write it, do not ask" \
   "The fewest transfers, with easy-to-type amounts" "Charges on the wrong card" \
@@ -39,10 +142,13 @@ has "$skill" 'bin/cashcast moneywiz categorize --park-applied' "preserve complet
 has "$skill" 'Check the merchant and bank description' "private merchant evidence"
 has "$cmd" 'Use the matched merchant' "private merchant evidence"
 for flow in "$cmd" "$skill"; do
+  for target in '#/categories' 'Ask one question at a time' 'Preview is not a write' 'Never ask for a file or a manual rename'; do
+    has "$flow" "$target" "guided category cleanup"
+  done
   for want in 'Update the investment strategy every week under result 5' \
-    'out/investment-strategy.html' 'out/investment-strategy.md' \
+    '#/forecast?section=strategy' '#/forecast' \
     'original 1-, 3- and 5-year dates' 'three sequential judge rounds' \
-    'bin/cashcast invest-plan' 'reports/<user>/sunday.html'; do
+    'bin/cashcast invest-plan' '#/weekly'; do
     has "$flow" "$want" "weekly investment plan"
   done
 done
@@ -84,13 +190,12 @@ has "$skill" "Every question and every hand step explains itself" "skill Weekly 
 grep -qF -- "bin/cashcast sync all\` so the closed checks leave Reminders" <<< "$skill" \
   && fail "skill Weekly session still syncs Reminders before the owner confirms"
 grep -qF -- "(Escape)" <<< "$skill" && fail "skill Weekly session closes MoneyWiz windows by keystrokes"
-grep -qF -- "ask, then edit" <<< "$skill" && fail "skill Weekly session asks a question before the results page"
-has "$skill" "After the page is sent: improvements" "skill Weekly session"
+has "$skill" "After the Cashcast review" "skill Weekly session"
 has "$skill" "Learn from forecast vs reality, every session" "skill Weekly session"
 has "$skill" "Every gap is a bug to fix in this session" "skill Weekly session"
 grep -qF -- "ask the owner whether
    to set" <<< "$skill" && fail "skill Weekly session asks before switching to a lower-miss forecast method"
-echo "ok the skill's Weekly session follows the command and waits for the owner"
+echo "ok the Weekly session asks for approval before external writes"
 
 grep -qF '/cashcast-weekly' engine/src/tasks/weekly.rs \
   || fail "the weekly reminder does not point at /cashcast-weekly"
@@ -99,7 +204,6 @@ grep -qF 'fn weekly_sync_step' engine/src/core/cli.rs \
 echo "ok the Sunday reminder points at /cashcast-weekly and weekly reads the task sync only"
 
 # The last Sunday of each month is the full-month session (owner, 2026-11-29).
-month="$(cat commands/cashcast-monthly.md)"
 has "$month" "last Sunday of each month" "commands/cashcast-monthly.md"
 has "$month" 'follow `commands/cashcast-weekly.md`' "commands/cashcast-monthly.md"
 has "$month" '"History gaps since …: none"' "commands/cashcast-monthly.md"
@@ -167,10 +271,10 @@ for phrase in 'CASHCAST_MONEYWIZ_EDITS' 'reciprocal transfer' 'automatic suggest
 done
 
 for route in commands/cashcast-weekly.md commands/cashcast-monthly.md .claude/skills/cashcast/SKILL.md; do
-  has "$(cat "$route")" 'references/weekly-reports.md' "paired weekly publication"
+  has "$(cat "$route")" 'references/weekly-reports.md' "weekly UI verification"
 done
-for field in CASHCAST_PUBLISH_SUNDAY actions_as_of weekly_actions plan_b cashcast-actions cashcast-strategy; do
-  has "$(cat skills/money-strategy/references/weekly-reports.md)" "$field" "weekly refresh"
+for field in CASHCAST_GUIDED_UI actions_as_of weekly_actions plan_b weekly_notes weekly_hold; do
+  has "$guide_ui" "$field" "weekly refresh"
 done
 
 for route in .claude/skills/cashcast/SKILL.md skills/money-strategy/references/{investment-plan,weekly-reports}.md; do

@@ -1,18 +1,27 @@
 ---
 name: monthly-review
-description: Runs the 5-minute monthly money review with the person: import, statements, bank minimums, rent card counts, credit scores, cash sweep, cash back, budget, and pivot signals. Use when the user says "monthly review", "money review", or a review reminder fires. Don't use for a single question about one card.
+description: Runs a full monthly session in Cashcast. Use for "monthly session", "monthly review", "money review" or a month-end reminder. Skip for a single question about one card.
 ---
 
 # Monthly review
 
-1. Ask the user to put last month's exports in their inbox, then run
-   `bin/cashcast import`.
-2. Run `bin/cashcast review`. Walk the numbered steps one at a time; the user
-   answers yes or no. Do not open statements yourself.
-3. Signals: if the review says **Pivot**, run `bin/cashcast strategy` and
-   explain what changed (spending method, budget, a life change).
-4. Money steps (sweep, pay-downs, top-ups) are done by the user. Run
-   `bin/cashcast reminders preview`, and ask the user to run
-   `bin/cashcast reminders sync` in Terminal (after a one-time
-   `bin/cashcast consent grant local:reminders`).
-5. Finish with the next review date.
+Follow `commands/cashcast-monthly.md` from the start. Complete the weekly
+session, close the month and work through `bin/cashcast review` in the same
+run. Check bank facts automatically using approved evidence and current provider
+reads. Never ask the owner to look up or enter a balance or status. Retry
+missing reads, keep the hold when proof is incomplete and continue other work.
+Ask only for required sign-ins, permissions, owner decisions and approvals.
+
+Resolve monthly checks automatically from current records. No manual checkmarks
+are required. Keep unavailable evidence separate from owner decisions. Recheck
+the result after a change. A completed visit never proves a payment.
+
+Carry the owner's confidence threshold through the weekly and monthly checks.
+Apply the rule in `.claude/skills/cashcast/SKILL.md` to each decision.
+Keep every month-end reconciliation and approval requirement.
+
+Finish in the Cashcast UI with dated actions, the forecast, the investment
+strategy and the next review date. Only the owner moves money. Prepare both
+local previews without asking for a preference. Use `bin/cashcast reminders preview`
+and `bin/cashcast calendar preview`. Show the changes. Get explicit approval
+in chat before syncing either app.

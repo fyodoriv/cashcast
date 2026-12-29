@@ -7,13 +7,19 @@ use super::situation::Unported;
 use super::{Ctx, Data, Section, Task};
 use crate::core::pyjson::Json;
 
-const FEE_WORDS: [&str; 7] = [
+const FEE_WORDS: &[&str] = &[
     "fee",
+    "fees",
     "interest",
+    "interests",
     "penalty",
+    "penalties",
     "overdraft",
+    "overdrafts",
     "charge",
+    "charges",
     "nsf",
+    "nsfs",
     "late",
 ];
 
@@ -130,7 +136,9 @@ pub fn analyze(spending: &Json, window: &[usize]) -> Vec<Row> {
             trend,
             yoy,
             fixed: cv < 0.15 && min > 0.0,
-            avoidable: FEE_WORDS.iter().any(|w| lower.contains(w)),
+            avoidable: lower
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|word| FEE_WORDS.contains(&word)),
         });
     }
     rows.sort_by(|a, b| {

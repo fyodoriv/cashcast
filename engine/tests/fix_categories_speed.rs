@@ -117,6 +117,7 @@ pub fn big_store(n: usize) -> Store {
         txns,
         categories: Vec::new(),
         category_types: Default::default(),
+        category_nodes: Default::default(),
         path_kinds: Default::default(),
         category_links: Default::default(),
         trades: Default::default(),
