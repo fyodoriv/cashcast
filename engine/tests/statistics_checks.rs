@@ -500,6 +500,46 @@ fn an_equal_row_in_another_account_keeps_the_former_savings_pair_open() {
     assert_eq!(count, 1, "{detail}");
 }
 
+/// `Bank_A` is the bank's own name of `Bank A`, and `Bank_A-2` one more saved
+/// file of it. Both are excluded: MoneyWiz holds their rows already.
+const BANK_FILES: &str = "\n[currencies]\nbase = \"CAD\"\n\n[accounts]\n\"Old Savings\" = \"excluded\"\n\"Bank_A*\" = \"excluded\"\n";
+const BANK_FILES_DECLARED: &str = "\n[moneywiz.accounts]\n\"Bank A\" = \"Bank_A\"\n\n[moneywiz.export_aliases]\n\"Bank_A*\" = \"Bank_A\"\n";
+
+/// A saved bank file that holds the same deposit is a copy, not a rival.
+#[test]
+fn saved_copies_of_the_deposit_do_not_block_the_former_savings_proof() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Bank_A", "2026-03-01", "200.00", "", ""));
+    rows.push(("Bank_A-2", "2026-03-01", "200.00", "", ""));
+    let extra = format!("{BANK_FILES}{FORMER_DECLARED}{BANK_FILES_DECLARED}");
+    let (s, _) = run("former-copies", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 0, "{detail}");
+}
+
+/// The bank's own file shows two such deposits: which one it was is unknown.
+#[test]
+fn two_equal_deposits_in_one_bank_file_keep_the_former_savings_pair_open() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Bank_A", "2026-03-01", "200.00", "", ""));
+    rows.push(("Bank_A", "2026-03-04", "200.00", "", ""));
+    let extra = format!("{BANK_FILES}{FORMER_DECLARED}{BANK_FILES_DECLARED}");
+    let (s, _) = run("former-copies-two", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}
+
+/// An equal deposit in an excluded account that is not this bank's file.
+#[test]
+fn an_equal_row_in_an_unrelated_excluded_file_keeps_the_pair_open() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Bank_A", "2026-03-01", "200.00", "", ""));
+    let extra = format!("{BANK_FILES}{FORMER_DECLARED}");
+    let (s, _) = run("former-copies-unrelated", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}
+
 /// Money into the former account is not money out of it.
 #[test]
 fn a_deposit_into_the_former_savings_account_proves_nothing() {

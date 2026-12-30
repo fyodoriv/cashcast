@@ -193,13 +193,27 @@ pub fn explain_pair(
                 // The other half left the owner's declared former savings
                 // account: a move between own accounts, proved on both sides.
                 // It must be the only row it could belong to, in any account.
+                // A saved bank file of this account holds a copy of the row,
+                // not a rival; two such rows in one file leave it open.
                 let one = || {
-                    txns.iter()
-                        .filter(|o| {
-                            o.cents == r.cents && days(o.date, t.date) <= PLAIN_DAYS
-                        })
-                        .count()
-                        == 1
+                    let mut rivals = 0;
+                    let mut copies: BTreeMap<&str, usize> = BTreeMap::new();
+                    for o in txns
+                        .iter()
+                        .filter(|o| o.cents == r.cents && days(o.date, t.date) <= PLAIN_DAYS)
+                    {
+                        let bank = crate::inbox::alias_target(aliases, &o.account)
+                            .unwrap_or_else(|| o.account.clone());
+                        if o.account != r.account
+                            && classes.get(&o.account) == Some(&Class::Excluded)
+                            && same_account(&bank, &r.account, names)
+                        {
+                            *copies.entry(&o.account).or_default() += 1;
+                        } else {
+                            rivals += 1;
+                        }
+                    }
+                    rivals == 1 && copies.values().all(|n| *n == 1)
                 };
                 if excluded
                     && former.iter().any(|f| {
