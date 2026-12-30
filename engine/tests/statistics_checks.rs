@@ -434,3 +434,39 @@ fn the_same_config_without_the_map_line_keeps_the_pair_open() {
     assert_eq!(count, 1, "{detail}");
     assert!(!detail.contains("activity5"), "{detail}");
 }
+
+/// The other half left a former savings account of the owner. The account is
+/// excluded from the totals and declared under `[[moneywiz.prior_savings]]`.
+const FORMER_ROWS: [Row; 3] = [
+    ("Bank A", "2026-03-01", "200.00", "Card B", ""),
+    ("Card B", "2026-03-20", "-1.00", "", "Food > Snacks"),
+    ("Old Savings", "2026-03-03", "-200.00", "", ""),
+];
+const FORMER_EXCLUDED: &str =
+    "\n[currencies]\nbase = \"CAD\"\n\n[accounts]\n\"Old Savings\" = \"excluded\"\n";
+const FORMER_DECLARED: &str = "\n[moneywiz]\nimport = false\n\n[[moneywiz.prior_savings]]\naccount = \"New Savings\"\nfrom_account = \"Card B\"\nprior_export = \"Old Savings\"\nstart = \"2025-01-01\"\nend = \"2025-06-30\"\n";
+
+#[test]
+fn a_row_from_a_declared_former_savings_account_closes_the_pair() {
+    let extra = format!("{FORMER_EXCLUDED}{FORMER_DECLARED}");
+    let (s, _) = run("former-declared", &FORMER_ROWS, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 0, "{detail}");
+}
+
+#[test]
+fn a_row_from_an_undeclared_excluded_account_stays_open() {
+    let (s, _) = run("former-undeclared", &FORMER_ROWS, FORMER_EXCLUDED);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}
+
+#[test]
+fn two_equal_rows_from_a_former_savings_account_stay_open() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Old Savings", "2026-03-02", "-200.00", "", ""));
+    let extra = format!("{FORMER_EXCLUDED}{FORMER_DECLARED}");
+    let (s, _) = run("former-two", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}

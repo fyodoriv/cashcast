@@ -144,6 +144,10 @@ pub struct Relink {
     /// The false transfer deposit, which is removed.
     pub false_gid: String,
     pub false_expect_date: String,
+    /// The linked deposit is real money of its own, of this other amount. It
+    /// stays and only loses the link (`moneywiz_split_link`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_amount: Option<f64>,
 }
 
 /// One row to change, as the owner sees it in MoneyWiz.
@@ -1643,6 +1647,7 @@ fn relink(
         sender_expect_date: w.date.to_string(),
         false_gid: d.gid.clone(),
         false_expect_date: d.date.to_string(),
+        kept_amount: None,
     }))
 }
 
@@ -2719,7 +2724,7 @@ pub fn render_by_account(store: &Store, plan: &WriterPlan) -> String {
             .map_or_else(unknown, |t| name_of_pk(t.account));
         seen(name, &e.expect_date, true);
     }
-    for r in &plan.relinks {
+    for r in plan.relinks.iter().filter(|r| r.kept_amount.is_none()) {
         let name = store
             .txns
             .iter()
@@ -2776,10 +2781,16 @@ pub fn render(r: &Resolved, plan_path: &str) -> String {
             r.transfers
         ));
     }
-    if !p.relinks.is_empty() {
+    let split = p.relinks.iter().filter(|r| r.kept_amount.is_some()).count();
+    if p.relinks.len() > split {
         out.push_str(&format!(
             "{} wrong transfer links to move: each removes the false deposit and turns the plain deposit into the transfer's other side\n",
-            p.relinks.len()
+            p.relinks.len() - split
+        ));
+    }
+    if split > 0 {
+        out.push_str(&format!(
+            "{split} links between two different amounts to separate: each withdrawal joins its proven deposit, and the other deposit stays with no link\n"
         ));
     }
     for (word, n) in &r.matched {
@@ -2974,6 +2985,17 @@ pub fn verify_links(
             matches!(links.get(&w.pk), Some(To(q)) if *q == d.pk)
                 && matches!(links.get(&d.pk), Some(To(q)) if *q == w.pk)
         });
+        let kept = store.txns.iter().find(|t| t.gid == r.false_gid);
+        if r.kept_amount.is_some()
+            && !kept.is_some_and(|d| {
+                matches!(links.get(&d.pk), Some(crate::moneywiz::LinkState::Empty))
+            })
+        {
+            bad.push(format!(
+                "moved link #{}: the deposit that stays still has a link",
+                n + 1
+            ));
+        }
         if !linked {
             bad.push(format!(
                 "moved link #{}: the two sides are not linked to each other",
@@ -3139,11 +3161,13 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
         }
     }
     for (n, r) in plan.relinks.iter().enumerate() {
-        let gone = !store
-            .txns
-            .iter()
-            .any(|t| t.gid == r.gid || t.gid == r.false_gid);
-        if !(gone && moved_leg(store, r).is_some()) {
+        let row = |g: &str| store.txns.iter().find(|t| t.gid == g);
+        let other = match r.kept_amount {
+            None => row(&r.false_gid).is_none(),
+            Some(a) => row(&r.false_gid)
+                .is_some_and(|d| d.cents == cents(a) && d.date.to_string() == r.false_expect_date),
+        };
+        if !(row(&r.gid).is_none() && other && moved_leg(store, r).is_some()) {
             missing.push(format!("moved link #{}: not moved", n + 1));
         }
     }
@@ -3233,6 +3257,7 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
         + plan.net_worth.len()
         + plan.new_accounts.len()
         + plan.to_transfers.len()
+        + plan.relinks.len()
         + plan.categories.len()
         + usize::from(plan.expect_tree.is_some());
     let mut out = format!(

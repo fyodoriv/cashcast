@@ -95,7 +95,9 @@ impl Rent {
     }
 }
 
-/// A bounded source of evidence for a former savings account. Coverage only.
+/// A bounded source of evidence for a former savings account. Coverage uses
+/// the dates. A transfer whose other half is a row of `prior_export` is a move
+/// between own accounts: the statistics check and `moneywiz_split_link` use that.
 #[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct PriorSavings {

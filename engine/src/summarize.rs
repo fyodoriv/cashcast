@@ -898,6 +898,12 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
         .as_ref()
         .map_or(&no_aliases, |m| &m.export_aliases);
     let names = cfg.moneywiz.as_ref().map_or(&no_aliases, |m| &m.accounts);
+    let former: BTreeSet<&str> = cfg
+        .moneywiz
+        .iter()
+        .flat_map(|m| m.prior_savings.iter())
+        .map(|p| p.prior_export.as_str())
+        .collect();
     for (key, rows) in pair_rows.iter_mut() {
         rows.sort_by_key(|r| (r.1, r.2));
         let n = rows.len();
@@ -956,7 +962,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
                 idx: r.3,
             })
             .collect();
-        let mut explained = statistics::explain_pair(key, left, txns, &plain, &classes, aliases, names);
+        let mut explained = statistics::explain_pair(key, left, txns, &plain, &classes, aliases, names, &former);
         if let Some(debits) = gift_debits.get(key) {
             explained.keep_gift_withdrawals(debits, txns);
         }

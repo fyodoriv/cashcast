@@ -128,6 +128,7 @@ pub fn explain_pair(
     classes: &std::collections::BTreeMap<String, Class>,
     aliases: &BTreeMap<String, String>,
     names: &BTreeMap<String, String>,
+    former: &BTreeSet<&str>,
 ) -> PairLeft {
     settle_transfer_pairs(&mut left);
     settle_groups(&mut left);
@@ -186,6 +187,12 @@ pub fn explain_pair(
                         .as_deref()
                         .is_some_and(|t| same_account(t, other_of(key, &r.account), names))
                 {
+                    proved.push(r.idx);
+                    continue;
+                }
+                // The other half left the owner's declared former savings
+                // account: a move between own accounts, proved on both sides.
+                if excluded && former.contains(t.account.as_str()) {
                     proved.push(r.idx);
                     continue;
                 }

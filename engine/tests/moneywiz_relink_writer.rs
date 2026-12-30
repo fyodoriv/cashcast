@@ -41,6 +41,10 @@ struct World {
 
 impl World {
     fn new(name: &str) -> World {
+        World::with(name, "build")
+    }
+
+    fn with(name: &str, mode: &str) -> World {
         let dir = std::env::temp_dir().join(format!("cashcast-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -49,7 +53,7 @@ impl World {
         compile("tests/fixtures/moneywiz_synthetic.swift", &maker);
         let model = dir.join("model.mom").to_str().unwrap().to_string();
         let store = dir.join("store.sqlite").to_str().unwrap().to_string();
-        let (ok, checksum) = run(&maker, &["build", &model, &store]);
+        let (ok, checksum) = run(&maker, &[mode, &model, &store]);
         assert!(ok, "{checksum}");
         let checksum = checksum.trim().to_string();
         World {
@@ -105,6 +109,7 @@ fn move_plan(gid: &str) -> WriterPlan {
             sender_expect_date: "2026-04-08".into(),
             false_gid: "false".into(),
             false_expect_date: "2026-04-08".into(),
+            kept_amount: None,
         }],
         ..Default::default()
     }
@@ -199,6 +204,48 @@ fn a_moved_link_keeps_both_balances_and_removes_the_false_deposit() {
     assert_eq!(other(&after), other(&before));
 
     // Again: the writer refuses and nothing changes.
+    let (ok, log) = w.apply(&plan);
+    assert!(!ok, "{log}");
+    assert_eq!(w.dump(), after);
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+#[test]
+fn a_linked_deposit_of_another_amount_stays_and_only_loses_the_link() {
+    let w = World::with("split-link", "build-mismatch");
+    let before = w.dump();
+
+    // Without the kept amount, or with the withdrawal's own amount, nothing moves.
+    let (ok, log) = w.apply(&move_plan("here"));
+    assert!(!ok, "{log}");
+    let mut plan = move_plan("here");
+    plan.relinks[0].kept_amount = Some(456.0);
+    let (ok, log) = w.apply(&plan);
+    assert!(!ok, "{log}");
+    assert_eq!(w.dump(), before);
+
+    plan.relinks[0].kept_amount = Some(123.0);
+    let (ok, log) = w.apply(&plan);
+    assert!(ok, "{log}");
+    let after = w.dump();
+    for a in ["CANARYA", "CANARYB", "CANARYC"] {
+        assert_eq!(balance(&after, a), balance(&before, a), "{a}");
+    }
+    assert_eq!(after.len(), before.len());
+    let by = |g: &str| after.iter().find(|r| r["gid"] == g).unwrap();
+    let (sent, kept) = (by("sent"), by("false"));
+    let new = after
+        .iter()
+        .find(|r| r["entity"] == "TransferDepositTransaction" && r["gid"] != "false")
+        .unwrap();
+    assert_eq!((&sent["to"], &sent["pair"]), (&Value::from("CANARYA"), &new["gid"]));
+    assert_eq!((&new["account"], &new["pair"]), (&Value::from("CANARYA"), &Value::from("sent")));
+    assert_eq!(new["notes"], "CANARYNOTE");
+    assert_eq!(new["sender_amount"].as_f64(), Some(-456.0));
+    assert_eq!((&kept["pair"], &kept["account"]), (&Value::from(""), &Value::from("CANARYC")));
+    assert_eq!(kept["entity"], "TransferDepositTransaction");
+    assert_eq!(kept["sender_amount"].as_f64(), Some(-123.0));
+
     let (ok, log) = w.apply(&plan);
     assert!(!ok, "{log}");
     assert_eq!(w.dump(), after);

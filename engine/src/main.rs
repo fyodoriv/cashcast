@@ -1289,6 +1289,34 @@ fn run() -> Result<(), String> {
                             ) {
                                 println!("{line}");
                             }
+                            // A link between two different amounts: two moves
+                            // read as one (`moneywiz_split_link`).
+                            let mut ev = ev;
+                            ev.taken.extend(resolved.plan.to_transfers.iter().flat_map(|t| {
+                                std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
+                            }));
+                            ev.taken.extend(resolved.plan.relinks.iter().flat_map(|r| {
+                                [r.gid.clone(), r.sender_gid.clone(), r.false_gid.clone()]
+                            }));
+                            let former = cfg
+                                .moneywiz
+                                .iter()
+                                .flat_map(|m| m.prior_savings.iter())
+                                .map(|p| p.prior_export.as_str())
+                                .collect();
+                            let exports = sync
+                                .accounts
+                                .iter()
+                                .map(|ap| (ap.mw, ap.export_account.as_str()))
+                                .collect::<Vec<_>>();
+                            for line in cashcast_engine::moneywiz_split_link::apply(
+                                cashcast_engine::moneywiz_split_link::find(
+                                    &store, &links, &ev, bank, &exports, &former,
+                                ),
+                                &mut resolved.plan,
+                            ) {
+                                println!("{line}");
+                            }
                         }
                         // Rule 2: two plain rows that are one move between the
                         // owner's accounts (`moneywiz_auto_pairs`). A pension

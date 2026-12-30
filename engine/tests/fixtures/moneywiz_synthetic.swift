@@ -111,7 +111,8 @@ let noon: Date = {
 
 /// Accounts A (here), B (sent the money) and C (wrongly linked). B -> C is a
 /// false transfer of 456.00; A holds the plain deposit of the same money.
-func fill(_ ctx: NSManagedObjectContext) throws {
+/// `mismatch`: the linked deposit in C is 123.00 of other money instead.
+func fill(_ ctx: NSManagedObjectContext, mismatch: Bool) throws {
     func new(_ name: String, _ values: [String: Any]) -> NSManagedObject {
         let o = NSEntityDescription.insertNewObject(forEntityName: name, into: ctx)
         values.forEach { o.setValue($0.value, forKey: $0.key) }
@@ -130,7 +131,7 @@ func fill(_ ctx: NSManagedObjectContext) throws {
     _ = new("DepositTransaction", ["GID": "invest", "amount": 456.0, "date": noon, "account": v])
     _ = new("DepositTransaction", ["GID": "held", "amount": 456.0, "date": noon, "account": a, "investmentHolding": coin])
     let sent = new("TransferWithdrawTransaction", ["GID": "sent", "amount": -456.0, "date": noon, "account": b, "recipientAccount": c])
-    let false_ = new("TransferDepositTransaction", ["GID": "false", "amount": 456.0, "date": noon, "account": c, "senderAccount": b, "originalSenderAmount": -456.0])
+    let false_ = new("TransferDepositTransaction", ["GID": "false", "amount": mismatch ? 123.0 : 456.0, "date": noon, "account": c, "senderAccount": b, "originalSenderAmount": -456.0])
     false_.setValue(sent, forKey: "senderTransaction")
     _ = new("WithdrawTransaction", ["GID": "other", "amount": -12.0, "date": noon, "account": c])
     try ctx.save()
@@ -151,6 +152,7 @@ func dump(_ ctx: NSManagedObjectContext) throws -> [[String: Any]] {
             "gid": (t.value(forKey: "GID") as? String) ?? "",
             "entity": t.entity.name ?? "",
             "amount": (t.value(forKey: "amount") as? Double) ?? 0,
+            "sender_amount": t.entity.attributesByName["originalSenderAmount"] == nil ? 0 : (t.value(forKey: "originalSenderAmount") as? Double) ?? 0,
             "notes": (t.value(forKey: "notes") as? String) ?? "",
             "account": related("account", "name"),
             "to": related("recipientAccount", "name"),
@@ -162,11 +164,11 @@ func dump(_ ctx: NSManagedObjectContext) throws -> [[String: Any]] {
 
 let args = CommandLine.arguments
 guard args.count == 4 else { exit(64) }
-if args[1] == "build" {
+if args[1].hasPrefix("build") {
     let m = model()
     try NSKeyedArchiver.archivedData(withRootObject: m, requiringSecureCoding: false).write(to: URL(fileURLWithPath: args[2]))
     let loaded = NSManagedObjectModel(contentsOf: URL(fileURLWithPath: args[2]))!
-    try fill(try open(loaded, args[3]))
+    try fill(try open(loaded, args[3]), mismatch: args[1] == "build-mismatch")
     print(loaded.versionChecksum)
 } else {
     let loaded = NSManagedObjectModel(contentsOf: URL(fileURLWithPath: args[2]))!
