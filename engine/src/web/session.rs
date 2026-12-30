@@ -137,6 +137,9 @@ fn inputs(user: &UserHome, day: chrono::NaiveDate) -> Option<Vec<String>> {
         crate::web_fix::weekly_inputs_key(user, day),
         stamp(&user.out().join("investment-strategy.md")),
         stamp(&user.home.join("consent.toml")),
+        // Name, size and time only: the token file is never opened here.
+        stamp(&user.home.join(".env")),
+        stamp(&crate::core::paths::private_root().join("settings.toml")),
     ];
     for name in [
         "summary.json",

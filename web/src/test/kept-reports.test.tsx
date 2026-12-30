@@ -6,8 +6,10 @@ import type { Plan, Weekly as Report, UserSummary } from "../types";
 import * as session from "../useSessionRun";
 import { MonthlyReview, MonthlySession } from "../views/MonthlyReview";
 import { SectionView } from "../views/SectionView";
+import { StaleNote } from "../views/StaleNote";
 import { Weekly } from "../views/Weekly";
 import fixture from "./fixture.json";
+import { monthlyFacts } from "./monthlyFixture";
 import { check, readyReport } from "./weeklyTopFixture";
 
 // What was read stays on screen: during a run, on a new revision, after a failure and across
@@ -166,6 +168,57 @@ it("does not mark checks as done on an earlier read", async () => {
   status.mockReturnValue({ ...run, revision: "second" });
   rerender(view());
   expect(steps().querySelectorAll('[data-state="done"]').length).toBe(0);
+});
+
+it("does not count a monthly step as done on an earlier read", async () => {
+  const { status, report } = setup();
+  monthlyFacts(report);
+  report.status?.checks.push(
+    check("moneywiz-coverage", "MoneyWiz", "pass", {
+      measuredOn: report.today,
+      value: "100 of 100 MoneyWiz rows (100.0 %), 0 bank rows not in MoneyWiz",
+    }),
+  );
+  report.fiveDay.rows[0].orders = "not applicable";
+  const read = vi.spyOn(api, "fetchWeekly").mockResolvedValue(report);
+  vi.spyOn(api, "fetchPlan").mockResolvedValue(plan);
+  const page = () => <MonthlyReview plan={plan} />;
+  const { rerender } = render(page());
+  await screen.findByText("No decisions needed.");
+  const steps = () => screen.getByRole("region", { name: "Monthly progress" });
+  expect(steps().querySelectorAll('[data-state="done"]').length).toBeGreaterThan(1);
+
+  read.mockReturnValue(never());
+  status.mockReturnValue({ ...run, revision: "second" });
+  rerender(page());
+  expect(steps().querySelectorAll('[data-state="done"]').length).toBe(0);
+  expect(screen.queryByText("No decisions needed.")).toBeNull();
+  expect(screen.getByRole("list", { name: "Monthly checks" }).textContent).not.toContain("Verified");
+
+  cleanup();
+  read.mockRejectedValue(new Error("CANARY broken"));
+  status.mockReturnValue({ ...run, revision: "first" });
+  vi.spyOn(api, "fetchWeeklyKept").mockResolvedValue({ kept: { readAt: "2026-01-04T09:05:00", older: true }, report });
+  vi.spyOn(api, "fetchPlanKept").mockResolvedValue({
+    kept: { readAt: "2026-01-04T09:05:00", older: true },
+    report: plan,
+  });
+  render(page());
+  await screen.findByRole("list", { name: "Monthly checks" });
+  expect(steps().querySelectorAll('[data-state="done"]').length).toBe(0);
+  expect(screen.queryByText("No decisions needed.")).toBeNull();
+});
+
+it("does not promise a running check when none runs", () => {
+  const readAt = new Date(2026, 0, 4, 9, 5);
+  for (const state of ["failed", "earlier"] as const) {
+    const { container } = render(<StaleNote readAt={readAt} state={state} />);
+    expect(container.textContent).not.toContain("until the check finishes");
+    expect(container.textContent).toContain("until a new check passes");
+    cleanup();
+  }
+  const { container } = render(<StaleNote readAt={readAt} state="running" />);
+  expect(container.textContent).toContain("until the check finishes");
 });
 
 it("asks for a new plan too when the owner presses Refresh", async () => {

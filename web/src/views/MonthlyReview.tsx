@@ -57,7 +57,8 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
   const signals = text.replace(/^\d+\. [^:\n]+: .+$/gm, "").replace(/^Next review: \*\*[^\n]*\*\*\.$/m, "");
   const date = loaded ? current.headline.nextReview : undefined;
   const waiting = busy && !loaded;
-  const complete = known && review?.complete;
+  // An earlier read counts no step as done: it says nothing about the present records.
+  const complete = fresh && known && review?.complete;
   const next = complete && weekly?.actions.payments?.find((row) => row.status === "Pay" || row.status === "Transfer");
   const status = run?.running
     ? `Checking ${run.stage || "records"}…`
@@ -105,14 +106,14 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
           },
           {
             label: "Bank history",
-            state: waiting ? "remaining" : history.complete ? "done" : "blocked",
+            state: waiting ? "remaining" : fresh && history.complete ? "done" : "blocked",
             hint: waiting ? undefined : history.hint,
             href: "#/banksync",
           },
           {
             label: "Monthly records",
             state: waiting ? "remaining" : complete ? "done" : review?.decisions.length ? "input" : "blocked",
-            hint: !loaded ? undefined : known ? review?.summary : "Monthly review format unavailable.",
+            hint: !fresh ? undefined : known ? review?.summary : "Monthly review format unavailable.",
             href: review?.decisions.length ? review.decisions[0].href : undefined,
           },
           {
@@ -183,7 +184,8 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
         <ol className="review-list" aria-label="Monthly checks">
           {topics.map((topic) => {
             const [id, label] = evidence[topic];
-            const [state, reason] = review?.results[topic] ?? [waiting ? "Checking…" : "Unavailable", ""];
+            const [was, why] = review?.results[topic] ?? [waiting ? "Checking…" : "Unavailable", ""];
+            const [state, reason] = !fresh && was === "Verified" ? ["Unverified", `Earlier read: ${why}`] : [was, why];
             return (
               <li key={topic} aria-busy={waiting}>
                 <div>

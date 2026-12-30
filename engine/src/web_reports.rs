@@ -602,8 +602,8 @@ pub fn weekly(
                 || (crate::web_fix::read_key(user, today).is_none()
                     && cache::load(&user.home, &user.name, &stem)
                         .is_none_or(|k| !k.report["moneywiz"]["error"].is_null()));
-            let complete =
-                report["transfers"]["error"].is_null() && report["budgets"]["error"].is_null();
+            let has_db = crate::web_fix::read_key(user, today).is_some();
+            let complete = read_completely(&report, has_db);
             Ok(Fresh {
                 report,
                 keep,
@@ -615,6 +615,30 @@ pub fn weekly(
         report["readAt"] = json!(at);
     }
     Ok(report)
+}
+
+/// Whether every read behind a weekly report worked. A failed one can pass on
+/// the next try with no input changed, so such a report is read again on the
+/// next visit. A person without MoneyWiz has nothing there to retry. A check
+/// that is unknown for a stable reason (never run, no `since` day) is complete.
+fn read_completely(report: &Value, has_db: bool) -> bool {
+    if !report["transfers"]["error"].is_null() {
+        return false;
+    }
+    let failed_check = report["status"]["checks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|c| {
+            let why = c["why"].as_str().unwrap_or("");
+            c["state"] == "unknown"
+                && (c["id"] == "category-decisions"
+                    || (why.starts_with("moneywiz coverage: ") && !why.contains("`since`")))
+        });
+    !has_db
+        || (report["moneywiz"]["error"].is_null()
+            && report["budgets"]["error"].is_null()
+            && !failed_check)
 }
 
 fn read_weekly(
@@ -967,4 +991,35 @@ pub fn strategy(user: &UserHome, today: NaiveDate) -> Result<Value, Fail> {
         "fiveDay": five_day(user, &policy, today),
         "headline": plan["headline"],
     }))
+}
+
+#[cfg(test)]
+mod complete_tests {
+    use super::read_completely;
+    use serde_json::{Value, json};
+
+    fn report(check: Value) -> Value {
+        json!({"transfers": {}, "moneywiz": {}, "budgets": {}, "status": {"checks": [check]}})
+    }
+
+    #[test]
+    fn a_failed_check_is_read_again() {
+        let ok = report(json!({"id": "moneywiz-coverage", "state": "pass", "why": ""}));
+        assert!(read_completely(&ok, true));
+        for failed in [
+            json!({"id": "category-decisions", "state": "unknown", "why": "CANARY locked"}),
+            json!({"id": "moneywiz-coverage", "state": "unknown", "why": "moneywiz coverage: CANARY"}),
+        ] {
+            assert!(!read_completely(&report(failed.clone()), true), "{failed}");
+            assert!(read_completely(&report(failed), false));
+        }
+        // Unknown for a stable reason: another read would say the same.
+        for stable in [
+            json!({"id": "forecast-run", "state": "unknown", "why": "never ran"}),
+            json!({"id": "moneywiz-coverage", "state": "unknown",
+                   "why": "moneywiz coverage: no `since` day under [moneywiz]"}),
+        ] {
+            assert!(read_completely(&report(stable), true));
+        }
+    }
 }

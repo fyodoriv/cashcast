@@ -365,6 +365,64 @@ fn a_changed_knowledge_file_reads_again() {
 }
 
 #[test]
+fn an_edit_to_the_settings_or_the_token_file_reads_again() {
+    let env = Env::new();
+    let u = start(&env);
+    fresh(&u);
+    for (path, text) in [
+        (env.root.join("settings.toml"), "[fetch]\nstale_days = 3\n"),
+        (u.home.join(".env"), "CANARY_TOKEN=CANARYSECRET\n"),
+    ] {
+        assert!(fresh(&u)["readAt"].as_str().is_some(), "{path:?}");
+        std::fs::write(&path, text).unwrap();
+        let again = fresh(&u);
+        assert!(again["readAt"].is_null(), "{path:?}");
+        assert!(!again.to_string().contains("CANARYSECRET"));
+    }
+}
+
+#[test]
+fn a_failed_moneywiz_read_never_replaces_a_good_kept_copy() {
+    let env = Env::new();
+    let u = start(&env);
+    fresh(&u);
+    let good = std::fs::read(kept_file(&u)).unwrap();
+    std::fs::write(with_db_path(&u), "not a database").unwrap();
+    for _ in 0..2 {
+        let failed = fresh(&u);
+        assert!(!failed["moneywiz"]["error"].is_null());
+        assert!(failed["readAt"].is_null(), "a failed read is tried again");
+        assert_eq!(std::fs::read(kept_file(&u)).unwrap(), good);
+    }
+    let kept = body(&call("/api/weekly-kept?user=alex"));
+    assert_eq!(kept["kept"]["older"], true);
+    assert!(kept["report"]["moneywiz"]["error"].is_null());
+}
+
+#[test]
+fn an_incomplete_kept_copy_is_read_again() {
+    let env = Env::new();
+    let u = start(&env);
+    fresh(&u);
+    let mut kept: Value =
+        serde_json::from_str(&std::fs::read_to_string(kept_file(&u)).unwrap()).unwrap();
+    assert_eq!(kept["complete"], true);
+    kept["complete"] = false.into();
+    std::fs::write(kept_file(&u), kept.to_string()).unwrap();
+    assert!(fresh(&u)["readAt"].is_null());
+}
+
+#[test]
+fn a_person_without_moneywiz_is_not_read_again_on_each_visit() {
+    let env = Env::new();
+    shared_reads::forget();
+    web_reports::cache::clear();
+    let u = env.person(&[("Chequing", 40000.0)]);
+    fresh(&u);
+    assert!(fresh(&u)["readAt"].as_str().is_some());
+}
+
+#[test]
 fn requests_at_the_same_time_share_one_read() {
     let env = Env::new();
     let u = start(&env);
