@@ -103,6 +103,17 @@ fn months_of<'a>(dates: impl Iterator<Item = &'a NaiveDate>) -> Vec<String> {
         .collect()
 }
 
+impl PairLeft {
+    /// Restore these withdrawals after all matching, even when the group nets to zero.
+    pub(super) fn keep_gift_withdrawals(&mut self, debits: &[usize], txns: &[Txn]) {
+        self.idx.extend_from_slice(debits);
+        self.rows = self.idx.len();
+        self.months = months_of(self.idx.iter().map(|&i| &txns[i].date));
+        self.reasons.push("a withdrawal linked to a gift has an unknown destination".into());
+        self.reason = self.reasons.join(" and ");
+    }
+}
+
 fn days(a: NaiveDate, b: NaiveDate) -> i64 {
     (a - b).num_days().abs()
 }
@@ -117,6 +128,7 @@ pub fn explain_pair(
     classes: &std::collections::BTreeMap<String, Class>,
     aliases: &BTreeMap<String, String>,
     names: &BTreeMap<String, String>,
+    former: &[crate::config::PriorSavings],
 ) -> PairLeft {
     settle_transfer_pairs(&mut left);
     settle_groups(&mut left);
@@ -174,6 +186,44 @@ pub fn explain_pair(
                     && target
                         .as_deref()
                         .is_some_and(|t| same_account(t, other_of(key, &r.account), names))
+                {
+                    proved.push(r.idx);
+                    continue;
+                }
+                // The other half left the owner's declared former savings
+                // account: a move between own accounts, proved on both sides.
+                // It must be the only row it could belong to, in any account.
+                // A saved bank file of this account holds a copy of the row,
+                // not a rival. Two such rows in one file, or copies on two
+                // days, may be two deposits: leave it open.
+                let one = || {
+                    let mut rivals = 0;
+                    let mut copies: BTreeMap<&str, usize> = BTreeMap::new();
+                    let mut copy_days = std::collections::BTreeSet::new();
+                    for o in txns
+                        .iter()
+                        .filter(|o| o.cents == r.cents && days(o.date, t.date) <= PLAIN_DAYS)
+                    {
+                        let bank = crate::inbox::alias_target(aliases, &o.account)
+                            .unwrap_or_else(|| o.account.clone());
+                        if o.account != r.account
+                            && classes.get(&o.account) == Some(&Class::Excluded)
+                            && same_account(&bank, &r.account, names)
+                        {
+                            *copies.entry(&o.account).or_default() += 1;
+                            copy_days.insert(o.date);
+                        } else {
+                            rivals += 1;
+                        }
+                    }
+                    rivals == 1 && copy_days.len() <= 1 && copies.values().all(|n| *n == 1)
+                };
+                if excluded
+                    && former.iter().any(|f| {
+                        f.sent(&t.account, t.date, t.cents)
+                            && same_account(&f.from_account, &r.account, names)
+                    })
+                    && one()
                 {
                     proved.push(r.idx);
                     continue;

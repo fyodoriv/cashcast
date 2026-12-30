@@ -344,3 +344,11 @@ done
 for guide in "$cmd" "$month" "$skill" "$payments"; do
   has "$guide" "scheduled_cents" "show per-card shortfalls without duplicate payments"
 done
+for guide in "$cmd" "$skill"; do
+  has "$guide" "matched bank description" "separate issuer evidence from a MoneyWiz label"
+  has "$guide" "A MoneyWiz link cannot prove the recipient" "do not infer where a transfer went"
+done
+for guide in "$cmd" "$month" "$skill"; do
+  has "$guide" "Recheck every open transfer" "verify all gaps before asking the owner"
+  has "$guide" "moneywiz edit --card-payments-only --copy-only" "test verified payment repairs on a copy"
+done

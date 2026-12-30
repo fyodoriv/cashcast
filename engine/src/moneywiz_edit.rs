@@ -144,6 +144,10 @@ pub struct Relink {
     /// The false transfer deposit, which is removed.
     pub false_gid: String,
     pub false_expect_date: String,
+    /// The linked deposit is real money of its own, of this other amount. It
+    /// stays and only loses the link (`moneywiz_split_link`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_amount: Option<f64>,
 }
 
 /// One row to change, as the owner sees it in MoneyWiz.
@@ -263,6 +267,19 @@ pub struct WriterPlan {
     /// The edits file's row number per MoneyWiz id: the writer names it when it refuses.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub numbers: BTreeMap<String, usize>,
+}
+
+impl WriterPlan {
+    /// The ids of every row a planned transfer or moved link uses. No other
+    /// rule may change these rows or use them as evidence.
+    pub fn transfer_gids(&self) -> impl Iterator<Item = &str> {
+        self.to_transfers
+            .iter()
+            .flat_map(|t| std::iter::once(t.gid.as_str()).chain(t.from_gid.as_deref()))
+            .chain(self.relinks.iter().flat_map(|r| {
+                [r.gid.as_str(), r.sender_gid.as_str(), r.false_gid.as_str()]
+            }))
+    }
 }
 
 /// A cash account to create, counted out of net worth. Skipped when an
@@ -662,6 +679,20 @@ pub fn load(path: &Path) -> Result<EditsFile, String> {
     let text =
         std::fs::read_to_string(path).map_err(|e| format!("cannot read {EDITS_FILE}: {e}"))?;
     parse_edits(&text)
+}
+
+/// A card-only run may not hide an owner's staged instructions, including
+/// when another edits file has been selected.
+pub fn check_no_pending_edits(inbox: &Path) -> Result<(), String> {
+    if std::env::var_os("CASHCAST_MONEYWIZ_EDITS").is_some() {
+        return Err("Card payments cannot use an alternate edits file.".into());
+    }
+    let path = inbox.join(EDITS_FILE);
+    match std::fs::read_to_string(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Ok(text) if text.parse::<toml::Table>().is_ok_and(|t| t.is_empty()) => Ok(()),
+        _ => Err("Review the pending edits before repairing card payments.".into()),
+    }
 }
 
 /// A short name for the exact contents of the edits and accounts files.
@@ -1629,6 +1660,7 @@ fn relink(
         sender_expect_date: w.date.to_string(),
         false_gid: d.gid.clone(),
         false_expect_date: d.date.to_string(),
+        kept_amount: None,
     }))
 }
 
@@ -2705,7 +2737,7 @@ pub fn render_by_account(store: &Store, plan: &WriterPlan) -> String {
             .map_or_else(unknown, |t| name_of_pk(t.account));
         seen(name, &e.expect_date, true);
     }
-    for r in &plan.relinks {
+    for r in plan.relinks.iter().filter(|r| r.kept_amount.is_none()) {
         let name = store
             .txns
             .iter()
@@ -2762,10 +2794,16 @@ pub fn render(r: &Resolved, plan_path: &str) -> String {
             r.transfers
         ));
     }
-    if !p.relinks.is_empty() {
+    let split = p.relinks.iter().filter(|r| r.kept_amount.is_some()).count();
+    if p.relinks.len() > split {
         out.push_str(&format!(
             "{} wrong transfer links to move: each removes the false deposit and turns the plain deposit into the transfer's other side\n",
-            p.relinks.len()
+            p.relinks.len() - split
+        ));
+    }
+    if split > 0 {
+        out.push_str(&format!(
+            "{split} links between two different amounts to separate: each withdrawal joins its proven deposit, and the other deposit stays with no link\n"
         ));
     }
     for (word, n) in &r.matched {
@@ -2960,6 +2998,17 @@ pub fn verify_links(
             matches!(links.get(&w.pk), Some(To(q)) if *q == d.pk)
                 && matches!(links.get(&d.pk), Some(To(q)) if *q == w.pk)
         });
+        let kept = store.txns.iter().find(|t| t.gid == r.false_gid);
+        if r.kept_amount.is_some()
+            && !kept.is_some_and(|d| {
+                matches!(links.get(&d.pk), Some(crate::moneywiz::LinkState::Empty))
+            })
+        {
+            bad.push(format!(
+                "moved link #{}: the deposit that stays still has a link",
+                n + 1
+            ));
+        }
         if !linked {
             bad.push(format!(
                 "moved link #{}: the two sides are not linked to each other",
@@ -3125,11 +3174,13 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
         }
     }
     for (n, r) in plan.relinks.iter().enumerate() {
-        let gone = !store
-            .txns
-            .iter()
-            .any(|t| t.gid == r.gid || t.gid == r.false_gid);
-        if !(gone && moved_leg(store, r).is_some()) {
+        let row = |g: &str| store.txns.iter().find(|t| t.gid == g);
+        let other = match r.kept_amount {
+            None => row(&r.false_gid).is_none(),
+            Some(a) => row(&r.false_gid)
+                .is_some_and(|d| d.cents == cents(a) && d.date.to_string() == r.false_expect_date),
+        };
+        if !(row(&r.gid).is_none() && other && moved_leg(store, r).is_some()) {
             missing.push(format!("moved link #{}: not moved", n + 1));
         }
     }
@@ -3219,6 +3270,7 @@ pub fn verify(store: &Store, plan: &WriterPlan) -> (String, usize) {
         + plan.net_worth.len()
         + plan.new_accounts.len()
         + plan.to_transfers.len()
+        + plan.relinks.len()
         + plan.categories.len()
         + usize::from(plan.expect_tree.is_some());
     let mut out = format!(
@@ -3310,8 +3362,8 @@ pub fn payroll_edits(
             .iter()
             .any(|a| a.name == clear.trim() && a.net_worth);
         for t in rows.iter().filter(|t| label(t, "member")) {
-            // Another fix (the auto-settle rules) already changes this row.
-            if plan.to_transfers.iter().any(|x| x.gid == t.gid)
+            // Another fix (a join or a moved link) already changes this row.
+            if (!t.gid.is_empty() && plan.transfer_gids().any(|g| g == t.gid))
                 || plan.rows.iter().any(|r| r.gid == t.gid && r.delete)
             {
                 continue;

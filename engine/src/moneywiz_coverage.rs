@@ -18,6 +18,8 @@ use crate::export::AccountKind;
 use crate::inbox::Inbox;
 use crate::moneywiz::{self, Store};
 
+mod prior_savings;
+
 /// Formats that read cash rows (bank, card, wallet) into the import. The
 /// others in a connector's list are investment and crypto ledgers.
 pub const CASH_FORMATS: &[&str] = &[
@@ -278,6 +280,7 @@ pub fn coverage_with_plan(
     }
     let by_transfer = transfer_pairs(store, &covered, &linked);
     covered.extend(by_transfer.iter().copied());
+    let prior = prior_savings::check(store, inbox, cfg, today, plan, &mut covered);
     // Rows the owner accepts as MoneyWiz's own record (no bank file).
     let accepted = accepted_days(cfg)?;
     for t in &store.txns {
@@ -427,6 +430,9 @@ pub fn coverage_with_plan(
                 f
             };
             ac.source = format!("{} ({})", ap.export_account, formats.join(", "));
+            if let Some(summary) = prior.get(&a.pk) {
+                ac.source.push_str(summary);
+            }
             if let Some(day) = accepted_to {
                 ac.source = format!("{} + owner accepted MoneyWiz to {day}", ac.source);
             }

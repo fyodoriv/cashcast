@@ -235,7 +235,7 @@ pub struct Grocery {
 }
 
 /// `moneywiz ACTION [STEP]` and its options, as argparse reads them.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Mw {
     action: String,
     step: Option<String>,
@@ -258,6 +258,7 @@ pub struct Mw {
     check: bool,
     fix: bool,
     payroll: bool,
+    card_payments_only: bool,
     copy_only: bool,
     transfers: bool,
     list: bool,
@@ -589,6 +590,7 @@ fn build(command: &str, ns: &Namespace) -> Cmd {
             check: ns.flag("check"),
             fix: ns.flag("fix"),
             payroll: ns.flag("payroll"),
+            card_payments_only: ns.flag("card_payments_only"),
             copy_only: ns.flag("copy_only"),
             transfers: ns.flag("transfers"),
             list: ns.flag("list"),
@@ -2829,8 +2831,28 @@ fn engine(user: &UserHome, args: &[&str]) -> Result<(i32, String), AppError> {
     Ok((o.status.code().unwrap_or(1), out))
 }
 
+fn validate_card_arguments(mw: &Mw) -> Result<(), AppError> {
+    if mw.card_payments_only {
+        let permitted = Mw {
+            action: "edit".into(),
+            card_payments_only: true,
+            dry_run: mw.dry_run,
+            copy_only: mw.copy_only,
+            ..Default::default()
+        };
+        if *mw != permitted || (mw.dry_run && mw.copy_only) {
+            return Err(AppError::new(
+                "usage",
+                "Use moneywiz edit --card-payments-only alone or with --dry-run or --copy-only.",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// `moneywiz status`, `coverage` and `sync --dry-run`, as `moneywiz.py`.
 fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
+    validate_card_arguments(mw)?;
     if mw.park_applied
         && (mw.action != "categorize"
             || mw.dry_run
@@ -2878,6 +2900,7 @@ fn moneywiz(user: &UserHome, mw: &Mw) -> Result<i32, AppError> {
                 expect_edits: mw.expect_edits.as_deref(),
                 budgets: false,
                 payroll: mw.payroll,
+                card_payments_only: mw.card_payments_only,
                 copy_only: mw.copy_only,
             };
             return app::edit(user, &run, mw.dry_run, mw.fixes, flags, day);
@@ -3099,6 +3122,36 @@ fn coverage_counts(report: &str) -> Vec<i64> {
 mod tests {
     use super::{Cmd, Mw, coverage_counts, engine_today, iso_date, reads_today, weekly_sync_step};
     use chrono::NaiveDate;
+
+    #[test]
+    fn card_payments_only_has_three_exclusive_modes() {
+        let check = |args: &str| {
+            let argv: Vec<_> = format!("moneywiz {args} --card-payments-only")
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect();
+            let (ns, rest) = super::commands::parser().parse_known(&argv).unwrap();
+            assert!(rest.is_empty());
+            let Cmd::Moneywiz(mw) = super::build("moneywiz", &ns) else {
+                panic!()
+            };
+            assert!(mw.card_payments_only);
+            super::validate_card_arguments(&mw).is_ok()
+        };
+        for mode in ["edit", "edit --dry-run", "edit --copy-only"] {
+            assert!(check(mode), "{mode}");
+        }
+        for mode in [
+            "sync",
+            "edit --fixes",
+            "edit --payroll",
+            "edit --copy-only --dry-run",
+            "edit --account CANARY --archived yes",
+            "edit --expect-edits CANARY",
+        ] {
+            assert!(!check(mode), "{mode}");
+        }
+    }
 
     #[test]
     fn engine_subprocesses_get_today_as_y_m_d() {

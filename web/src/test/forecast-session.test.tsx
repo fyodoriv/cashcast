@@ -101,7 +101,8 @@ it("keeps the previous forecast, marked as earlier, while a new weekly revision 
   const reads = strategyReads();
   const { rerender } = render(page(true));
   await screen.findByLabelText("one-off cost");
-  expect(reads()).toBe(1);
+  // The strategy read starts in an effect after the forecast paints.
+  await waitFor(() => expect(reads()).toBe(1));
   run.mockReturnValue({ ...state, revision: "two" });
   let finish = (_report: ReturnType<typeof currentReport>) => {};
   weekly.mockReturnValueOnce(

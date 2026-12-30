@@ -429,6 +429,17 @@ While each site is open in step 1, collect statement and payment evidence
    A generic purchase label cannot identify a payee. Similar amounts and
    dates alone cannot prove a transfer, including across currencies.
    Keep confirmed purchases in spending and unrelated deposits separate.
+   Show the matched bank description and posting day in Fix categories.
+   Recheck every open transfer with `bin/cashcast moneywiz transfers` and
+   `bin/cashcast moneywiz edit --fixes --dry-run`. Investigate missing bank
+   matches, including payments next to statement gaps. Keep conflicting rows
+   open for repair. Do not ask the owner to dismiss a gap to pass a check.
+   Test card repairs separately with `bin/cashcast moneywiz edit --card-payments-only --copy-only`.
+   Check the entire preview and require approval before writing. After a repair,
+   repeat the preview, sync dry run, coverage and transfer checks for all groups.
+   A MoneyWiz link cannot prove the recipient. Use bank evidence from the
+   withdrawal itself. If it names only a processor, leave the destination
+   open. Keep a confirmed investment gift separate from any unmatched debit.
    Leave an unknown label open. Keep merchant details, dates, amounts and
    bank evidence on the owner's screen. Never print raw rows in chat or logs.
    Never read the private rows in the owner's view. If access is withheld,

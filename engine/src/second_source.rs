@@ -258,6 +258,26 @@ impl MoneyWiz {
         }
     }
 
+    /// Whether posted rows alone make up the balance of every account of that
+    /// name. A site read reaches MoneyWiz as an opening balance or a correction.
+    fn rows_alone(&self, name: &str, day: NaiveDate) -> bool {
+        let Some(store) = &self.store else {
+            return false;
+        };
+        let mut accounts = store.accounts.iter().filter(|a| a.name == *name).peekable();
+        accounts.peek().is_some()
+            && accounts.all(|a| {
+                let mut rows = store
+                    .txns
+                    .iter()
+                    .filter(|t| t.account == a.pk && t.date <= day)
+                    .peekable();
+                a.opening_cents == 0
+                    && rows.peek().is_some()
+                    && rows.all(|t| !t.pending && !t.is_correction())
+            })
+    }
+
     /// The balance both sources agree on (a card: what it owes), or why not.
     fn agrees(&self, id: &str, row: &Pending, day: NaiveDate) -> Result<i64, &'static str> {
         let inferred = self.inferred.contains(id);
@@ -269,7 +289,7 @@ impl MoneyWiz {
         if self.names.values().filter(|n| n.trim() == name.trim()).count() > 1 {
             return Err("its MoneyWiz account is named by more than one profile entry");
         }
-        if self.from_site.contains(name.trim()) {
+        if self.from_site.contains(name.trim()) && !self.rows_alone(name, day) {
             return Err("its MoneyWiz balance was set from a balance read on a site");
         }
         let store = self.store.as_ref().ok_or("MoneyWiz could not be read")?;

@@ -96,6 +96,15 @@ pub struct Join<'a> {
     pub dropped_category: bool,
 }
 
+/// A transfer has no category. True when the one on `p` is not the owner's
+/// choice: the bank file gave it, or it is a generic return category.
+pub(crate) fn category_may_go(p: &MwTxn, ev: &Evidence) -> bool {
+    let ours = category_from_import(p, ev.backed.get(&p.pk).map(Vec::as_slice));
+    // Only a top-level Return or Refund: "Tax > Refund" is a choice.
+    let generic = matches!(p.category.as_slice(), [c] if GENERIC.contains(&c.to_lowercase().as_str()));
+    p.category.is_empty() || ours || generic
+}
+
 #[derive(Default)]
 pub struct Settled<'a> {
     pub joins: Vec<Join<'a>>,
@@ -108,6 +117,17 @@ pub fn card_payments<'a>(
     store: &'a Store,
     links: &HashMap<i64, LinkState>,
     ev: &Evidence,
+) -> Settled<'a> {
+    card_payments_with_exports(store, links, ev, None)
+}
+
+/// Only the edit check can use issuer evidence from a skipped statement span.
+/// Other rules keep their original one-to-one matches.
+pub fn card_payments_with_exports<'a>(
+    store: &'a Store,
+    links: &HashMap<i64, LinkState>,
+    ev: &Evidence,
+    source: Option<(&crate::inbox::Inbox, &Plan)>,
 ) -> Settled<'a> {
     let mut out = Settled::default();
     let one_sided = |t: &MwTxn| {
@@ -167,6 +187,19 @@ pub fn card_payments<'a>(
             continue;
         };
         let (a, b) = (m.account, p.account);
+        let proof = || {
+            if !ev.backed.contains_key(&p.pk) {
+                return Err("a row has no equal bank row");
+            }
+            if ev.backed.contains_key(&m.pk) {
+                return Ok(());
+            }
+            let (inbox, plan) = source.ok_or("a row has no equal bank row")?;
+            if links.values().any(|v| matches!(v, LinkState::To(id) if *id == m.pk || *id == p.pk)) {
+                return Err("an existing transfer points to a proposed row");
+            }
+            crate::moneywiz::verify_gap_card(store, inbox, plan, m, p)
+        };
         if rivals(b, -m.cents, m.date) != 1 || rivals(a, -p.cents, p.date) != 1 {
             hold("another equal row, of any kind, could be the other half");
         } else if ev.barred.contains(&a) || ev.barred.contains(&b) {
@@ -175,8 +208,8 @@ pub fn card_payments<'a>(
             hold("two legs want the same row");
         } else if m.cents >= 0 {
             hold("the join needs the leg to send money and the plain row to receive it");
-        } else if !ev.backed.contains_key(&m.pk) || !ev.backed.contains_key(&p.pk) {
-            hold("a row has no equal bank row");
+        } else if let Err(reason) = proof() {
+            hold(reason);
         } else if !m.category.is_empty() {
             hold("the leg has a category the join would drop");
         } else if !m.memo.is_empty() && m.memo != p.memo {
@@ -194,10 +227,7 @@ pub fn card_payments<'a>(
         } else {
             let dropped = !p.category.is_empty();
             if dropped {
-                let ours = category_from_import(p, ev.backed.get(&p.pk).map(Vec::as_slice));
-                // Only a top-level Return or Refund: "Tax > Refund" is a choice.
-                let generic = matches!(p.category.as_slice(), [c] if GENERIC.contains(&c.to_lowercase().as_str()));
-                if !(ours || generic) {
+                if !category_may_go(p, ev) {
                     hold("the plain row has a category the owner chose");
                     continue;
                 }
@@ -210,6 +240,26 @@ pub fn card_payments<'a>(
         }
     }
     out
+}
+
+/// Restrict Rule 1 to issuer-confirmed chequing payments to credit cards.
+/// Even a normal sync match needs two independent records in this mode.
+pub fn issuer_card_payments<'a>(
+    store: &'a Store,
+    links: &HashMap<i64, LinkState>,
+    ev: &Evidence,
+    exports: &crate::inbox::Inbox,
+    plan: &Plan,
+) -> Settled<'a> {
+    let mut result = card_payments_with_exports(store, links, ev, Some((exports, plan)));
+    result.joins.retain(|j| {
+        !links
+            .values()
+            .any(|v| matches!(v, LinkState::To(id) if *id == j.leg.pk || *id == j.plain.pk))
+            && crate::moneywiz::verify_issuer_card(store, exports, plan, j.leg, j.plain, true)
+                .is_ok()
+    });
+    result
 }
 
 /// Adds the joins to the writer plan: delete the leg, then turn the plain

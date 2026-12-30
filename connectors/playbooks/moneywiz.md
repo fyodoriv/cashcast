@@ -73,6 +73,92 @@ process ID is no longer in use. Cleanup skips symbolic links.
 8. An account named for no bank: add its connector under `[moneywiz.connectors]`. An account no export will cover: add the reason under `[moneywiz.out_of_scope]`. Rows older than any file the bank still gives: once the owner decides MoneyWiz is the record there, add `"<account>" = "<last day>: <reason>"` under `[moneywiz.accepted]`. Coverage counts those rows and its Source adds "owner accepted MoneyWiz to <day>" (test `accepted_rows_count_as_covered_up_to_their_day`). Small MoneyWiz-only rows that cancel out (a 1.00 test deposit and its withdrawal): add `"<account>" = "<day>,<day>: <reason>"` under `[moneywiz.accepted_net_zero]`. Coverage counts the open rows of those days while they sum to 0.00; when they stop, it reopens them and prints a warning with the new sum (test `net_zero_rows_are_accepted_until_they_stop_cancelling_out`). When the gap reads "download newer rows" but you already downloaded them, read its brackets: "the loader set aside N newer bank rows: <rule>" names the rule that dropped them (alias rows on days the account's own files hold, PDF rows on days a CSV or QFX holds, a $1 card check); "no bank file in the inbox holds a newer row" means download again (test `a_newer_gap_names_the_bank_rows_the_loader_set_aside`). A bank account you keep out of MoneyWiz (an unused savings account): add `"<export account>" = "<reason>"` under `[moneywiz.not_tracked]`, and the sync stops listing it under "Export accounts with no MoneyWiz account" (test `a_cash_account_follows_an_export_only_when_named_in_the_config`). A savings account that holds money for someone else (a gift): add `"<export account>" = "People/Gifts"` under `[moneywiz.gift_accounts]` (an empty value means People/Gifts). It is not tracked, so the sync lists and sends none of its rows. Money moved into it from a tracked account is sent as a plain expense in that category on its bank day (not a transfer), money back as an income in it, and `edit --fixes` sets the category on the row MoneyWiz already holds (tests `money_into_a_gift_account_is_a_gifts_expense_and_money_back_an_income`, `a_row_already_in_moneywiz_for_a_gift_move_gets_the_gifts_category`). A category of the other type than the row (an expense category on money back) is left off, as for any link (`link_category`). Moves match by opposite amount within 3 days. Moves between your own accounts (`find_moves`): the same amount pairs within 3 days (7 from 1,000.00) when one side reads like a transfer or its bank file marks it as a move to another own account (the Transfer column), and `edit --fixes` plus the next sync make one transfer of it. A fee (receiving side short by at most 1 % and 50.00), two currencies (within 3 % at the day's rate) and a MoneyWiz-only side are only reported under "Own moves still plain" in the sync report, to convert by hand: deleting and re-adding them would drop the fee or the side. A row with two possible partners pairs with none and is listed as not paired, with the months to look at; nothing a text shares (a reference, a date, an account number) chooses between two candidates (test `two_possible_partners_are_never_chosen_by_a_shared_token`). The sync and every report leave out a pair `edit --fixes` would skip, a pair with a side in a held account included, so a bank row waits only for a repair that really comes (tests `a_bank_row_is_not_withheld_for_a_pair_the_edit_would_skip`, `a_bank_row_is_not_withheld_for_a_pair_whose_plain_row_sits_in_a_held_account`) (tests `a_large_move_pairs_up_to_seven_days_apart_and_a_small_one_only_three`, `sides_that_differ_by_a_small_fee_are_a_reported_move_never_a_dropped_fee`, `two_currencies_pair_at_the_days_rate_else_they_are_candidates`, `a_moneywiz_only_side_pairs_with_a_bank_side_when_the_text_reads_like_a_transfer`, `a_row_with_two_possible_partners_pairs_none_and_lists_both`).
 9. Verify: after you add exports or links, the coverage share goes up.
 
+#### Verify a card payment across a missing statement
+
+An explained statement gap excludes some withdrawals from the sync match.
+Cashcast can still check a one-sided payment from TD chequing to a TD card.
+It needs a dated payment reference and a separate card receipt. Each bank
+entry must uniquely match its own MoneyWiz row on day, amount and currency.
+When an OFX download replaces overlapping PDF rows, the typed account and
+the issuer statement for that account and day must agree.
+
+A different link to either entry, a duplicate claim or a conflicting record
+keeps the payment open. This check never changes the normal sync matches.
+Run the edit preview and verify the complete proposed change on a copy.
+After an approved repair, check the next preview for zero repeated joins.
+Recheck every remaining transfer group and compare the coverage totals.
+
+#### Verify transfers to a previous savings account
+
+Use this only when the same MoneyWiz savings account represents an earlier
+savings account and a later one. Verify the earlier bank’s deposit history and
+the checking withdrawals first. In the private `cashcast.toml`, add a rule
+with the two MoneyWiz names and the exact unlinked savings export label.
+This example uses synthetic accounts and dates.
+
+```toml
+[[moneywiz.prior_savings]]
+account = "Reserve"
+from_account = "Chequing"
+prior_export = "Savings …7777"
+start = "2026-01-01"
+end = "2026-03-31"
+```
+
+Both dates are inclusive. End before the first row of the current savings
+export. Run `bin/cashcast moneywiz coverage` and check the savings row.
+Cashcast checks each linked transfer separately. It needs a savings OFX or
+QFX deposit with a stated currency and an independently matched withdrawal
+from the checking account. Both bank entries must post on the same day,
+within two days of their MoneyWiz entries, with the same currency and exact
+opposite amounts. The checking side needs a typed OFX debit or transfer with
+a stated currency, or a Scotiabank checking CSV linked to that currency.
+The savings statement must identify the transfer in its OFX name field
+as a customer transfer credit or PC FROM. A memo may add context. Evidence
+of a reversal, fee or payment to another person blocks the match. Any stated
+origin must agree with the checking account.
+Bare reference numbers provide no proof. Repeated or unclear matches stay open.
+
+When sync skips a gap explained by the surrounding checking statements,
+the exact MoneyWiz withdrawal must stand in for that gap. Its bank debit
+must fall in the same span. Cashcast still needs both bank entries and
+both linked MoneyWiz rows. Any competing claim blocks the match. The report
+counts sender and receiver label problems separately. One transfer may have
+both problems. No raw label or account digits appear in these reasons.
+
+The rule changes coverage only. It does not import rows, move money, change
+balances, merge accounts or trust all entries up to a date. Removing the
+rule or either bank record removes that proof on the next check.
+
+#### Separate a wrong link between two real moves
+
+MoneyWiz can link a withdrawal to a deposit of a different amount. Both rows
+are real, but each one belongs to another move. The withdrawal's true deposit
+then stays plain and counts as income.
+
+`bin/cashcast moneywiz edit --fixes` moves the link when all of this holds:
+
+- the withdrawal and the linked deposit have different amounts
+- one plain deposit, and only one, equals the withdrawal near that day
+- the bank files hold exactly one row for each of the three amounts near that day
+- the bank files hold one source row for the deposit that stays, and a `[[moneywiz.prior_savings]]` rule declares its account as a former savings account of that deposit's account
+- no account is a gift, untracked, pension or not counted account
+
+The withdrawal is linked to its true deposit. The other deposit keeps its
+amount, date and details, and only loses the link. No balance changes. The
+rows stay out of every other fix of the same run. A doubt holds the link, and
+the preview gives the count and the reason.
+
+The deposit that stays keeps its old sender name as text. MoneyWiz has no
+account for a savings account that is closed.
+
+For the statistics check, a prior savings rule needs the same `from_account`,
+and the former account must be `excluded` under `[accounts]`. Each bank
+withdrawal explains one deposit only: an equal deposit in any other account
+keeps the check open. A copy in a saved file of the same bank account does
+not, unless one file holds two or the copies have different days. The rule's `end` does not
+limit this check: a closed account can pay out after the current export starts.
+
 ### sync-from-exports
 
 In the web app, the **Bank sync** view does every step below on one page: collect exports from Downloads, preview each account's rows, then choose **Send to MoneyWiz** once. This sends the reviewed links only. Collect new files before reviewing. If the batch changed, refresh it. The full weekly sync still handles automatic repairs. The steps below are the CLI way.
@@ -301,6 +387,16 @@ Changes existing rows (amount, category, payee, memo), opening balances, whether
     A flag already as asked is counted ("N account flags already so"), not changed. A name MoneyWiz lacks or holds twice, a name listed twice, an entry with no flag, or any other key fails the whole file, and nothing is planned (tests `accounts_file_*` in `engine/tests/moneywiz_edit.rs`).
     **Payroll deductions as transfers.** A pension export holds the owner's own deductions and the employer's share as income rows. The owner's own share is not income. Under `[moneywiz.payroll_clearing]` map the pension account to a clearing account (`"Pension account" = "Payroll clearing"`). `edit --fixes` then turns each plain deposit labelled "(member)" into a transfer from the clearing account: the same day, amount, text and status, no category, so the pension balance does not change. The writer makes the clearing account when MoneyWiz lacks it (cash, the pension's currency, out of net worth and out of the group balance). "(employer)" rows stay income. A clearing account that already exists must be out of net worth: if it counts, the plan makes no transfer and names the account as a problem, because each payroll row would lower its balance (test `a_clearing_account_in_net_worth_is_a_problem_and_plans_nothing`). The new rows keep the plain row's status (a pending row stays pending). "Verified N of N" looks for the transfer in the pension account, from the named clearing account: the same day and amount in another account does not count (test `verify_wants_the_transfer_in_the_same_account_from_the_named_sender`). An old download labelled every payroll row "member", so a member row counts only on a day that also holds an employer row: any other member row is "unsure" and left alone. The dry run prints "Payroll rows: N to transfers, N unsure, N employer". The same writer step (a plain row to a transfer pair) clears an own move the sync left plain; the row's category assignments go with it.
 13. If anything looks wrong: quit MoneyWiz, copy the newest folder in `data/moneywiz-backups/` back over the database, and open MoneyWiz. Before you do, turn off MoneyWiz sync on other devices, or they may send the edits back.
+
+#### Repair only verified card payments
+
+Use this when a chequing withdrawal is already a one-sided transfer and its credit card payment is a plain deposit. Cashcast checks both bank records and requires independent issuer evidence. The current rule recognizes CAD payments from TD chequing to a TD Visa. It skips ambiguous matches, corrections, pending entries, inactive accounts and conflicting links.
+
+1. Run `bin/cashcast moneywiz edit --card-payments-only --dry-run`. Check the number of joins and any category removals.
+2. Run `bin/cashcast moneywiz edit --card-payments-only --copy-only`. This tests the proposed links on a database copy.
+3. After approval, run `bin/cashcast moneywiz edit --card-payments-only`. Cashcast rebuilds the plan and requires the same joins and summary as the successful copy test that day. It repeats the copy check, backs up MoneyWiz and verifies the saved links. No money moves.
+
+The withdrawal keeps its own date and details. Replacing the deposit can drop a generic or imported category. This command leaves investment prices, other transfers and account settings alone. It refuses other edit flags and populated or alternate edit files. Each profile keeps one private copy-test receipt. A new copy test replaces it and a save attempt consumes it.
 
 ### Picking categories and transfers
 

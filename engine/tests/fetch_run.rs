@@ -2188,9 +2188,20 @@ fn card_export_link_requires_one_independent_cad_card() {
         "\nOther = \"CANARY-CARD\"",
         "\n[moneywiz.balances]\nVisa = \"-75.10@2026-12-06\"",
     ] {
+        // An opening balance holds part of it, so the rows do not explain it.
+        db.execute_batch(
+            "UPDATE ZSYNCOBJECT SET ZOPENINGBALANCE=-70 WHERE Z_PK=2;
+             UPDATE ZSYNCOBJECT SET ZAMOUNT1=-5.10 WHERE Z_PK=100;",
+        )
+        .unwrap();
         std::fs::write(u.config(), format!("{config}{EXPORT_LINK}{extra}")).unwrap();
         held();
     }
+    db.execute_batch(
+        "UPDATE ZSYNCOBJECT SET ZOPENINGBALANCE=0 WHERE Z_PK=2;
+         UPDATE ZSYNCOBJECT SET ZAMOUNT1=-75.10 WHERE Z_PK=100;",
+    )
+    .unwrap();
     std::fs::write(u.config(), format!("{config}{EXPORT_LINK}")).unwrap();
     for extra in [
         "moneywiz = \"Missing\"",
@@ -2230,6 +2241,43 @@ fn card_export_link_requires_one_independent_cad_card() {
         posted_card_row(&u).execute_batch(sql).unwrap();
         assert!(fetch_run::verified_for(&u, app::d(DAY)).is_empty(), "{sql}");
     }
+}
+
+/// A site read reaches MoneyWiz only as an opening balance or a correction.
+#[test]
+fn an_account_set_from_a_site_counts_when_its_posted_rows_alone_explain_it() {
+    const NAMED: &str = "[[wallet.cards]]\nid = \"td-visa\"\nmoneywiz = \"Visa\"\n";
+    const SET: &str = "\n[moneywiz.balances]\nVisa = \"-75.10@2026-12-06\"\n";
+    let verified = |sql: &str| {
+        let env = Env::new();
+        let u = saved(&env, HELD_CARD, NAMED);
+        app::append(&u.config(), SET);
+        posted_card_row(&u).execute_batch(sql).unwrap();
+        let open = fetch_run::unverified_for(&u.home, app::d(DAY));
+        (fetch_run::verified_for(&u, app::d(DAY)), open)
+    };
+    assert_eq!(verified("").0, ["td-visa=75.10"]);
+    for sql in [
+        // The opening balance holds all of it, or one cent.
+        "UPDATE ZSYNCOBJECT SET ZOPENINGBALANCE=-75.10 WHERE Z_PK=2; DELETE FROM ZSYNCOBJECT WHERE Z_PK=100",
+        "UPDATE ZSYNCOBJECT SET ZOPENINGBALANCE=-0.01 WHERE Z_PK=2; UPDATE ZSYNCOBJECT SET ZAMOUNT1=-75.09 WHERE Z_PK=100",
+        // A correction, or a row that is not posted.
+        "UPDATE ZSYNCOBJECT SET ZNOTES1='cashcast fix #1' WHERE Z_PK=100",
+        "ALTER TABLE ZSYNCOBJECT ADD ZSTATUS1 INTEGER; UPDATE ZSYNCOBJECT SET ZSTATUS1=1 WHERE Z_PK=100",
+        // Every row is dated after the read.
+        "UPDATE ZSYNCOBJECT SET ZDATE1=900000000 WHERE Z_PK=100",
+    ] {
+        let (ids, open) = verified(sql);
+        assert!(ids.is_empty(), "{sql}");
+        assert!(
+            open[0].1.contains("set from a balance read on a site"),
+            "{sql}: {open:?}"
+        );
+    }
+    // Rows alone, but another amount: still no agreement.
+    let (ids, open) = verified("UPDATE ZSYNCOBJECT SET ZAMOUNT1=-75.11 WHERE Z_PK=100");
+    assert!(ids.is_empty());
+    assert!(open[0].1.contains("MoneyWiz does not agree"), "{open:?}");
 }
 
 #[test]

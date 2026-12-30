@@ -641,6 +641,10 @@ export interface FixRows {
 
 /** One bank row of an open transfer pair, and the MoneyWiz row it links to (owner's page only). */
 export interface TransferLine {
+  from_moneywiz?: boolean;
+  bank_reason?: string | null;
+  possible_bank_entry?: { day: string; text: string } | null;
+  bank_description?: { day: string; text: string } | null;
   day: string;
   account: string;
   cents: number;
@@ -692,6 +696,7 @@ export interface TransferPair {
 
 /** GET /api/open-transfers */
 export interface OpenTransfers {
+  gifts?: Pick<TransferLine, "account" | "day" | "currency" | "cents">[];
   error?: string;
   pairs: TransferPair[];
 }

@@ -17,6 +17,10 @@ pub enum Hint {
     Invest,
     /// Explicit one-sided category from MoneyWiz. Never inferred from bank text.
     OutsideInvestment,
+    /// A dated decision for a linked MoneyWiz deposit, never a text guess.
+    ConfirmedInvestmentGift(chrono::NaiveDate),
+    /// MoneyWiz links this withdrawal to a confirmed gift. Its destination is unknown.
+    GiftLinkedWithdrawal(chrono::NaiveDate),
     /// Income tax paid.
     IncomeTax,
     /// A tax refund or government credit.

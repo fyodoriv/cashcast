@@ -95,6 +95,33 @@ impl Rent {
     }
 }
 
+/// A bounded source of evidence for a former savings account. Coverage uses
+/// the dates. Money that left `prior_export` for `from_account` on or after
+/// `start` is a move between own accounts: the statistics check and
+/// `moneywiz_split_link` use that. It may be after `end`: `end` is the last day
+/// of the old savings, and what was left in it moves out later.
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct PriorSavings {
+    pub account: String,
+    pub from_account: String,
+    pub prior_export: String,
+    pub start: String,
+    pub end: String,
+}
+
+impl PriorSavings {
+    /// Whether a bank row is money that left this former savings account.
+    pub fn sent(&self, export: &str, date: chrono::NaiveDate, cents: i64) -> bool {
+        cents < 0
+            && export == self.prior_export
+            && self
+                .start
+                .parse::<chrono::NaiveDate>()
+                .is_ok_and(|start| date >= start)
+    }
+}
+
 /// `[moneywiz]`: where the MoneyWiz database is and how its accounts match
 /// the bank exports in the inbox.
 #[derive(Deserialize, Default, Clone)]
@@ -107,6 +134,8 @@ pub struct MoneyWiz {
     /// accounts (cash, for example) are never changed.
     #[serde(default)]
     pub accounts: BTreeMap<String, String>,
+    #[serde(default)]
+    pub prior_savings: Vec<PriorSavings>,
     /// MoneyWiz account name to a connector id (`connectors/<id>.toml`), for
     /// an account whose name does not say its bank. Used by `coverage`.
     #[serde(default)]
@@ -145,6 +174,9 @@ pub struct MoneyWiz {
     /// transfer. An empty value means "People/Gifts".
     #[serde(default)]
     pub gift_accounts: BTreeMap<String, String>,
+    /// Dated owner decisions for individual linked deposits. Reports only.
+    #[serde(default)]
+    pub investment_gifts: Vec<InvestmentGift>,
     /// `[moneywiz.budgets]`: what `moneywiz budgets --fix` may change besides
     /// ticking missing categories.
     #[serde(default)]
@@ -247,6 +279,19 @@ pub struct MoneyWiz {
     /// The MoneyWiz model checksum the owner allowed for live writes, after
     /// a test on a copy passed. A MoneyWiz update changes it.
     pub writer_checksum: Option<String>,
+}
+
+/// A gift for an investment outside tracking, mislinked to another account.
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct InvestmentGift {
+    pub account: String,
+    pub prior_account: String,
+    pub date: String,
+    pub cents: i64,
+    pub currency: String,
+    pub confirmed_on: String,
+    pub owner_confirmed: bool,
 }
 
 /// Unknown keys are allowed so the table can grow without breaking imports.

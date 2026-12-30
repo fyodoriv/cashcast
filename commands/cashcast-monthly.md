@@ -53,6 +53,13 @@ Keep all approvals and require the full reconciliation below to close the month.
    No manual checkmarks are required. Show which checks passed and group
    missing evidence separately. Only request an actual owner decision.
    Opening a page never verifies a payment or authorizes a change.
+   Recheck every open transfer with `bin/cashcast moneywiz transfers` and
+   `bin/cashcast moneywiz edit --fixes --dry-run`. Investigate missing bank
+   matches, including payments next to statement gaps. Keep conflicting rows
+   open for repair. Do not ask the owner to dismiss a gap to pass a check.
+   Test card repairs separately with `bin/cashcast moneywiz edit --card-payments-only --copy-only`.
+   Check the entire preview and require approval before writing. After a repair,
+   repeat the preview, sync dry run, coverage and transfer checks for all groups.
    Resolve missing facts with the relevant provider. Keep unresolved checks open.
    Review statements, minimums, rent card counts, credit, cash sweep, rewards
    and budget. Run `bin/cashcast strategy` for a Pivot and explain what changed.

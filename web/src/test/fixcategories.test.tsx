@@ -540,6 +540,7 @@ const pair = (over: Partial<TransferPair> = {}): TransferPair => ({
       cents: 20000,
       currency: "CAD",
       text: `MOVE ${CANARY}77`,
+      bank_description: { day: "2026-03-02", text: `ISSUER ${CANARY}15` },
       trace: "MoneyWiz links it to a row with another amount.",
       linked: { account: `Card ${CANARY}`, day: "2026-03-03", cents: -19000, currency: "USD", text: `PAY ${CANARY}88` },
     },
@@ -581,6 +582,8 @@ describe("Transfers to check", () => {
     fireEvent.click(await tab());
     const cards = await screen.findByRole("list", { name: "Transfers to check" });
     expect(cards.querySelectorAll(".transfer-card")).toHaveLength(2);
+    expect(cards.textContent).toContain("Bank description · Mar 2, 2026");
+    expect(cards.textContent).toContain(`ISSUER ${CANARY}15`);
     const text = cards.textContent ?? "";
     expect(text).not.toMatch(/the other half is a plain row in Card/);
     expect(text).toContain("Some transaction details are missing");
@@ -589,6 +592,42 @@ describe("Transfers to check", () => {
     expect(text).toContain(`MOVE ${CANARY}77`);
     expect(text).toMatch(/MoneyWiz links it to a row with another amount\./);
     expect(text).toMatch(/MoneyWiz links this to Card .*Mar 3, 2026.*US\$190\.00.*PAY CANARY88/);
+  });
+
+  it("labels a MoneyWiz entry when there is no unique bank description", async () => {
+    const line = { ...pair().lines[0], from_moneywiz: true, bank_description: null };
+    server([pair({ lines: [line] })]);
+    fireEvent.click(await tab());
+    const cards = await screen.findByRole("list", { name: "Transfers to check" });
+    expect(cards.textContent).toContain("No unique bank description matched this entry.");
+    expect(cards.textContent).toContain(`MoneyWiz label · ${line.text}`);
+    expect(cards.textContent).not.toContain("Bank description ·");
+  });
+
+  it("keeps an unlinked bank entry separate from a verified description", async () => {
+    const line = {
+      ...pair().lines[0],
+      from_moneywiz: true,
+      bank_description: null,
+      possible_bank_entry: { day: "2026-03-03", text: "CANDIDATE CANARY" },
+    };
+    server([pair({ lines: [line] })]);
+    fireEvent.click(await tab());
+    const cards = await screen.findByRole("list", { name: "Transfers to check" });
+    expect(cards.textContent).toContain("Possible bank entry · Mar 3, 2026");
+    expect(cards.textContent).toContain("CANDIDATE CANARY");
+    expect(cards.textContent).not.toContain("Bank description ·");
+  });
+
+  it("shows a confirmed investment gift separately even with no transfer questions", async () => {
+    const gift = { day: "2026-05-13", account: "Test bank", currency: "CAD", cents: 31234 };
+    server([], { transfers: async () => ({ pairs: [], gifts: [gift] }) });
+    const list = await screen.findByRole("list", { name: "Gifts received for investing" });
+    expect(list.textContent).toContain("May 13, 2026");
+    expect(list.textContent).toContain("Test bank");
+    expect(list.textContent).toContain("$312.34");
+    expect(list.querySelector("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Transfers to check/ })).toBeNull();
   });
 
   it("opens the transfers group and marks the pair a status link names", async () => {

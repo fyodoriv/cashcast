@@ -212,6 +212,8 @@ pub struct AccountFlags<'a> {
     pub budgets: bool,
     /// `edit --payroll`: plan the payroll rows as transfers.
     pub payroll: bool,
+    /// `edit --card-payments-only`: only issuer-confirmed joins.
+    pub card_payments_only: bool,
     /// `edit --copy-only`: write the plan, test it on a copy of the database
     /// and stop. The live database, its backup and its checksum gate are
     /// never reached.
@@ -251,6 +253,52 @@ fn lock_plan(user: &UserHome) -> Result<std::fs::File, AppError> {
     Ok(file)
 }
 
+/// Within this profile's plan lock, bind a successful copy test to the
+/// exact transfer operations and the day. Never print the private plan.
+fn card_copy_proof(user: &UserHome, today: NaiveDate, report: &str) -> Result<String, AppError> {
+    use crate::moneywiz_edit as mw;
+    let plan = std::fs::read_to_string(user.data().join(mw::PLAN_FILE)).map_err(os_err)?;
+    let mut parsed: mw::WriterPlan = serde_json::from_str(&plan)
+        .map_err(|_| runtime("Could not check the card payment plan."))?;
+    let joins = std::mem::take(&mut parsed.to_transfers);
+    if joins.is_empty()
+        || parsed.contract != mw::CONTRACT
+        || !mw::is_empty(&parsed)
+        || parsed.expect_tree.is_some()
+        || !parsed.numbers.is_empty()
+        || joins.iter().any(|j| {
+            j.from_gid.as_deref().is_none_or(str::is_empty)
+                || j.gid.is_empty()
+                || j.expect_amount <= 0.0
+                || j.from_expect_amount != Some(-j.expect_amount)
+                || j.from_expect_date.is_none()
+                || j.fx.is_some()
+        })
+    {
+        return Err(runtime(
+            "The plan must contain only proven card payment joins.",
+        ));
+    }
+    let categories = report
+        .lines()
+        .find(|l| l.starts_with("Auto-settle, card payments:"))
+        .ok_or_else(|| runtime("Missing payment summary."))?;
+    Ok(format!("{today}\n{categories}\n{plan}"))
+}
+
+fn consume_card_copy(path: &Path, proof: &str) -> Result<(), AppError> {
+    let saved = std::fs::read_to_string(path).ok();
+    if saved.is_some() {
+        std::fs::remove_file(path).map_err(os_err)?;
+    }
+    if saved.as_deref() != Some(proof) {
+        return Err(runtime(
+            "Test this exact plan first with moneywiz edit --card-payments-only --copy-only. No changes saved.",
+        ));
+    }
+    Ok(())
+}
+
 /// `edit`, and whether the plan it wrote deleted plain sides of transfers.
 fn edit_run(
     user: &UserHome,
@@ -262,6 +310,14 @@ fn edit_run(
 ) -> Result<(i32, bool), AppError> {
     let _plan = lock_plan(user)?;
     let mut args = vec!["moneywiz", "edits"];
+    let proof_path = user.data().join("card-payment-copy.txt");
+    if flags.card_payments_only {
+        if flags.copy_only && proof_path.try_exists().map_err(os_err)? {
+            std::fs::remove_file(&proof_path).map_err(os_err)?;
+        }
+        crate::moneywiz_edit::check_no_pending_edits(&user.inbox()).map_err(runtime)?;
+        args.push("--card-payments-only");
+    }
     if fixes {
         args.push("--fixes");
     }
@@ -293,7 +349,31 @@ fn edit_run(
     if code != 0 || dry_run || out.contains("Nothing to change.") {
         return Ok((code, false));
     }
-    let code = write_plan(user, engine, "moneywiz_edit", &[], today, flags.copy_only)?.0;
+    let proof = if flags.card_payments_only {
+        let proof = card_copy_proof(user, today, &out)?;
+        if !flags.copy_only {
+            consume_card_copy(&proof_path, &proof)?;
+        }
+        Some(proof)
+    } else {
+        None
+    };
+    let code = write_plan(
+        user,
+        engine,
+        "moneywiz_edit",
+        &[],
+        today,
+        flags.copy_only,
+        proof.as_deref().map(|p| (p, out.as_str())),
+    )?
+    .0;
+    if flags.copy_only
+        && code == 0
+        && let Some(proof) = proof
+    {
+        crate::write_private(&proof_path, &proof).map_err(runtime)?;
+    }
     Ok((code, out.contains(TRANSFER_LINE)))
 }
 
@@ -378,7 +458,15 @@ pub fn categories(
             ("migration", Json::Str(migration)),
             ("rollback", Json::Bool(rollback)),
         ];
-        let (code, saved) = write_plan(user, engine, "moneywiz_migrate", &fields, today, false)?;
+        let (code, saved) = write_plan(
+            user,
+            engine,
+            "moneywiz_migrate",
+            &fields,
+            today,
+            false,
+            None,
+        )?;
         let Some(saved) = saved.filter(|_| code == 0) else {
             return Ok(if code == 0 { 1 } else { code });
         };
@@ -537,6 +625,7 @@ fn write_plan(
     fields: &[(&str, Json)],
     today: NaiveDate,
     copy_only: bool,
+    card_proof: Option<(&str, &str)>,
 ) -> Result<(i32, Option<String>), AppError> {
     let log = |result: &str, changed: i64| {
         let mut f = vec![
@@ -611,12 +700,21 @@ fn write_plan(
         log("failed", 0);
         return Ok((code, None));
     }
+    if let Some((proof, summary)) = card_proof {
+        crate::moneywiz_edit::check_no_pending_edits(&user.inbox()).map_err(runtime)?;
+        if card_copy_proof(user, today, summary)? != proof {
+            return Err(runtime(
+                "The card payment plan changed during its copy check. Nothing saved.",
+            ));
+        }
+    }
     if copy_only {
-        say(
-            user,
-            "Copy only: the test on a copy passed. The live database was not changed. Run `moneywiz edit` without --copy-only to save.",
-            today,
-        )?;
+        let message = if card_proof.is_some() {
+            "Copy only: the test on a copy passed. The live database was not changed. After approval, run `moneywiz edit --card-payments-only` to save."
+        } else {
+            "Copy only: the test on a copy passed. The live database was not changed. Run `moneywiz edit` without --copy-only to save."
+        };
+        say(user, message, today)?;
         log("copy_only", 0);
         return Ok((0, None));
     }
@@ -1266,6 +1364,44 @@ mod tests {
         assert!(menu_match("rules", "Edit Rules…"));
         assert!(menu_match("new transaction", "New Expense"));
         assert!(role_ok("AXButton") && !role_ok("AX") && !role_ok("button"));
+    }
+
+    #[test]
+    fn card_payments_only_requires_a_fresh_exact_successful_copy() {
+        let tmp = TempDir(
+            std::env::temp_dir().join(format!("cashcast-card-proof-{}", std::process::id())),
+        );
+        let user = UserHome::new("canary", tmp.0.clone());
+        std::fs::create_dir_all(user.data()).unwrap();
+        let day = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        let plan = user.data().join(crate::moneywiz_edit::PLAN_FILE);
+        let file = user.data().join("proof");
+        let report = "Auto-settle, card payments: 1 joined";
+        let mut proposal = serde_json::json!({"contract":1,"rows":[],"accounts":[],"categories":[],
+            "to_transfers":[{"gid":"CANARY", "expect_amount":1.0, "expect_date":"2026-01-01",
+            "from_gid":"CANARY2", "from_name":"CANARY3", "account_name":"CANARY4",
+            "from_expect_amount":-1.0,"from_expect_date":"2026-01-01"}]});
+        crate::write_private(&plan, &proposal.to_string()).unwrap();
+        let proof = card_copy_proof(&user, day, report).unwrap();
+        assert!(consume_card_copy(&file, &proof).is_err());
+        crate::write_private(&file, &proof).unwrap();
+        assert!(
+            consume_card_copy(
+                &file,
+                &card_copy_proof(&user, day.succ_opt().unwrap(), report).unwrap()
+            )
+            .is_err()
+        );
+        crate::write_private(&file, &proof).unwrap();
+        proposal["to_transfers"][0]["gid"] = "CANARY5".into();
+        crate::write_private(&plan, &proposal.to_string()).unwrap();
+        assert!(consume_card_copy(&file, &card_copy_proof(&user, day, report).unwrap()).is_err());
+        crate::write_private(&file, &proof).unwrap();
+        consume_card_copy(&file, &proof).unwrap();
+        assert!(consume_card_copy(&file, &proof).is_err());
+        proposal["new_accounts"] = serde_json::json!([{"name":"CANARY","currency":"CAD"}]);
+        crate::write_private(&plan, &proposal.to_string()).unwrap();
+        assert!(card_copy_proof(&user, day, report).is_err());
     }
 
     #[test]

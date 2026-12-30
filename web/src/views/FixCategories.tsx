@@ -569,7 +569,27 @@ export function TransferCards({
                 <div>
                   {l.account} · {dateLabel(l.day)}
                 </div>
-                {l.text && <div className="muted">{l.text}</div>}
+                {l.bank_description && (
+                  <div>
+                    <strong>Bank description · {dateLabel(l.bank_description.day)}</strong>
+                    <div>{l.bank_description.text}</div>
+                  </div>
+                )}
+                {l.text && l.text !== l.bank_description?.text && (
+                  <div className="muted">
+                    {l.from_moneywiz ? "MoneyWiz label" : "Imported label"} · {l.text}
+                  </div>
+                )}
+                {!l.bank_description && l.from_moneywiz && (
+                  <div className="muted">{l.bank_reason ?? "No unique bank description matched this entry."}</div>
+                )}
+                {!l.bank_description && l.possible_bank_entry && (
+                  <div>
+                    <strong>Possible bank entry · {dateLabel(l.possible_bank_entry.day)}</strong>
+                    <div>{l.possible_bank_entry.text}</div>
+                    <small>Same amount. The recipient is unconfirmed.</small>
+                  </div>
+                )}
                 <TransferEvidence line={l} />
                 {p.open && !l.linked && onLink && (
                   <LinkOffer p={p} l={l} links={links} refused={linkRefused} onLink={onLink} onUnlink={onUnlink} />
@@ -904,6 +924,7 @@ export function FixCategories({
 
   const rows = data?.rows ?? [];
   const entries = useMemo(() => matchingEntries(rows), [rows]);
+  const gifts = !tRead.loading && !tRead.error && !tRead.data?.error ? (tRead.data?.gifts ?? []) : [];
   const shownTransfers = transfers.status === "ready" ? transfers.pairs.filter((p) => p.open || p.accepted).length : 1;
   const groups = data?.groups.filter((g) => g.status === "needs-decision") ?? [];
   const chosen = groups.some((g) => g.word === filter) || filter === TRANSFERS;
@@ -2209,6 +2230,20 @@ export function FixCategories({
               </TableWrap>
             )}
           </div>
+        )}
+
+        {gifts.length > 0 && (
+          <section className="panel cat-panel">
+            <h3>Gifts received for investing</h3>
+            <p className="muted">Recorded separately. These deposits do not count as pay or settle a withdrawal.</p>
+            <ul className="cat-list" aria-label="Gifts received for investing">
+              {gifts.map((gift) => (
+                <li key={`${gift.account}|${gift.day}|${gift.cents}`}>
+                  {dateLabel(gift.day)} · {gift.account} · <strong>{money(gift.cents, gift.currency)}</strong>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         {(group === TRANSFERS || (!group && shownTransfers > 0)) && (

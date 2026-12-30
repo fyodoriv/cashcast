@@ -910,6 +910,15 @@ fn run() -> Result<(), String> {
                     print!("{out}");
                 }
                 Some("edits") => {
+                    let card_only = args.iter().any(|a| a == "--card-payments-only");
+                    if card_only {
+                        if args.iter().filter(|a| a.starts_with("--")).any(|a| {
+                            !matches!(a.as_str(), "--card-payments-only" | "--home" | "--today")
+                        }) {
+                            return Err("Card payments cannot be mixed with other edits.".into());
+                        }
+                        moneywiz_edit::check_no_pending_edits(&inbox_dir)?;
+                    }
                     let store = moneywiz::open(&db)?;
                     // CASHCAST_MONEYWIZ_EDITS: an edits file outside the inbox, such as the
                     // owner's answers an agent wrote down (agents never write the inbox).
@@ -949,6 +958,7 @@ fn run() -> Result<(), String> {
                         )?;
                     }
                     let exports;
+                    let mut payment_exports = None;
                     let sync_plan;
                     // The evidence rule 2 read, for the reasons the preview prints.
                     let mut pair_state: Option<(
@@ -956,7 +966,7 @@ fn run() -> Result<(), String> {
                         cashcast_engine::moneywiz_auto_pairs::PairEvidence,
                         std::collections::HashMap<i64, moneywiz::LinkState>,
                     )> = None;
-                    let fixes = if args.iter().any(|a| a == "--fixes") {
+                    let fixes = if card_only || args.iter().any(|a| a == "--fixes") {
                         exports = inbox::load_exports(&inbox_dir, &cfg)?;
                         let mut plan =
                             moneywiz::plan_unchecked(&store, &exports, cfg.moneywiz.as_ref())?;
@@ -968,7 +978,7 @@ fn run() -> Result<(), String> {
                         // gate that stopped it (counts and names only). The plan
                         // is built again: `drop_held` already took the held
                         // accounts out of the first one.
-                        if let Ok(full) =
+                        if !card_only && let Ok(full) =
                             moneywiz::plan_unchecked(&store, &exports, cfg.moneywiz.as_ref())
                         {
                             let names: Vec<String> = held.iter().map(|h| h.0.clone()).collect();
@@ -1031,6 +1041,7 @@ fn run() -> Result<(), String> {
                                 "{skipped} transfer pairs left alone: the next sync would not add them back as one transfer."
                             );
                         }
+                        payment_exports = Some(&exports);
                         sync_plan = plan;
                         Some((exports.txns.as_slice(), &sync_plan))
                     } else {
@@ -1043,6 +1054,45 @@ fn run() -> Result<(), String> {
                     );
                     let mut resolved =
                         moneywiz_edit::resolve_full(&store, &file, fixes, &blocked, &no_evidence);
+                    if card_only {
+                        // Keep all exclusions and conflicts from the normal sync plan.
+                        // Start the writer plan afresh so it can only contain Rule 1.
+                        let (bank, sync) = fixes.ok_or("No card payment evidence.")?;
+                        let exports = payment_exports.ok_or("No card payment exports.")?;
+                        let links = moneywiz::transfer_links(&db, &store)?;
+                        let taken = resolved
+                            .plan
+                            .rows
+                            .iter()
+                            .map(|r| r.gid.clone())
+                            .chain(resolved.plan.to_transfers.iter().flat_map(|t| {
+                                std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
+                            }))
+                            .collect();
+                        let barred: Vec<&str> = cfg
+                            .moneywiz
+                            .iter()
+                            .flat_map(|m| {
+                                m.gift_accounts
+                                    .keys()
+                                    .chain(m.not_tracked.keys())
+                                    .chain(m.retire.keys())
+                                    .chain(m.merge.keys())
+                                    .chain(m.merge.values())
+                            })
+                            .map(String::as_str)
+                            .collect();
+                        use cashcast_engine::moneywiz_auto_settle as settle;
+                        let mut ev =
+                            settle::Evidence::from_plan(&store, bank, sync, &barred, taken);
+                        ev.barred.extend(&blocked);
+                        let settled =
+                            settle::issuer_card_payments(&store, &links, &ev, exports, sync);
+                        resolved = moneywiz_edit::resolve(&store, &Default::default(), None);
+                        for line in settle::apply(&store, &settled, &mut resolved.plan) {
+                            println!("{line}");
+                        }
+                    }
                     if args.iter().any(|a| a == "--fixes") {
                         if let (Ok(h), Some(m)) =
                             (ledger::load_dir(&inbox_dir, &cfg), cfg.moneywiz.as_ref())
@@ -1222,17 +1272,44 @@ fn run() -> Result<(), String> {
                                 .rows
                                 .iter()
                                 .map(|r| r.gid.clone())
-                                .chain(resolved.plan.to_transfers.iter().map(|t| t.gid.clone()))
+                                .chain(resolved.plan.transfer_gids().map(str::to_string))
                                 .collect();
                             let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
                                 &store, bank, sync, &barred, taken,
                             );
-                            let settled = cashcast_engine::moneywiz_auto_settle::card_payments(
-                                &store, &links, &ev,
+                            let settled = cashcast_engine::moneywiz_auto_settle::card_payments_with_exports(
+                                &store, &links, &ev, payment_exports.map(|b| (b, sync)),
                             );
                             for line in cashcast_engine::moneywiz_auto_settle::apply(
                                 &store,
                                 &settled,
+                                &mut resolved.plan,
+                            ) {
+                                println!("{line}");
+                            }
+                            // A link between two different amounts: two moves
+                            // read as one (`moneywiz_split_link`).
+                            let mut ev = ev;
+                            ev.barred.extend(cashcast_engine::moneywiz_split_link::barred(
+                                &store,
+                                cfg.moneywiz.as_ref(),
+                            ));
+                            ev.taken
+                                .extend(resolved.plan.transfer_gids().map(str::to_string));
+                            let former = cfg
+                                .moneywiz
+                                .iter()
+                                .flat_map(|m| m.prior_savings.iter())
+                                .collect::<Vec<_>>();
+                            let exports = sync
+                                .accounts
+                                .iter()
+                                .map(|ap| (ap.mw, ap.export_account.as_str()))
+                                .collect::<Vec<_>>();
+                            for line in cashcast_engine::moneywiz_split_link::apply(
+                                cashcast_engine::moneywiz_split_link::find(
+                                    &store, &links, &ev, bank, &exports, &former,
+                                ),
                                 &mut resolved.plan,
                             ) {
                                 println!("{line}");
@@ -1258,9 +1335,7 @@ fn run() -> Result<(), String> {
                                 .rows
                                 .iter()
                                 .map(|r| r.gid.clone())
-                                .chain(resolved.plan.to_transfers.iter().flat_map(|t| {
-                                    std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
-                                }))
+                                .chain(resolved.plan.transfer_gids().map(str::to_string))
                                 .collect();
                             let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
                                 &store, bank, sync, &barred, taken,
@@ -1360,9 +1435,7 @@ fn run() -> Result<(), String> {
                                         .extend(resolved.plan.rows.iter().map(|r| r.gid.clone()));
                                     fx_ev
                                         .taken
-                                        .extend(resolved.plan.to_transfers.iter().flat_map(|t| {
-                                            std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
-                                        }));
+                                        .extend(resolved.plan.transfer_gids().map(str::to_string));
                                     let fx = cashcast_engine::moneywiz_auto_fx_pairs::fx_pairs(
                                         &store,
                                         &fx_ev.backed,

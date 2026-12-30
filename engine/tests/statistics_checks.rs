@@ -434,3 +434,142 @@ fn the_same_config_without_the_map_line_keeps_the_pair_open() {
     assert_eq!(count, 1, "{detail}");
     assert!(!detail.contains("activity5"), "{detail}");
 }
+
+/// The other half left a former savings account of the owner. The account is
+/// excluded from the totals and declared under `[[moneywiz.prior_savings]]`.
+const FORMER_ROWS: [Row; 3] = [
+    ("Bank A", "2026-03-01", "200.00", "Card B", ""),
+    ("Card B", "2026-03-20", "-1.00", "", "Food > Snacks"),
+    ("Old Savings", "2026-03-03", "-200.00", "", ""),
+];
+const FORMER_EXCLUDED: &str =
+    "\n[currencies]\nbase = \"CAD\"\n\n[accounts]\n\"Old Savings\" = \"excluded\"\n";
+const FORMER_DECLARED: &str = "\n[moneywiz]\nimport = false\n\n[[moneywiz.prior_savings]]\naccount = \"New Savings\"\nfrom_account = \"Bank A\"\nprior_export = \"Old Savings\"\nstart = \"2025-01-01\"\nend = \"2025-06-30\"\n";
+
+#[test]
+fn a_row_from_a_declared_former_savings_account_closes_the_pair() {
+    let extra = format!("{FORMER_EXCLUDED}{FORMER_DECLARED}");
+    let (s, _) = run("former-declared", &FORMER_ROWS, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 0, "{detail}");
+}
+
+#[test]
+fn a_row_from_an_undeclared_excluded_account_stays_open() {
+    let (s, _) = run("former-undeclared", &FORMER_ROWS, FORMER_EXCLUDED);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}
+
+/// The rule names another account, or starts after the row.
+#[test]
+fn a_former_savings_rule_for_another_account_or_day_proves_nothing() {
+    for (name, from, to) in [
+        ("former-other", "\"Bank A\"", "\"Card B\""),
+        ("former-later", "2025-01-01", "2026-03-04"),
+    ] {
+        let extra = format!("{FORMER_EXCLUDED}{}", FORMER_DECLARED.replace(from, to));
+        let extra = extra.replace("2025-06-30", "2026-06-30");
+        let (s, _) = run(name, &FORMER_ROWS, &extra);
+        let (count, detail) = pairs(&s);
+        assert_eq!(count, 1, "{name}: {detail}");
+    }
+}
+
+/// One row of the former account cannot close two rows of the same amount,
+/// even when their transfers name different accounts.
+#[test]
+fn one_former_savings_row_never_proves_two_rows() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Bank A", "2026-03-02", "200.00", "Bank C", ""));
+    rows.push(("Bank C", "2026-03-20", "-2.00", "", "Food > Snacks"));
+    let extra = format!("{FORMER_EXCLUDED}{FORMER_DECLARED}");
+    let (s, _) = run("former-shared", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 2, "{detail}");
+}
+
+/// The money may have gone to an equal row in another account.
+#[test]
+fn an_equal_row_in_another_account_keeps_the_former_savings_pair_open() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Bank C", "2026-03-02", "200.00", "", "Income > Gift"));
+    let extra = format!("{FORMER_EXCLUDED}{FORMER_DECLARED}");
+    let (s, _) = run("former-elsewhere", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}
+
+/// `Bank_A` is the bank's own name of `Bank A`, and `Bank_A-2` one more saved
+/// file of it. Both are excluded: MoneyWiz holds their rows already.
+const BANK_FILES: &str = "\n[currencies]\nbase = \"CAD\"\n\n[accounts]\n\"Old Savings\" = \"excluded\"\n\"Bank_A*\" = \"excluded\"\n";
+const BANK_FILES_DECLARED: &str = "\n[moneywiz.accounts]\n\"Bank A\" = \"Bank_A\"\n\n[moneywiz.export_aliases]\n\"Bank_A*\" = \"Bank_A\"\n";
+
+/// A saved bank file that holds the same deposit is a copy, not a rival.
+#[test]
+fn saved_copies_of_the_deposit_do_not_block_the_former_savings_proof() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Bank_A", "2026-03-01", "200.00", "", ""));
+    rows.push(("Bank_A-2", "2026-03-01", "200.00", "", ""));
+    let extra = format!("{BANK_FILES}{FORMER_DECLARED}{BANK_FILES_DECLARED}");
+    let (s, _) = run("former-copies", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 0, "{detail}");
+}
+
+/// The bank's own file shows two such deposits: which one it was is unknown.
+#[test]
+fn two_equal_deposits_in_one_bank_file_keep_the_former_savings_pair_open() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Bank_A", "2026-03-01", "200.00", "", ""));
+    rows.push(("Bank_A", "2026-03-04", "200.00", "", ""));
+    let extra = format!("{BANK_FILES}{FORMER_DECLARED}{BANK_FILES_DECLARED}");
+    let (s, _) = run("former-copies-two", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}
+
+/// Two saved files show the deposit on two days: they may be two deposits.
+#[test]
+fn copies_on_two_days_keep_the_former_savings_pair_open() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Bank_A", "2026-03-01", "200.00", "", ""));
+    rows.push(("Bank_A-2", "2026-03-04", "200.00", "", ""));
+    let extra = format!("{BANK_FILES}{FORMER_DECLARED}{BANK_FILES_DECLARED}");
+    let (s, _) = run("former-copies-days", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}
+
+/// An equal deposit in an excluded account that is not this bank's file.
+#[test]
+fn an_equal_row_in_an_unrelated_excluded_file_keeps_the_pair_open() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Bank_A", "2026-03-01", "200.00", "", ""));
+    let extra = format!("{BANK_FILES}{FORMER_DECLARED}");
+    let (s, _) = run("former-copies-unrelated", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}
+
+/// Money into the former account is not money out of it.
+#[test]
+fn a_deposit_into_the_former_savings_account_proves_nothing() {
+    let mut rows = FORMER_ROWS;
+    rows[0].2 = "-200.00";
+    rows[2].2 = "200.00";
+    let extra = format!("{FORMER_EXCLUDED}{FORMER_DECLARED}");
+    let (s, _) = run("former-into", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}
+
+#[test]
+fn two_equal_rows_from_a_former_savings_account_stay_open() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Old Savings", "2026-03-02", "-200.00", "", ""));
+    let extra = format!("{FORMER_EXCLUDED}{FORMER_DECLARED}");
+    let (s, _) = run("former-two", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}
