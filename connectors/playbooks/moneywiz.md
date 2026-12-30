@@ -155,7 +155,8 @@ account for a savings account that is closed.
 For the statistics check, a prior savings rule needs the same `from_account`,
 and the former account must be `excluded` under `[accounts]`. Each bank
 withdrawal explains one deposit only: an equal deposit in any other account
-keeps the check open. The rule's `end` does not
+keeps the check open. A copy in a saved file of the same bank account does
+not, unless one file holds two or the copies have different days. The rule's `end` does not
 limit this check: a closed account can pay out after the current export starts.
 
 ### sync-from-exports

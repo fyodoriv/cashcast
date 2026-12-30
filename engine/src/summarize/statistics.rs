@@ -194,10 +194,12 @@ pub fn explain_pair(
                 // account: a move between own accounts, proved on both sides.
                 // It must be the only row it could belong to, in any account.
                 // A saved bank file of this account holds a copy of the row,
-                // not a rival; two such rows in one file leave it open.
+                // not a rival. Two such rows in one file, or copies on two
+                // days, may be two deposits: leave it open.
                 let one = || {
                     let mut rivals = 0;
                     let mut copies: BTreeMap<&str, usize> = BTreeMap::new();
+                    let mut copy_days = std::collections::BTreeSet::new();
                     for o in txns
                         .iter()
                         .filter(|o| o.cents == r.cents && days(o.date, t.date) <= PLAIN_DAYS)
@@ -209,11 +211,12 @@ pub fn explain_pair(
                             && same_account(&bank, &r.account, names)
                         {
                             *copies.entry(&o.account).or_default() += 1;
+                            copy_days.insert(o.date);
                         } else {
                             rivals += 1;
                         }
                     }
-                    rivals == 1 && copies.values().all(|n| *n == 1)
+                    rivals == 1 && copy_days.len() <= 1 && copies.values().all(|n| *n == 1)
                 };
                 if excluded
                     && former.iter().any(|f| {

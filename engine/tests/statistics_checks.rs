@@ -529,6 +529,18 @@ fn two_equal_deposits_in_one_bank_file_keep_the_former_savings_pair_open() {
     assert_eq!(count, 1, "{detail}");
 }
 
+/// Two saved files show the deposit on two days: they may be two deposits.
+#[test]
+fn copies_on_two_days_keep_the_former_savings_pair_open() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Bank_A", "2026-03-01", "200.00", "", ""));
+    rows.push(("Bank_A-2", "2026-03-04", "200.00", "", ""));
+    let extra = format!("{BANK_FILES}{FORMER_DECLARED}{BANK_FILES_DECLARED}");
+    let (s, _) = run("former-copies-days", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}
+
 /// An equal deposit in an excluded account that is not this bank's file.
 #[test]
 fn an_equal_row_in_an_unrelated_excluded_file_keeps_the_pair_open() {
