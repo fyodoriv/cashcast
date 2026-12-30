@@ -1626,7 +1626,7 @@ payment_decisions = [
             .get("cardReviews")
             .is_none()
     );
-    if let Ok(kept) = web_reports::weekly_kept(&u, today(), None) {
+    if let Ok(kept) = web_reports::weekly_kept(&u, today(), None, None) {
         assert!(kept["report"].get("cardReviews").is_none());
     }
 }

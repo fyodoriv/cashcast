@@ -90,7 +90,7 @@ it.each([
   }
 });
 
-it("hides the previous cash limit and strategy while a new weekly revision is unresolved", async () => {
+it("keeps the previous forecast, marked as earlier, while a new weekly revision is unresolved", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 0, 4, 12));
   history.replaceState(null, "", "#/forecast");
@@ -111,10 +111,14 @@ it("hides the previous cash limit and strategy while a new weekly revision is un
   );
   rerender(page(true));
   await waitFor(() => expect(weekly).toHaveBeenCalledTimes(2));
-  expect(screen.queryByLabelText("one-off cost")).toBeNull();
-  expect(document.querySelector("#forecast-strategy")).toBeNull();
+  expect(screen.getByLabelText("one-off cost")).toBeTruthy();
+  expect(document.querySelector("#forecast-strategy")).toBeTruthy();
+  expect(document.querySelector(".stale-note")?.textContent).toMatch(/Do not pay, transfer or invest/);
   finish(readyReport());
-  await screen.findByText(/Forecast unavailable/);
+  await screen.findByText(/The latest forecast check did not pass/);
+  expect(screen.getByLabelText("one-off cost")).toBeTruthy();
+  expect(document.querySelector("#forecast-strategy")).toBeTruthy();
+  expect(document.querySelector(".stale-note")?.textContent).toMatch(/Do not pay, transfer or invest/);
   expect(reads()).toBe(1);
 });
 
@@ -137,7 +141,7 @@ it.each(["plan", "strategy"])(
   },
 );
 
-it("reuses the monthly plan, clears unsaved scenarios and hides stale recommendations while rechecking", async () => {
+it("reuses the monthly plan and marks earlier recommendations while rechecking", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 0, 4, 12));
   history.replaceState(null, "", "#/review");
@@ -158,8 +162,9 @@ it("reuses the monthly plan, clears unsaved scenarios and hides stale recommenda
   expect(screen.getByText(/Unsaved scenario/)).toBeTruthy();
   run.mockReturnValue({ ...state, running: true });
   rerender(page(true));
-  expect(screen.queryByLabelText("one-off cost")).toBeNull();
-  expect(document.querySelector("#forecast-strategy")).toBeNull();
+  expect(screen.getByLabelText("one-off cost")).toBeTruthy();
+  expect(document.querySelector("#forecast-strategy")).toBeTruthy();
+  expect(document.querySelector(".stale-note")?.textContent).toMatch(/Do not pay, transfer or invest/);
   run.mockReturnValue({ ...state, revision: "two" });
   read.mockResolvedValue({ ...plan, headline: { ...plan.headline, investNote: null, investToday: 77.11 } });
   rerender(page(true));

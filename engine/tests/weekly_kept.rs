@@ -191,7 +191,7 @@ fn a_bad_kept_file_is_ignored() {
         "{}".to_string(),
         with(&|v| v["version"] = 9.into()),
         with(&|v| v["report"]["live"] = false.into()),
-        with(&|v| v["week"] = "2026-10-11".into()),
+        with(&|v| v["name"] = "weekly-last-2026-10-11".into()),
         with(&|v| v["person"] = "sam".into()),
         with(&|v| v["report"] = Value::Null),
     ] {
@@ -298,6 +298,150 @@ fn one_weekly_report_reads_the_database_once() {
     assert_eq!(r.0, 200);
     assert_eq!(shared_reads::store_reads() - before, 2);
     assert_eq!(shared_reads::plan_reads() - plans, 2);
+}
+
+/// Plants a kept process read: it is gone once something clears the cache.
+fn still_cached(name: &str) -> bool {
+    let mut ran = false;
+    web_reports::cache::get_or_run(name, 600, || {
+        ran = true;
+        Ok(String::new())
+    })
+    .unwrap();
+    !ran
+}
+
+#[test]
+fn an_unchanged_visit_reads_and_clears_nothing() {
+    let env = Env::new();
+    let u = start(&env);
+    let first = fresh(&u);
+    assert!(
+        first["readAt"].is_null(),
+        "a fresh read carries no old time"
+    );
+    still_cached("sentinel-unchanged");
+    let before = shared_reads::store_reads();
+    let again = fresh(&u);
+    assert_eq!(shared_reads::store_reads(), before, "no database read");
+    assert!(still_cached("sentinel-unchanged"), "no cache clear");
+    // It says when it was read, and it still carries the live checks.
+    assert!(again["readAt"].as_str().unwrap().len() >= 20);
+    assert_eq!(again["transfers"], first["transfers"]);
+    assert_eq!(again["automatic"], first["automatic"]);
+    // The copy shown before a check never does.
+    let kept = body(&call("/api/weekly-kept?user=alex"));
+    for field in ["automatic", "monthly", "cardReviews", "syncPreview"] {
+        assert!(kept["report"].get(field).is_none(), "{field}");
+    }
+}
+
+#[test]
+fn a_changed_input_reads_again() {
+    let env = Env::new();
+    let u = start(&env);
+    fresh(&u);
+    let before = shared_reads::store_reads();
+    append(
+        &u.profile(),
+        "\n[[weekly_notes]]\nweek = \"2026-10-18\"\ntoday = [\"changed note\"]\n",
+    );
+    let again = fresh(&u);
+    assert_eq!(again["notes"]["today"][0], "changed note");
+    assert!(again["readAt"].is_null());
+    assert_eq!(shared_reads::store_reads() - before, 1);
+}
+
+#[test]
+fn a_changed_knowledge_file_reads_again() {
+    let env = Env::new();
+    let u = start(&env);
+    fresh(&u);
+    let before = shared_reads::store_reads();
+    std::fs::create_dir_all(u.home.join("knowledge")).unwrap();
+    std::fs::write(u.home.join("knowledge/credit_cards.toml"), "# new\n").unwrap();
+    assert!(fresh(&u)["readAt"].is_null());
+    assert_eq!(shared_reads::store_reads() - before, 1);
+}
+
+#[test]
+fn requests_at_the_same_time_share_one_read() {
+    let env = Env::new();
+    let u = start(&env);
+    let before = shared_reads::plan_reads();
+    std::thread::scope(|s| {
+        let tabs: Vec<_> = (0..3).map(|_| s.spawn(|| fresh(&u))).collect();
+        for tab in tabs {
+            assert_eq!(tab.join().unwrap()["live"], true);
+        }
+    });
+    assert_eq!(shared_reads::plan_reads() - before, 1);
+}
+
+#[test]
+fn the_plan_and_the_strategy_are_kept_and_reused() {
+    let env = Env::new();
+    let u = start(&env);
+    for (live, kept) in [
+        ("/api/plan?user=alex", "/api/plan-kept?user=alex"),
+        ("/api/strategy?user=alex", "/api/strategy-kept?user=alex"),
+    ] {
+        assert_eq!(call(kept).0, 404, "{kept}");
+        let first = body(&call(live));
+        assert!(first["readAt"].is_null(), "{live}");
+        let copy = body(&call(kept));
+        assert_eq!(copy["kept"]["older"], false, "{kept}");
+        assert_eq!(copy["report"]["today"], first["today"]);
+        still_cached("sentinel-kept");
+        let again = body(&call(live));
+        assert!(again["readAt"].as_str().is_some(), "{live}");
+        assert!(still_cached("sentinel-kept"), "{live}");
+        assert!(body(&call(&format!("{live}&refresh=1")))["readAt"].is_null());
+    }
+    // A change the web app made itself makes the kept copies older.
+    web_reports::cache::changed(&u);
+    for kept in ["/api/plan-kept?user=alex", "/api/strategy-kept?user=alex"] {
+        assert_eq!(body(&call(kept))["kept"]["older"], true, "{kept}");
+    }
+    assert!(body(&call("/api/plan?user=alex"))["readAt"].is_null());
+    body(&call("/api/strategy?user=alex"));
+    assert_eq!(mode(&u.data().join("plan-last.json")), 0o600);
+    assert_eq!(mode(&u.data().join("strategy-last.json")), 0o600);
+    // A new export: shown, labelled older.
+    std::fs::write(
+        u.inbox().join("later.csv"),
+        "Date,Account,Description,Amount,Balance\n",
+    )
+    .unwrap();
+    for kept in ["/api/plan-kept?user=alex", "/api/strategy-kept?user=alex"] {
+        assert_eq!(body(&call(kept))["kept"]["older"], true, "{kept}");
+    }
+    // Another person never gets them, not even from a copied file.
+    let sam = env.user("sam");
+    std::fs::create_dir_all(sam.data()).unwrap();
+    for name in ["plan-last.json", "strategy-last.json"] {
+        std::fs::copy(u.data().join(name), sam.data().join(name)).unwrap();
+    }
+    for kept in ["/api/plan-kept?user=sam", "/api/strategy-kept?user=sam"] {
+        assert_eq!(call(kept).0, 404, "{kept}");
+    }
+}
+
+#[test]
+fn last_weeks_report_stands_in_until_this_week_is_read() {
+    let env = Env::new();
+    let u = start(&env);
+    fresh(&u);
+    let text = std::fs::read_to_string(kept_file(&u)).unwrap();
+    std::fs::remove_file(kept_file(&u)).unwrap();
+    std::fs::write(
+        u.data().join("weekly-last-2026-10-11.json"),
+        text.replace("weekly-last-2026-10-18", "weekly-last-2026-10-11"),
+    )
+    .unwrap();
+    assert_eq!(call("/api/weekly-kept?user=alex").0, 200);
+    // A week asked by name gets only that week.
+    assert_eq!(call("/api/weekly-kept?user=alex&week=2026-10-18").0, 404);
 }
 
 fn with_db_path(u: &UserHome) -> PathBuf {

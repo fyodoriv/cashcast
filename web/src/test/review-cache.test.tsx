@@ -176,7 +176,7 @@ it.each([
   expect(step("Monthly review")).toBe("blocked");
 });
 
-it("reuses validated results across reviews and hides them until the next revision is known", async () => {
+it("reuses validated results across reviews and keeps them until a newer read replaces them", async () => {
   const { status, run, read, monthly } = setup();
   const { rerender } = render(page("weekly"));
   await screen.findByText(/^Weekly sync:/);
@@ -187,6 +187,8 @@ it("reuses validated results across reviews and hides them until the next revisi
   status.mockReturnValue(null);
   rerender(page("monthly"));
   expect(screen.queryByText("Current records loaded.")).toBeNull();
+  expect(screen.getByRole("list", { name: "Monthly checks" }).textContent).not.toMatch(/Checking…|Unavailable/);
+  expect(document.querySelector(".stale-note")).toBeTruthy();
   status.mockReturnValue(run);
   rerender(page("monthly"));
   await screen.findByText("Current records loaded.");
@@ -209,13 +211,14 @@ it("reuses validated results across reviews and hides them until the next revisi
   expect(read).toHaveBeenCalledTimes(3);
 });
 
-it("never reuses a report after a run, shell plan change, archive, day change or failed refresh", async () => {
+it("reads again after a run, shell plan change, archive, day change or failed refresh", async () => {
   const { run, status, read, report } = setup();
   const { rerender } = render(page("weekly"));
   await screen.findByText(/^Weekly sync:/);
   status.mockReturnValue({ ...run, generation: "second" });
   rerender(page("weekly"));
-  expect(screen.queryByText(/^Weekly sync:/)).toBeNull();
+  expect(screen.getByText(/^Weekly sync:/)).toBeTruthy();
+  expect(document.querySelector(".stale-note")).toBeTruthy();
   await screen.findByText(/^Weekly sync:/);
   expect(read).toHaveBeenCalledTimes(2);
   read.mockRejectedValueOnce(new Error("CANARY"));
@@ -235,12 +238,14 @@ it("never reuses a report after a run, shell plan change, archive, day change or
   await screen.findByText(/Saved week of/);
   rerender(page("monthly", next));
   await screen.findByText("Current records loaded.");
-  expect(read).toHaveBeenCalledTimes(7);
+  // The archive read did not change the inputs, so the live read is reused.
+  expect(read).toHaveBeenCalledTimes(6);
   vi.setSystemTime(new Date(2026, 0, 5, 12));
   rerender(page("elsewhere", next));
   rerender(page("monthly", next));
-  await screen.findByText("Current records unavailable.");
-  expect(read).toHaveBeenCalledTimes(8);
+  await screen.findByText("Records from an earlier read.");
+  expect(document.querySelector(".stale-note")?.textContent).toMatch(/Do not pay, transfer or invest/);
+  expect(read).toHaveBeenCalledTimes(7);
 });
 
 it("does not keep a report without a revision or for a mismatched person", async () => {
@@ -254,8 +259,10 @@ it("does not keep a report without a revision or for a mismatched person", async
   status.mockReturnValue(run);
   read.mockResolvedValueOnce({ ...report, user: { ...report.user, name: "sam" } });
   rerender(page("weekly"));
-  await screen.findByText("Report unavailable.");
-  expect(screen.queryByText(/^Weekly sync:/)).toBeNull();
+  await screen.findByText("The report does not match the selected person.", { exact: false });
+  // The person's own earlier report stays; the other person's is never drawn or stored.
+  expect(screen.getByText(/^Weekly sync:/)).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/\bsam\b/i);
   rerender(page("monthly"));
   await screen.findByText("Current records loaded.");
   expect(read).toHaveBeenCalledTimes(4);

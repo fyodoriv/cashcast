@@ -1,11 +1,12 @@
 import { type ReactNode, useState } from "react";
-import { reading } from "../LoadStatus";
+import { LoadLine, reading } from "../LoadStatus";
 import { weekdayLabel } from "../format";
 import { Markdown } from "../markdown";
 import type { Plan } from "../types";
-import { ReviewCache, type ReviewStore, useReviewRead } from "../useReviewRead";
+import { ReviewCache, type ReviewStore, reviewStore, useReviewRead } from "../useReviewRead";
 import { useSessionRun } from "../useSessionRun";
 import { SessionTimeline } from "./SessionTimeline";
+import { StaleNote, staleState } from "./StaleNote";
 import { paymentReady, sessionFailures, syncStage, useLocalDay } from "./Weekly";
 import { WeeklyToday } from "./WeeklyToday";
 import { bankHistory, evidence, knownReview, monthlyProgress, topics } from "./monthlyProgress";
@@ -13,10 +14,10 @@ import { ReportButton } from "./reportParts";
 import { sessionMarkdown } from "./sessionMarkdown";
 import "./monthlyReview.css";
 
-/** Keep one report per mounted shell plan. Replacing the plan drops the read. */
+/** Keep the reads of one mounted shell. Replacing the plan reads again, with the old data shown. */
 export function MonthlySession({ plan, children }: { plan: Plan; children: ReactNode }) {
-  const [session, setSession] = useState<{ plan: Plan; cache: ReviewStore }>({ plan, cache: { version: 0 } });
-  if (session.plan !== plan) setSession({ plan, cache: { version: session.cache.version + 1 } });
+  const [session, setSession] = useState<{ plan: Plan; cache: ReviewStore }>(() => ({ plan, cache: reviewStore() }));
+  if (session.plan !== plan) setSession({ plan, cache: { ...session.cache, version: session.cache.version + 1 } });
   return <ReviewCache.Provider value={session.cache}>{children}</ReviewCache.Provider>;
 }
 
@@ -27,41 +28,47 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
   const failed = sessionFailures(run).length > 0;
   const read = useReviewRead({ user, today, run, failed, view: "monthly" });
   const busy = read.running || reading(read);
-  const { current, weekly } = read.data ?? {};
-  const fresh =
-    !busy &&
-    !failed &&
-    !read.error &&
-    current?.user.name === user &&
-    current.today === today &&
-    weekly?.user.name === user &&
+  const { current, weekly } = read;
+  // `loaded` is a whole report as of its own read; `fresh` says it is a read of the present inputs.
+  const loaded =
+    !!current &&
+    current.user.name === user &&
+    !!weekly &&
+    weekly.user.name === user &&
     weekly.live &&
-    weekly.today === today &&
-    weekly.numbersAsOf === today;
+    weekly.numbersAsOf === weekly.today;
+  // Kept copies of different days still show, but never count as one current read.
+  const sameDay = loaded && current.today === weekly.today;
+  const fresh = sameDay && read.verified && weekly.today === today;
   const sync = weekly?.status?.checks.find((c) => c.id === "reminders-sync");
-  const ready =
-    fresh &&
+  const listed =
+    loaded &&
+    sameDay &&
     !(sync ? sync.state !== "pass" : run?.failed.includes(syncStage)) &&
     paymentReady(weekly) &&
     !weekly.actions.stale &&
-    weekly.actions.asOf === today;
-  const history = bankHistory(fresh ? weekly : undefined);
-  const review = fresh ? monthlyProgress(weekly, ready) : undefined;
-  const known = fresh && knownReview(current);
-  const source = fresh ? current.sections.find((s) => s.id === "review") : undefined;
+    weekly.actions.asOf === weekly.today;
+  const ready = fresh && listed;
+  const history = bankHistory(loaded ? weekly : undefined);
+  const review = loaded ? monthlyProgress(weekly, listed) : undefined;
+  const known = loaded && knownReview(current);
+  const source = loaded ? current.sections.find((s) => s.id === "review") : undefined;
   const text = sessionMarkdown("review", source?.markdown ?? "");
   const signals = text.replace(/^\d+\. [^:\n]+: .+$/gm, "").replace(/^Next review: \*\*[^\n]*\*\*\.$/m, "");
-  const date = fresh ? current.headline.nextReview : undefined;
+  const date = loaded ? current.headline.nextReview : undefined;
+  const waiting = busy && !loaded;
   const complete = known && review?.complete;
   const next = complete && weekly?.actions.payments?.find((row) => row.status === "Pay" || row.status === "Transfer");
   const status = run?.running
     ? `Checking ${run.stage || "records"}…`
     : busy
-      ? `${read.step?.label || "Checking monthly records"}…`
+      ? `${read.step?.label || (loaded ? "Refreshing monthly records" : "Checking monthly records")}…`
       : failed
         ? `Checks on hold · ${run?.failed.join(", ")}`
         : !fresh
-          ? "Current records unavailable."
+          ? loaded
+            ? "Records from an earlier read."
+            : "Current records unavailable."
           : !ready
             ? "Payment checks are incomplete. Cashcast will retry on refresh."
             : "Current records loaded.";
@@ -69,12 +76,23 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
     <section className="monthly">
       <div className="page-head">
         <h2>Monthly review</h2>
-        {!busy && (
+        {(!busy || loaded) && (
           <span className="review-date">
             Next review {date ? <time dateTime={date}>{weekdayLabel(date)}</time> : "unavailable"}
           </span>
         )}
       </div>
+      {read.error && (
+        <LoadLine
+          read={{ ...read, data: weekly, loading: false, refreshing: false }}
+          what="Reading the monthly review"
+          failed="Could not read the monthly review."
+          minHeight="0"
+        />
+      )}
+      {loaded && !fresh && (
+        <StaleNote readAt={read.readAt} state={staleState(!!run?.running, failed || !!read.error, busy)} />
+      )}
       <SessionTimeline
         label="Monthly progress"
         detail={status}
@@ -87,23 +105,25 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
           },
           {
             label: "Bank history",
-            state: busy ? "remaining" : history.complete ? "done" : "blocked",
-            hint: busy ? undefined : history.hint,
+            state: waiting ? "remaining" : history.complete ? "done" : "blocked",
+            hint: waiting ? undefined : history.hint,
             href: "#/banksync",
           },
           {
             label: "Monthly records",
-            state: busy ? "remaining" : complete ? "done" : review?.decisions.length ? "input" : "blocked",
-            hint: !fresh ? undefined : known ? review?.summary : "Monthly review format unavailable.",
+            state: waiting ? "remaining" : complete ? "done" : review?.decisions.length ? "input" : "blocked",
+            hint: !loaded ? undefined : known ? review?.summary : "Monthly review format unavailable.",
             href: review?.decisions.length ? review.decisions[0].href : undefined,
           },
           {
             label: "After the review",
-            state: busy ? "remaining" : !complete ? "blocked" : next ? "input" : "done",
+            state: waiting ? "remaining" : !complete ? "blocked" : next ? "input" : "done",
             hint: !complete
               ? undefined
               : next
-                ? `${next.subject} · ${next.next}`
+                ? ready
+                  ? `${next.subject} · ${next.next}`
+                  : `${next.subject} · check again before you act`
                 : "See the current forecast and investment strategy.",
             href: complete ? (next ? "#/weekly" : "#/forecast") : undefined,
           },
@@ -125,7 +145,7 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
           )}
         </section>
       )}
-      {fresh && weekly.cardReviews?.length ? (
+      {loaded && weekly.cardReviews?.length ? (
         <WeeklyToday cards={weekly.cardReviews} today={today} ready={ready} />
       ) : null}
       {!busy && !failed && !complete && <ReportButton onClick={read.reload}>Refresh checks</ReportButton>}
@@ -143,13 +163,13 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
           Investment strategy
         </a>
       </nav>
-      {ready && known && signals.replace(/^## .*$/m, "").trim() && (
+      {listed && known && signals.replace(/^## .*$/m, "").trim() && (
         <details className="panel print-detail monthly-signals">
           <summary>Forecast and data signals</summary>
           <Markdown text={signals} skipTitle lift={1} />
         </details>
       )}
-      {ready && history.complete && !known && source && (
+      {listed && history.complete && !known && source && (
         <article className="panel">
           <Markdown text={text} skipTitle lift={1} />
         </article>
@@ -163,9 +183,9 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
         <ol className="review-list" aria-label="Monthly checks">
           {topics.map((topic) => {
             const [id, label] = evidence[topic];
-            const [state, reason] = review?.results[topic] ?? [busy ? "Checking…" : "Unavailable", ""];
+            const [state, reason] = review?.results[topic] ?? [waiting ? "Checking…" : "Unavailable", ""];
             return (
-              <li key={topic} aria-busy={busy}>
+              <li key={topic} aria-busy={waiting}>
                 <div>
                   <h3>
                     {topic === "Statements" ? "Card payment review" : topic}{" "}

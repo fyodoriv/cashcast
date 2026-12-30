@@ -47,6 +47,8 @@ export interface ReadOptions {
   route?: string;
   /** For tests. */
   progress?: (route: string, signal: AbortSignal) => Promise<Step | undefined>;
+  /** A new version reads again for the same subject: the old content stays. */
+  version?: string;
 }
 
 const STOPPED = "You stopped this read.";
@@ -54,13 +56,14 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * Runs `load` for `key` (a person, a week). A new key drops the old content, aborts the old
- * read and ignores its late answer. `reload` keeps the content while it reads again.
+ * read and ignores its late answer. `reload` and a new `version` keep the content while
+ * it reads again, and so does a failed read.
  * A view that unmounts stops its timers and its request.
  */
 export function useRead<T>(
   key: string,
   load: (signal: AbortSignal) => Promise<T>,
-  { route, progress = fetchProgress }: ReadOptions = {},
+  { route, progress = fetchProgress, version = "" }: ReadOptions = {},
 ): Read<T> {
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -75,7 +78,7 @@ export function useRead<T>(
   const [step, setStep] = useState<Step | undefined>();
   const ctl = useRef<AbortController | null>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: key and nonce start a read
+  // biome-ignore lint/correctness/useExhaustiveDependencies: key, version and nonce start a read
   useEffect(() => {
     const c = new AbortController();
     ctl.current = c;
@@ -99,7 +102,7 @@ export function useRead<T>(
       live = false;
       c.abort();
     };
-  }, [key, nonce]);
+  }, [key, version, nonce]);
 
   const mine = s.key === key;
   const busy = !mine || s.busy;

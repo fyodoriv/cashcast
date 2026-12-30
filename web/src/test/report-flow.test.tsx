@@ -126,7 +126,7 @@ it.each(["Weekly", "Strategy"])("%s shortcuts and picker move focus without chan
   expect(location.hash).toBe(hash);
 });
 
-it("does not read or show a payment plan during a live run and reads again on completion", async () => {
+it("does not read a payment plan during a live run and keeps the earlier one, marked, in a later run", async () => {
   const data = complete();
   const load = vi.fn(async () => data);
   const run = vi.spyOn(session, "useSessionRun").mockReturnValue(null);
@@ -153,11 +153,15 @@ it("does not read or show a payment plan during a live run and reads again on co
   expect(screen.getByText("Imports · Done")).toBeTruthy();
   run.mockReturnValue({ running: true, stage: "Another check", done: [], failed: [] });
   await act(async () => rerender(<Weekly user="alex" api={{ load }} />));
-  expect(document.querySelector(".report-block")).toBeNull();
+  expect(document.querySelector(".report-block")).toBeTruthy();
+  expect(document.querySelector(".stale-note")?.textContent).toMatch(
+    /A check is running\. Do not pay, transfer or invest/,
+  );
+  expect(screen.queryByText("Do now")).toBeNull();
   expect(screen.getByText("Another check")).toBeTruthy();
 });
 
-it("drops prior results and forces a fresh read when a whole run fits between two polls", async () => {
+it("marks prior results and reads again when a whole run fits between two polls", async () => {
   const data = complete();
   const load = vi.fn(async () => data);
   const state = { running: false, stage: "", done: [], failed: [], generation: "first" };
@@ -168,10 +172,11 @@ it("drops prior results and forces a fresh read when a whole run fits between tw
   expect(load).toHaveBeenCalledTimes(1);
   run.mockReturnValue({ ...state, generation: "second" });
   rerender(<Weekly user="alex" api={{ load }} />);
-  expect(document.querySelector(".report-block")).toBeNull();
+  expect(document.querySelector(".report-block")).toBeTruthy();
+  expect(document.querySelector(".stale-note")?.textContent).toMatch(/Do not pay, transfer or invest/);
   await screen.findByText(/^Weekly sync:/);
   expect(load).toHaveBeenCalledTimes(2);
-  expect(load).toHaveBeenLastCalledWith("alex", undefined, true, expect.any(AbortSignal));
+  expect(load).toHaveBeenLastCalledWith("alex", undefined, undefined, expect.any(AbortSignal));
 });
 
 it("separates sync issues from completed reads and shows the open count first", async () => {
@@ -416,7 +421,7 @@ it("keeps comparisons separate from current decisions and warnings", async () =>
   for (const warning of warnings) expect(warning.closest("details")).toBeNull();
 });
 
-it("keeps the report hidden on an initial failure and a failed retry", async () => {
+it("shows only the profile notes on an initial failure and a failed retry", async () => {
   const data = complete();
   data.notes.today = ["CANARY private note"];
   render(
@@ -431,11 +436,12 @@ it("keeps the report hidden on an initial failure and a failed retry", async () 
     />,
   );
   const retry = await screen.findByRole("button", { name: "Try again" });
-  expect(document.body.textContent).not.toMatch(/CANARY/);
+  await screen.findByText("CANARY private note");
+  expect(document.getElementById("report-payments")).toBeNull();
   fireEvent.click(retry);
   await screen.findByRole("button", { name: "Try again" });
-  expect(document.querySelector(".report-block")).toBeNull();
-  expect(document.body.textContent).not.toMatch(/CANARY/);
+  expect(document.getElementById("report-payments")).toBeNull();
+  expect(screen.getByText("CANARY private note")).toBeTruthy();
 });
 
 it("groups the fourteen released weekly destinations without hiding a section", async () => {
@@ -448,7 +454,7 @@ it("groups the fourteen released weekly destinations without hiding a section", 
   expect(groups.flatMap((g) => Array.from(g.querySelectorAll("option")))).toHaveLength(14);
 });
 
-it("hides the old strategy on refresh, failure and retry", async () => {
+it("keeps the old strategy, marked, through a refresh, a failure and a retry", async () => {
   const report = strategy();
   report.headline = fixture.plan.headline as StrategyReport["headline"];
   report.sections = [{ id: "reserve", title: "Reserve", markdown: "## Reserve\n\nCANARY reserve" }];
@@ -473,18 +479,22 @@ it("hides the old strategy on refresh, failure and retry", async () => {
   );
   await screen.findByText("CANARY plan");
   fireEvent.click(screen.getByRole("button", { name: "Read again" }));
-  await screen.findByText("Could not read the strategy report.");
-  expect(reserve()).toBeUndefined();
-  expect(screen.queryByText("CANARY plan")).toBeNull();
+  await screen.findByText("Could not read the strategy report.", { exact: false });
+  const kept = () => {
+    expect(reserve()).toMatch(/Cash limit today: \$[1-9]/);
+    expect(screen.getByText("CANARY plan")).toBeTruthy();
+    expect(document.querySelector(".stale-note")?.textContent).toMatch(/Do not pay, transfer or invest/);
+    expect(screen.queryByRole("heading", { name: "What to do" })).toBeNull();
+  };
+  kept();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(reserve()).toBeUndefined();
-  expect(screen.queryByText("CANARY plan")).toBeNull();
+  kept();
   await act(async () => resolveRetry(report));
   expect(reserve()).toMatch(/Cash limit today: \$[1-9]/);
   expect(screen.getByText("CANARY plan")).toBeTruthy();
 });
 
-it("unmounts every result while refreshing, after a failure and on retry", async () => {
+it("keeps every result, marked as earlier, while refreshing, after a failure and on retry", async () => {
   const data = complete();
   data.holds = [];
   data.actions.rows.push({ when: "Friday", action: "CANARY later", why: "", planB: "" });
@@ -506,18 +516,18 @@ it("unmounts every result while refreshing, after a failure and on retry", async
     />,
   );
   await screen.findByText("CANARY later");
-  const gone = () => {
-    expect(document.querySelector(".report-block")).toBeNull();
-    expect(screen.queryByText("CANARY later")).toBeNull();
-    expect(screen.queryByText(/Cash limit today/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Questions" })).toBeNull();
+  const kept = () => {
+    expect(screen.getByText("CANARY later")).toBeTruthy();
+    expect(document.getElementById("report-forecast")?.textContent).toContain("Cash limit today");
+    expect(document.querySelector(".stale-note")?.textContent).toMatch(/Do not pay, transfer or invest/);
+    expect(screen.queryByText("Do now")).toBeNull();
   };
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-  gone();
+  kept();
   const button = await screen.findByRole("button", { name: "Try again" });
-  gone();
+  kept();
   fireEvent.click(button);
-  gone();
+  kept();
   await act(async () => finish(data));
   expect(screen.getByText("CANARY later")).toBeTruthy();
   expect(document.getElementById("report-forecast")?.textContent).toContain("Cash limit today");

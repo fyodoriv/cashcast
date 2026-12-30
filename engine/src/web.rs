@@ -806,7 +806,19 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
         "/api/plan" => {
             let u = who()?;
             crate::core::users::load_profile(&u).map_err(|e| error_json(400, &e.message))?;
-            plan_payload(&u, today).map_err(unported)
+            crate::web_reports::plan_answer(&u, today, query(q, "refresh").is_some())
+                .map_err(|(code, msg)| error_json(code, &msg))
+                .and_then(|t| pyjson::loads(&t).ok_or_else(|| error_json(500, "bad report JSON")))
+        }
+        "/api/plan-kept" | "/api/strategy-kept" => {
+            let u = who()?;
+            if path == "/api/plan-kept" {
+                crate::web_reports::plan_kept(&u, today)
+            } else {
+                crate::web_reports::strategy_kept(&u, today)
+            }
+            .map_err(|(code, msg)| error_json(code, &msg))
+            .and_then(|t| pyjson::loads(&t).ok_or_else(|| error_json(500, "bad report JSON")))
         }
         "/api/actions" => actions_catalog().map_err(unported),
         "/api/weekly" | "/api/strategy" => {
@@ -829,7 +841,7 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
                     query(q, "refresh").is_some(),
                 )
             } else {
-                crate::web_reports::strategy(&u, today)
+                crate::web_reports::strategy_answer(&u, today, query(q, "refresh").is_some())
             };
             sent.map_err(|(code, msg)| error_json(code, &msg))
                 .and_then(|v| {
@@ -838,7 +850,7 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
         }
         "/api/weekly-kept" => {
             let u = who()?;
-            crate::web_reports::weekly_kept(&u, today, query(q, "week").as_deref())
+            crate::web_reports::weekly_kept(&u, today, query(q, "week").as_deref(), Some(token))
                 .map_err(|(code, msg)| error_json(code, &msg))
                 .and_then(|v| {
                     pyjson::loads(&v.to_string()).ok_or_else(|| error_json(500, "bad report JSON"))
@@ -886,15 +898,18 @@ fn api_get(path: &str, q: &str, token: &str, today: NaiveDate) -> Result<Json, R
             // The CLI fixture reader gets only the names and counts.
             // Transaction descriptions belong to the current local owner tab.
             let in_root = std::fs::canonicalize(&u.home).is_ok_and(|home| {
-                std::fs::canonicalize(paths::private_root()).is_ok_and(|root| home.starts_with(root))
+                std::fs::canonicalize(paths::private_root())
+                    .is_ok_and(|root| home.starts_with(root))
             });
             if !in_root || !crate::tasks::start::owner_token_ok(token) {
                 return Ok(engine_json(&u, &["moneywiz", "categories", "json"], None));
             }
             run.step(1, 1, "Matching transactions to their categories");
-            let raw = crate::moneywiz::owner_category_review(&u.home, today)
-                .map_err(|_| error_json(500, "Could not read categories and their transactions."))?;
-            pyjson::loads(&raw).ok_or_else(|| error_json(500, "Could not prepare category examples."))
+            let raw = crate::moneywiz::owner_category_review(&u.home, today).map_err(|_| {
+                error_json(500, "Could not read categories and their transactions.")
+            })?;
+            pyjson::loads(&raw)
+                .ok_or_else(|| error_json(500, "Could not prepare category examples."))
         }
         "/api/fix-categories" => {
             let u = who()?;
@@ -1190,7 +1205,7 @@ fn run_action(raw: &str, headers: &[(String, String)], body: &[u8], token: &str)
             "{name} with yes changes something hard to undo: confirm to run it"
         ));
     }
-    if let Some(u) = user {
+    if let Some(u) = user.clone() {
         argv.splice(0..0, ["--user".to_string(), u]);
     }
     // One MoneyWiz action at a time per web server process. Its plan file
@@ -1219,7 +1234,10 @@ fn run_action(raw: &str, headers: &[(String, String)], body: &[u8], token: &str)
     };
     if code == 0 {
         // A finished action may have changed what the weekly reads depend on.
-        crate::web_reports::cache::clear();
+        match paths::resolve(user.as_deref()) {
+            Ok(u) => crate::web_reports::cache::changed(&u),
+            Err(_) => crate::web_reports::cache::clear(),
+        }
     }
     let chars: Vec<char> = output.chars().collect();
     let tail: String = chars[chars.len().saturating_sub(20000)..].iter().collect();
@@ -1295,7 +1313,7 @@ pub fn handle(
             (_, Ok(u)) => match crate::web_fix::stage(&u, &String::from_utf8_lossy(body), today) {
                 Ok(v) => {
                     // The picks change what the weekly reads depend on.
-                    crate::web_reports::cache::clear();
+                    crate::web_reports::cache::changed(&u);
                     json_reply(200, &pyjson::loads(&v.to_string()).unwrap_or(Json::Null))
                 }
                 Err(m) => error_json(400, &m),

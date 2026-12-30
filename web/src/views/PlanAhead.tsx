@@ -62,6 +62,13 @@ export function PlanAhead({ plan, children }: Props) {
   const first = rows[0]?.month ?? monthOf(plan.today);
   const defaults = { spendingChange: 0, oneOff: 0, oneOffMonth: first };
   const [w, setW] = useState<WhatIf>(defaults);
+  // A newer plan replaces the old one in place: a scenario made on the old one does not carry over.
+  const basis = JSON.stringify([plan.today, plan.headline, plan.forecast]);
+  const [planned, setPlanned] = useState(basis);
+  if (planned !== basis) {
+    setPlanned(basis);
+    setW(defaults);
+  }
   const { investNote, investToday, forecastFloor } = plan.headline;
   const known =
     !investNote && Number.isFinite(investToday) && forecastFloor != null && rows.every((r) => r.toInvest != null);

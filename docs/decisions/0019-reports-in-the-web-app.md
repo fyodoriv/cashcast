@@ -70,17 +70,27 @@ reports to be rendered by the local app from engine data, so the files go away.
   check: the sync view, the coverage, the category check and the budgets share
   one `Store` (and the budgets list) in `shared_reads`. Two requests that start
   together wait for the first read.
-- The last good live report of each week is kept on disk
-  (`data/weekly-last-WEEK.json`, mode 0600, written to a temporary file and
-  renamed; `web_reports::cache`). `GET /api/weekly-kept` answers from that file
-  alone, so the view shows it at once with "Read at HH:MM, refreshing…", and
-  swaps in the fresh report in place when `GET /api/weekly` finishes (stale
-  while revalidate, RFC 5861). The file names its person, week, read time and
-  the key of its inputs (the Fix categories read key plus the profile file). A
-  changed input labels it "Older data", never hides it; a kept report is never
-  counted as measured now (`numbersAsOf` is the read day). A file that does not
-  parse, names another person or week, or is not a live report is ignored.
-  `GET /api/weekly-text` returns the profile's text parts (today, rest of the
+- The last good report of each view is kept on disk in the person's `data/`
+  folder, mode 0600, written to a temporary file and renamed
+  (`web_reports::cache`): `weekly-last-WEEK.json` (live), `weekly-past-WEEK.json`
+  (saved weeks), `plan-last.json` and `strategy-last.json`. Each file names its
+  person, read time and the key of its inputs (the data files, the config,
+  consent, profile, the knowledge and connector files, the last live rates,
+  MoneyWiz file times, the day and the engine build). After an action or a
+  category pick in the web app, `data/web-changed` marks that person's copies
+  as older. A file
+  that does not parse or names another person is ignored. A failed read never
+  replaces a good copy.
+- A read with unchanged inputs returns the kept copy with its `readAt` time and
+  runs no engine read. A changed input or `refresh=1` (the Refresh button only)
+  drops the caches and reads again. Requests that arrive together share one read.
+- `GET /api/weekly-kept`, `/api/plan-kept` and `/api/strategy-kept` answer from
+  those files alone, so a view shows data at once, under "Read at HH:MM", and
+  swaps in the new report in place (stale while revalidate, RFC 5861). A kept
+  weekly copy carries no automatic actions, monthly payments, card reviews or
+  sync preview: only a live read carries those. `numbersAsOf` stays the read
+  day. With no report for this week yet, the newest older week stands in.
+- `GET /api/weekly-text` returns the profile's text parts (today, rest of the
   week, changes, improvements) with no slow read.
 
 ## Consequences

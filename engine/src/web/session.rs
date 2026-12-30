@@ -128,6 +128,75 @@ pub(crate) fn status(user: &UserHome, day: chrono::NaiveDate) -> Json {
         .unwrap_or(Json::Null)
 }
 
+/// The stamps of everything a report is read from: names, sizes and times
+/// only. `None` when the inbox cannot be listed. A file a report itself writes
+/// must stay out, or each read would invalidate the next.
+fn inputs(user: &UserHome, day: chrono::NaiveDate) -> Option<Vec<String>> {
+    use crate::web_fix::stamp;
+    let mut sources = vec![
+        crate::web_fix::weekly_inputs_key(user, day),
+        stamp(&user.out().join("investment-strategy.md")),
+        stamp(&user.home.join("consent.toml")),
+    ];
+    for name in [
+        "summary.json",
+        "api-balances.json",
+        "site-balances.json",
+        "sync-state.json",
+        "changes-done.json",
+        "manual-tasks.json",
+        "weekly-baseline.json",
+        "moneywiz-ledger.json",
+        "holdings.json",
+        "verdicts.jsonl",
+        "session.json",
+        crate::web_reports::cache::CHANGED,
+    ] {
+        sources.push(stamp(&user.data().join(name)));
+    }
+    // Rates, cards and rules: the shared files, the person's own, and the
+    // last live rates. An edit to any of them changes the reports.
+    sources.push(stamp(
+        &crate::core::paths::private_root().join("live/latest.json"),
+    ));
+    for dir in [
+        crate::knowledge::data_dir(),
+        user.home.join("knowledge"),
+        crate::core::paths::root().join("connectors"),
+    ] {
+        let mut files: Vec<String> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+            .map(|p| format!("{:?}:{}", p.file_name(), stamp(&p)))
+            .collect();
+        files.sort();
+        sources.extend(files);
+    }
+    // read_key normally includes these. Keep inbox coverage even without MoneyWiz.
+    if sources[0].starts_with("nodb|") {
+        let dir = user.inbox();
+        if dir.exists() {
+            let mut files = Vec::new();
+            for entry in fs::read_dir(dir).ok()? {
+                let e = entry.ok()?;
+                files.push(format!("{:?}:{}", e.file_name(), stamp(&e.path())));
+            }
+            files.sort();
+            sources.extend(files);
+        }
+    }
+    Some(sources)
+}
+
+/// `inputs` and the two status dates as one key, for a kept report.
+pub(crate) fn inputs_key(user: &UserHome, day: chrono::NaiveDate) -> Option<String> {
+    let days = crate::web_reports::status::command_days(user);
+    Some(format!("{:?}|{days:?}", inputs(user, day)?))
+}
+
 // One opaque revision for each person's current inputs in this server process.
 // Only the random revision reaches the browser. Discard old metadata on change.
 // Weekly's derived snapshots and browser reads must not invalidate themselves.
@@ -143,37 +212,7 @@ fn revision(user: &UserHome, day: chrono::NaiveDate) -> Option<String> {
     }
     type Revisions = HashMap<PathBuf, Version>;
     static VERSIONS: LazyLock<Mutex<Revisions>> = LazyLock::new(Default::default);
-    let mut sources = vec![
-        crate::web_fix::weekly_inputs_key(user, day),
-        stamp(&user.out().join("investment-strategy.md")),
-        stamp(&user.home.join("consent.toml")),
-    ];
-    for name in [
-        "summary.json",
-        "api-balances.json",
-        "site-balances.json",
-        "sync-state.json",
-        "changes-done.json",
-        "manual-tasks.json",
-        "weekly-baseline.json",
-        "moneywiz-ledger.json",
-        "session.json",
-    ] {
-        sources.push(stamp(&user.data().join(name)));
-    }
-    // read_key normally includes these. Keep inbox coverage even without MoneyWiz.
-    if sources[0].starts_with("nodb|") {
-        let dir = user.inbox();
-        if dir.exists() {
-            let mut files = Vec::new();
-            for entry in fs::read_dir(dir).ok()? {
-                let e = entry.ok()?;
-                files.push(format!("{:?}:{}", e.file_name(), stamp(&e.path())));
-            }
-            files.sort();
-            sources.extend(files);
-        }
-    }
+    let sources = inputs(user, day)?;
     // Recheck the two status dates only when the log changed. A browser
     // refresh may log events of its own without changing either date.
     let events = stamp(&user.logs().join("events.jsonl"));

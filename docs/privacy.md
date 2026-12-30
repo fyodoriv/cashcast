@@ -45,8 +45,14 @@ replaces it. An interrupted process releases its lock.
 
 Weekly and Monthly share one completed read in memory for the current plan.
 The app checks an opaque server revision before reuse. Changes to source
-metadata, balances, the day, the person or the run invalidate it. The browser
-does not persist the report cache. Explicit refresh skips the cache.
+metadata, balances, the day or the run cause a new read, and the old report stays
+on screen with its read time. Another person never sees it. The browser does not
+persist the report cache. Explicit refresh skips the cache.
+
+The engine also keeps the last good weekly, plan and strategy reports in your
+private `data/` folder (`weekly-last-*.json`, `weekly-past-*.json`,
+`plan-last.json`, `strategy-last.json`, mode 0600). They stay on this computer.
+Delete them at any time; the next visit reads again.
 
 Weekly and Monthly check bank facts automatically using approved records and
 current provider reads. You do not need to enter balances or payment status.
