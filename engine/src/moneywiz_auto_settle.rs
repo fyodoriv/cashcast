@@ -96,6 +96,15 @@ pub struct Join<'a> {
     pub dropped_category: bool,
 }
 
+/// A transfer has no category. True when the one on `p` is not the owner's
+/// choice: the bank file gave it, or it is a generic return category.
+pub(crate) fn category_may_go(p: &MwTxn, ev: &Evidence) -> bool {
+    let ours = category_from_import(p, ev.backed.get(&p.pk).map(Vec::as_slice));
+    // Only a top-level Return or Refund: "Tax > Refund" is a choice.
+    let generic = matches!(p.category.as_slice(), [c] if GENERIC.contains(&c.to_lowercase().as_str()));
+    p.category.is_empty() || ours || generic
+}
+
 #[derive(Default)]
 pub struct Settled<'a> {
     pub joins: Vec<Join<'a>>,
@@ -218,10 +227,7 @@ pub fn card_payments_with_exports<'a>(
         } else {
             let dropped = !p.category.is_empty();
             if dropped {
-                let ours = category_from_import(p, ev.backed.get(&p.pk).map(Vec::as_slice));
-                // Only a top-level Return or Refund: "Tax > Refund" is a choice.
-                let generic = matches!(p.category.as_slice(), [c] if GENERIC.contains(&c.to_lowercase().as_str()));
-                if !(ours || generic) {
+                if !category_may_go(p, ev) {
                     hold("the plain row has a category the owner chose");
                     continue;
                 }

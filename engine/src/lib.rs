@@ -40,6 +40,7 @@ pub mod moneywiz_auto_fx_pairs;
 pub mod moneywiz_auto_pairs;
 pub mod moneywiz_pair_reasons;
 pub mod moneywiz_auto_settle;
+pub mod moneywiz_split_link;
 pub mod moneywiz_budgets;
 pub mod moneywiz_categories;
 pub mod moneywiz_categorize;

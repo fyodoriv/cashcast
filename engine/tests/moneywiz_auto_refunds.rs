@@ -1269,3 +1269,33 @@ fn a_row_the_card_payment_rule_turns_into_a_transfer_gets_no_category() {
     let c = run(&s, &mut plan);
     assert_eq!(c.set, 0, "{c:?}");
 }
+
+#[test]
+fn a_row_in_a_moved_link_gets_no_category_and_is_no_evidence() {
+    let s = store(vec![
+        gadget(1, "2026-03-01", -2_500, "GADGETSHOP", &["Gadgets"], 1),
+        gadget(3, "2026-03-09", 2_500, "REFUND GADGETSHOP", &["Return"], 2),
+    ]);
+    for (gid, sender, kept) in [
+        ("g3", "gx", "gy"),
+        ("gx", "g3", "gy"),
+        ("gx", "gy", "g3"),
+        ("g1", "gx", "gy"),
+    ] {
+        let mut plan = WriterPlan::default();
+        plan.relinks.push(cashcast_engine::moneywiz_edit::Relink {
+            gid: gid.into(),
+            expect_amount: 25.0,
+            expect_date: "2026-03-09".into(),
+            sender_gid: sender.into(),
+            sender_expect_amount: -25.0,
+            sender_expect_date: "2026-03-09".into(),
+            false_gid: kept.into(),
+            false_expect_date: "2026-03-09".into(),
+            kept_amount: Some(7.0),
+        });
+        let c = run(&s, &mut plan);
+        assert_eq!(c.set, 0, "{gid} {sender} {kept}: {c:?}");
+        assert!(plan.rows.is_empty());
+    }
+}

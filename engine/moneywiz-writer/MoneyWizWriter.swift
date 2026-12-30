@@ -61,6 +61,9 @@ struct Relink: Decodable {
     let sender_expect_date: String
     let false_gid: String
     let false_expect_date: String
+    /// Set when the linked deposit is real money of its own, of this other
+    /// amount: it stays as it is and only loses the link.
+    let kept_amount: Double?
 }
 
 /// A cash account to create, out of net worth. An account of that name that
@@ -925,7 +928,10 @@ func relink(_ r: Relink, _ ctx: NSManagedObjectContext) throws {
     }
     let t = try row("DepositTransaction", r.gid, r.expect_amount, r.expect_date)
     let w = try row("TransferWithdrawTransaction", r.sender_gid, r.sender_expect_amount, r.sender_expect_date)
-    let d = try row("TransferDepositTransaction", r.false_gid, r.expect_amount, r.false_expect_date)
+    let d = try row("TransferDepositTransaction", r.false_gid, r.kept_amount ?? r.expect_amount, r.false_expect_date)
+    if let kept = r.kept_amount, abs(kept - r.expect_amount) < 0.005 {
+        throw Fail("a deposit that stays has another amount than the withdrawal")
+    }
     guard same(try get(w, "recipientTransaction") as? NSManagedObject, d),
           same(try get(d, "senderTransaction") as? NSManagedObject, w) else {
         throw Fail("the two rows are not linked to each other any more")
@@ -950,6 +956,10 @@ func relink(_ r: Relink, _ ctx: NSManagedObjectContext) throws {
     let splits = try assignments(of: t, ctx)
     let falseSplits = try assignments(of: d, ctx)
     guard splits.count <= 1, falseSplits.count <= 1 else { throw Fail("a split row cannot become a transfer") }
+    // A number the store left empty stays empty.
+    func change(_ o: NSManagedObject, _ key: String, _ value: Double) {
+        if has(o, key), double(o.value(forKey: key)) != nil { o.setValue(value, forKey: key) }
+    }
     // The new side takes the transfer's own fields from the false deposit,
     // then everything the plain row says about itself.
     let dep = NSEntityDescription.insertNewObject(forEntityName: "TransferDepositTransaction", into: ctx)
@@ -968,9 +978,23 @@ func relink(_ r: Relink, _ ctx: NSManagedObjectContext) throws {
     try set(dep, "senderTransaction", w)
     try set(w, "recipientAccount", here)
     try set(w, "recipientTransaction", dep)
-    for s in splits + falseSplits { ctx.delete(s) }
+    for s in splits { ctx.delete(s) }
     ctx.delete(t)
-    ctx.delete(d)
+    if let kept = r.kept_amount {
+        // Two amounts were linked as one move, so each side also carried the
+        // other's amount and a rate between them. One currency: the rate is 1.
+        change(w, "originalRecipientAmount", r.expect_amount)
+        change(dep, "originalAmount", r.expect_amount)
+        change(dep, "originalSenderAmount", r.sender_expect_amount)
+        change(d, "originalAmount", kept)
+        change(d, "originalSenderAmount", -kept)
+        for side in [w, dep, d] {
+            for key in ["currencyExchangeRate", "originalExchangeRate"] { change(side, key, 1) }
+        }
+    } else {
+        for s in falseSplits { ctx.delete(s) }
+        ctx.delete(d)
+    }
 }
 
 // MARK: - Commands

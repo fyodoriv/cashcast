@@ -1272,9 +1272,7 @@ fn run() -> Result<(), String> {
                                 .rows
                                 .iter()
                                 .map(|r| r.gid.clone())
-                                .chain(resolved.plan.to_transfers.iter().flat_map(|t| {
-                                    std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
-                                }))
+                                .chain(resolved.plan.transfer_gids().map(str::to_string))
                                 .collect();
                             let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
                                 &store, bank, sync, &barred, taken,
@@ -1285,6 +1283,33 @@ fn run() -> Result<(), String> {
                             for line in cashcast_engine::moneywiz_auto_settle::apply(
                                 &store,
                                 &settled,
+                                &mut resolved.plan,
+                            ) {
+                                println!("{line}");
+                            }
+                            // A link between two different amounts: two moves
+                            // read as one (`moneywiz_split_link`).
+                            let mut ev = ev;
+                            ev.barred.extend(cashcast_engine::moneywiz_split_link::barred(
+                                &store,
+                                cfg.moneywiz.as_ref(),
+                            ));
+                            ev.taken
+                                .extend(resolved.plan.transfer_gids().map(str::to_string));
+                            let former = cfg
+                                .moneywiz
+                                .iter()
+                                .flat_map(|m| m.prior_savings.iter())
+                                .collect::<Vec<_>>();
+                            let exports = sync
+                                .accounts
+                                .iter()
+                                .map(|ap| (ap.mw, ap.export_account.as_str()))
+                                .collect::<Vec<_>>();
+                            for line in cashcast_engine::moneywiz_split_link::apply(
+                                cashcast_engine::moneywiz_split_link::find(
+                                    &store, &links, &ev, bank, &exports, &former,
+                                ),
                                 &mut resolved.plan,
                             ) {
                                 println!("{line}");
@@ -1310,9 +1335,7 @@ fn run() -> Result<(), String> {
                                 .rows
                                 .iter()
                                 .map(|r| r.gid.clone())
-                                .chain(resolved.plan.to_transfers.iter().flat_map(|t| {
-                                    std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
-                                }))
+                                .chain(resolved.plan.transfer_gids().map(str::to_string))
                                 .collect();
                             let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
                                 &store, bank, sync, &barred, taken,
@@ -1412,9 +1435,7 @@ fn run() -> Result<(), String> {
                                         .extend(resolved.plan.rows.iter().map(|r| r.gid.clone()));
                                     fx_ev
                                         .taken
-                                        .extend(resolved.plan.to_transfers.iter().flat_map(|t| {
-                                            std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
-                                        }));
+                                        .extend(resolved.plan.transfer_gids().map(str::to_string));
                                     let fx = cashcast_engine::moneywiz_auto_fx_pairs::fx_pairs(
                                         &store,
                                         &fx_ev.backed,

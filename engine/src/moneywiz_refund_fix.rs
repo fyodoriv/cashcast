@@ -595,13 +595,9 @@ pub fn edits(
     plan: &mut WriterPlan,
     by_gid: &mut HashMap<String, usize>,
 ) -> Counts {
-    // Rows the card payment rule turns into a transfer (either side) take no
-    // category edit, and are no evidence.
-    let transfer_gids: HashSet<&str> = plan
-        .to_transfers
-        .iter()
-        .flat_map(|e| std::iter::once(e.gid.as_str()).chain(e.from_gid.as_deref()))
-        .collect();
+    // Rows of a planned transfer or moved link (any side) take no category
+    // edit, and are no evidence.
+    let transfer_gids: HashSet<String> = plan.transfer_gids().map(str::to_string).collect();
     // A purchase this plan deletes, recategorizes or turns into a transfer is no evidence.
     let skip: HashSet<i64> = store
         .txns
