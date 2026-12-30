@@ -101,8 +101,10 @@ A second source can also verify a balance (`engine/src/second_source.rs`):
 - **MoneyWiz**, read after the import and the sync. A page-only or no-file
   balance must equal to the cent the balance of the profile entry's `moneywiz`
   account on the fetched day. A card with no sign takes MoneyWiz's sign. An
-  account named in `[moneywiz.balances]` does not count: its balance came from a
-  site read. A download that disagrees is never overridden.
+  account named in `[moneywiz.balances]` counts only when its posted rows alone
+  explain the balance: opening balance 0, no pending row and no correction.
+  Otherwise its balance came from a site read. A download that disagrees is
+  never overridden.
 - **Cards without a MoneyWiz name.** A wallet card can use its export name
   from `accounts` if only that card uses it and `[moneywiz.accounts]` maps
   exactly one MoneyWiz account to it. That account must be an active CAD
