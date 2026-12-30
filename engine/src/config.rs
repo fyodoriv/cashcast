@@ -96,8 +96,10 @@ impl Rent {
 }
 
 /// A bounded source of evidence for a former savings account. Coverage uses
-/// the dates. A transfer whose other half is a row of `prior_export` is a move
-/// between own accounts: the statistics check and `moneywiz_split_link` use that.
+/// the dates. Money that left `prior_export` for `from_account` on or after
+/// `start` is a move between own accounts: the statistics check and
+/// `moneywiz_split_link` use that. It may be after `end`: `end` is the last day
+/// of the old savings, and what was left in it moves out later.
 #[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct PriorSavings {
@@ -106,6 +108,18 @@ pub struct PriorSavings {
     pub prior_export: String,
     pub start: String,
     pub end: String,
+}
+
+impl PriorSavings {
+    /// Whether a bank row is money that left this former savings account.
+    pub fn sent(&self, export: &str, date: chrono::NaiveDate, cents: i64) -> bool {
+        cents < 0
+            && export == self.prior_export
+            && self
+                .start
+                .parse::<chrono::NaiveDate>()
+                .is_ok_and(|start| date >= start)
+    }
 }
 
 /// `[moneywiz]`: where the MoneyWiz database is and how its accounts match

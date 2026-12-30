@@ -10,21 +10,28 @@
 //! Evidence, all of it: the two legs name each other, hold one currency and
 //! different amounts; both legs and the plain deposit equal their own bank
 //! row (for the deposit that stays, the bank file itself may show it, see
-//! `in_the_bank_file`); the plain deposit is the only row of any kind that could be the
-//! withdrawal's other side, and the withdrawal is the only one of its amount;
-//! the deposit that stays has exactly one equal and opposite bank row, in an
-//! export declared as a former savings account (`[[moneywiz.prior_savings]]`).
+//! `in_the_bank_file`); the plain deposit is the only row of any kind that could
+//! be the withdrawal's other side, and the withdrawal is the only one of its
+//! amount; the bank files of every account agree: near that day they hold one
+//! row of each of the three amounts; the deposit that stays has exactly one
+//! equal and opposite bank row, and it left a former savings account declared
+//! for this account (`[[moneywiz.prior_savings]]`).
 //! Any doubt holds the link with one named reason. Counts only are printed.
+//!
+//! The deposit that stays keeps the label of its old sender. MoneyWiz shows a
+//! transfer side that way when its other side is not in the app. No rule reads
+//! that label as a link: the join rules need a side that sends money.
 //!
 //! The writer op is `relinks` with `kept_amount`. A second run finds no such
 //! pair, so it changes nothing.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use crate::config::{MoneyWiz, PriorSavings};
 use crate::export::Txn;
 use crate::moneywiz::{LinkState, MOVE_DAYS, MwTxn, Store, plain_mw_row};
 use crate::moneywiz_auto_settle::{Evidence, category_may_go};
-use crate::moneywiz_edit::{Relink, WriterPlan, dollars, never_moves};
+use crate::moneywiz_edit::{Relink, WriterPlan, dollars, link_blocked, never_moves};
 
 #[derive(Default)]
 pub struct Split {
@@ -55,16 +62,29 @@ fn in_the_bank_file(store: &Store, t: &MwTxn, bank: &[Txn], exports: &[(i64, &st
     matches!(rows.as_slice(), [b] if b.date == t.date) && same == 1
 }
 
+/// Accounts this rule leaves alone: each one a link must not name
+/// (`link_blocked`), and the pension accounts, which are the payroll rule's.
+pub fn barred(store: &Store, cfg: Option<&MoneyWiz>) -> HashSet<i64> {
+    let mut out = link_blocked(store, cfg);
+    out.extend(
+        store
+            .accounts
+            .iter()
+            .filter(|a| cfg.is_some_and(|c| c.payroll_clearing.contains_key(&a.name)))
+            .map(|a| a.pk),
+    );
+    out
+}
+
 /// Finds the links to separate. `exports` pairs each MoneyWiz account with the
-/// name of its bank export; `former` names the exports of the owner's former
-/// savings accounts.
+/// name of its bank export; `former` holds the owner's former savings accounts.
 pub fn find(
     store: &Store,
     links: &HashMap<i64, LinkState>,
     ev: &Evidence,
     bank: &[Txn],
     exports: &[(i64, &str)],
-    former: &HashSet<&str>,
+    former: &[&PriorSavings],
 ) -> Split {
     let mut out = Split::default();
     let mut used: HashSet<i64> = HashSet::new();
@@ -108,10 +128,25 @@ pub fn find(
             .iter()
             .filter(|t| t.account != p.account && t.cents == w.cents && near(t, p))
             .count();
-        let source: Vec<&Txn> = bank
-            .iter()
-            .filter(|b| b.cents == -d.cents && (b.date - d.date).num_days().abs() <= MOVE_DAYS)
-            .collect();
+        let bank_near = |day: chrono::NaiveDate, cents: i64| -> Vec<&Txn> {
+            bank.iter()
+                .filter(|b| b.cents == cents && (b.date - day).num_days().abs() <= MOVE_DAYS)
+                .collect()
+        };
+        let source = bank_near(d.date, -d.cents);
+        // The only bank row of this amount near the day, in any account.
+        let alone = |t: &MwTxn| {
+            matches!(bank_near(t.date, t.cents).as_slice(),
+                [b] if exports.contains(&(t.account, b.account.as_str())))
+        };
+        let from_former = |b: &Txn| {
+            former.iter().any(|f| {
+                f.sent(&b.account, b.date, b.cents)
+                    && store
+                        .account(d.account)
+                        .is_some_and(|a| a.name == f.from_account)
+            })
+        };
         let rows = [w, d, *p];
         let currency = |t: &MwTxn| store.account(t.account).map(|a| a.currency.as_str());
         if !plain_mw_row(p) || p.other_account.is_some() || p.account == d.account {
@@ -122,10 +157,12 @@ pub fn find(
             || !(ev.backed.contains_key(&d.pk) || in_the_bank_file(store, d, bank, exports))
         {
             hold("a row has no equal bank row");
-        } else if !matches!(source.as_slice(), [b] if former.contains(b.account.as_str())) {
+        } else if !rows.iter().all(|t| alone(t)) {
+            hold("the bank files do not hold just one bank row of an amount near that day");
+        } else if !matches!(source.as_slice(), [b] if from_former(b)) {
             hold("the other deposit has no single source in a declared former savings account");
         } else if rows.iter().any(|t| ev.barred.contains(&t.account)) {
-            hold("an account is a gift or untracked account");
+            hold("an account is a gift, untracked, pension or not counted account");
         } else if never_moves(store, &rows).is_some() {
             hold("an investment account or a holding is never moved");
         } else if currency(w) != currency(p) || currency(w) != currency(d) {
@@ -240,6 +277,7 @@ mod tests {
         links: HashMap<i64, LinkState>,
         ev: Evidence,
         bank: Vec<Txn>,
+        former: PriorSavings,
     }
 
     /// Account 1 sends 456.00, linked to a 123.00 deposit in account 2.
@@ -268,7 +306,19 @@ mod tests {
                 backed: HashMap::from([(10, vec![]), (20, vec![]), (30, vec![])]),
                 ..Default::default()
             },
-            bank: vec![bank_row("CANARY2", 12300), bank_row(FORMER, -12300)],
+            bank: vec![
+                bank_row("CANARY2", 12300),
+                bank_row(FORMER, -12300),
+                bank_row("CANARY1", -45600),
+                bank_row("CANARY3", 45600),
+            ],
+            former: PriorSavings {
+                account: "CANARY3".into(),
+                from_account: "CANARY2".into(),
+                prior_export: FORMER.into(),
+                start: "2026-01-01".into(),
+                end: "2026-03-01".into(),
+            },
         }
     }
 
@@ -276,14 +326,7 @@ mod tests {
         let mut w = world();
         change(&mut w);
         let exports = [(1, "CANARY1"), (2, "CANARY2"), (3, "CANARY3")];
-        find(
-            &w.store,
-            &w.links,
-            &w.ev,
-            &w.bank,
-            &exports,
-            &HashSet::from([FORMER]),
-        )
+        find(&w.store, &w.links, &w.ev, &w.bank, &exports, &[&w.former])
     }
 
     #[test]
@@ -305,6 +348,45 @@ mod tests {
             !lines[0].contains("CANARY") && !lines[0].contains("456"),
             "{lines:?}"
         );
+    }
+
+    /// After the save, both checks read the result back. Each thing that can
+    /// go wrong with the deposit that stays fails one of them.
+    #[test]
+    fn verify_reads_back_the_deposit_that_stays() {
+        use crate::moneywiz_edit::{verify, verify_links};
+        let mut plan = WriterPlan::default();
+        apply(run(|_| {}), &mut plan);
+        let saved = || {
+            let mut s = world().store;
+            s.txns[0].other_account = Some(3);
+            s.txns[1] = row(20, 2, "DepositTransaction", 12300, None);
+            s.txns[2] = row(40, 3, "TransferDepositTransaction", 45600, Some(1));
+            let links = HashMap::from([
+                (10, LinkState::To(40)),
+                (40, LinkState::To(10)),
+                (20, LinkState::Empty),
+            ]);
+            (s, links)
+        };
+        let (s, l) = saved();
+        assert_eq!(verify(&s, &plan).1, 0);
+        assert!(verify_links(&s, &plan, &l).is_empty());
+        let damage: [fn(&mut Store); 3] = [
+            |s| {
+                s.txns.remove(1);
+            },
+            |s| s.txns[1].cents = 45600,
+            |s| s.txns[1].date = day(9),
+        ];
+        for harm in damage {
+            let (mut s, _) = saved();
+            harm(&mut s);
+            assert_eq!(verify(&s, &plan).1, 1);
+        }
+        let (s, mut l) = saved();
+        l.insert(20, LinkState::To(10));
+        assert_eq!(verify_links(&s, &plan, &l).len(), 1);
     }
 
     /// The sync matched no row in a span with a missing statement.
@@ -340,6 +422,43 @@ mod tests {
         }
     }
 
+    /// A link into one of these would take the withdrawal out of the totals.
+    #[test]
+    fn an_account_out_of_the_totals_or_of_the_payroll_rule_is_barred() {
+        let mut store = world().store;
+        store.accounts[2].net_worth = false;
+        assert_eq!(barred(&store, None), HashSet::from([3]));
+        let mut cfg = MoneyWiz::default();
+        assert_eq!(barred(&store, Some(&cfg)), HashSet::from([3]));
+        cfg.accepted_accounts
+            .insert("CANARY3".into(), String::new());
+        assert!(barred(&store, Some(&cfg)).is_empty());
+        cfg.payroll_clearing
+            .insert("CANARY2".into(), "Clearing".into());
+        assert_eq!(barred(&store, Some(&cfg)), HashSet::from([2]));
+    }
+
+    /// The payroll rule runs later and must skip the row the link now uses.
+    #[test]
+    fn the_payroll_rule_leaves_a_row_of_a_moved_link() {
+        let mut w = world();
+        w.store.txns[2].text = "PAY (member)".into();
+        let mut employer = row(31, 3, "DepositTransaction", 5000, None);
+        employer.text = "PAY (employer)".into();
+        w.store.txns.push(employer);
+        let clear = BTreeMap::from([("CANARY3".to_string(), "Clearing".to_string())]);
+        let mut plan = WriterPlan::default();
+        apply(run(|_| {}), &mut plan);
+        let run_payroll = |plan: &mut WriterPlan| {
+            crate::moneywiz_edit::payroll_edits(&w.store, &clear, &HashMap::new(), plan)
+                .0
+                .converted
+        };
+        assert_eq!(run_payroll(&mut plan), 0);
+        assert!(plan.to_transfers.is_empty());
+        assert_eq!(run_payroll(&mut WriterPlan::default()), 1);
+    }
+
     #[test]
     fn a_true_pair_a_one_way_link_or_no_partner_is_left_alone() {
         for s in [
@@ -368,6 +487,21 @@ mod tests {
                 }),
             ),
             ("not a plain", run(|w| w.store.txns[2].split = true)),
+            // The plain deposit sits in the account of the deposit that stays.
+            ("not a plain", run(|w| w.store.txns[2].account = 2)),
+            // The bank shows a second candidate that MoneyWiz does not have.
+            (
+                "one bank row",
+                run(|w| w.bank.push(bank_row("CANARY2", 45600))),
+            ),
+            (
+                "one bank row",
+                run(|w| w.bank.push(bank_row("CANARYX", -45600))),
+            ),
+            (
+                "one bank row",
+                run(|w| w.bank.push(bank_row("CANARYX", 12300))),
+            ),
             (
                 "another withdrawal",
                 run(|w| {
@@ -390,9 +524,22 @@ mod tests {
                 "no single source",
                 run(|w| w.bank.push(bank_row("CANARY3", -12300))),
             ),
-            ("no single source", run(|w| w.bank.truncate(1))),
             (
-                "gift or untracked",
+                "no single source",
+                run(|w| {
+                    w.bank.remove(1);
+                }),
+            ),
+            (
+                "no single source",
+                run(|w| w.former.from_account = "CANARY1".into()),
+            ),
+            (
+                "no single source",
+                run(|w| w.former.start = "2026-04-09".into()),
+            ),
+            (
+                "gift, untracked",
                 run(|w| {
                     w.ev.barred.insert(3);
                 }),

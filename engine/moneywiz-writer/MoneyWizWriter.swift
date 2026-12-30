@@ -986,6 +986,7 @@ func relink(_ r: Relink, _ ctx: NSManagedObjectContext) throws {
         change(w, "originalRecipientAmount", r.expect_amount)
         change(dep, "originalAmount", r.expect_amount)
         change(dep, "originalSenderAmount", r.sender_expect_amount)
+        change(d, "originalAmount", kept)
         change(d, "originalSenderAmount", -kept)
         for side in [w, dep, d] {
             for key in ["currencyExchangeRate", "originalExchangeRate"] { change(side, key, 1) }

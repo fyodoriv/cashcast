@@ -444,7 +444,7 @@ const FORMER_ROWS: [Row; 3] = [
 ];
 const FORMER_EXCLUDED: &str =
     "\n[currencies]\nbase = \"CAD\"\n\n[accounts]\n\"Old Savings\" = \"excluded\"\n";
-const FORMER_DECLARED: &str = "\n[moneywiz]\nimport = false\n\n[[moneywiz.prior_savings]]\naccount = \"New Savings\"\nfrom_account = \"Card B\"\nprior_export = \"Old Savings\"\nstart = \"2025-01-01\"\nend = \"2025-06-30\"\n";
+const FORMER_DECLARED: &str = "\n[moneywiz]\nimport = false\n\n[[moneywiz.prior_savings]]\naccount = \"New Savings\"\nfrom_account = \"Bank A\"\nprior_export = \"Old Savings\"\nstart = \"2025-01-01\"\nend = \"2025-06-30\"\n";
 
 #[test]
 fn a_row_from_a_declared_former_savings_account_closes_the_pair() {
@@ -457,6 +457,57 @@ fn a_row_from_a_declared_former_savings_account_closes_the_pair() {
 #[test]
 fn a_row_from_an_undeclared_excluded_account_stays_open() {
     let (s, _) = run("former-undeclared", &FORMER_ROWS, FORMER_EXCLUDED);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}
+
+/// The rule names another account, or starts after the row.
+#[test]
+fn a_former_savings_rule_for_another_account_or_day_proves_nothing() {
+    for (name, from, to) in [
+        ("former-other", "\"Bank A\"", "\"Card B\""),
+        ("former-later", "2025-01-01", "2026-03-04"),
+    ] {
+        let extra = format!("{FORMER_EXCLUDED}{}", FORMER_DECLARED.replace(from, to));
+        let extra = extra.replace("2025-06-30", "2026-06-30");
+        let (s, _) = run(name, &FORMER_ROWS, &extra);
+        let (count, detail) = pairs(&s);
+        assert_eq!(count, 1, "{name}: {detail}");
+    }
+}
+
+/// One row of the former account cannot close two rows of the same amount,
+/// even when their transfers name different accounts.
+#[test]
+fn one_former_savings_row_never_proves_two_rows() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Bank A", "2026-03-02", "200.00", "Bank C", ""));
+    rows.push(("Bank C", "2026-03-20", "-2.00", "", "Food > Snacks"));
+    let extra = format!("{FORMER_EXCLUDED}{FORMER_DECLARED}");
+    let (s, _) = run("former-shared", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 2, "{detail}");
+}
+
+/// The money may have gone to an equal row in another account.
+#[test]
+fn an_equal_row_in_another_account_keeps_the_former_savings_pair_open() {
+    let mut rows = FORMER_ROWS.to_vec();
+    rows.push(("Bank C", "2026-03-02", "200.00", "", "Income > Gift"));
+    let extra = format!("{FORMER_EXCLUDED}{FORMER_DECLARED}");
+    let (s, _) = run("former-elsewhere", &rows, &extra);
+    let (count, detail) = pairs(&s);
+    assert_eq!(count, 1, "{detail}");
+}
+
+/// Money into the former account is not money out of it.
+#[test]
+fn a_deposit_into_the_former_savings_account_proves_nothing() {
+    let mut rows = FORMER_ROWS;
+    rows[0].2 = "-200.00";
+    rows[2].2 = "200.00";
+    let extra = format!("{FORMER_EXCLUDED}{FORMER_DECLARED}");
+    let (s, _) = run("former-into", &rows, &extra);
     let (count, detail) = pairs(&s);
     assert_eq!(count, 1, "{detail}");
 }

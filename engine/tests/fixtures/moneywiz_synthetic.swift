@@ -57,8 +57,8 @@ func model() -> NSManagedObjectModel {
     ])
     let deposit = entity("DepositTransaction", [])
     let withdraw = entity("WithdrawTransaction", [])
-    let into = entity("TransferDepositTransaction", [attribute("originalSenderAmount", .doubleAttributeType)])
-    let out = entity("TransferWithdrawTransaction", [attribute("originalRecipientAmount", .doubleAttributeType)])
+    let into = entity("TransferDepositTransaction", ["originalAmount", "originalSenderAmount", "currencyExchangeRate", "originalExchangeRate"].map { attribute($0, .doubleAttributeType) })
+    let out = entity("TransferWithdrawTransaction", ["originalRecipientAmount", "currencyExchangeRate", "originalExchangeRate"].map { attribute($0, .doubleAttributeType) })
     row.subentities = [deposit, withdraw, into, out]
     toOne(row, "account", account)
     toOne(into, "senderAccount", account)
@@ -133,6 +133,12 @@ func fill(_ ctx: NSManagedObjectContext, mismatch: Bool) throws {
     let sent = new("TransferWithdrawTransaction", ["GID": "sent", "amount": -456.0, "date": noon, "account": b, "recipientAccount": c])
     let false_ = new("TransferDepositTransaction", ["GID": "false", "amount": mismatch ? 123.0 : 456.0, "date": noon, "account": c, "senderAccount": b, "originalSenderAmount": -456.0])
     false_.setValue(sent, forKey: "senderTransaction")
+    if mismatch {
+        // As MoneyWiz stores a link between two amounts: a rate joins them.
+        let rate = 123.0 / 456.0
+        sent.setValuesForKeys(["originalRecipientAmount": 123.0, "currencyExchangeRate": rate, "originalExchangeRate": rate])
+        false_.setValuesForKeys(["originalAmount": 456.0, "currencyExchangeRate": rate, "originalExchangeRate": rate])
+    }
     _ = new("WithdrawTransaction", ["GID": "other", "amount": -12.0, "date": noon, "account": c])
     try ctx.save()
 }
@@ -140,6 +146,9 @@ func fill(_ ctx: NSManagedObjectContext, mismatch: Bool) throws {
 func dump(_ ctx: NSManagedObjectContext) throws -> [[String: Any]] {
     let request = NSFetchRequest<NSManagedObject>(entityName: "Transaction")
     return try ctx.fetch(request).map { t in
+        func number(_ key: String) -> Double {
+            t.entity.attributesByName[key] == nil ? 0 : (t.value(forKey: key) as? Double) ?? 0
+        }
         func related(_ key: String, _ field: String) -> String {
             guard t.entity.relationshipsByName[key] != nil, let o = t.value(forKey: key) as? NSManagedObject else { return "" }
             return (o.value(forKey: field) as? String) ?? ""
@@ -152,7 +161,10 @@ func dump(_ ctx: NSManagedObjectContext) throws -> [[String: Any]] {
             "gid": (t.value(forKey: "GID") as? String) ?? "",
             "entity": t.entity.name ?? "",
             "amount": (t.value(forKey: "amount") as? Double) ?? 0,
-            "sender_amount": t.entity.attributesByName["originalSenderAmount"] == nil ? 0 : (t.value(forKey: "originalSenderAmount") as? Double) ?? 0,
+            "sender_amount": number("originalSenderAmount"),
+            "recipient_amount": number("originalRecipientAmount"),
+            "own_amount": number("originalAmount"),
+            "rates": [number("currencyExchangeRate"), number("originalExchangeRate")],
             "notes": (t.value(forKey: "notes") as? String) ?? "",
             "account": related("account", "name"),
             "to": related("recipientAccount", "name"),

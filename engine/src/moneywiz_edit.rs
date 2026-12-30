@@ -269,6 +269,19 @@ pub struct WriterPlan {
     pub numbers: BTreeMap<String, usize>,
 }
 
+impl WriterPlan {
+    /// The ids of every row a planned transfer or moved link uses. No other
+    /// rule may change these rows or use them as evidence.
+    pub fn transfer_gids(&self) -> impl Iterator<Item = &str> {
+        self.to_transfers
+            .iter()
+            .flat_map(|t| std::iter::once(t.gid.as_str()).chain(t.from_gid.as_deref()))
+            .chain(self.relinks.iter().flat_map(|r| {
+                [r.gid.as_str(), r.sender_gid.as_str(), r.false_gid.as_str()]
+            }))
+    }
+}
+
 /// A cash account to create, counted out of net worth. Skipped when an
 /// account of that name exists.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -3349,8 +3362,8 @@ pub fn payroll_edits(
             .iter()
             .any(|a| a.name == clear.trim() && a.net_worth);
         for t in rows.iter().filter(|t| label(t, "member")) {
-            // Another fix (the auto-settle rules) already changes this row.
-            if plan.to_transfers.iter().any(|x| x.gid == t.gid)
+            // Another fix (a join or a moved link) already changes this row.
+            if (!t.gid.is_empty() && plan.transfer_gids().any(|g| g == t.gid))
                 || plan.rows.iter().any(|r| r.gid == t.gid && r.delete)
             {
                 continue;

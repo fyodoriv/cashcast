@@ -112,3 +112,6 @@ the engine, tested on a copy, backed up and verified after the write:
   (a coin account is one) and a row with a holding; the engine refuses the
   same at preview. The writer names the edits file row it refuses (`numbers`
   in the plan).
+- **Separate a wrong link** (`relinks` with `kept_amount`): the same move, but
+  the linked deposit is real money of another amount. It stays with its amount
+  and date, and only loses the link. No account balance changes.

@@ -245,6 +245,16 @@ fn a_linked_deposit_of_another_amount_stays_and_only_loses_the_link() {
     assert_eq!((&kept["pair"], &kept["account"]), (&Value::from(""), &Value::from("CANARYC")));
     assert_eq!(kept["entity"], "TransferDepositTransaction");
     assert_eq!(kept["sender_amount"].as_f64(), Some(-123.0));
+    assert_eq!(kept["own_amount"].as_f64(), Some(123.0));
+    assert_eq!(new["own_amount"].as_f64(), Some(456.0));
+    assert_eq!(sent["recipient_amount"].as_f64(), Some(456.0));
+    for side in [sent, kept, new] {
+        for n in 0..2 {
+            assert_eq!(side["rates"][n].as_f64(), Some(1.0), "{side}");
+        }
+    }
+    // The label of the old sender stays: MoneyWiz shows no other field for it.
+    assert_eq!(kept["from"], "CANARYB");
 
     let (ok, log) = w.apply(&plan);
     assert!(!ok, "{log}");

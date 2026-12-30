@@ -194,6 +194,14 @@ Last checked: 2026-10-19
 - **Pivot** Withhold the description if any false match or leak occurs.
 - **Anchor** [US-41](user-stories.md), the private open transfers view and the existing MoneyWiz sync pairs.
 
+### Wrong links between two real moves (US-41)
+
+- **Hypothesis** — Moving a proven wrong link to its true partner removes the false income row and closes the statistics item, with no balance change.
+- **Measurement** — Run `heavy-run cargo test --manifest-path engine/Cargo.toml split_link`, then `bin/cashcast moneywiz edit --fixes --copy-only` and `bin/cashcast weekly --status`.
+- **Success** — Every planned change reads back. Zero account balances change. The next preview finds zero links to separate. The statistics item count goes from 1 to 0.
+- **Pivot** — Stop on one changed balance, one ambiguous row that moves, or a second run that finds more work.
+- **Anchor** — US-41, decision 0007 and issue #194.
+
 ### Compact CIBC account rows (US-40)
 
 - **Hypothesis** — Reading the account number beside its linked heading and the amount in the same row will restore balances when CIBC omits the Balance label.

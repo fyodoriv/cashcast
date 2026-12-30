@@ -1272,9 +1272,7 @@ fn run() -> Result<(), String> {
                                 .rows
                                 .iter()
                                 .map(|r| r.gid.clone())
-                                .chain(resolved.plan.to_transfers.iter().flat_map(|t| {
-                                    std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
-                                }))
+                                .chain(resolved.plan.transfer_gids().map(str::to_string))
                                 .collect();
                             let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
                                 &store, bank, sync, &barred, taken,
@@ -1292,18 +1290,17 @@ fn run() -> Result<(), String> {
                             // A link between two different amounts: two moves
                             // read as one (`moneywiz_split_link`).
                             let mut ev = ev;
-                            ev.taken.extend(resolved.plan.to_transfers.iter().flat_map(|t| {
-                                std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
-                            }));
-                            ev.taken.extend(resolved.plan.relinks.iter().flat_map(|r| {
-                                [r.gid.clone(), r.sender_gid.clone(), r.false_gid.clone()]
-                            }));
+                            ev.barred.extend(cashcast_engine::moneywiz_split_link::barred(
+                                &store,
+                                cfg.moneywiz.as_ref(),
+                            ));
+                            ev.taken
+                                .extend(resolved.plan.transfer_gids().map(str::to_string));
                             let former = cfg
                                 .moneywiz
                                 .iter()
                                 .flat_map(|m| m.prior_savings.iter())
-                                .map(|p| p.prior_export.as_str())
-                                .collect();
+                                .collect::<Vec<_>>();
                             let exports = sync
                                 .accounts
                                 .iter()
@@ -1338,9 +1335,7 @@ fn run() -> Result<(), String> {
                                 .rows
                                 .iter()
                                 .map(|r| r.gid.clone())
-                                .chain(resolved.plan.to_transfers.iter().flat_map(|t| {
-                                    std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
-                                }))
+                                .chain(resolved.plan.transfer_gids().map(str::to_string))
                                 .collect();
                             let ev = cashcast_engine::moneywiz_auto_settle::Evidence::from_plan(
                                 &store, bank, sync, &barred, taken,
@@ -1440,9 +1435,7 @@ fn run() -> Result<(), String> {
                                         .extend(resolved.plan.rows.iter().map(|r| r.gid.clone()));
                                     fx_ev
                                         .taken
-                                        .extend(resolved.plan.to_transfers.iter().flat_map(|t| {
-                                            std::iter::once(t.gid.clone()).chain(t.from_gid.clone())
-                                        }));
+                                        .extend(resolved.plan.transfer_gids().map(str::to_string));
                                     let fx = cashcast_engine::moneywiz_auto_fx_pairs::fx_pairs(
                                         &store,
                                         &fx_ev.backed,

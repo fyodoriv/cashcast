@@ -130,6 +130,34 @@ The rule changes coverage only. It does not import rows, move money, change
 balances, merge accounts or trust all entries up to a date. Removing the
 rule or either bank record removes that proof on the next check.
 
+#### Separate a wrong link between two real moves
+
+MoneyWiz can link a withdrawal to a deposit of a different amount. Both rows
+are real, but each one belongs to another move. The withdrawal's true deposit
+then stays plain and counts as income.
+
+`bin/cashcast moneywiz edit --fixes` moves the link when all of this holds:
+
+- the withdrawal and the linked deposit have different amounts
+- one plain deposit, and only one, equals the withdrawal near that day
+- the bank files hold exactly one row for each of the three amounts near that day
+- the bank files hold one source row for the deposit that stays, and a `[[moneywiz.prior_savings]]` rule declares its account as a former savings account of that deposit's account
+- no account is a gift, untracked, pension or not counted account
+
+The withdrawal is linked to its true deposit. The other deposit keeps its
+amount, date and details, and only loses the link. No balance changes. The
+rows stay out of every other fix of the same run. A doubt holds the link, and
+the preview gives the count and the reason.
+
+The deposit that stays keeps its old sender name as text. MoneyWiz has no
+account for a savings account that is closed.
+
+For the statistics check, a prior savings rule needs the same `from_account`,
+and the former account must be `excluded` under `[accounts]`. Each bank
+withdrawal explains one deposit only: an equal deposit in any other account
+keeps the check open. The rule's `end` does not
+limit this check: a closed account can pay out after the current export starts.
+
 ### sync-from-exports
 
 In the web app, the **Bank sync** view does every step below on one page: collect exports from Downloads, preview each account's rows, then choose **Send to MoneyWiz** once. This sends the reviewed links only. Collect new files before reviewing. If the batch changed, refresh it. The full weekly sync still handles automatic repairs. The steps below are the CLI way.

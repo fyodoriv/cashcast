@@ -128,7 +128,7 @@ pub fn explain_pair(
     classes: &std::collections::BTreeMap<String, Class>,
     aliases: &BTreeMap<String, String>,
     names: &BTreeMap<String, String>,
-    former: &BTreeSet<&str>,
+    former: &[crate::config::PriorSavings],
 ) -> PairLeft {
     settle_transfer_pairs(&mut left);
     settle_groups(&mut left);
@@ -192,7 +192,22 @@ pub fn explain_pair(
                 }
                 // The other half left the owner's declared former savings
                 // account: a move between own accounts, proved on both sides.
-                if excluded && former.contains(t.account.as_str()) {
+                // It must be the only row it could belong to, in any account.
+                let one = || {
+                    txns.iter()
+                        .filter(|o| {
+                            o.cents == r.cents && days(o.date, t.date) <= PLAIN_DAYS
+                        })
+                        .count()
+                        == 1
+                };
+                if excluded
+                    && former.iter().any(|f| {
+                        f.sent(&t.account, t.date, t.cents)
+                            && same_account(&f.from_account, &r.account, names)
+                    })
+                    && one()
+                {
                     proved.push(r.idx);
                     continue;
                 }
