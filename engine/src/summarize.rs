@@ -334,6 +334,7 @@ fn income_type_for(path: &str) -> String {
 }
 
 struct Ctx<'a> {
+    today: NaiveDate,
     cfg: &'a Config,
     classes: &'a BTreeMap<String, Class>,
     rules: &'a [(Vec<String>, Rule)],
@@ -434,6 +435,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
 
     let deposit_labels = deposit_labels(txns);
     let ctx = Ctx {
+        today,
         cfg,
         classes: &classes,
         rules: &rules,
@@ -549,6 +551,7 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let mut last_dates: HashMap<&str, NaiveDate> = HashMap::new();
     let mut currencies: BTreeMap<&str, usize> = BTreeMap::new();
     let mut pair_net: BTreeMap<(String, String), i64> = BTreeMap::new();
+    let mut gift_debits: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
     // Per pair: every transfer row (account, day, amount), to match the two
     // sides after the loop.
     let mut pair_rows: BTreeMap<(String, String), Vec<(String, NaiveDate, i64, usize)>> =
@@ -611,12 +614,12 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
             } else {
                 (other.clone(), t.account.clone())
             };
-            pair_rows.entry(key.clone()).or_default().push((
-                t.account.clone(),
-                t.date,
-                t.cents,
-                idx,
-            ));
+            let rows = pair_rows.entry(key.clone()).or_default();
+            if matches!(t.hint, Hint::GiftLinkedWithdrawal(day) if day <= today) {
+                gift_debits.entry(key.clone()).or_default().push(idx);
+            } else {
+                rows.push((t.account.clone(), t.date, t.cents, idx));
+            }
             *pair_net.entry(key).or_insert(0) += t.cents;
         }
         if let Kind::Spend(category) = kind
@@ -953,7 +956,10 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
                 idx: r.3,
             })
             .collect();
-        let explained = statistics::explain_pair(key, left, txns, &plain, &classes, aliases, names);
+        let mut explained = statistics::explain_pair(key, left, txns, &plain, &classes, aliases, names);
+        if let Some(debits) = gift_debits.get(key) {
+            explained.keep_gift_withdrawals(debits, txns);
+        }
         // Rows proved by an excluded alias file leave the pair's gap.
         *pair_net.entry(key.clone()).or_insert(0) -= explained.proved_cents;
         left_over.insert(key.clone(), explained);
@@ -1001,7 +1007,10 @@ pub fn summarize(inbox: &Inbox, cfg: &Config, today: NaiveDate) -> Result<Summar
     let mut unbalanced_pairs: Vec<String> = Vec::new();
     let mut left_rows: Vec<((String, String), Vec<usize>)> = Vec::new();
     let mut pair_items: Vec<statistics::PairItem> = Vec::new();
-    for (k, v) in pair_net.iter().filter(|(_, v)| **v != 0) {
+    for (k, v) in &pair_net {
+        if *v == 0 && !gift_debits.contains_key(k) {
+            continue;
+        }
         let gap = v.abs();
         let (rows, month_list, reason, reasons) =
             left_over
@@ -1545,7 +1554,9 @@ fn cycle_of(
 }
 
 fn classify(t: &Txn, class: Class, partner: Option<&Txn>, ctx: &Ctx) -> Kind {
-    if t.hint == Hint::OutsideInvestment {
+    if t.hint == Hint::OutsideInvestment
+        || matches!(t.hint, Hint::ConfirmedInvestmentGift(day) if day <= ctx.today)
+    {
         return Kind::OutsideInvestment;
     }
     let counterpart = if !t.transfer.is_empty() {
@@ -1623,7 +1634,7 @@ fn classify(t: &Txn, class: Class, partner: Option<&Txn>, ctx: &Ctx) -> Kind {
                     source: "Cashback and interest".into(),
                 };
             }
-            Hint::Payroll | Hint::None | Hint::OutsideInvestment => {}
+            Hint::Payroll | Hint::None | Hint::OutsideInvestment | Hint::ConfirmedInvestmentGift(_) | Hint::GiftLinkedWithdrawal(_) => {}
         }
         if t.cents > 0 && t.category.is_empty() {
             return Kind::UncategorizedIn;

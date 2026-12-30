@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { SITES } from "../../../src/sites/index.ts";
 import { balances, ls, run, TODAY as D } from "../../helpers.ts";
-import { cibc } from "./fixture.ts";
+import { cibc, compactRow } from "./fixture.ts";
 
 test("cibc: balances and one QFX per account, past a promotion", async () => {
   const r = await run(SITES.cibc, cibc());
@@ -51,12 +51,14 @@ test("cibc: grouped balances stay with their own account when the download order
     <article><h3>Chequing CANARY 01-23456 7890</h3>
       <p>Balance</p><p>$1,000.00</p><p>Available balance</p><p>$999.00</p>
     </article>
+    <div role="region"><div><h3><a href="/old">Savings 5678</a></h3></div><span>Balance</span><p>$42.00</p></div>
     <a href="/download.html">Download transactions</a>`;
   const r = await run(SITES.cibc, files);
   assert.equal((await ls(r.inbox)).length, 2);
   assert.deepEqual(await balances(r.balances), [
     { key: "1234", kind: "card", amount: 5025, signed: false },
     { key: "7890", kind: "bank", amount: 100000 },
+    { key: "5678", kind: "bank", amount: 4200 },
   ]);
 });
 
@@ -109,4 +111,48 @@ test("cibc: delayed grouped current balance after another account is ready", asy
     { key: "7890", kind: "bank", amount: 10000 },
     { key: "1234", kind: "card", amount: 5025, signed: false },
   ]);
+});
+
+test("cibc: compact accounts read their own balance, never the group total or offer", async () => {
+  const files = cibc();
+  files["www.cibconline.cibc.com/index.html"] = `
+    <div role="region"><div><h2>Deposit accounts</h2></div>
+      ${compactRow("Savings", "00000-00-05678", "<p>$42.00</p>")}
+      ${compactRow("Chequing", "00000-00-07890", "<p>$1,000.00</p>")}
+      <div>Total <div>$1,042.00</div></div>
+    </div>
+    <div role="region"><div><h2>Credit cards</h2></div>
+      ${compactRow("CANARY-NAME", "0000 0000 0000 1234", "<p>-$50.25</p>")}
+      <a href="/offer">Up to $900.00</a>
+    </div>
+    <a href="/download.html">Download transactions</a>`;
+  const r = await run(SITES.cibc, files);
+  assert.equal((await ls(r.inbox)).length, 2);
+  assert.deepEqual(await balances(r.balances), [
+    { key: "5678", kind: "bank", amount: 4200 },
+    { key: "7890", kind: "bank", amount: 100000 },
+    { key: "1234", kind: "card", amount: 5025, signed: false },
+  ]);
+  const outline = await readFile(join(r.shapes, `cibc-${D}-read-balances.txt`), "utf8");
+  assert.doesNotMatch(outline, /CANARY|1234|5678|7890/);
+});
+
+test("cibc: compact accounts reject ambiguous, hidden, nested and foreign balances", async () => {
+  const files = cibc();
+  files["www.cibconline.cibc.com/index.html"] = `
+    <div role="region"><h2>Deposit accounts</h2>
+      ${compactRow("Savings", "00000-00-05678", "<p>$42.00</p>")}
+      ${compactRow("Chequing", "11111-11-15678", "<p>$39.00</p>")}
+      ${compactRow("USD Savings", "00000-00-07890", "<p>$1,000.00</p>")}
+      ${compactRow("Chequing", "00000-00-02345", "<p hidden>$75.00</p>")}
+      ${compactRow("Chequing", "00000-00-03456", "<p>$10.00</p><p>$20.00</p>")}
+      ${compactRow("Chequing", "00000-00-04567", "<p>Available credit</p><p>$20.00</p>")}
+      ${compactRow("Chequing", "00000-00-06789", "<article><h3>Other</h3><p>$55.00</p></article>")}
+      ${compactRow("Chequing", "00000-00-08901", "<p>$20.00 USD</p>")}
+      ${compactRow("CANARY-NAME", "0000 0000 0000 1234", "<p>$50.25</p>")}
+    </div>
+    <a href="/download.html">Download transactions</a>`;
+  const r = await run(SITES.cibc, files);
+  assert.equal((await ls(r.inbox)).length, 2);
+  assert.deepEqual(await balances(r.balances), []);
 });

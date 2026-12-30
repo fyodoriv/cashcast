@@ -1690,6 +1690,15 @@
     {
      "choices": null,
      "default": null,
+     "flag": "--card-payments-only",
+     "help": "edit: only join proven chequing payments to cards. Use --copy-only first. Other edits and price changes stay out.",
+     "kind": "flag",
+     "name": "card_payments_only",
+     "required": false
+    },
+    {
+     "choices": null,
+     "default": null,
      "flag": "--copy-only",
      "help": "edit: write the plan and test it on a copy of the database, then stop: the live database, its backup and the checksum gate are never reached (the proof before a live save)",
      "kind": "flag",

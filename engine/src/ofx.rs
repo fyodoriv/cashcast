@@ -9,7 +9,10 @@ use std::path::Path;
 
 use chrono::NaiveDate;
 
-use crate::export::{AccountKind, Balance, ErrorRow, Export, LoadOptions, Txn, decode, file_name};
+use crate::export::{
+    AccountKind, Balance, ErrorRow, Export, LoadOptions, OfxTransferEnd, OfxTransferName, Txn,
+    decode, file_name,
+};
 use crate::money::parse_cents;
 use crate::text;
 
@@ -108,8 +111,9 @@ fn statement(
         .account
         .clone()
         .unwrap_or_else(|| format!("{label} …{tail}"));
-    let currency = value(text, upper, start, end, "CURDEF")
-        .map_or_else(|| opts.currency.clone().unwrap_or_default(), String::from);
+    let stated_currency = value(text, upper, start, end, "CURDEF");
+    let currency =
+        stated_currency.map_or_else(|| opts.currency.clone().unwrap_or_default(), String::from);
     export.account_kinds.insert(account.clone(), kind);
 
     if let Some(at) = upper[start..end].find("<LEDGERBAL>") {
@@ -164,6 +168,30 @@ fn statement(
             Some(fitid) => (fitid, date, cents).hash(&mut h),
             None => (date, cents, &description).hash(&mut h),
         }
+        let entry_type = value(text, upper, from, to, "TRNTYPE");
+        let savings = cents > 0
+            && acct_type == "SAVINGS"
+            && matches!(entry_type, Some("CREDIT" | "XFER" | "DEP"));
+        let checking =
+            cents < 0 && acct_type == "CHECKING" && matches!(entry_type, Some("DEBIT" | "XFER"));
+        if kind == AccountKind::Bank
+            && !id.is_empty()
+            && stated_currency.is_some_and(|c| !c.is_empty())
+            && (savings || checking)
+        {
+            let name = if savings {
+                savings_name(name, memo)
+            } else {
+                OfxTransferName::Other
+            };
+            export.ofx_transfer_ends.insert(
+                h.finish(),
+                OfxTransferEnd {
+                    tail: tail.clone(),
+                    name,
+                },
+            );
+        }
         export.txns.push(Txn {
             file: 0,
             account: account.clone(),
@@ -183,6 +211,56 @@ fn statement(
             text: description.trim().to_string(),
         });
     }
+}
+
+/// Only NAME can identify the transfer. MEMO may contradict it.
+fn savings_name(name: &str, memo: &str) -> OfxTransferName {
+    use OfxTransferName::*;
+    let name = name.trim().trim_end_matches('.').to_ascii_uppercase();
+    let kind = match name.as_str() {
+        "CUSTOMER TRANSFER CR" => CustomerCredit,
+        "PC FROM" => PcFrom,
+        // A suffix inside NAME must be an origin, not other payee text.
+        // The coverage check verifies the digits against the checking account.
+        _ if name.strip_prefix("PC FROM ").is_some_and(|suffix| {
+            let digits = suffix.trim_start_matches([' ', 'X', '*', '#', '…']);
+            !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+        }) =>
+        {
+            PcFrom
+        }
+        _ => return Other,
+    };
+    let upper = memo.to_ascii_uppercase();
+    if memo.contains('@')
+        || text::people_transfer_like(memo)
+        || upper.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| {
+            matches!(
+                w,
+                "DR" | "DEBIT"
+                    | "TO"
+                    | "REV"
+                    | "FEE"
+                    | "FEES"
+                    | "INTEREST"
+                    | "REBATE"
+                    | "CASHBACK"
+                    | "EXTERNAL"
+                    | "P2P"
+                    | "PERSON"
+                    | "PERSONAL"
+                    | "PAYMENT"
+                    | "CHARGEBACK"
+                    | "ADJUSTMENT"
+                    | "PURCHASE"
+            ) || ["REVERS", "REFUND", "RETURN", "CANCEL", "WITHDRAW"]
+                .iter()
+                .any(|prefix| w.starts_with(prefix))
+        })
+    {
+        return ConflictingMemo;
+    }
+    kind
 }
 
 /// The first transaction block that fails to read, for `first-error` only.

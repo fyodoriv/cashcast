@@ -40,9 +40,13 @@ Explain each unknown and withhold instructions when checks are incomplete.
 Use card_id and today's verified statement_remaining_cents, statement_due
 and autopay. Separate the bill from the optional target at close.
 One account group can hold separate transfers. Never treat its net as a bill.
+Show the matched bank description before asking about a transfer.
+Recheck every open transfer. Test cards with
+`bin/cashcast moneywiz edit --card-payments-only --copy-only` before approval.
+A MoneyWiz link cannot prove the recipient.
 Give one dated decision per account. Verify the sign and never pay a credit balance.
 
-The owner expects exactly these 7 results, in this order:
+Give these 7 results in order:
 
 1. **Real data from every bank today.** Check all active accounts, cards
    and investments per steps 0–1c. Skip monthly providers until due. Name

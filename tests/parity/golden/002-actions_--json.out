@@ -1689,6 +1689,15 @@
     "default": null
    },
    {
+    "name": "card_payments_only",
+    "flag": "--card-payments-only",
+    "kind": "flag",
+    "choices": null,
+    "required": false,
+    "help": "edit: only join proven chequing payments to cards. Use --copy-only first. Other edits and price changes stay out.",
+    "default": null
+   },
+   {
     "name": "copy_only",
     "flag": "--copy-only",
     "kind": "flag",

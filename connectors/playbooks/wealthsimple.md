@@ -85,6 +85,8 @@ The agent does not do this. It creates a reminder for you with the amount and da
 
 1. Sign in at https://my.wealthsimple.com/ (the person signs in).
 2. The home page lists each account. Open **Chequing** and read its available balance; open the credit card and read **Total balance** on its own page.
+   The chequing **View account details** button can appear before its masked account number.
+   The reader checks for one consistent ending before using the balance or naming the export.
    Use **Manage card** or **View card details** to identify the card without
    opening the control. Exclude pending amounts, reward balances and available
    credit. If the total is absent, leave it unverified. The total alone does

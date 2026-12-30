@@ -132,6 +132,14 @@ The weekly and monthly workflows can leave the owner with a separate saved page 
 - **Pivot** — Stop on one ambiguous or unconfirmed match, missing withdrawal, leaked label or duplicated amount.
 - **Anchor** — US-14, `moneywiz_history::classify` and the one-sided treatment of outside investments.
 
+### Card payment repairs alone (US-14)
+
+- **Hypothesis** — A repair limited to proven payments from chequing to a card will link the right rows without repricing investments or saving unrelated edits.
+- **Measurement** — Run `heavy-run cargo test --manifest-path engine/Cargo.toml --test moneywiz --lib card_payments_only`. Check the synthetic writer plan, pending edit refusals, account types and the copy proof before apply.
+- **Success** — One join per uniquely bank-backed payment. Zero unrelated writes, accepted conflicts, or saves without an unchanged proof from a successful copy test that day.
+- **Pivot** — Stop on one unproven or unrelated operation, a changed preview accepted for writing, or any existing transfer safety check bypassed.
+- **Anchor** — US-14 Rule 1, the Core Data copy verification and the separate investment price planner in moneywiz edits.
+
 ### Transfer evidence totals (#340)
 
 - **Hypothesis** — A report that shows both rows of one transfer must not add either row a second time from the link.

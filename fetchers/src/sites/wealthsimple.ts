@@ -129,7 +129,10 @@ export const wealthsimple: Site = {
         const digits = p.getByRole("button", {
           name: kind === "bank" ? /view account details/i : /^(?:manage card|view card details)\b/i,
         });
-        await s.see(digits);
+        // The control can render before the masked account number inside it.
+        // Wait for a possible ending, then verify all controls and both labels.
+        const ending = /(?:^|\D)\d{4}\s*$/;
+        await s.see(digits.filter({ hasText: ending }).or(digits.and(p.getByRole("button", { name: ending }))));
         const four = await digits.evaluateAll((buttons) => {
           if (buttons.length !== 1) return;
           const button = buttons[0] as HTMLElement;

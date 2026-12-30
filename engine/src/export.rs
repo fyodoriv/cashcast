@@ -210,6 +210,20 @@ pub struct Statement {
     pub closing: i64,
 }
 
+/// Evidence kept only for this export. A memo cannot supply the issuer's name.
+#[derive(Clone, Copy)]
+pub(crate) enum OfxTransferName {
+    CustomerCredit,
+    PcFrom,
+    ConflictingMemo,
+    Other,
+}
+
+pub(crate) struct OfxTransferEnd {
+    pub tail: String,
+    pub name: OfxTransferName,
+}
+
 pub struct Export {
     pub file_name: String,
     pub format: String,
@@ -234,6 +248,9 @@ pub struct Export {
     /// account id) pairs it holds, so `[moneywiz.investments]` can link a
     /// MoneyWiz account to its cash rows. Ids are never printed.
     pub ledger_ids: BTreeMap<String, std::collections::BTreeSet<(String, String)>>,
+    /// Last four account characters for typed OFX savings credits and
+    /// checking debits with a stated currency. Private to this file read.
+    pub(crate) ofx_transfer_ends: BTreeMap<u64, OfxTransferEnd>,
     pub txns: Vec<Txn>,
     /// Line number and reason. Never the line's content.
     pub bad_lines: Vec<(usize, &'static str)>,
@@ -264,6 +281,7 @@ impl Export {
             statements: Vec::new(),
             account_kinds: BTreeMap::new(),
             ledger_ids: BTreeMap::new(),
+            ofx_transfer_ends: BTreeMap::new(),
             txns: Vec::new(),
             bad_lines: Vec::new(),
             split_candidates: 0,
