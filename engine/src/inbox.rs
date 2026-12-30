@@ -442,7 +442,11 @@ pub fn apply_aliases(
                 // keep one copy (`Inbox::merge`).
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 std::hash::Hash::hash(&(&target, t.date, t.cents, &t.currency, &t.text), &mut h);
-                t.fingerprint = std::hash::Hasher::finish(&h);
+                let key = std::hash::Hasher::finish(&h);
+                if let Some(end) = f.ofx_transfer_ends.remove(&t.fingerprint) {
+                    f.ofx_transfer_ends.insert(key, end);
+                }
+                t.fingerprint = key;
                 if covered {
                     out.push(SetAside {
                         account: target.clone(),

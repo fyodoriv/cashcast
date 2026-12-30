@@ -10,8 +10,7 @@ const grouped = (p: Parameters<Site["signedIn"]>[0]) => p.locator("body")
   .filter({ has: p.getByRole("heading", { name: /^deposit accounts$/i }) })
   .filter({ has: p.getByRole("link", { name: /^download transactions$/i }) });
 
-// Take one snapshot. A grouped account must own its heading and a labelled
-// balance. The download menu can be sorted differently from the home page.
+// Take one snapshot. Account rows and the download menu may be sorted differently.
 async function groupedBalances(s: Session) {
   const labels = s.page.getByText(/^(current )?balance:?$/i).filter({ visible: true });
   // The menu can appear first, and each account can load at a different time.
@@ -32,6 +31,32 @@ async function groupedBalances(s: Session) {
     return shown.map((heading) => {
       const title = (heading as HTMLElement).innerText.trim();
       const root = heading.closest(group);
+      // Compact Home rows have a separate number beside the heading. Never
+      // search the whole region for an amount or return the full number.
+      const number = heading.parentElement?.nextElementSibling;
+      if (root?.matches('[role="region"]') && heading.matches("h3") && heading.querySelector(":scope > a") &&
+          number instanceof HTMLSpanElement && visible(number) && /\d{4}/.test(number.innerText)) {
+        const headers = shown.filter(h => h.matches("h2") && h.closest(group) === root);
+        const section = headers.length === 1 ? (headers[0] as HTMLElement).innerText.trim() : "";
+        const compactCard = /^credit cards$/i.test(section);
+        const digits = number.innerText.trim();
+        const known = compactCard ? /^\d{4}(?:\s+\d{4}){3}$/.test(digits) :
+          /^deposit accounts$/i.test(section) && /^\d{5}-\d{2}-\d{5}$/.test(digits);
+        if (!known || !title || /\d{4}/.test(title)) return { title };
+        const key = digits.slice(-4);
+        const row = number.closest("div:has(> div + div > p)");
+        const label = row?.children[0];
+        const value = row?.children[1];
+        const amount = value?.firstElementChild;
+        const compact = (s: string) => s.replace(/\s/g, "");
+        if (!row || row.closest(group) !== root || row.querySelector(group) || row.children.length !== 2 ||
+            !(label instanceof HTMLElement) || !label.contains(heading) || !label.contains(number) ||
+            compact(label.innerText) !== compact(title + digits) ||
+            !(value instanceof HTMLElement) || value.childElementCount !== 1 ||
+            !(amount instanceof HTMLParagraphElement) || !visible(amount) || amount.childElementCount ||
+            value.innerText.trim() !== amount.innerText.trim()) return { title, key };
+        return { title, key, compactCard, amount: amount.innerText };
+      }
       if (!root || shown.some(h => h !== heading && root.contains(h))) return { title };
       const fields = [...root.querySelectorAll<HTMLElement>("dt, p, span, div, th, label")]
         .filter(el => visible(el) && el.closest(group) === root && /^(current )?balance:?$/i.test(el.innerText.trim())
@@ -42,13 +67,14 @@ async function groupedBalances(s: Session) {
       return { title, amount: value.innerText };
     });
   });
-  const keys = rows.map(({ title }) => title.match(/(?:^|\D)(\d{4})$/)?.[1]);
-  for (const [i, { title, amount }] of rows.entries()) {
+  const keys = rows.map(({ title, key }) => key ?? title.match(/(?:^|\D)(\d{4})$/)?.[1]);
+  for (const [i, { title, amount, compactCard }] of rows.entries()) {
     const key = keys[i];
     if (!key || keys.filter(k => k === key).length !== 1 || !amount || !cadField.test(amount)) continue;
-    const card = /\b(?:visa|mastercard|credit card)\b/i.test(title);
+    const card = compactCard || /\b(?:visa|mastercard|credit card)\b/i.test(title);
     const bank = /\b(?:chequing|savings)\b/i.test(title);
-    if (bank === card || /\b(?:USD\b|U\.?S(?:\b|\$))/i.test(title)) continue;
+    if (bank === card || (compactCard !== undefined && card !== compactCard)) continue;
+    if (/\b(?:USD\b|U\.?S(?:\b|\$))/i.test(title)) continue;
     s.balance(key, card ? "card" : "bank", parseCents(amount), !card);
   }
 }

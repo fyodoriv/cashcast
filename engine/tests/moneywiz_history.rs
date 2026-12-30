@@ -1696,3 +1696,110 @@ fn outside_investment_and_gift_are_separate_cash_movements() {
     assert_eq!(r[6], "0.00");
     assert_eq!(r[7], "23.00");
 }
+
+const GIFT_RULE: &str = r#"
+[[investment_gifts]]
+account = "CANARYCHEQUING"
+prior_account = "CANARYSAVINGS"
+date = "2026-03-05"
+currency = "CAD"
+cents = 8400
+confirmed_on = "2026-03-07"
+owner_confirmed = true
+"#;
+
+fn gift_store() -> Store {
+    let mut dep = txn(1, 1, "2026-03-05", 8400, &[], 0);
+    dep.entity = "TransferDepositTransaction".into();
+    dep.other_account = Some(2);
+    dep.memo = "CANARYMEMO".into();
+    let mut debit = txn(2, 2, "2026-03-04", -1300, &[], 0);
+    debit.entity = "TransferWithdrawTransaction".into();
+    debit.other_account = Some(1);
+    store(vec![dep, debit])
+}
+
+fn gift_history(s: &Store, rule: &str, o: &Options) -> String {
+    let mut cfg: cashcast_engine::config::MoneyWiz = toml::from_str(rule).unwrap();
+    let db = std::env::temp_dir().join(format!(
+        "cashcast-gift-{}-{:?}.sqlite",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    cfg.db = Some(db.display().to_string());
+    rusqlite::Connection::open(&db).unwrap().execute_batch(
+        "CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER PRIMARY KEY, Z_NAME VARCHAR);
+         CREATE TABLE ZSYNCOBJECT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER,
+            ZRECIPIENTTRANSACTION INTEGER, ZSENDERTRANSACTION INTEGER);
+         INSERT INTO Z_PRIMARYKEY VALUES (45,'TransferDepositTransaction'),(46,'TransferWithdrawTransaction');
+         INSERT INTO ZSYNCOBJECT VALUES (1,45,NULL,2),(2,46,1,NULL);"
+    ).unwrap();
+    let inbox = cashcast_engine::inbox::Inbox::merge(vec![], vec![]);
+    let coverage =
+        cashcast_engine::moneywiz_coverage::coverage(s, &inbox, Some(&cfg), &[], o.today).unwrap();
+    let ctx =
+        cashcast_engine::moneywiz_history::context(s, &inbox, Some(&cfg), Some("CAD"), &coverage)
+            .unwrap();
+    std::fs::remove_file(db).unwrap();
+    render(s, &ctx, o)
+}
+
+#[test]
+fn confirmed_investment_gift_is_counted_once_and_debit_stays_separate() {
+    let s = gift_store();
+    let opts = opts("2026-01-01", By::Month);
+    let before = gift_history(&s, "", &opts);
+    let out = gift_history(&s, GIFT_RULE, &opts);
+    assert_eq!(earned_row(&before, "2026-03"), earned_row(&out, "2026-03"));
+    assert!(!out.contains("CANARY"));
+    let gifts = out.split_once("## Gifts for investing").unwrap().1;
+    assert_eq!(row(gifts, "2026-03"), "| 2026-03 | 1 | 84.00 |");
+    let left = out.split_once("## Rows never counted").unwrap().1;
+    let counts = cells(row(left, "2026-03"));
+    assert_eq!(counts[1], "1");
+    assert_eq!(counts.last().unwrap(), "1");
+}
+
+#[test]
+fn confirmed_investment_gift_requires_unique_dated_exact_match() {
+    let s = gift_store();
+    let o = opts("2026-01-01", By::Year);
+    let unchanged = gift_history(&s, "", &o);
+    for rule in [
+        GIFT_RULE.repeat(2),
+        GIFT_RULE.replace("true", "false"),
+        GIFT_RULE.replace("8400", "8401"),
+        GIFT_RULE.replace("CAD", "USD"),
+        GIFT_RULE.replace("2026-03-05", "2026-03-06"),
+        GIFT_RULE.replace("2026-03-07", "2026-03-04"),
+        GIFT_RULE.replace("2026-03-07", "2030-01-01"),
+        GIFT_RULE.replace("CANARYSAVINGS", "CANARYGIFTS"),
+        GIFT_RULE.replace("CANARYCHEQUING", "CANARYGIFTS"),
+    ] {
+        assert_eq!(gift_history(&s, &rule, &o), unchanged);
+    }
+    for change in 0..6 {
+        let mut bad = gift_store();
+        match change {
+            0 => {
+                let mut duplicate = bad.txns[0].clone();
+                duplicate.pk = 3;
+                bad.txns.push(duplicate);
+            }
+            1 => bad.txns[0].split = true,
+            2 => bad.txns[0].pending = true,
+            3 => bad.txns[0].entity = "DepositTransaction".into(),
+            4 => bad.accounts[0].currency = "USD".into(),
+            _ => bad.accounts.push(account(5, "CANARYCHEQUING", "CAD")),
+        }
+        assert_eq!(
+            gift_history(&bad, GIFT_RULE, &o),
+            gift_history(&bad, "", &o)
+        );
+    }
+    let later = opts("2026-04-01", By::Month);
+    assert_eq!(
+        gift_history(&s, GIFT_RULE, &later),
+        gift_history(&s, "", &later)
+    );
+}

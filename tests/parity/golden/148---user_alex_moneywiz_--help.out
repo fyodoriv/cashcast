@@ -5,8 +5,8 @@ usage: bin/cashcast moneywiz [-h] [--dry-run] [--name NAME] [--ops OPS]
                              [--accounts-file ACCOUNTS_FILE]
                              [--expect-edits EXPECT_EDITS] [--from FROM]
                              [--to TO] [--check] [--payroll] [--transfers]
-                             [--copy-only] [--fix] [--list] [--resend]
-                             [--pair PAIR] [--undo]
+                             [--card-payments-only] [--copy-only] [--fix]
+                             [--list] [--resend] [--pair PAIR] [--undo]
                              [--record-since RECORD_SINCE]
                              [--category CATEGORY] [--cut CUT] [--since SINCE]
                              [--by {year,month}] [--large LARGE]
@@ -57,6 +57,9 @@ options:
                         holds in two currencies (which columns each leg fills,
                         signs, relations): counts and patterns only, never an
                         amount, date, payee or account name
+  --card-payments-only  edit: only join proven chequing payments to cards. Use
+                        --copy-only first. Other edits and price changes stay
+                        out.
   --copy-only           edit: write the plan and test it on a copy of the
                         database, then stop: the live database, its backup and
                         the checksum gate are never reached (the proof before

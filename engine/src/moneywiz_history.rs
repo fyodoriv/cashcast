@@ -108,6 +108,8 @@ pub struct Context {
     /// `[moneywiz.gift_accounts]` by account: the category path a move into
     /// or out of it gets (People/Gifts when the value is empty).
     pub gift_accounts: BTreeMap<i64, Vec<String>>,
+    /// This read of the store only. A deposit never settles the linked debit.
+    pub investment_gifts: HashMap<i64, NaiveDate>,
     /// MoneyWiz account to its `[moneywiz.out_of_scope]` reason. A reason that
     /// says "not in use" settles the account's off-net-worth question.
     pub account_notes: std::collections::HashMap<i64, String>,
@@ -398,6 +400,7 @@ pub fn context(
         accepted_accounts,
         bank_category,
         gift_accounts,
+        investment_gifts: moneywiz::confirmed_investment_gifts(store, cfg),
         account_notes,
         link_blocked: crate::moneywiz_edit::link_blocked(store, cfg),
         rates: Rates::default(),
@@ -491,7 +494,7 @@ pub(crate) fn outside_investment(t: &MwTxn) -> bool {
         || (t.cents < 0 && t.category_kind == Some(1) && name == "Untracked investment transfer")
 }
 
-fn classify(ctx: &Context, pair_pks: &HashSet<i64>, t: &MwTxn) -> Class {
+fn classify(ctx: &Context, pair_pks: &HashSet<i64>, t: &MwTxn, today: NaiveDate) -> Class {
     if ctx.not_tracked.contains(&t.account) {
         return Class::Left(Left::NotTracked);
     }
@@ -500,6 +503,9 @@ fn classify(ctx: &Context, pair_pks: &HashSet<i64>, t: &MwTxn) -> Class {
     }
     if t.entity.starts_with("Investment") {
         return Class::Left(Left::Investment);
+    }
+    if ctx.investment_gifts.get(&t.pk).is_some_and(|d| *d <= today) {
+        return Class::Left(Left::OutsideInvestment);
     }
     if t.entity.contains("Transfer") || t.other_account.is_some() {
         return Class::Left(Left::Transfer);
@@ -724,7 +730,7 @@ fn build_items<'a>(store: &'a Store, ctx: &Context, o: &Options) -> Vec<Item<'a>
             continue;
         };
         let cur = acct.currency.trim().to_uppercase();
-        let class = classify(ctx, &pair_pks, t);
+        let class = classify(ctx, &pair_pks, t, o.today);
         let home_amount = if cur.is_empty() {
             None
         } else {
@@ -785,6 +791,7 @@ pub fn render(store: &Store, ctx: &Context, o: &Options) -> String {
     let mut left: BTreeMap<Period, BTreeMap<Left, usize>> = BTreeMap::new();
     // period -> (lent, repaid, rows) in the home currency
     let mut loans: BTreeMap<Period, (i64, i64, usize)> = BTreeMap::new();
+    let mut gifts: BTreeMap<Period, (usize, i64)> = BTreeMap::new();
     let mut diff: BTreeMap<i32, Differences> = BTreeMap::new();
     // currency -> basis -> (rows, oldest rate day, newest rate day)
     let mut basis: BTreeMap<String, BTreeMap<Basis, (usize, NaiveDate, NaiveDate)>> =
@@ -814,6 +821,11 @@ pub fn render(store: &Store, ctx: &Context, o: &Options) -> String {
         let netted = matches!(it.class, Class::Spent(_, true) | Class::Earned(_, true));
         if let Class::Left(why) = &it.class {
             *left.entry(p).or_default().entry(*why).or_default() += 1;
+            if *why == Left::OutsideInvestment && ctx.investment_gifts.contains_key(&t.pk) {
+                let (rows, cents) = gifts.entry(p).or_default();
+                *rows += 1;
+                *cents += t.cents;
+            }
             if *why == Left::Loan
                 && let Some((cents, _)) = it.home
             {
@@ -1098,6 +1110,14 @@ pub fn render(store: &Store, ctx: &Context, o: &Options) -> String {
         mt.across,
         (PAIR_TOLERANCE * 100.0) as i64
     ));
+
+    if !gifts.is_empty() {
+        out.push_str("## Gifts for investing\n\nMoneyWiz still links these deposits to withdrawals. Cashcast counts them separately for investments outside tracking. They do not count as earnings or settle the withdrawals.\n\n| Period | Deposits | Amount (CAD) |\n|---|---:|---:|\n");
+        for (p, (rows, cents)) in gifts {
+            out.push_str(&format!("| {} | {rows} | {} |\n", label(p), amount(cents)));
+        }
+        out.push('\n');
+    }
 
     // --- Left out.
     let kinds = [

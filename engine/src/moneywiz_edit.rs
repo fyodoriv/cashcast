@@ -664,6 +664,20 @@ pub fn load(path: &Path) -> Result<EditsFile, String> {
     parse_edits(&text)
 }
 
+/// A card-only run may not hide an owner's staged instructions, including
+/// when another edits file has been selected.
+pub fn check_no_pending_edits(inbox: &Path) -> Result<(), String> {
+    if std::env::var_os("CASHCAST_MONEYWIZ_EDITS").is_some() {
+        return Err("Card payments cannot use an alternate edits file.".into());
+    }
+    let path = inbox.join(EDITS_FILE);
+    match std::fs::read_to_string(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Ok(text) if text.parse::<toml::Table>().is_ok_and(|t| t.is_empty()) => Ok(()),
+        _ => Err("Review the pending edits before repairing card payments.".into()),
+    }
+}
+
 /// A short name for the exact contents of the edits and accounts files.
 fn digest(edits: Option<&str>, accounts: Option<&str>) -> String {
     let mut h = DefaultHasher::new();

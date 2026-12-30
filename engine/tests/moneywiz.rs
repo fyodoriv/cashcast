@@ -6330,6 +6330,62 @@ fn every_left_over_row_lands_in_one_bucket_and_the_count_matches_the_check() {
 }
 
 #[test]
+fn transfer_description_requires_a_unique_equal_bank_row() {
+    let (home, db, cfg) = left_world(
+        "left-description",
+        "2026-11-03,Chequing,ZQ CANARYBANK,-310.00,Visa,CAD\n",
+        "",
+    );
+    plain_row(&db, 700, 1, -310.0, "2026-11-03", "ZQ CANARYMW");
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let dir = inbox::load_dir(&home.join("inbox"), &cfg).unwrap();
+    let left = vec![(("Chequing".to_string(), "Visa".to_string()), vec![0])];
+    let evidence = |bank: &[cashcast_engine::export::Txn], plan: &moneywiz::Plan| {
+        let trace = moneywiz::trace_left_rows(
+            &store,
+            &dir.txns,
+            bank,
+            plan,
+            &left,
+            &Default::default(),
+            &Default::default(),
+            &[],
+            &|_| false,
+        );
+        (trace[&0].bank_description.clone(), trace[&0].possible_bank_entry.clone())
+    };
+    let read = |bank: &[cashcast_engine::export::Txn], plan: &moneywiz::Plan| evidence(bank, plan).0;
+    let description = |bank: &[cashcast_engine::export::Txn]| read(bank, &plan);
+    let first = description(&exports.txns).expect("bank description");
+    assert!(first.1.contains("CANARYBANK"));
+    assert!(evidence(&exports.txns, &plan).1.is_none());
+    assert_eq!(description(&exports.txns), Ok(first.clone()));
+    let mut ambiguous = exports.txns.clone();
+    ambiguous.push(ambiguous[0].clone());
+    assert_eq!(description(&ambiguous).unwrap_err(), "Several bank entries have the same amount near this date.");
+    let mut changed = exports.txns.clone();
+    changed[0].cents -= 1;
+    assert_eq!(description(&changed).unwrap_err(), "The amounts differ.");
+    assert!(description(&[]).is_err());
+    let mut no_pair = plan.clone();
+    let ap = no_pair.accounts.iter_mut().find(|ap| ap.mw == 1).unwrap();
+    ap.fix = std::mem::take(&mut ap.pairs);
+    assert!(read(&exports.txns, &no_pair).unwrap_err().starts_with("One bank entry"));
+    assert!(read(&changed, &no_pair).unwrap_err().starts_with("No equal bank amount"));
+    assert_eq!(evidence(&exports.txns, &no_pair).1, Some(first));
+    assert_eq!(evidence(&ambiguous, &no_pair).1, None);
+    assert_eq!(evidence(&changed, &no_pair).1, None);
+    let mut shared = plan.clone();
+    let mut second = plan.accounts.iter().find(|ap| ap.mw == 1).unwrap().clone();
+    second.mw = 2;
+    shared.accounts.push(second);
+    assert!(read(&exports.txns, &shared).is_err());
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
 fn each_left_over_row_has_a_trace_with_its_bucket_and_the_account_it_links_to() {
     let (home, db, cfg) = left_world(
         "left-trace",
@@ -6360,6 +6416,7 @@ fn each_left_over_row_has_a_trace_with_its_bucket_and_the_account_it_links_to() 
         &plan,
         &s.left_over,
         &moneywiz::transfer_links(&db, &store).unwrap_or_default(),
+        &Default::default(),
         &[],
         &|n| n == "Visa Copy",
     );
@@ -7277,6 +7334,7 @@ fn join_trace(
         &plan,
         &s.left_over,
         &moneywiz::transfer_links(&db, &store).unwrap_or_default(),
+        &Default::default(),
         &[],
         &|_| false,
     );
@@ -7545,5 +7603,772 @@ fn outside_investment_does_not_inflate_forecast_or_fee_totals() {
         Some(8300)
     );
     assert_eq!(s.charges.iter().filter(|r| r.account == "Cash").count(), 1);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn prior_savings_requires_independent_evidence_and_keeps_sync_unchanged() {
+    use cashcast_engine::moneywiz_coverage::{coverage, render};
+    let home = scratch("prior-savings");
+    let db = home.join("fixture.sqlite");
+    make_db(&db);
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch(
+        "INSERT INTO Z_PRIMARYKEY VALUES (19,'BankSavingAccount',10,0);
+         INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME,ZCURRENCYNAME,ZOPENINGBALANCE)
+         VALUES (15,19,'Reserve','CAD',0.0);",
+    )
+    .unwrap();
+    for (pk, ent, account, amount, date, to, from) in [
+        (510, 46, 1, -17.35, "2026-01-02", Some(15), None),
+        (511, 45, 15, 17.35, "2026-01-02", None, Some(1)),
+        (512, 46, 1, -17.35, "2026-02-02", Some(15), None),
+        (513, 45, 15, 17.35, "2026-02-02", None, Some(1)),
+        (514, 38, 15, 4.23, "2026-04-10", None, None),
+    ] {
+        c.execute(
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZDESC2,ZRECIPIENTACCOUNT1,ZSENDERACCOUNT) VALUES (?1,?2,?3,?4,?5,'CANARY_SAVE_PRIVATE',?6,?7)",
+            rusqlite::params![pk, ent, account, amount, ts(date), to, from],
+        ).unwrap();
+    }
+    c.execute_batch(
+        "ALTER TABLE ZSYNCOBJECT ADD COLUMN ZRECIPIENTTRANSACTION INTEGER;
+         ALTER TABLE ZSYNCOBJECT ADD COLUMN ZSENDERTRANSACTION INTEGER;
+         UPDATE ZSYNCOBJECT SET ZRECIPIENTTRANSACTION = Z_PK+1 WHERE Z_PK IN (510,512);
+         UPDATE ZSYNCOBJECT SET ZSENDERTRANSACTION = Z_PK-1 WHERE Z_PK IN (511,513);",
+    )
+    .unwrap();
+    drop(c);
+    let dir = home.join("inbox");
+    std::fs::write(
+        dir.join("bank.csv"),
+        "Date,Account,Description,Amount\n2026-04-10,Reserve,Deposit CANARY_SAVE_PRIVATE,4.23\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("sender.csv"), "Date,Description,Sub-description,Type of Transaction,Amount\n2026-01-04,Customer Transfer Dr.,PC TO,Debit,-17.35\n2026-02-04,Customer Transfer Dr.,PC TO,Debit,-17.35\n").unwrap();
+    std::fs::write(dir.join("earlier.qfx"), "<OFX><STMTRS><CURDEF>CAD<BANKACCTFROM><ACCTID>7777<ACCTTYPE>SAVINGS</BANKACCTFROM><BANKTRANLIST>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260104<TRNAMT>17.35<FITID>CANARY1<NAME>Customer Transfer Cr.<MEMO>PC FROM</STMTTRN>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260204<TRNAMT>17.35<FITID>CANARY2<NAME>Customer Transfer Cr.<MEMO>PC FROM</STMTTRN>
+</BANKTRANLIST></STMTRS></OFX>").unwrap();
+    let base = &format!(
+        "[moneywiz]\ndb = '{}'\nsince = '2026-01-01'\n[moneywiz.accounts]\nChequing = 'sender'\nReserve = 'Reserve'\n",
+        db.display()
+    );
+    let rule = "[[moneywiz.prior_savings]]\naccount = 'Reserve'\nfrom_account = 'Chequing'\nprior_export = 'Savings …7777'\nstart = '2026-01-01'\nend = '2026-03-31'\n";
+    let cfg = config::parse(base).unwrap();
+    let store = moneywiz::open(&db).unwrap();
+    let exports = inbox::load_exports(&dir, &cfg).unwrap();
+    let today = NaiveDate::from_ymd_opt(2026, 5, 1).unwrap();
+    let count = |config: &config::Config, store: &moneywiz::Store, exports: &inbox::Inbox| {
+        let cov = coverage(store, exports, config.moneywiz.as_ref(), &[], today).unwrap();
+        let savings = cov.accounts.iter().find(|a| a.name == "Reserve").unwrap();
+        assert_eq!(savings.rows, 3);
+        assert!(!render(&cov, today).contains("CANARY"));
+        savings.covered
+    };
+    assert_eq!(count(&cfg, &store, &exports), 1);
+    let linked = config::parse(&format!("{base}{rule}")).unwrap();
+    assert_eq!(count(&linked, &store, &exports), 3);
+    // The sync skips a statement gap and its two neighbouring periods.
+    // Both original bank legs must still exist and no other plan may use them.
+    {
+        let mut gap = inbox::load_exports(&dir, &linked).unwrap();
+        let statement = |start: &str, end: &str, value| cashcast_engine::export::Statement {
+            account: "sender".into(),
+            start: start.parse().unwrap(),
+            end: end.parse().unwrap(),
+            opening: value,
+            closing: value,
+        };
+        gap.files[0].statements.extend([
+            statement("2025-12-01", "2025-12-31", 100_000),
+            statement("2026-01-03", "2026-01-31", 98_265),
+        ]);
+        let plan = moneywiz::plan(&store, &gap, linked.moneywiz.as_ref()).unwrap();
+        let sender = plan.accounts.iter().position(|a| a.mw == 1).unwrap();
+        let receiver = plan.accounts.iter().position(|a| a.mw == 15).unwrap();
+        let ap = &plan.accounts[sender];
+        let bank = gap
+            .txns
+            .iter()
+            .position(|t| {
+                t.account == "sender"
+                    && t.date == "2026-01-04".parse::<chrono::NaiveDate>().unwrap()
+            })
+            .unwrap();
+        assert_eq!(ap.stood_in, [510]);
+        assert!(!ap.pairs.iter().any(|&(pk, i)| pk == 510 || i == bank));
+        let coverage_for = |plan: &moneywiz::Plan| {
+            let result = cashcast_engine::moneywiz_coverage::coverage_with_plan(
+                &store,
+                &gap,
+                linked.moneywiz.as_ref(),
+                &[],
+                today,
+                plan,
+            )
+            .unwrap();
+            assert!(!render(&result, today).contains("CANARY"));
+            result
+                .accounts
+                .iter()
+                .find(|a| a.name == "Reserve")
+                .unwrap()
+                .covered
+        };
+        let mut failures = Vec::new();
+        if coverage_for(&plan) != 3 {
+            failures.push("gap");
+        }
+        for reason in [
+            "wrong withdrawal",
+            "offset",
+            "other pair",
+            "other add",
+            "fix",
+            "bank conflict",
+            "withdrawal conflict",
+            "gift",
+            "skipped repair",
+            "loose match",
+        ] {
+            let mut changed = plan.clone();
+            match reason {
+                "wrong withdrawal" => changed.accounts[sender].stood_in = vec![512],
+                "offset" => changed.accounts[sender].stand_in.push(510),
+                "other pair" => changed.accounts[receiver].pairs.push((514, bank)),
+                "other add" => changed.accounts[receiver].add.push(bank),
+                "fix" => changed.accounts[sender].fix.push((510, bank)),
+                "bank conflict" => changed.accounts[sender].conflicts.push(moneywiz::Conflict {
+                    rows: vec![bank],
+                    candidates: vec![],
+                }),
+                "withdrawal conflict" => {
+                    changed.accounts[sender].conflicts.push(moneywiz::Conflict {
+                        rows: vec![],
+                        candidates: vec![510],
+                    })
+                }
+                "gift" => {
+                    changed.gift.insert(bank, vec![]);
+                }
+                "skipped repair" => {
+                    changed.skip_repair.insert(bank);
+                }
+                "loose match" => changed.accounts[sender].pairs.push((510, bank + 10)),
+                _ => unreachable!(),
+            }
+            if coverage_for(&changed) != 2 {
+                failures.push(reason);
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "unexpected gap coverage for {failures:?}"
+        );
+        let mut unrelated = plan.clone();
+        unrelated.accounts[sender].pairs.clear();
+        unrelated.accounts[sender].stood_in.push(512);
+        assert_eq!(
+            coverage_for(&unrelated),
+            2,
+            "a flag alone cannot create a statement span"
+        );
+        gap.files[0].statements.clear();
+        assert_eq!(count(&linked, &store, &gap), 3);
+    }
+    let describe = |config: &config::Config| {
+        let plan = moneywiz::plan(&store, &exports, config.moneywiz.as_ref()).unwrap();
+        plan.accounts
+            .into_iter()
+            .map(|a| {
+                (
+                    a.mw,
+                    a.export_account,
+                    a.pairs,
+                    a.add,
+                    a.fix,
+                    a.bank_balance.map(|b| b.cents),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(describe(&cfg), describe(&linked));
+    for (bad, left) in [
+        (rule.replace("2026-01-01", "2026-01-03"), 2),
+        (rule.replace("2026-03-31", "2026-02-03"), 2),
+        (rule.replace("2026-03-31", "2026-04-10"), 1),
+        (rule.replace("2026-03-31", "invalid"), 1),
+        (rule.replace("Savings …7777", "sender"), 1),
+        (format!("{rule}{rule}"), 1),
+    ] {
+        let config = config::parse(&format!("{base}{bad}")).unwrap();
+        assert_eq!(count(&config, &store, &exports), left, "{bad}");
+    }
+    for (file, before, after, expected) in [
+        (
+            "earlier.qfx",
+            "Customer Transfer Cr.<MEMO>PC FROM",
+            "PC FROM<MEMO>Online transfer CANARYMEMO",
+            3,
+        ),
+        (
+            "earlier.qfx",
+            "Customer Transfer Cr.<MEMO>PC FROM",
+            "PC FROM<MEMO>9999 CANARYMEMO",
+            2,
+        ),
+        (
+            "earlier.qfx",
+            "Customer Transfer Cr.<MEMO>PC FROM",
+            "PC FROM<MEMO>Transfer reversal",
+            2,
+        ),
+        (
+            "earlier.qfx",
+            "Customer Transfer Cr.<MEMO>PC FROM",
+            "PC FROM CANARYPERSON<MEMO>Online transfer",
+            2,
+        ),
+        ("earlier.qfx", "20260104", "20260105", 2),
+        ("earlier.qfx", "<TRNAMT>17.35", "<TRNAMT>17.36", 2),
+        ("earlier.qfx", "<CURDEF>CAD", "<CURDEF>USD", 1),
+        ("earlier.qfx", "<CURDEF>CAD", "", 1),
+        ("earlier.qfx", "SAVINGS", "CHECKING", 1),
+        ("earlier.qfx", "Customer Transfer Cr.", "Fee Rebate", 2),
+        ("earlier.qfx", "PC FROM", "Online transfer CANARYMEMO", 3),
+        (
+            "earlier.qfx",
+            "PC FROM",
+            "Customer Transfer Cr. CANARYMEMO",
+            3,
+        ),
+        ("earlier.qfx", "PC FROM", "Transfer reversal CANARYMEMO", 2),
+        ("earlier.qfx", "PC FROM", "Transfer fee CANARYMEMO", 2),
+        ("earlier.qfx", "PC FROM", "Interac e-transfer CANARYMEMO", 2),
+        ("earlier.qfx", "PC FROM", "PC TO CANARYMEMO", 2),
+        ("earlier.qfx", "PC FROM", "External transfer CANARYMEMO", 2),
+        ("earlier.qfx", "PC FROM", "FROM CANARYPERSON", 2),
+        ("earlier.qfx", "PC FROM", "FROM XXXX9999", 2),
+        (
+            "earlier.qfx",
+            "Customer Transfer Cr.<MEMO>PC FROM",
+            "PC FROM",
+            3,
+        ),
+        ("earlier.qfx", "PC FROM", "Interest rebate CANARYMEMO", 2),
+        ("earlier.qfx", "PC FROM", "PC FROM 9999 CANARYMEMO", 2),
+        (
+            "earlier.qfx",
+            "Customer Transfer Cr.<MEMO>PC FROM",
+            "Other<MEMO>Customer Transfer Cr.",
+            2,
+        ),
+        ("earlier.qfx", "<TRNTYPE>CREDIT", "<TRNTYPE>INT", 2),
+        ("earlier.qfx", "20260204", "20260104", 1),
+        ("sender.csv", "2026-01-04", "2026-01-03", 2),
+        ("sender.csv", "-17.35", "-17.34", 2),
+        ("sender.csv", "Customer Transfer Dr.", "Purchase", 2),
+        ("sender.csv", "PC TO", "PC TO 9999", 2),
+        ("sender.csv", "PC TO", "PC TO ***7777", 3),
+        ("sender.csv", "PC TO", "9999", 3),
+        ("sender.csv", "2026-02-04", "2026-01-04", 1),
+    ] {
+        let path = dir.join(file);
+        let original = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, original.replacen(before, after, 1)).unwrap();
+        let changed = inbox::load_exports(&dir, &linked).unwrap();
+        assert_eq!(
+            count(&linked, &store, &changed),
+            expected,
+            "{before} -> {after}"
+        );
+        std::fs::write(&path, original).unwrap();
+    }
+    let mut changed = store.clone();
+    changed
+        .accounts
+        .iter_mut()
+        .find(|a| a.pk == 1)
+        .unwrap()
+        .currency = "USD".into();
+    assert_eq!(count(&linked, &changed, &exports), 1);
+    let mut changed = store.clone();
+    changed
+        .txns
+        .iter_mut()
+        .find(|t| t.pk == 511)
+        .unwrap()
+        .pending = true;
+    assert_eq!(count(&linked, &changed, &exports), 2);
+    let mut changed = store.clone();
+    let withdraw = changed.txns.iter_mut().find(|t| t.pk == 510).unwrap();
+    withdraw.other_account = None;
+    assert_eq!(count(&linked, &changed, &exports), 2);
+    let mut changed = store.clone();
+    let mut duplicate = changed.txns.iter().find(|t| t.pk == 511).unwrap().clone();
+    duplicate.pk = 520;
+    changed.txns.push(duplicate);
+    let cov = coverage(&changed, &exports, linked.moneywiz.as_ref(), &[], today).unwrap();
+    assert_eq!(
+        cov.accounts
+            .iter()
+            .find(|a| a.name == "Reserve")
+            .unwrap()
+            .covered,
+        2
+    );
+    // Both sides can fail. Report fixed reasons only, never an account or a label.
+    let sender = std::fs::read_to_string(dir.join("sender.csv")).unwrap();
+    let receiver = std::fs::read_to_string(dir.join("earlier.qfx")).unwrap();
+    std::fs::write(
+        dir.join("sender.csv"),
+        sender.replace("PC TO", "PC TO 9999"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("earlier.qfx"),
+        receiver.replace("Customer Transfer Cr.", "CANARY_PRIVATE"),
+    )
+    .unwrap();
+    let invalid = inbox::load_exports(&dir, &linked).unwrap();
+    let rejected = coverage(&store, &invalid, linked.moneywiz.as_ref(), &[], today).unwrap();
+    let text = render(&rejected, today);
+    assert!(text.contains("sender destination mismatch (2)"));
+    assert!(text.contains("receiver unsupported OFX name (2)"));
+    assert!(!text.contains("CANARY") && !text.contains("9999"));
+    assert_eq!(count(&linked, &store, &invalid), 1);
+    std::fs::write(dir.join("sender.csv"), sender).unwrap();
+    std::fs::write(dir.join("earlier.qfx"), receiver).unwrap();
+    // An independently linked QFX checking account also supplies evidence.
+    let qfx = std::fs::read_to_string(dir.join("earlier.qfx"))
+        .unwrap()
+        .replace("SAVINGS", "CHECKING")
+        .replace("7777", "8888")
+        .replace("CREDIT", "DEBIT")
+        .replace(">17.35", ">-17.35")
+        .replace("Customer Transfer Cr.", "Customer Transfer Dr.")
+        .replace("PC FROM", "PC TO");
+    let qfx_cfg = config::parse(&format!(
+        "{}{rule}\n[files.'checking.qfx']\naccount = 'Linked'\ncurrency = 'CAD'\n",
+        base.replace("sender", "Linked")
+    ))
+    .unwrap();
+    for (before, after, expected) in [
+        ("CHECKING", "CHECKING", 3),
+        ("CHECKING", "CREDITLINE", 1),
+        ("CHECKING", "SAVINGS", 1),
+        ("<CURDEF>CAD", "", 1),
+        ("<CURDEF>CAD", "<CURDEF>USD", 1),
+        ("<TRNTYPE>DEBIT", "<TRNTYPE>FEE", 1),
+        ("<TRNTYPE>DEBIT", "<TRNTYPE>INT", 1),
+        ("<TRNTYPE>DEBIT", "<TRNTYPE>XFER", 3),
+        ("PC TO", "PC TO 9999", 1),
+        ("PC TO", "PC TO 7777", 3),
+    ] {
+        std::fs::write(dir.join("checking.qfx"), qfx.replace(before, after)).unwrap();
+        let both = inbox::load_exports(&dir, &qfx_cfg).unwrap();
+        assert_eq!(
+            count(&qfx_cfg, &store, &both),
+            expected,
+            "{before} -> {after}"
+        );
+    }
+    let previous = std::fs::read_to_string(dir.join("earlier.qfx")).unwrap();
+    for (source, expected) in [
+        ("PC FROM 8888", 3),
+        ("PC FROM 9999", 1),
+        ("PC FROM 8888 CANARYMEMO", 3),
+        ("PC FROM 9999 CANARYMEMO", 1),
+        ("FROM ACCOUNT 9999", 1),
+        ("PC FROM 8888 fee", 1),
+    ] {
+        std::fs::write(dir.join("earlier.qfx"), previous.replace("PC FROM", source)).unwrap();
+        let both = inbox::load_exports(&dir, &qfx_cfg).unwrap();
+        assert_eq!(count(&qfx_cfg, &store, &both), expected, "{source}");
+    }
+    for (name, expected) in [
+        ("PC FROM 8888", 3),
+        ("PC FROM XXXX8888", 3),
+        ("PC FROM 9999", 1),
+    ] {
+        std::fs::write(
+            dir.join("earlier.qfx"),
+            previous.replace(
+                "Customer Transfer Cr.<MEMO>PC FROM",
+                &format!("{name}<MEMO>Online transfer CANARYMEMO"),
+            ),
+        )
+        .unwrap();
+        let both = inbox::load_exports(&dir, &qfx_cfg).unwrap();
+        assert_eq!(count(&qfx_cfg, &store, &both), expected, "{name}");
+    }
+    let c = Connection::open(&db).unwrap();
+    c.execute(
+        "UPDATE ZSYNCOBJECT SET ZSENDERTRANSACTION=512 WHERE Z_PK=511",
+        [],
+    )
+    .unwrap();
+    drop(c);
+    assert_eq!(count(&linked, &store, &exports), 2);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn confirmed_investment_gift_keeps_unrelated_debit_open() {
+    let (home, db, before) = link_world(
+        "confirmed-investment-gift",
+        &[
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZNAME,ZCURRENCYNAME,ZOPENINGBALANCE) VALUES (13,13,'New wallet','CAD',0.0);",
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZSENDERTRANSACTION,ZDESC2,ZNOTES1) VALUES (801,45,'g801',13,3,13,245.0,{TS},800,'CANARYGIFT','CANARYNOTE');",
+            "UPDATE ZSYNCOBJECT SET ZRECIPIENTACCOUNT1 = 13, ZRECIPIENTTRANSACTION = 801 WHERE Z_PK = 800;",
+        ],
+    );
+    let settings = format!(
+        r#"
+[window]
+first_month = "2026-01"
+last_month = "2026-12"
+[moneywiz]
+db = "{}"
+[[moneywiz.investment_gifts]]
+account = "New wallet"
+prior_account = "Cash"
+date = "2026-09-05"
+currency = "CAD"
+cents = 24500
+owner_confirmed = true
+confirmed_on = "2026-10-01"
+"#,
+        db.display()
+    );
+    let cfg = config::parse(&settings).unwrap();
+    std::fs::write(home.join("cashcast.toml"), &settings).unwrap();
+    let (old, _) = leftover_lines(&db, &home, &before);
+    let (s, _) = leftover_lines(&db, &home, &cfg);
+    let balances = |s: &summarize::Summary| {
+        s.accounts
+            .iter()
+            .map(|a| (a.name.clone(), a.balance_cents))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(balances(&old), balances(&s));
+    assert_eq!(old.pair_items[0].rows, 2);
+    assert_eq!(s.pair_items.len(), 1);
+    let item = &s.pair_items[0];
+    assert_eq!((item.gap_cents, item.rows, item.open), (8000, 1, true));
+    let read = |month| {
+        cashcast_engine::open_transfers::web_payload(
+            &home,
+            NaiveDate::from_ymd_opt(2026, month, 20).unwrap(),
+        )
+        .unwrap()
+    };
+    assert_eq!(read(9)["pairs"][0]["rows"], 2);
+    let payload = read(10);
+    assert_eq!(read(9)["gifts"], serde_json::json!([]));
+    assert_eq!(payload["gifts"].as_array().unwrap().len(), 1);
+    assert_eq!(payload["gifts"][0]["cents"], 24500);
+    let line = &payload["pairs"][0]["lines"][0];
+    assert_eq!(line["cents"], -8000);
+    assert!(line["linked"].is_null());
+    assert!(
+        line["trace"]
+            .as_str()
+            .unwrap()
+            .contains("MoneyWiz still links")
+    );
+    for canary in ["CANARYGIFT", "CANARYNOTE"] {
+        assert!(!payload.to_string().contains(canary));
+        assert!(!serde_json::to_string(&s).unwrap().contains(canary));
+    }
+    let store = moneywiz::open(&db).unwrap();
+    assert_eq!(
+        moneywiz::transfer_links(&db, &store).unwrap().get(&800),
+        Some(&moneywiz::LinkState::To(801))
+    );
+    // The old withdrawal must not disappear if another deposit offsets it,
+    // whether inside or beyond the automatic matching window.
+    let conn = Connection::open(&db).unwrap();
+    for day in ["2026-07-01", "2026-09-06"] {
+        conn.execute(
+            "INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZGID,ZACCOUNT2,ZSENDERACCOUNT,ZRECIPIENTACCOUNT1,ZAMOUNT1,ZDATE1,ZDESC2)
+             VALUES (803,45,'g803',13,3,13,80.0,?1,'CANARYOTHER')",
+            rusqlite::params![ts(day)],
+        )
+        .unwrap();
+        let review = read(10);
+        assert_eq!(review["pairs"][0]["rows"], 2, "{day}");
+        assert_eq!(review["pairs"][0]["open"], true);
+        assert_eq!(review["pairs"][0]["gap_cents"], 0);
+        assert_eq!(review["gifts"].as_array().unwrap().len(), 1);
+        conn.execute("DELETE FROM ZSYNCOBJECT WHERE Z_PK = 803", []).unwrap();
+    }
+    drop(conn);
+
+    // The current MoneyWiz CSV wins the import when the dates are equal.
+    let path = home.join("inbox").join("moneywiz.csv");
+    let csv = "sep=,\nName,Current balance,Account,Transfers,Description,Payee,Category,Date,Time,Memo,Amount,Currency,Check #,Tags\n\
+        ,,Cash,New wallet,CANARYDEBIT,,,2026-09-05,09:00,,-80.00,CAD,,\n\
+        ,,New wallet,Cash,CANARYGIFT,,,2026-09-05,09:00,CANARYNOTE,245.00,CAD,,\n";
+    std::fs::write(&path, csv).unwrap();
+    let csv_rows = read(10)["pairs"][0]["rows"].clone();
+    let offset = ",,New wallet,Cash,CANARYOTHER,,,2026-09-06,09:00,,80.00,CAD,,\n";
+    std::fs::write(&path, format!("{csv}{offset}")).unwrap();
+    assert_eq!(read(10)["pairs"][0]["rows"], 2);
+    std::fs::write(&path, csv.replace("245.00", "245.01")).unwrap();
+    let mismatched_rows = read(10)["pairs"][0]["rows"].clone();
+    std::fs::write(&path, csv).unwrap();
+
+    // The deposit alone cannot prove that the two assignments still agree.
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch("UPDATE ZSYNCOBJECT SET ZRECIPIENTTRANSACTION = NULL WHERE Z_PK = 800;")
+        .unwrap();
+    let broken_link_csv_rows = read(10)["pairs"][0]["rows"].clone();
+    std::fs::remove_file(&path).unwrap();
+    let broken_link_rows = read(10)["pairs"][0]["rows"].clone();
+    conn.execute_batch(
+        "UPDATE ZSYNCOBJECT SET ZRECIPIENTTRANSACTION = 801 WHERE Z_PK = 800;
+        INSERT INTO ZSYNCOBJECT (Z_PK,Z_ENT,ZACCOUNT2,ZAMOUNT1,ZDATE1,ZNOTES1)
+        SELECT 802,48,13,-5.0,ZDATE1,'cashcast fix #801' FROM ZSYNCOBJECT WHERE Z_PK = 801;",
+    )
+    .unwrap();
+    let corrected_rows = read(10)["pairs"][0]["rows"].clone();
+    assert_eq!(
+        [
+            csv_rows,
+            mismatched_rows,
+            broken_link_csv_rows,
+            broken_link_rows,
+            corrected_rows
+        ],
+        [1, 2, 2, 2, 2]
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn gap_card_payment_needs_two_unique_independent_bank_entries() {
+    use cashcast_engine::moneywiz_auto_settle::{Evidence, card_payments_with_exports};
+    let (home, db, cfg) = card_payment_world("gap-card", 1, 1);
+    let store = moneywiz::open(&db).unwrap();
+    let links = moneywiz::transfer_links(&db, &store).unwrap();
+    let mut exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let debit = exports
+        .txns
+        .iter()
+        .position(|t| t.account == "Chequing")
+        .unwrap();
+    let credit = exports
+        .txns
+        .iter()
+        .position(|t| t.account == "Visa")
+        .unwrap();
+    exports.txns[debit].text = "TD VISA X1Y2Z3".into();
+    exports.txns[credit].text = "PAYMENT - THANK YOU".into();
+    let mut later = exports.txns[debit].clone();
+    later.date = "2026-11-01".parse().unwrap();
+    later.cents = -123;
+    exports.txns.push(later);
+    exports.files[0].format = cashcast_engine::pdf::TD_CHEQUING.into();
+    let card =
+        cashcast_engine::export::Export::empty("CANARY.pdf", cashcast_engine::pdf::TD_CREDIT);
+    exports.txns[credit].file = exports.files.len();
+    exports.files.push(card);
+    let statement = |start: &str, end: &str, value| cashcast_engine::export::Statement {
+        account: "Chequing".into(),
+        start: start.parse().unwrap(),
+        end: end.parse().unwrap(),
+        opening: value,
+        closing: value,
+    };
+    exports.files[0].statements.extend([
+        statement("2026-08-01", "2026-08-31", 100_000),
+        cashcast_engine::export::Statement {
+            opening: -84_000,
+            ..statement("2026-09-03", "2026-09-30", -93_200)
+        },
+    ]);
+    let plan = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let pos = plan.accounts.iter().position(|a| a.mw == 1).unwrap();
+    assert!(plan.accounts[pos].stood_in.contains(&800));
+    assert!(!plan.accounts[pos].pairs.iter().any(|p| p.0 == 800));
+    let check = |store: &moneywiz::Store, bank: &inbox::Inbox, plan: &moneywiz::Plan| {
+        let ev = Evidence::from_plan(store, &bank.txns, plan, &[], Default::default());
+        let r = card_payments_with_exports(store, &links, &ev, Some((bank, plan)));
+        assert!(
+            !cashcast_engine::moneywiz_auto_settle::report(&r)
+                .join(" ")
+                .contains("CANARY")
+        );
+        r.joins.len()
+    };
+    assert_eq!(check(&store, &exports, &plan), 1);
+    // PDF overlap keeps the bank download, while the typed statement remains.
+    let mut qfx = cashcast_engine::export::Export::empty("CANARY.qfx", "OFX");
+    qfx.account_kinds.insert(
+        "Chequing".into(),
+        cashcast_engine::export::AccountKind::Bank,
+    );
+    exports.txns[debit].file = exports.files.len();
+    exports.files.push(qfx);
+    assert_eq!(
+        check(&store, &exports, &plan),
+        1,
+        "OFX under a matching issuer statement"
+    );
+    let mut missing = exports.files[0].statements.pop().unwrap();
+    assert_eq!(check(&store, &exports, &plan), 0, "no issuer statement");
+    missing.account = "Other".into();
+    exports.files[0].statements.push(missing);
+    assert_eq!(check(&store, &exports, &plan), 0, "wrong issuer account");
+    exports.files[0].statements.last_mut().unwrap().account = "Chequing".into();
+    let last = exports.files.last_mut().unwrap();
+    last.account_kinds.clear();
+    assert_eq!(check(&store, &exports, &plan), 0, "untyped file");
+    exports.txns[debit].file = 0;
+    for pk in [800, 810] {
+        let mut taken = links.clone();
+        taken.insert(987, moneywiz::LinkState::To(pk));
+        let ev = Evidence::from_plan(&store, &exports.txns, &plan, &[], Default::default());
+        assert!(
+            card_payments_with_exports(&store, &taken, &ev, Some((&exports, &plan)))
+                .joins
+                .is_empty(),
+            "inbound link to {pk}"
+        );
+    }
+    for mode in 0..15 {
+        let mut altered = plan.clone();
+        let old = exports.txns.clone();
+        let mut mw = store.clone();
+        match mode {
+            0 => exports.txns.push(exports.txns[debit].clone()),
+            1 => exports.txns[debit].cents += 1,
+            2 => exports.txns[credit].text = "CANARY REFUND".into(),
+            3 => exports.txns[debit].text = "INTERAC E-TRANSFER CANARY VISA".into(),
+            4 => exports.txns[credit].currency = "USD".into(),
+            5 => altered.accounts[pos].stood_in.clear(),
+            6 => altered.accounts[pos].add.push(debit),
+            7 => altered.accounts[pos].fix.push((810, debit)),
+            8 => mw.txns.iter_mut().find(|t| t.pk == 800).unwrap().pending = true,
+            9 => exports.txns[debit].date = exports.txns[credit].date,
+            10 => exports.txns.push(exports.txns[credit].clone()),
+            11 => {
+                mw.accounts.iter_mut().find(|a| a.pk == 2).unwrap().kind =
+                    "BankSavingAccount".into()
+            }
+            12 => altered
+                .accounts
+                .iter_mut()
+                .find(|a| a.mw == 2)
+                .unwrap()
+                .pairs
+                .clear(),
+            13 => altered.skip_repair.insert(debit).then_some(()).unwrap(),
+            _ => altered.accounts[pos].note = Some("skipped: CANARY".into()),
+        }
+        assert_eq!(check(&mw, &exports, &altered), 0, "mode {mode}");
+        exports.txns = old;
+    }
+    fake_join(&db);
+    let done = moneywiz::open(&db).unwrap();
+    let updated = moneywiz::transfer_links(&db, &done).unwrap();
+    for id in [1, 2] {
+        assert_eq!(done.balance(id), store.balance(id));
+    }
+    let plan = moneywiz::plan(&done, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let ev = Evidence::from_plan(&done, &exports.txns, &plan, &[], Default::default());
+    assert!(
+        card_payments_with_exports(&done, &updated, &ev, Some((&exports, &plan)))
+            .joins
+            .is_empty()
+    );
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn card_payments_only_requires_issuer_evidence_and_an_empty_edits_file() {
+    use cashcast_engine::moneywiz_auto_settle::{Evidence, apply, issuer_card_payments};
+    use cashcast_engine::moneywiz_edit::{EDITS_FILE, PLAN_FILE, WriterPlan};
+    let (home, db, cfg) = card_payment_world("isolated-joins", 1, 1);
+    std::fs::write(
+        home.join("cashcast.toml"),
+        CONFIG.replace("DB", &db.display().to_string()),
+    )
+    .unwrap();
+    let args = ["moneywiz", "edits", "--card-payments-only"];
+    let report = engine(&home, &args);
+    assert!(!report.contains("priced at the market"));
+    let saved: WriterPlan =
+        serde_json::from_slice(&std::fs::read(home.join("data").join(PLAN_FILE)).unwrap()).unwrap();
+    assert!(
+        cashcast_engine::moneywiz_edit::is_empty(&saved),
+        "a generic CSV is insufficient"
+    );
+    let edits = home.join("inbox").join(EDITS_FILE);
+    std::fs::write(
+        &edits,
+        "[[row]]\naccount='Chequing'\ndate='2026-09-05'\namount=-80\ndelete=true\n",
+    )
+    .unwrap();
+    let failure = engine_output(&home, &args);
+    assert!(!failure.status.success());
+    assert!(String::from_utf8_lossy(&failure.stderr).contains("pending edits"));
+    std::fs::remove_file(edits).unwrap();
+
+    let store = moneywiz::open(&db).unwrap();
+    let links = moneywiz::transfer_links(&db, &store).unwrap();
+    let mut exports = inbox::load_exports(&home.join("inbox"), &cfg).unwrap();
+    let debit = exports
+        .txns
+        .iter()
+        .position(|t| t.account == "Chequing")
+        .unwrap();
+    let credit = exports
+        .txns
+        .iter()
+        .position(|t| t.account == "Visa")
+        .unwrap();
+    exports.txns[debit].text = "TD VISA X1Y2Z3".into();
+    exports.txns[credit].text = "PAYMENT - THANK YOU".into();
+    exports.files[0].format = cashcast_engine::pdf::TD_CHEQUING.into();
+    exports.txns[credit].file = exports.files.len();
+    exports.files.push(cashcast_engine::export::Export::empty(
+        "CANARY.pdf",
+        cashcast_engine::pdf::TD_CREDIT,
+    ));
+    let sync = moneywiz::plan(&store, &exports, cfg.moneywiz.as_ref()).unwrap();
+    let ev = Evidence::from_plan(&store, &exports.txns, &sync, &[], Default::default());
+    assert!(ev.backed.contains_key(&800) && ev.backed.contains_key(&810));
+    let check = |s: &moneywiz::Store,
+                 links: &std::collections::HashMap<i64, moneywiz::LinkState>,
+                 bank: &inbox::Inbox| {
+        let joins = issuer_card_payments(s, links, &ev, bank, &sync);
+        let mut plan = WriterPlan::default();
+        apply(s, &joins, &mut plan);
+        plan
+    };
+    let mut plan = check(&store, &links, &exports);
+    assert_eq!(plan.to_transfers.len(), 1);
+    let join = plan.to_transfers.pop().unwrap();
+    assert_eq!(join.from_gid.as_deref(), Some("g800"));
+    assert_eq!(join.gid, "g810");
+    assert!(cashcast_engine::moneywiz_edit::is_empty(&plan));
+    for (account, kind) in [(1, "CashAccount"), (2, "BankChequeAccount")] {
+        let mut changed = store.clone();
+        changed
+            .accounts
+            .iter_mut()
+            .find(|a| a.pk == account)
+            .unwrap()
+            .kind = kind.into();
+        assert!(check(&changed, &links, &exports).to_transfers.is_empty());
+    }
+    let mut inbound = links.clone();
+    inbound.insert(987, moneywiz::LinkState::To(810));
+    assert!(check(&store, &inbound, &exports).to_transfers.is_empty());
+    exports.txns[credit].text = "Refund".into();
+    assert!(check(&store, &links, &exports).to_transfers.is_empty());
     let _ = std::fs::remove_dir_all(home);
 }

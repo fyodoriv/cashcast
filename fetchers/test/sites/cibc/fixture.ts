@@ -25,3 +25,11 @@ export function cibc(downloadDelayMs = 0): Files {
     [`${h}/export-a2.qfx`]: qfx("1234"),
   };
 }
+
+// A linked heading and its number share one column. Only the next column holds the amount.
+export function compactRow(title: string, number: string, value: string): string {
+  return `<div><div><div>
+    <div><div><div><div><h3><a href="/account"><span>${title}</span></a></h3></div><span>${number}</span></div></div></div>
+    <div>${value}</div>
+  </div><img hidden></div><div><a href="/actions">More options</a></div></div>`;
+}

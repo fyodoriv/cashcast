@@ -577,6 +577,9 @@ fn command_args(name: &str) -> Vec<Arg> {
             Arg::switch("--transfers").help(
                 "probe: report how MoneyWiz stores the transfers it holds in two currencies (which columns each leg fills, signs, relations): counts and patterns only, never an amount, date, payee or account name",
             ),
+            Arg::switch("--card-payments-only").help(
+                "edit: only join proven chequing payments to cards. Use --copy-only first. Other edits and price changes stay out.",
+            ),
             Arg::switch("--copy-only").help(
                 "edit: write the plan and test it on a copy of the database, then stop: the live database, its backup and the checksum gate are never reached (the proof before a live save)",
             ),

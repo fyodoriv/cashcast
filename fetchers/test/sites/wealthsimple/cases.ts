@@ -198,3 +198,18 @@ test("wealthsimple: conflicting tails in the card control cannot identify a bala
 test("wealthsimple: a shared tail does not identify an export", () => {
   assert.equal(accountOf(Buffer.from("account_number\nXXXX1111\n"), { bank: "1111", card: "1111" }), undefined);
 });
+
+test("wealthsimple: delayed chequing digits identify the balance and export", async () => {
+  const files = wealthsimple();
+  const page = "my.wealthsimple.com/app/account-details/id-0.html";
+  files[page] = String(files[page])
+    .replace('<span>•••• 5678</span>', '<span id="mask">••••</span><span role="status"></span>')
+    .replace("</body>", '<script>setTimeout(() => document.querySelector("#mask").textContent = "•••• 5678", 900)</script></body>');
+  const r = await run(site, files, OK);
+  assert.deepEqual((await balances(r.balances)).filter(b => b.kind !== "investment"), [
+    { key: "5678", kind: "bank", amount: 30000 },
+    { key: "9012", kind: "card", amount: 4000, signed: false },
+  ]);
+  assert.deepEqual(await ls(r.inbox), NAMES(D));
+  assert.equal(r.result.status, "ok");
+});

@@ -24,7 +24,7 @@ use chrono::{Datelike, Local, NaiveDate, TimeZone};
 use rusqlite::{Connection, OpenFlags};
 
 use crate::config::{Config, MoneyWiz};
-use crate::export::{AccountKind, Balance, Export, Txn};
+use crate::export::{AccountKind, Balance, Export, OfxTransferName, Txn};
 use crate::inbox::Inbox;
 use crate::money::fmt_cents;
 use crate::text;
@@ -349,6 +349,312 @@ pub fn reads_like_transfer(t: &MwTxn) -> bool {
 /// Whether the row's text reads like an e-transfer to or from a person.
 pub fn reads_like_person_transfer(t: &MwTxn) -> bool {
     crate::text::people_transfer_like(&t.text)
+}
+
+/// A chequing statement gap can exclude the withdrawal from sync matching.
+/// Recheck its own payment reference and the card's independent receipt.
+/// This proof belongs only to this pair in the current edit preview.
+pub(crate) fn verify_gap_card(
+    store: &Store,
+    exports: &Inbox,
+    plan: &Plan,
+    debit: &MwTxn,
+    credit: &MwTxn,
+) -> Result<(), &'static str> {
+    verify_issuer_card(store, exports, plan, debit, credit, false)
+}
+
+/// The isolated repair also accepts a matched debit. Require the same
+/// issuer, independent documents and exact payment labels in both cases.
+pub(crate) fn verify_issuer_card(
+    store: &Store,
+    exports: &Inbox,
+    plan: &Plan,
+    debit: &MwTxn,
+    credit: &MwTxn,
+    allow_matched: bool,
+) -> Result<(), &'static str> {
+    let account = |t: &MwTxn| {
+        let mut plans = plan.accounts.iter().filter(|ap| ap.mw == t.account);
+        let ap = plans.next().ok_or("an account is held or unlinked")?;
+        let a = store.account(t.account).ok_or("missing account")?;
+        if plans.next().is_some()
+            || ap.note.is_some()
+            || a.archived
+            || a.currency != "CAD"
+            || plan.accounts.iter().any(|other| {
+                other.mw != ap.mw
+                    && other
+                        .export_account
+                        .eq_ignore_ascii_case(&ap.export_account)
+            })
+        {
+            return Err("account mapping is not unique and active");
+        }
+        if t.fixed_amount
+            || t.split
+            || t.pending
+            || t.is_correction()
+            || store.txns.iter().any(|r| r.fixes() == Some(t.pk))
+        {
+            return Err("a payment entry has a correction, split or hold");
+        }
+        Ok((a, ap))
+    };
+    let (sender, from) = account(debit)?;
+    let (receiver, to) = account(credit)?;
+    if sender.kind != "BankChequeAccount"
+        || !receiver.is_card()
+        || debit.entity != "TransferWithdrawTransaction"
+        || credit.entity != "DepositTransaction"
+        || debit.other_account != Some(credit.account)
+        || debit.cents >= 0
+        || debit.cents.checked_neg() != Some(credit.cents)
+        || (debit.date - credit.date).num_days().abs() > MOVE_DAYS
+    {
+        return Err("not a one-sided card payment");
+    }
+    let matched = allow_matched && from.matched_mw.contains(&debit.pk);
+    if !matched {
+        if !from.stood_in.contains(&debit.pk) {
+            return Err("the withdrawal is outside a verified statement gap");
+        }
+        let statements = crate::moneywiz_diagnose::statements(exports, &from.export_account);
+        if !crate::moneywiz_diagnose::stand_in_spans(&statements, |day| {
+            store.balance_on(sender.pk, day)
+        })
+        .iter()
+        .any(|&(start, end)| (start..=end).contains(&debit.date))
+        {
+            return Err("missing surrounding statements");
+        }
+    }
+    let unique = |ap: &AccountPlan, t: &MwTxn| {
+        let mut matches = exports.txns.iter().enumerate().filter(|(_, b)| {
+            b.account.eq_ignore_ascii_case(&ap.export_account)
+                && b.cents == t.cents
+                && (b.date - t.date).num_days().abs() <= MOVE_DAYS
+        });
+        let (i, b) = matches.next().ok_or("no bank record for one side")?;
+        if matches.next().is_some()
+            || b.date != t.date
+            || b.currency != "CAD"
+            || !b.transfer.is_empty()
+            || !from_bank(exports, b)
+        {
+            return Err("missing unique same-day CAD evidence");
+        }
+        Ok((i, b))
+    };
+    let (i, bank) = unique(from, debit)?;
+    let (j, card) = unique(to, credit)?;
+    if !to.pairs.contains(&(credit.pk, j))
+        || if matched {
+            !from.pairs.contains(&(debit.pk, i)) || from.stood_in.contains(&debit.pk)
+        } else {
+            from.matched_mw.contains(&debit.pk)
+        }
+    {
+        return Err("the card receipt is not independently matched");
+    }
+    let rows = [i, j];
+    let ids = [debit.pk, credit.pk];
+    if rows
+        .iter()
+        .any(|id| plan.gift.contains_key(id) || plan.skip_repair.contains(id))
+        || plan.accounts.iter().any(|ap| {
+            ap.add.iter().any(|b| rows.contains(b))
+                || ap
+                    .fix
+                    .iter()
+                    .any(|(pk, b)| ids.contains(pk) || rows.contains(b))
+                || ap.pairs.iter().any(|&(pk, b)| {
+                    (ids.contains(&pk) || rows.contains(&b))
+                        && !(ap.mw == credit.account && pk == credit.pk && b == j)
+                        && !(matched && ap.mw == debit.account && pk == debit.pk && b == i)
+                })
+                || ap.conflicts.iter().any(|c| {
+                    c.rows.iter().any(|b| rows.contains(b))
+                        || c.candidates.iter().any(|pk| ids.contains(pk))
+                })
+                || ap
+                    .reconcile
+                    .iter()
+                    .chain(&ap.stand_in)
+                    .chain(&ap.only_in_moneywiz)
+                    .any(|pk| ids.contains(pk))
+        })
+    {
+        return Err("a payment record is already claimed");
+    }
+    // When OFX overlaps a PDF, trim_pdf_overlap keeps the OFX activity.
+    // Its account type and a matching issuer statement must both agree.
+    let issuer = |b: &Txn, format: &str, kind: AccountKind| {
+        let Some(file) = exports.files.get(b.file) else { return false };
+        if file.format == format {
+            return true;
+        }
+        if file.format != "OFX" || file.account_kinds.get(&b.account) != Some(&kind) {
+            return false;
+        }
+        let mut issuer_found = false;
+        for pdf in &exports.files {
+            if pdf.statements.iter().any(|s| {
+                s.account == b.account && (s.start..=s.end).contains(&b.date)
+            }) {
+                if pdf.format != format || !pdf.bad_lines.is_empty() {
+                    return false;
+                }
+                issuer_found = true;
+            }
+        }
+        issuer_found
+    };
+    if bank.file == card.file || !issuer(bank, crate::pdf::TD_CHEQUING, AccountKind::Bank) {
+        return Err("missing issuer chequing statement proof");
+    }
+    if !issuer(card, crate::pdf::TD_CREDIT, AccountKind::Card) {
+        return Err("missing issuer card statement proof");
+    }
+    let words = |b: &Txn| {
+        b.text
+            .to_ascii_uppercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let label = words(bank);
+    let Some(reference) = label.strip_prefix("TD VISA ") else {
+        return Err("withdrawal does not identify the card issuer");
+    };
+    if reference.len() != 6
+        || !reference.bytes().all(|b| b.is_ascii_alphanumeric())
+        || !reference.bytes().any(|b| b.is_ascii_digit())
+    {
+        return Err("unexpected payment reference");
+    }
+    if words(card) != "PAYMENT THANK YOU" {
+        return Err("card entry is not a payment acknowledgement");
+    }
+    Ok(())
+}
+
+/// Only the bank's directional labels qualify for prior savings evidence.
+/// Numbers on their own may be reference numbers. An account after PC TO
+/// or PC FROM must agree with the bank record at the other end.
+pub(crate) fn prior_transfer_label(
+    row: &Txn,
+    other: &str,
+    issuer: Option<OfxTransferName>,
+) -> Result<(), &'static str> {
+    let incoming = row.cents > 0;
+    if incoming {
+        match issuer {
+            Some(OfxTransferName::ConflictingMemo) => return Err("receiver conflicting memo"),
+            Some(OfxTransferName::Other) | None => return Err("receiver unsupported OFX name"),
+            _ => {}
+        }
+    }
+    let upper = row.text.to_ascii_uppercase();
+    let mut words = Vec::new();
+    let mut endpoint = false;
+    for word in upper
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|s| !s.is_empty())
+    {
+        let digits = if endpoint && incoming {
+            word.trim_start_matches('X')
+        } else {
+            word
+        };
+        if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+            if endpoint && (other.len() != 4 || !digits.ends_with(other)) {
+                return Err(
+                    match (
+                        row.cents > 0,
+                        other.len() == 4
+                            && other.bytes().all(|b| b.is_ascii_digit())
+                            && digits.len() >= 4,
+                    ) {
+                        (true, true) => "receiver origin mismatch",
+                        (false, true) => "sender destination mismatch",
+                        (true, false) => "receiver origin unavailable",
+                        (false, false) => "sender destination unavailable",
+                    },
+                );
+            }
+            endpoint = false;
+        } else {
+            if incoming {
+                if matches!(
+                    word,
+                    "ACCOUNT" | "ACCT" | "CHEQUING" | "CHECKING" | "ORIGIN" | "SOURCE" | "FROM"
+                ) {
+                    endpoint = true;
+                } else if endpoint && !digits.is_empty() {
+                    // Bare PC FROM is a complete OFX name. A non-numeric
+                    // memo starts a new field. Later origins still bind.
+                    if !matches!(issuer, Some(OfxTransferName::PcFrom))
+                        || words.as_slice() != ["PC", "FROM"]
+                    {
+                        return Err("receiver origin unavailable");
+                    }
+                    endpoint = false;
+                }
+            } else {
+                endpoint = words.last() == Some(&"PC") && matches!(word, "TO" | "FROM");
+            }
+            words.push(word);
+        }
+    }
+    let label = words.join(" ");
+    let allowed = if row.cents > 0 {
+        matches!(
+            issuer,
+            Some(OfxTransferName::CustomerCredit | OfxTransferName::PcFrom)
+        )
+    } else {
+        matches!(
+            label.as_str(),
+            "CUSTOMER TRANSFER DR" | "PC TO" | "CUSTOMER TRANSFER DR PC TO"
+        )
+    };
+    if allowed {
+        return Ok(());
+    }
+    // Diagnostics never decide a match.
+    let reason = match label.as_str() {
+        "" => {
+            if incoming {
+                "receiver empty label"
+            } else {
+                "sender empty label"
+            }
+        }
+        "CREDIT" | "DEBIT" | "TRANSFER" | "DEPOSIT" | "WITHDRAWAL" | "CUSTOMER TRANSFER" => {
+            if incoming {
+                "receiver generic label"
+            } else {
+                "sender generic label"
+            }
+        }
+        _ if label.starts_with("CUSTOMER TRANSFER ") || label.starts_with("PC ") => {
+            if incoming {
+                "receiver unsupported transfer wording"
+            } else {
+                "sender unsupported transfer wording"
+            }
+        }
+        _ => {
+            if incoming {
+                "receiver unsupported label"
+            } else {
+                "sender unsupported label"
+            }
+        }
+    };
+    Err(reason)
 }
 
 /// Whether the row reads like income: a payroll deposit, tax refund, or
@@ -3721,6 +4027,10 @@ pub struct LinkedRow {
 /// Where one left-over row stands in MoneyWiz: one of `BUCKETS`, and the row
 /// its MoneyWiz transfer links to, if any.
 pub struct RowTrace {
+    /// Only the owner's transfer view can display the matched issuer wording.
+    pub bank_description: Result<(NaiveDate, String), &'static str>,
+    /// Separate evidence only. It never populates a match or a link offer.
+    pub possible_bank_entry: Option<(NaiveDate, String)>,
     pub bucket: &'static str,
     /// The bucket in plain words.
     pub plain: &'static str,
@@ -3756,6 +4066,102 @@ pub struct JoinOffer {
     pub other_category: String,
 }
 
+/// Show a description only for a sync pair with a unique signed amount in
+/// this account and date window. An amount correction cannot prove a label.
+fn bank_description(
+    store: &Store,
+    bank: &[Txn],
+    plan: &Plan,
+    m: &MwTxn,
+    possible: &mut Option<(NaiveDate, String)>,
+) -> Result<(NaiveDate, String), &'static str> {
+    let account = store.account(m.account).ok_or("Missing account.")?;
+    let mut accounts = plan.accounts.iter().filter(|ap| ap.mw == m.account);
+    let ap = accounts.next().ok_or("This account has no linked bank export.")?;
+    if accounts.next().is_some() || plan.accounts.iter().any(|other| {
+        other.mw != m.account && other.export_account.eq_ignore_ascii_case(&ap.export_account)
+    }) {
+        return Err("This account mapping is ambiguous.");
+    }
+    let mut pairs = ap.pairs.iter().filter(|(pk, _)| *pk == m.pk);
+    let Some(&(_, index)) = pairs.next() else {
+        // A reversed ledger entry can still have the transfer label. Look
+        // for bank evidence independently without assuming it belongs here.
+        let offset: i128 = store.txns.iter()
+            .filter(|t| t.account == m.account && t.fixes() == Some(m.pk))
+            .map(|t| i128::from(t.cents))
+            .sum();
+        let cancelled = offset != 0 && offset + i128::from(m.cents) == 0;
+        let in_range = ap.from.is_some_and(|d| d <= m.date)
+            && ap.to.is_some_and(|d| d >= m.date);
+        let mut nearby = bank.iter().filter(|b| {
+            b.account.eq_ignore_ascii_case(&ap.export_account)
+                && (b.date - m.date).num_days().abs() <= MOVE_DAYS
+                && b.cents == m.cents
+                && (b.currency.is_empty() || b.currency.eq_ignore_ascii_case(&account.currency))
+        });
+        let first = nearby.next();
+        let count = match (first, nearby.next()) {
+            (None, _) => 0,
+            (Some(b), None) => {
+                if !cancelled && in_range && !b.text.trim().is_empty() {
+                    *possible = Some((b.date, b.text.clone()));
+                }
+                1
+            }
+            _ => 2,
+        };
+        return Err(match (cancelled, in_range, count) {
+            (true, true, 0) => "A correction cancels this entry. No equal bank amount within three days.",
+            (true, _, _) => "A correction cancels this entry. It cannot prove a separate payment.",
+            (_, false, _) => "This date falls outside the export range.",
+            (_, _, 0) => "No equal bank amount within three days.",
+            (_, _, 1) => "One bank entry has this amount nearby but the sync did not link it here.",
+            _ => "Several bank entries have the same amount near this date.",
+        });
+    };
+    let b = bank.get(index).ok_or("Bank entry unavailable.")?;
+    if pairs.next().is_some()
+        || !b.account.eq_ignore_ascii_case(&ap.export_account)
+        || plan.accounts.iter().any(|other| {
+            (other.mw != m.account && other.export_account.eq_ignore_ascii_case(&b.account))
+                || other.pairs.iter().any(|&(pk, j)| j == index && pk != m.pk)
+                || other.conflicts.iter().any(|c| c.rows.contains(&index))
+        })
+        || (!b.currency.is_empty() && !b.currency.eq_ignore_ascii_case(&account.currency))
+    {
+        return Err("The account or currency could not be matched uniquely.");
+    }
+    if b.text.trim().is_empty() {
+        return Err("The bank gave no description.");
+    }
+    if b.cents != m.cents {
+        return Err("The amounts differ.");
+    }
+    if (b.date - m.date).num_days().abs() > MOVE_DAYS {
+        return Err("The posting dates are more than three days apart.");
+    }
+    let other_bank = bank.iter().enumerate().any(|(j, t)| {
+        j != index
+            && t.account.eq_ignore_ascii_case(&b.account)
+            && t.cents == m.cents
+            && (t.date - m.date).num_days().abs() <= MOVE_DAYS
+    });
+    let other_entry = store.txns.iter().any(|t| {
+        t.pk != m.pk
+            && t.account == m.account
+            && t.cents == b.cents
+            && (t.date - b.date).num_days().abs() <= MOVE_DAYS
+    });
+    if other_bank {
+        return Err("Several bank entries have the same amount near this date.");
+    }
+    if other_entry {
+        return Err("Several MoneyWiz entries have the same amount near this date.");
+    }
+    Ok((b.date, b.text.clone()))
+}
+
 /// The trace of each left-over row (`left`, as for `leftover_report`), by its
 /// index in `dir`. Read-only. Holds row text: for the owner's web page only.
 #[allow(clippy::too_many_arguments)]
@@ -3766,6 +4172,7 @@ pub fn trace_left_rows(
     full: &Plan,
     left: &[((String, String), Vec<usize>)],
     links: &HashMap<i64, LinkState>,
+    gifts: &HashSet<i64>,
     held: &[String],
     excluded: &dyn Fn(&str) -> bool,
 ) -> HashMap<usize, RowTrace> {
@@ -3775,6 +4182,23 @@ pub fn trace_left_rows(
     for ((x, y), rows) in left {
         for &i in rows {
             let (mw, bucket, _) = map.row(&cx, dir, links, i);
+            let mut possible_bank_entry = None;
+            let bank_description = mw.ok_or("No matching MoneyWiz entry.")
+                .and_then(|m| bank_description(store, exports, full, m, &mut possible_bank_entry));
+            if let Some(LinkState::To(pk)) = mw.and_then(|m| links.get(&m.pk))
+                && gifts.contains(pk)
+            {
+                out.insert(i, RowTrace {
+                    bank_description,
+                    possible_bank_entry,
+                    bucket: BUCKETS[bucket],
+                    plain: "MoneyWiz still links this withdrawal to a deposit. Cashcast counts the deposit separately as a gift for investing. The withdrawal is unmatched.",
+                    linked: None,
+                    join: None,
+                    candidates: 0,
+                });
+                continue;
+            }
             let other_name = if low(&dir[i].account) == low(x) { y } else { x };
             let (candidates, join) = join_offer(store, full, mw, other_name);
         let linked = mw.and_then(|m| {
@@ -3802,6 +4226,8 @@ pub fn trace_left_rows(
         out.insert(
             i,
             RowTrace {
+                bank_description,
+                possible_bank_entry,
                 bucket: BUCKETS[bucket],
                 plain: PLAIN[bucket],
                 linked,
@@ -6122,7 +6548,7 @@ pub fn import_source(cfg: &Config, files: &mut Vec<Export>) -> Option<Result<Exp
         let links = links(&store, Some(mw), &accounts);
         // Only cash: a bank or card account here usually has its own export
         // under another name, and importing both would count it twice.
-        to_export(&store, |a| {
+        to_export(&store, mw, |a| {
             !links.contains_key(&a.pk) && a.kind == "CashAccount"
         })
     }))
@@ -6158,10 +6584,11 @@ fn fresher_than_csv(cfg: &Config, mw: &MoneyWiz, files: &mut Vec<Export>) -> Opt
         .map(|t| t.date)
         .max()?;
     if db_last <= csv_last {
+        mark_csv_gifts(files, &store, mw);
         return None;
     }
     files.retain(|f| f.format != "MoneyWiz CSV");
-    Some(to_export(&store, |a| accounts.contains(&a.name)))
+    Some(to_export(&store, mw, |a| accounts.contains(&a.name)))
 }
 
 /// The fingerprint of the inbox row `to_export` makes from a MoneyWiz row:
@@ -6172,7 +6599,159 @@ fn mw_fingerprint(pk: i64) -> u64 {
     h.finish()
 }
 
-fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
+/// Exact owner-confirmed gifts in this read of MoneyWiz, keyed by deposit.
+/// Reports apply a decision from its confirmation day. A link on a withdrawal
+/// is never evidence that the withdrawal went to the same destination.
+pub(crate) fn confirmed_investment_gifts(
+    store: &Store,
+    cfg: Option<&MoneyWiz>,
+) -> HashMap<i64, NaiveDate> {
+    confirmed_gift_pairs(store, cfg)
+        .into_iter()
+        .map(|(deposit, _, day)| (deposit, day))
+        .collect()
+}
+
+/// Keep the exact linked withdrawal for review. An equal amount elsewhere
+/// cannot identify the destination of a withdrawal with a broken link.
+fn confirmed_gift_pairs(store: &Store, cfg: Option<&MoneyWiz>) -> Vec<(i64, i64, NaiveDate)> {
+    let Some(mw) = cfg.filter(|m| !m.investment_gifts.is_empty()) else {
+        return Vec::new();
+    };
+    let Ok(links) = find_db(cfg).and_then(|db| transfer_links(&db, store)) else {
+        return Vec::new();
+    };
+    gifts_with_links(store, mw, &links)
+        .into_iter()
+        .filter_map(|(pk, day)| match links.get(&pk) {
+            Some(LinkState::To(debit)) => Some((pk, *debit, day)),
+            _ => None,
+        })
+        .collect()
+}
+
+pub(crate) fn gifts_with_links(
+    store: &Store,
+    cfg: &MoneyWiz,
+    links: &HashMap<i64, LinkState>,
+) -> HashMap<i64, NaiveDate> {
+    let mut gifts = HashMap::new();
+    if cfg.investment_gifts.is_empty() {
+        return gifts;
+    }
+    let amounts = corrected(store);
+    let clean = |t: &MwTxn| {
+        !t.pending
+            && !t.split
+            && !t.fixed_amount
+            && !t.is_correction()
+            && !store.txns.iter().any(|r| r.fixes() == Some(t.pk))
+    };
+    let only_link = |pk| links.values().filter(|l| **l == LinkState::To(pk)).count() == 1;
+    let account = |name: &str| {
+        let mut matches = store.accounts.iter().filter(|a| a.name == name);
+        let a = matches.next()?;
+        (!name.trim().is_empty() && a.currency == "CAD" && matches.next().is_none()).then_some(a.pk)
+    };
+    for gift in &cfg.investment_gifts {
+        let (Some(to), Some(from), Ok(day), Ok(confirmed)) = (
+            account(&gift.account),
+            account(&gift.prior_account),
+            gift.date.parse::<NaiveDate>(),
+            gift.confirmed_on.parse::<NaiveDate>(),
+        ) else {
+            continue;
+        };
+        if !gift.owner_confirmed
+            || to == from
+            || gift.currency != "CAD"
+            || gift.cents <= 0
+            || confirmed < day
+            || day.to_string() != gift.date
+            || confirmed.to_string() != gift.confirmed_on
+            || cfg.not_tracked.contains_key(&gift.account)
+            || cfg
+                .investment_gifts
+                .iter()
+                .filter(|g| {
+                    g.account == gift.account && g.date == gift.date && g.cents == gift.cents
+                })
+                .count()
+                != 1
+        {
+            continue;
+        }
+        let mut rows = store.txns.iter().filter(|t| {
+            t.account == to
+                && t.date == day
+                && (t.cents == gift.cents || amounts.get(&t.pk) == Some(&gift.cents))
+        });
+        if let Some(t) = rows.next()
+            && rows.next().is_none()
+            && t.entity == "TransferDepositTransaction"
+            && t.other_account == Some(from)
+            && clean(t)
+            && let Some(LinkState::To(pk)) = links.get(&t.pk)
+            && links.get(pk) == Some(&LinkState::To(t.pk))
+            && only_link(t.pk)
+            && only_link(*pk)
+            && let Some(debit) = store.txns.iter().find(|d| d.pk == *pk)
+            && debit.entity == "TransferWithdrawTransaction"
+            && debit.account == from
+            && debit.other_account == Some(to)
+            && debit.cents < 0
+            && debit.cents != -gift.cents
+            && clean(debit)
+        {
+            gifts.insert(t.pk, confirmed);
+        }
+    }
+    gifts
+}
+
+/// Keep a current CSV. Carry the decision over only if a single CSV row
+/// agrees with the proven database deposit and its prior account.
+fn mark_csv_gifts(files: &mut [Export], store: &Store, mw: &MoneyWiz) {
+    for (pk, debit, confirmed) in confirmed_gift_pairs(store, Some(mw)) {
+        let Some(t) = store.txns.iter().find(|t| t.pk == pk) else {
+            continue;
+        };
+        let (Some(to), Some(from)) = (
+            store.account(t.account),
+            t.other_account.and_then(|id| store.account(id)),
+        ) else {
+            continue;
+        };
+        let mut matches = files
+            .iter_mut()
+            .filter(|f| f.format == "MoneyWiz CSV")
+            .flat_map(|f| f.txns.iter_mut())
+            .filter(|r| r.account == to.name && r.date == t.date && r.cents == t.cents);
+        if let Some(row) = matches.next()
+            && matches.next().is_none()
+            && row.transfer == from.name
+            && row.currency == "CAD"
+        {
+            row.hint = text::Hint::ConfirmedInvestmentGift(confirmed);
+            if let Some(d) = store.txns.iter().find(|t| t.pk == debit) {
+                for r in files.iter_mut().filter(|f| f.format == "MoneyWiz CSV")
+                    .flat_map(|f| f.txns.iter_mut())
+                    .filter(|r| r.account == from.name && r.transfer == to.name
+                        && r.date == d.date && r.cents == d.cents && r.currency == "CAD")
+                {
+                    r.hint = text::Hint::GiftLinkedWithdrawal(confirmed);
+                }
+            }
+        }
+    }
+}
+
+fn to_export(store: &Store, mw: &MoneyWiz, include: impl Fn(&Account) -> bool) -> Export {
+    let mut gifts = HashMap::new();
+    for (deposit, debit, day) in confirmed_gift_pairs(store, Some(mw)) {
+        gifts.insert(deposit, text::Hint::ConfirmedInvestmentGift(day));
+        gifts.insert(debit, text::Hint::GiftLinkedWithdrawal(day));
+    }
     let mut export = Export::empty("MoneyWiz database", "MoneyWiz database");
     let keep: HashMap<i64, &Account> = store
         .accounts
@@ -6214,7 +6793,9 @@ fn to_export(store: &Store, include: impl Fn(&Account) -> bool) -> Export {
             transfer,
             category_from_file: !t.category.is_empty(),
             category,
-            hint: if t.other_account.is_none() && crate::moneywiz_history::outside_investment(t) {
+            hint: if let Some(&hint) = gifts.get(&t.pk) {
+                hint
+            } else if t.other_account.is_none() && crate::moneywiz_history::outside_investment(t) {
                 crate::text::Hint::OutsideInvestment
             } else {
                 derived.hint

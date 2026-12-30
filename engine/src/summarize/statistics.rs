@@ -103,6 +103,17 @@ fn months_of<'a>(dates: impl Iterator<Item = &'a NaiveDate>) -> Vec<String> {
         .collect()
 }
 
+impl PairLeft {
+    /// Restore these withdrawals after all matching, even when the group nets to zero.
+    pub(super) fn keep_gift_withdrawals(&mut self, debits: &[usize], txns: &[Txn]) {
+        self.idx.extend_from_slice(debits);
+        self.rows = self.idx.len();
+        self.months = months_of(self.idx.iter().map(|&i| &txns[i].date));
+        self.reasons.push("a withdrawal linked to a gift has an unknown destination".into());
+        self.reason = self.reasons.join(" and ");
+    }
+}
+
 fn days(a: NaiveDate, b: NaiveDate) -> i64 {
     (a - b).num_days().abs()
 }

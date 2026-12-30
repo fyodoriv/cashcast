@@ -289,7 +289,7 @@ pub fn web_payload(home: &Path, today: NaiveDate) -> Result<Value, String> {
     let inbox_dir = home.join("inbox");
     let dir = inbox::load_dir(&inbox_dir, &cfg)?;
     let s = summarize::summarize(&dir, &cfg, today)?;
-    let traces = trace_rows(&cfg, &inbox_dir, &dir, &s);
+    let traces = trace_rows(&cfg, &inbox_dir, &dir, &s, today);
     let accepted = &cfg.statistics.accepted;
     let cards: Vec<Value> = s
         .pair_items
@@ -318,6 +318,14 @@ pub fn web_payload(home: &Path, today: NaiveDate) -> Result<Value, String> {
                         "cents": t.cents,
                         "currency": t.currency,
                         "text": t.text,
+                        "from_moneywiz": dir.files.get(t.file).is_some_and(|f| f.format.starts_with("MoneyWiz")),
+                        "possible_bank_entry": trace.and_then(|r| r.possible_bank_entry.as_ref()).map(|(day, text)| {
+                            json!({ "day": day.to_string(), "text": text })
+                        }),
+                        "bank_reason": trace.and_then(|r| r.bank_description.as_ref().err()),
+                        "bank_description": trace.and_then(|r| r.bank_description.as_ref().ok()).map(|(day, text)| {
+                            json!({ "day": day.to_string(), "text": text })
+                        }),
                         "trace": trace.map(|r| r.plain),
                         "candidates": trace.map(|r| r.candidates),
                         "join": trace.and_then(|r| r.join.as_ref()).map(|j| json!({
@@ -359,7 +367,24 @@ pub fn web_payload(home: &Path, today: NaiveDate) -> Result<Value, String> {
             })
         })
         .collect();
-    Ok(json!({ "pairs": cards }))
+    // Keep confirmed deposits outside the list of decisions. Only the owner's
+    // page gets these fields. No free text or linked debit is included.
+    let gifts: Vec<_> = dir
+        .txns
+        .iter()
+        .filter(|t| {
+            matches!(t.hint, crate::text::Hint::ConfirmedInvestmentGift(day) if day <= today)
+        })
+        .map(|t| {
+            json!({
+                "day": t.date.to_string(),
+                "account": t.account,
+                "cents": t.cents,
+                "currency": t.currency,
+            })
+        })
+        .collect();
+    Ok(json!({ "pairs": cards, "gifts": gifts }))
 }
 
 /// The MoneyWiz trace of each left-over row. `None` when MoneyWiz cannot be
@@ -369,6 +394,7 @@ fn trace_rows(
     inbox_dir: &Path,
     dir: &inbox::Inbox,
     s: &summarize::Summary,
+    today: NaiveDate,
 ) -> Option<std::collections::HashMap<usize, moneywiz::RowTrace>> {
     let db = moneywiz::find_db(cfg.moneywiz.as_ref()).ok()?;
     let store = moneywiz::open(&db).ok()?;
@@ -395,6 +421,12 @@ fn trace_rows(
     };
     let links: std::collections::HashMap<i64, LinkState> =
         moneywiz::transfer_links(&db, &store).unwrap_or_default();
+    let gifts = cfg.moneywiz.as_ref()
+        .map(|mw| moneywiz::gifts_with_links(&store, mw, &links))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(pk, day)| (day <= today).then_some(pk))
+        .collect();
     Some(moneywiz::trace_left_rows(
         &store,
         &dir.txns,
@@ -402,6 +434,7 @@ fn trace_rows(
         &full,
         &s.left_over,
         &links,
+        &gifts,
         &held,
         &excluded,
     ))
