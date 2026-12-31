@@ -69,6 +69,28 @@ it("shows the reason and fallback for a current decision only after verified che
   expect(screen.getByText("CANARY fallback")).toBeTruthy();
 });
 
+it.each(["a refresh in progress", "a failed read"])(
+  "Strategy dates its verified accounts and actions · %s",
+  async (how) => {
+    const current = complete();
+    const data = { ...strategy(), holds: [], fiveDay: current.fiveDay };
+    data.actions = { ...data.actions, asOf: current.today, stale: false };
+    const load = vi.fn(async () => data);
+    render(<Strategy user="alex" api={{ load }} />);
+    await screen.findByRole("list", { name: "Proposed actions" });
+    expect(screen.queryByText(/Check again first/)).toBeNull();
+    load.mockImplementation(() =>
+      how === "a failed read" ? Promise.reject(new Error("CANARY broken")) : new Promise<never>(() => {}),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+    await screen.findByRole("list", { name: /^Actions listed at / });
+    expect(screen.queryByRole("list", { name: "Proposed actions" })).toBeNull();
+    const evidence = document.querySelector("#report-evidence") as HTMLElement;
+    expect(evidence.textContent).toContain("at that read");
+    expect(evidence.textContent).not.toContain("Verified accounts");
+  },
+);
+
 it("blocks a current action when an investment hold remains", async () => {
   const current = complete();
   const data = { ...strategy(), fiveDay: current.fiveDay };

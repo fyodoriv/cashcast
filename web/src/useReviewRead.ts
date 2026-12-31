@@ -23,8 +23,8 @@ export interface ReviewStore {
 export const reviewStore = (version = 0): ReviewStore => ({ version, entries: new Map() });
 export const ReviewCache = createContext<ReviewStore | null>(null);
 
-/** The parts of a report whose read failed. */
-const failedParts = (w: Weekly) => w.incomplete ?? (w.moneywiz?.error ? ["MoneyWiz"] : []);
+/** The parts whose read failed. The engine names them: a `moneywiz.error` alone can mean no MoneyWiz. */
+export const failedParts = (w: Weekly) => w.incomplete ?? [];
 
 interface ReviewSource {
   user: string;
@@ -90,7 +90,7 @@ export function useReviewRead({ user, today, week, run, failed, view, load, load
         }
         if (good) {
           if (!signal.aborted) store.entries.set(key, { ...good, version: "" });
-          const broken = weekly.moneywiz?.error;
+          const broken = lacking.includes("MoneyWiz") && weekly.moneywiz?.error;
           throw new Error(broken ? `MoneyWiz could not be read: ${broken}` : `Could not read: ${lacking.join(", ")}.`);
         }
       }

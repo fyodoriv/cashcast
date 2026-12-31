@@ -152,6 +152,9 @@ fn inputs(user: &UserHome, day: chrono::NaiveDate) -> Option<Vec<String>> {
         "moneywiz-ledger.json",
         "holdings.json",
         "kraken-orders.json",
+        // The sent list: it decides which MoneyWiz rows a report still offers.
+        crate::moneywiz::SENT_FILE,
+        crate::moneywiz::KEY_FILE,
         "verdicts.jsonl",
         "session.json",
         crate::web_reports::cache::CHANGED,

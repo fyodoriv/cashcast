@@ -32,3 +32,13 @@ export function staleState(running: boolean, failed: boolean, reading: boolean):
   if (failed) return "failed";
   return reading ? "refreshing" : "earlier";
 }
+
+/** Names the parts of the report on screen whose read failed. */
+export function LackingNote({ parts }: { parts: string[] }) {
+  if (!parts.length) return null;
+  return (
+    <p className="banner" role="note">
+      Could not read: {parts.join(", ")}.
+    </p>
+  );
+}

@@ -3,10 +3,10 @@ import { LoadLine, reading } from "../LoadStatus";
 import { weekdayLabel } from "../format";
 import { Markdown } from "../markdown";
 import type { Plan } from "../types";
-import { ReviewCache, type ReviewStore, reviewStore, useReviewRead } from "../useReviewRead";
+import { ReviewCache, type ReviewStore, failedParts, reviewStore, useReviewRead } from "../useReviewRead";
 import { useSessionRun } from "../useSessionRun";
 import { SessionTimeline } from "./SessionTimeline";
-import { StaleNote, staleState } from "./StaleNote";
+import { LackingNote, StaleNote, staleState } from "./StaleNote";
 import { paymentReady, sessionFailures, syncStage, useLocalDay } from "./Weekly";
 import { WeeklyToday } from "./WeeklyToday";
 import { bankHistory, evidence, knownReview, monthlyProgress, topics } from "./monthlyProgress";
@@ -29,6 +29,7 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
   const read = useReviewRead({ user, today, run, failed, view: "monthly" });
   const busy = read.running || reading(read);
   const { current, weekly } = read;
+  const lacking = weekly ? failedParts(weekly) : [];
   // `loaded` is a whole report as of its own read; `fresh` says it is a read of the present inputs.
   const loaded =
     !!current &&
@@ -70,9 +71,11 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
           ? loaded
             ? "Records from an earlier read."
             : "Current records unavailable."
-          : !ready
-            ? "Payment checks are incomplete. Cashcast will retry on refresh."
-            : "Current records loaded.";
+          : lacking.length
+            ? "Some records could not be read."
+            : !ready
+              ? "Payment checks are incomplete. Cashcast will retry on refresh."
+              : "Current records loaded.";
   return (
     <section className="monthly">
       <div className="page-head">
@@ -94,13 +97,14 @@ export function MonthlyReview({ plan }: { plan: Plan }) {
       {loaded && !fresh && (
         <StaleNote readAt={read.readAt} state={staleState(!!run?.running, failed || !!read.error, busy)} />
       )}
+      <LackingNote parts={lacking} />
       <SessionTimeline
         label="Monthly progress"
         detail={status}
         steps={[
           {
             label: "Check records",
-            state: busy ? "running" : fresh ? "done" : "blocked",
+            state: busy ? "running" : fresh && !lacking.length ? "done" : "blocked",
             hint: run?.done.length ? `Completed · ${run.done.join(", ")}` : undefined,
             href: "#/weekly",
           },
