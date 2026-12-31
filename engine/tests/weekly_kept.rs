@@ -80,6 +80,10 @@ fn fresh(u: &UserHome) -> Value {
     body(&r)
 }
 
+fn refreshed(u: &UserHome) -> Value {
+    body(&call(&format!("/api/weekly?user={}&refresh=1", u.name)))
+}
+
 fn start(env: &Env) -> UserHome {
     shared_reads::forget();
     web_reports::cache::clear();
@@ -372,6 +376,7 @@ fn an_edit_to_the_settings_or_the_token_file_reads_again() {
     for (path, text) in [
         (env.root.join("settings.toml"), "[fetch]\nstale_days = 3\n"),
         (u.home.join(".env"), "CANARY_TOKEN=CANARYSECRET\n"),
+        (u.data().join("kraken-orders.json"), "{}"),
     ] {
         assert!(fresh(&u)["readAt"].as_str().is_some(), "{path:?}");
         std::fs::write(&path, text).unwrap();
@@ -388,15 +393,57 @@ fn a_failed_moneywiz_read_never_replaces_a_good_kept_copy() {
     fresh(&u);
     let good = std::fs::read(kept_file(&u)).unwrap();
     std::fs::write(with_db_path(&u), "not a database").unwrap();
-    for _ in 0..2 {
-        let failed = fresh(&u);
+    for failed in [fresh(&u), refreshed(&u)] {
         assert!(!failed["moneywiz"]["error"].is_null());
-        assert!(failed["readAt"].is_null(), "a failed read is tried again");
+        assert!(failed["readAt"].is_null(), "Refresh tries again");
         assert_eq!(std::fs::read(kept_file(&u)).unwrap(), good);
     }
     let kept = body(&call("/api/weekly-kept?user=alex"));
     assert_eq!(kept["kept"]["older"], true);
     assert!(kept["report"]["moneywiz"]["error"].is_null());
+}
+
+/// A balance read today with no engine program to plan with: the transfers
+/// read fails, the same way on every try.
+fn break_transfers(u: &UserHome) {
+    std::fs::write(
+        u.data().join("site-balances.json"),
+        r#"{"td":{"fetched_on":"2026-10-18","accounts":[
+            {"kind":"bank","profile":"test-package","cents":649999,"page_only":false}]}}"#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_transfers_error_never_replaces_a_complete_kept_copy() {
+    let env = Env::new();
+    let u = start(&env);
+    assert!(fresh(&u)["incomplete"].is_null());
+    let good = std::fs::read(kept_file(&u)).unwrap();
+    break_transfers(&u);
+    let failed = fresh(&u);
+    assert!(!failed["transfers"]["error"].is_null());
+    assert_eq!(failed["incomplete"], serde_json::json!(["Transfers"]));
+    assert_eq!(std::fs::read(kept_file(&u)).unwrap(), good);
+    let kept = body(&call("/api/weekly-kept?user=alex"));
+    assert_eq!(kept["kept"]["complete"], true);
+    assert!(kept["report"]["transfers"]["error"].is_null());
+}
+
+#[test]
+fn a_stable_error_is_not_read_again_on_each_visit() {
+    let env = Env::new();
+    let u = start(&env);
+    break_transfers(&u);
+    let first = fresh(&u);
+    assert!(!first["transfers"]["error"].is_null());
+    let before = shared_reads::plan_reads();
+    let again = fresh(&u);
+    assert_eq!(shared_reads::plan_reads(), before, "no automatic retry");
+    assert!(again["readAt"].as_str().is_some());
+    assert_eq!(again["incomplete"], first["incomplete"]);
+    assert!(refreshed(&u)["readAt"].is_null());
+    assert_eq!(shared_reads::plan_reads() - before, 1);
 }
 
 #[test]

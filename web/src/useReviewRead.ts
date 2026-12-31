@@ -23,6 +23,9 @@ export interface ReviewStore {
 export const reviewStore = (version = 0): ReviewStore => ({ version, entries: new Map() });
 export const ReviewCache = createContext<ReviewStore | null>(null);
 
+/** The parts of a report whose read failed. */
+const failedParts = (w: Weekly) => w.incomplete ?? (w.moneywiz?.error ? ["MoneyWiz"] : []);
+
 interface ReviewSource {
   user: string;
   today: string;
@@ -70,10 +73,27 @@ export function useReviewRead({ user, today, week, run, failed, view, load, load
       ]).catch(failedRead);
       if (weekly.user.name !== user || (current && current.user.name !== user))
         failedRead(new Error("The report does not match the selected person."));
-      // A MoneyWiz failure does not replace a report that has its rows.
-      const broken = weekly.moneywiz?.error;
-      if (broken && prior && !prior.weekly.moneywiz?.error)
-        failedRead(new Error(`MoneyWiz could not be read: ${broken}`));
+      // A report with a failed part never replaces a complete one: on screen, or the engine's
+      // kept copy after a reload. With no complete copy the incomplete one shows.
+      const lacking = failedParts(weekly);
+      if (lacking.length) {
+        let good = prior && !failedParts(prior.weekly).length ? prior : undefined;
+        if (!good && !week) {
+          const copy = await (loadKept ?? fetchWeeklyKept)(user, undefined, signal).catch(() => null);
+          if (copy?.kept.complete && copy.report.user.name === user)
+            good = {
+              version: "",
+              weekly: copy.report,
+              current: current ?? prior?.current,
+              readAt: new Date(copy.kept.readAt),
+            };
+        }
+        if (good) {
+          if (!signal.aborted) store.entries.set(key, { ...good, version: "" });
+          const broken = weekly.moneywiz?.error;
+          throw new Error(broken ? `MoneyWiz could not be read: ${broken}` : `Could not read: ${lacking.join(", ")}.`);
+        }
+      }
       const readAt = same?.readAt ?? (weekly.readAt ? new Date(weekly.readAt) : new Date());
       const next = { version, weekly, current, readAt };
       if (!signal.aborted) store.entries.set(key, next);

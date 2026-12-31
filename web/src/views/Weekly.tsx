@@ -24,6 +24,7 @@ import {
   TransfersSection,
 } from "./weekly/data";
 import { InvestmentWarnings, VerifiedAccounts, verified } from "./weekly/data/InvestingSection";
+import { KeptAt } from "./weekly/data/parts";
 import { ActionsList, ShortList, withoutActions } from "./weekly/top/ActionsList";
 import { StatusTop } from "./weekly/top/StatusTop";
 
@@ -355,13 +356,18 @@ function WeeklyProgress({
     !!current.forecast.low &&
     !failures.includes("Forecast") &&
     !failedCheck("forecast-run");
-  const evidence =
-    fresh &&
+  // What the report's own read proved, by its own date: an earlier read keeps it, with its time.
+  const proven =
     !!current?.fiveDay.rows.length &&
     current.fiveDay.allVerified &&
-    current.fiveDay.rows.every((row) => verified(row, today)) &&
+    current.fiveDay.rows.every((row) => verified(row, current.today)) &&
     !current.holds.length &&
-    !failedCheck("strategy-run") &&
+    !failedCheck("strategy-run");
+  const earlier = stale || !fresh ? readAt : undefined;
+  const evidence =
+    proven &&
+    fresh &&
+    current.fiveDay.rows.every((row) => verified(row, today)) &&
     !failures.some(
       (label) => label === "Investment holdings" || label === "Investment options" || label === "Investment strategy",
     );
@@ -467,7 +473,9 @@ function WeeklyProgress({
             <>
               <h3>Investment checks</h3>
               <InvestmentWarnings data={current} />
-              <VerifiedAccounts data={current} />
+              <KeptAt.Provider value={earlier ? clock(earlier.toISOString()) : null}>
+                <VerifiedAccounts data={current} />
+              </KeptAt.Provider>
             </>
           ) : panel === "checks" && current.status ? (
             <AccountChecks status={current.status} onAutomatic={openAutomatic} />
@@ -486,7 +494,7 @@ function WeeklyProgress({
         </section>
       )}
       {listed && current && (
-        <Body data={current} today={today} keptAt={stale || !fresh ? readAt : undefined} investmentReady={evidence} />
+        <Body data={current} today={today} keptAt={earlier} investmentReady={earlier ? proven : evidence} />
       )}
     </>
   );
@@ -619,43 +627,46 @@ function Body({
   const today = withoutActions(notes.today, actions, isToday);
   const rest = withoutActions(notes.restOfWeek, actions, notToday);
   return (
-    <>
-      <SectionNav items={SECTIONS} />
-      <PaymentDecisions report={data} keptAt={keptAt} />
-      {data.status && (
-        <StatusBlock status={data.status} readOn={data.numbersAsOf} today={day} keptAt={keptAt?.toISOString()} />
-      )}
-      <Block id="today" title={keptAt ? `As read on ${dateLabel(data.today)}` : "Today"}>
-        <InvestmentWarnings data={data} />
-        {investmentReady && <ActionsList block={actions} only={isToday} />}
-        {(today.length > 0 || !actions.rows.some((row) => isToday(row.when))) && (
-          <Lines items={today} empty={EMPTY.today} />
+    // Every section of an earlier read names the time of its numbers.
+    <KeptAt.Provider value={keptAt ? clock(keptAt.toISOString()) : null}>
+      <>
+        <SectionNav items={SECTIONS} />
+        <PaymentDecisions report={data} keptAt={keptAt} />
+        {data.status && (
+          <StatusBlock status={data.status} readOn={data.numbersAsOf} today={day} keptAt={keptAt?.toISOString()} />
         )}
-      </Block>
-      <OpenItemsSection data={data} />
-      <TransfersSection data={data} />
-      <Block id="rest" title="Rest of this week">
-        {investmentReady && actions.rows.some((row) => notToday(row.when)) && (
-          <ActionsList block={actions} only={notToday} />
-        )}
-        {(rest.length > 0 || !actions.rows.some((row) => notToday(row.when))) && (
-          <Lines items={rest} empty={EMPTY.rest} />
-        )}
-      </Block>
-      <ForecastSection data={data} />
-      <InvestingSection data={data} />
-      <MoneyWizSection data={data} />
-      <BudgetsSection data={data} />
-      <CardsSection data={data} />
-      <div className="wt-pair">
-        <Block id="changed" title="What changed since last week">
-          <ShortList items={notes.changed} empty={EMPTY.changed} />
+        <Block id="today" title={keptAt ? `As read on ${dateLabel(data.today)}` : "Today"}>
+          <InvestmentWarnings data={data} />
+          {investmentReady && <ActionsList block={actions} only={isToday} />}
+          {(today.length > 0 || !actions.rows.some((row) => isToday(row.when))) && (
+            <Lines items={today} empty={EMPTY.today} />
+          )}
         </Block>
-        <Block id="improvements" title="Improvements made this week">
-          <ShortList items={notes.improvements} empty={EMPTY.improvements} />
+        <OpenItemsSection data={data} />
+        <TransfersSection data={data} />
+        <Block id="rest" title="Rest of this week">
+          {investmentReady && actions.rows.some((row) => notToday(row.when)) && (
+            <ActionsList block={actions} only={notToday} />
+          )}
+          {(rest.length > 0 || !actions.rows.some((row) => notToday(row.when))) && (
+            <Lines items={rest} empty={EMPTY.rest} />
+          )}
         </Block>
-      </div>
-      <CheckedSection data={data} />
-    </>
+        <ForecastSection data={data} />
+        <InvestingSection data={data} />
+        <MoneyWizSection data={data} />
+        <BudgetsSection data={data} />
+        <CardsSection data={data} />
+        <div className="wt-pair">
+          <Block id="changed" title="What changed since last week">
+            <ShortList items={notes.changed} empty={EMPTY.changed} />
+          </Block>
+          <Block id="improvements" title="Improvements made this week">
+            <ShortList items={notes.improvements} empty={EMPTY.improvements} />
+          </Block>
+        </div>
+        <CheckedSection data={data} />
+      </>
+    </KeptAt.Provider>
   );
 }

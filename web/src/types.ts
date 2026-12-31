@@ -929,6 +929,8 @@ export interface CardReview {
 }
 
 export interface Weekly {
+  /** The parts whose read failed. Absent when the report is complete. */
+  incomplete?: string[];
   /** Set when the engine answered from its kept copy: when that copy was read. */
   readAt?: string;
   cardReviews?: CardReview[];
@@ -997,7 +999,8 @@ export interface Weekly {
 /** `GET /api/weekly-kept`: the last good report of a week, with when it was read. Never counted as read now. */
 export interface Kept<T> {
   /** `readAt` is an ISO time with its zone offset; `older` is true when an input changed since. */
-  kept: { readAt: string; older: boolean };
+  /** `complete` is true when no read behind the report failed. */
+  kept: { readAt: string; older: boolean; complete?: boolean };
   report: T;
 }
 export type WeeklyKept = Kept<Weekly>;
