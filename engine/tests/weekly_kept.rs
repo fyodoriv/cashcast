@@ -377,6 +377,8 @@ fn an_edit_to_the_settings_or_the_token_file_reads_again() {
         (env.root.join("settings.toml"), "[fetch]\nstale_days = 3\n"),
         (u.home.join(".env"), "CANARY_TOKEN=CANARYSECRET\n"),
         (u.data().join("kraken-orders.json"), "{}"),
+        (u.data().join("moneywiz-sent.json"), "{}"),
+        (u.data().join("moneywiz-key"), "00"),
     ] {
         assert!(fresh(&u)["readAt"].as_str().is_some(), "{path:?}");
         std::fs::write(&path, text).unwrap();

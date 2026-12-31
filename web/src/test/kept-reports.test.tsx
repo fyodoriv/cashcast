@@ -402,4 +402,37 @@ it("shows an incomplete report when no complete copy exists", async () => {
   }));
   render(<Weekly user={report.user.name} api={{ load, kept }} />);
   await screen.findByText("CANARY partial note");
+  expect(screen.getByText("Could not read: Transfers.")).toBeTruthy();
+  const step = screen.getByRole("region", { name: "Weekly progress" }).querySelector("li");
+  expect(step?.textContent).toContain("Report data");
+  expect(step?.getAttribute("data-state") ?? step?.querySelector("[data-state]")?.getAttribute("data-state")).toBe(
+    "blocked",
+  );
+});
+
+it("names the failed part on the monthly view and does not call its records current", async () => {
+  const { report } = setup();
+  monthlyFacts(report);
+  vi.spyOn(api, "fetchWeekly").mockResolvedValue({ ...report, incomplete: ["Budgets"] });
+  vi.spyOn(api, "fetchPlan").mockResolvedValue(plan);
+  vi.spyOn(api, "fetchWeeklyKept").mockResolvedValue(null);
+  render(<MonthlyReview plan={plan} />);
+  await screen.findByText("Could not read: Budgets.");
+  expect(screen.queryByText("Current records loaded.")).toBeNull();
+});
+
+it("does not call a person without MoneyWiz a failed read", async () => {
+  const { report, load } = setup();
+  const none = { ...report, moneywiz: { error: "CANARY no database" } } as Report;
+  load.mockResolvedValue(none);
+  const kept = vi.fn(async () => ({
+    kept: { readAt: "2026-01-04T09:05:00", older: false, complete: true },
+    report: none,
+  }));
+  render(<Weekly user={report.user.name} api={{ load, kept }} />);
+  await screen.findByText(/^Weekly sync:/);
+  await waitFor(() => expect(load).toHaveBeenCalled());
+  await new Promise((done) => setTimeout(done, 20));
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(screen.queryByText(/^Could not read/)).toBeNull();
 });

@@ -4,11 +4,11 @@ import { TableWrap } from "../TableWrap";
 import { fetchWeekly, fetchWeeklyKept, fetchWeeklyText } from "../api";
 import { dateLabel, dayLabel, friendlyDates } from "../format";
 import type { PaymentDecision, SyncStatus, Weekly as WeeklyData, WeeklyText } from "../types";
-import { useReviewRead } from "../useReviewRead";
+import { failedParts, useReviewRead } from "../useReviewRead";
 import { type SessionRun, useSessionRun } from "../useSessionRun";
 import { AccountChecks } from "./AccountChecks";
 import { type SessionStep, SessionTimeline } from "./SessionTimeline";
-import { StaleNote, type StaleState, staleState } from "./StaleNote";
+import { LackingNote, StaleNote, type StaleState, staleState } from "./StaleNote";
 import { AutomaticChecks } from "./WeeklyAnswers";
 import { WeeklyToday } from "./WeeklyToday";
 import { bankHistory, knownReview, monthlyProgress } from "./monthlyProgress";
@@ -241,6 +241,7 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
         />
       )}
       {stale && <StaleNote readAt={readAt} state={stale} />}
+      {data?.live && <LackingNote parts={failedParts(data)} />}
       {data && !data.live ? (
         <>
           <p className="lead">
@@ -295,6 +296,7 @@ function WeeklyProgress({
   const current = data && data.numbersAsOf === data.today ? data : undefined;
   const fresh = !!current && current.today === today;
   const failures = sessionFailures(run);
+  const lacking = current ? failedParts(current) : [];
   const openChecks = current?.status?.checks.filter((check) => check.state !== "pass") ?? [];
   const sync = current?.status?.checks.find((c) => c.id === "reminders-sync");
   const syncPending = sync ? sync.state !== "pass" : run?.failed.includes(syncStage);
@@ -374,11 +376,11 @@ function WeeklyProgress({
   const steps: SessionStep[] = [
     {
       label: "Report data",
-      state: busy ? "running" : fresh && !stale && !failures.length ? "done" : "blocked",
+      state: busy ? "running" : fresh && !stale && !failures.length && !lacking.length ? "done" : "blocked",
       hint:
         run?.running && run.done.length
           ? `${run.done.length} ${run.done.length === 1 ? "step" : "steps"} complete`
-          : failures.length
+          : failures.length || lacking.length
             ? "Some reads failed"
             : current && readAt
               ? `Read at ${clock(readAt.toISOString())}`

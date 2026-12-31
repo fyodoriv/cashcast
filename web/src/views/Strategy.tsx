@@ -9,7 +9,7 @@ import { clock, useLocalDay } from "./Weekly";
 import { Block, ReportButton, SectionNav, usePrintOpen } from "./reportParts";
 import { sessionMarkdown } from "./sessionMarkdown";
 import { Calendar, InvestmentWarnings, VerifiedAccounts, verified } from "./weekly/data/InvestingSection";
-import { Fold } from "./weekly/data/parts";
+import { Fold, KeptAt } from "./weekly/data/parts";
 import { ActionsList } from "./weekly/top/ActionsList";
 
 export interface StrategyApi {
@@ -53,6 +53,8 @@ export function Strategy({ user, api = realApi }: { user: string; api?: Strategy
     data.fiveDay.allVerified &&
     data.fiveDay.rows.length > 0 &&
     data.fiveDay.rows.every((r) => verified(r, today));
+  // An earlier read, or one of another day, dates its accounts and actions.
+  const listedAt = readAt && (stale || data?.today !== today) ? clock(readAt.toISOString()) : null;
   // Steps from an earlier read are never worded as what to do now.
   const decideTitle = stale && readAt ? `Listed at ${clock(readAt.toISOString())}` : "What to do";
   usePrintOpen(".forecast-strategy details:not([open])");
@@ -87,64 +89,67 @@ export function Strategy({ user, api = realApi }: { user: string; api?: Strategy
         minHeight={data ? "0" : "16rem"}
       />
       {stale && <StaleNote readAt={readAt} state={staleState(false, !!read.error, busy)} />}
-      {data && (
-        <>
-          <SectionNav items={nav} />
-          <Block id="evidence" title="Account evidence (five-day check)">
-            <InvestmentWarnings data={data} />
-            {!data.saved && (
-              <p className="banner" role="note">
-                No saved investment plan yet. Ask Claude to run <code>bin/cashcast invest-plan</code>.
-              </p>
-            )}
-            <VerifiedAccounts data={data} />
-          </Block>
-          <Block id="decide" title={ready ? decideTitle : "Decisions on hold"}>
-            {ready ? (
-              <>
-                <ActionsList block={data.actions} />
-                <h4>Dated steps</h4>
-                <Calendar steps={data.calendar} today={data.today} />
-              </>
-            ) : (
-              <p className="banner" role="note">
-                {current
-                  ? "Resolve the holds and account checks above before investing."
-                  : "Today’s decisions are missing or out of date."}{" "}
-                <a className="route-link" href="#/weekly">
-                  Review weekly checks
-                </a>
-              </p>
-            )}
-            <a className="route-link" href="#/forecast">
-              Check the forecast
-            </a>
-          </Block>
-          {data.saved && (
-            <Block id="plan" title={`Investment plan, saved ${dateLabel(data.saved.savedOn)}`}>
-              <p className="banner" role="note">
-                Check the forecast limit and current holds before using this saved plan.
-              </p>
-              <StrategyMarkdown text={data.saved.markdown} />
-            </Block>
-          )}
-          {data.sections.map((s) => (
-            <Block key={s.id} id={s.id} title={s.title}>
-              {s.id === "invest_plan" && (
+      <KeptAt.Provider value={listedAt}>
+        {data && (
+          <>
+            <SectionNav items={nav} />
+            <Block id="evidence" title="Account evidence (five-day check)">
+              <InvestmentWarnings data={data} />
+              {!data.saved && (
                 <p className="banner" role="note">
-                  These comparisons use the reserve surplus. Check the forecast limit and current holds before you act.
+                  No saved investment plan yet. Ask Claude to run <code>bin/cashcast invest-plan</code>.
                 </p>
               )}
-              <StrategyMarkdown text={sessionMarkdown(s.id, s.markdown, data.headline, false)} />
-              {s.id === "review" && (
-                <a className="route-link" href="#/review">
-                  Open monthly review
-                </a>
-              )}
+              <VerifiedAccounts data={data} />
             </Block>
-          ))}
-        </>
-      )}
+            <Block id="decide" title={ready ? decideTitle : "Decisions on hold"}>
+              {ready ? (
+                <>
+                  <ActionsList block={data.actions} />
+                  <h4>Dated steps</h4>
+                  <Calendar steps={data.calendar} today={data.today} />
+                </>
+              ) : (
+                <p className="banner" role="note">
+                  {current
+                    ? "Resolve the holds and account checks above before investing."
+                    : "Today’s decisions are missing or out of date."}{" "}
+                  <a className="route-link" href="#/weekly">
+                    Review weekly checks
+                  </a>
+                </p>
+              )}
+              <a className="route-link" href="#/forecast">
+                Check the forecast
+              </a>
+            </Block>
+            {data.saved && (
+              <Block id="plan" title={`Investment plan, saved ${dateLabel(data.saved.savedOn)}`}>
+                <p className="banner" role="note">
+                  Check the forecast limit and current holds before using this saved plan.
+                </p>
+                <StrategyMarkdown text={data.saved.markdown} />
+              </Block>
+            )}
+            {data.sections.map((s) => (
+              <Block key={s.id} id={s.id} title={s.title}>
+                {s.id === "invest_plan" && (
+                  <p className="banner" role="note">
+                    These comparisons use the reserve surplus. Check the forecast limit and current holds before you
+                    act.
+                  </p>
+                )}
+                <StrategyMarkdown text={sessionMarkdown(s.id, s.markdown, data.headline, false)} />
+                {s.id === "review" && (
+                  <a className="route-link" href="#/review">
+                    Open monthly review
+                  </a>
+                )}
+              </Block>
+            ))}
+          </>
+        )}
+      </KeptAt.Provider>
     </section>
   );
 }
