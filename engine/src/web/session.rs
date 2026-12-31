@@ -151,6 +151,7 @@ fn inputs(user: &UserHome, day: chrono::NaiveDate) -> Option<Vec<String>> {
         "weekly-baseline.json",
         "moneywiz-ledger.json",
         "holdings.json",
+        "kraken-orders.json",
         "verdicts.jsonl",
         "session.json",
         crate::web_reports::cache::CHANGED,

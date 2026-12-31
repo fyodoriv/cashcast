@@ -1,8 +1,9 @@
+import { useContext } from "react";
 import { dateLabel, fiveDayOk, friendlyDates } from "../../../format";
 import type { CalendarStep, FiveDayRow, Weekly, WeeklyText } from "../../../types";
 import { Block, ReportButton, jumpToSection } from "../../reportParts";
 import { Reasons } from "../top/ActionsList";
-import { Answer, type Col, DataTable, DatedText, Fold, ageDays } from "./parts";
+import { Answer, type Col, DataTable, DatedText, Fold, KeptAt, ageDays } from "./parts";
 
 type Checks = Pick<Weekly, "today" | "holds" | "fiveDay">;
 const limitOf = (r: FiveDayRow) => (r.status.startsWith("Monthly, from ") ? 35 : 5);
@@ -15,7 +16,10 @@ export function verified(r: FiveDayRow, today: string) {
 }
 
 function Accounts({ rows, today, passed }: { rows: FiveDayRow[]; today: string; passed: boolean }) {
+  const keptAt = useContext(KeptAt);
   if (!rows.length) return null;
+  // A pass of an earlier read never reads as a pass of now.
+  const then = passed && keptAt ? " at that read" : "";
   const date = (key: "holdings" | "balance" | "orders", label: string): Col<FiveDayRow> => ({
     key,
     label,
@@ -35,7 +39,10 @@ function Accounts({ rows, today, passed }: { rows: FiveDayRow[]; today: string; 
       text: (r) => r.status,
       cell: (r) => (
         <>
-          <b>{fiveDayOk(r.status) && !passed ? "Outdated" : friendlyDates(r.status) || "Unknown"}</b>
+          <b>
+            {fiveDayOk(r.status) && !passed ? "Outdated" : friendlyDates(r.status) || "Unknown"}
+            {then}
+          </b>
           {r.cause && <div>{friendlyDates(r.cause)}</div>}
         </>
       ),
@@ -45,11 +52,11 @@ function Accounts({ rows, today, passed }: { rows: FiveDayRow[]; today: string; 
     <DataTable
       rows={rows}
       cols={cols}
-      label={passed ? "Verified accounts" : "Accounts to check"}
+      label={passed ? (then ? `Verified${then}` : "Verified accounts") : "Accounts to check"}
       rowKey={(r) => r.account}
       need={() => !passed}
       calm
-      more={(n) => `Show dates for ${n} verified ${n === 1 ? "account" : "accounts"}`}
+      more={(n) => `Show dates for ${n} verified ${n === 1 ? "account" : "accounts"}${then}`}
     />
   );
 }
@@ -143,6 +150,7 @@ export function Calendar({ steps, today }: { steps: CalendarStep[]; today: strin
 }
 
 export function InvestingSection({ data }: { data: Weekly }) {
+  const keptAt = useContext(KeptAt);
   const rows = data.fiveDay.rows;
   const passed = rows.filter((r) => verified(r, data.today)).length;
   const unverified = !rows.length || passed < rows.length || !data.fiveDay.allVerified;
@@ -150,8 +158,10 @@ export function InvestingSection({ data }: { data: Weekly }) {
   const overdue = data.calendar.some((s) => !s.done && s.by && s.by < data.today);
   return (
     <Block id="invest" title="Investments and RRSP">
-      <Answer mark={warning || overdue ? "look" : "fine"}>
-        {rows.length ? `${passed} of ${rows.length} accounts verified.` : "No dated checks."}
+      <Answer mark={warning || overdue || keptAt ? "look" : "fine"}>
+        {rows.length
+          ? `${passed} of ${rows.length} accounts verified${keptAt ? " at that read" : ""}.`
+          : "No dated checks."}
         {data.holds.length > 0 && ` ${data.holds.length} ${data.holds.length === 1 ? "hold" : "holds"}.`}
       </Answer>
       {warning && <ReportButton onClick={() => jumpToSection("today")}>Review investment warnings</ReportButton>}

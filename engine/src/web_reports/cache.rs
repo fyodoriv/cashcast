@@ -101,10 +101,15 @@ pub struct KeptReport {
 
 impl KeptReport {
     /// The answer of a `*-kept` route: `kept` says when it was read and whether
-    /// an input changed since (`older`); `report` is the report as it was read.
+    /// an input changed since (`older`) and whether every part was read
+    /// (`complete`); `report` is the report as it was read.
     pub fn json(&self, inputs_now: &str) -> Value {
         json!({
-            "kept": {"readAt": self.read_at, "older": self.inputs != inputs_now},
+            "kept": {
+                "readAt": self.read_at,
+                "older": self.inputs != inputs_now,
+                "complete": self.complete,
+            },
             "report": self.report,
         })
     }

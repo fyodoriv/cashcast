@@ -285,3 +285,121 @@ it("labels a plan section with the time it was read", () => {
   render(<SectionView plan={{ ...plan, readAt: "2026-01-04T09:05:00" }} title="Payments" ids={["payments"]} />);
   expect(screen.getByText(/^Read at 0?9:05/)).toBeTruthy();
 });
+
+/** A report with one verified account and one action for today. */
+function investing(report: Report): Report {
+  report.fiveDay = {
+    allVerified: true,
+    rows: [
+      {
+        account: "CANARY account",
+        holdings: report.today,
+        balance: report.today,
+        orders: report.today,
+        status: "Verified",
+        cause: "",
+      },
+    ],
+  };
+  report.actions.rows = [{ when: "Today", action: "CANARY move", why: "", planB: "" }];
+  return report;
+}
+
+/** The actions and the accounts stay on screen, and neither reads as checked now. */
+function expectInvestmentsDated() {
+  expect(screen.getByText("CANARY move")).toBeTruthy();
+  expect(screen.queryByRole("list", { name: "Proposed actions" })).toBeNull();
+  expect(screen.getByRole("list", { name: /^Actions listed at / })).toBeTruthy();
+  expect(screen.getByText(/^Listed at .+\. Check again first\.$/)).toBeTruthy();
+  const invest = document.querySelector("#report-invest") as HTMLElement;
+  expect(invest.textContent).toContain("1 of 1 accounts verified at that read");
+  expect(invest.textContent).not.toContain("Verified accounts");
+  expect(invest.textContent).not.toMatch(/accounts verified\./);
+}
+
+it("shows investments as of their read while a check runs", async () => {
+  const { status, report, view } = setup();
+  investing(report);
+  const { rerender } = render(view());
+  await screen.findByRole("list", { name: "Proposed actions" });
+  expect(screen.queryByText(/Check again first/)).toBeNull();
+
+  status.mockReturnValue({ ...run, running: true, stage: "Checking the banks", generation: "two" });
+  rerender(view());
+  expectInvestmentsDated();
+});
+
+it("shows investments as of their read after a failed read", async () => {
+  const { status, report, load, view } = setup();
+  investing(report);
+  const { rerender } = render(view());
+  await screen.findByRole("list", { name: "Proposed actions" });
+  load.mockRejectedValue(new Error("CANARY broken"));
+  status.mockReturnValue({ ...run, revision: "second" });
+  rerender(view());
+  await screen.findByRole("button", { name: "Try again" });
+  expectInvestmentsDated();
+});
+
+it("shows investments of an older kept copy as of its read", async () => {
+  const { report } = setup();
+  investing(report);
+  const old = { ...report, today: "2026-01-03", numbersAsOf: "2026-01-03" } as Report;
+  old.actions = { ...old.actions, asOf: "2026-01-03" };
+  old.actions.payments = old.actions.payments?.map((p) => ({ ...p, asOf: "2026-01-03" }));
+  for (const c of old.status?.checks ?? []) c.measuredOn = "2026-01-03";
+  const kept = vi.fn(async () => ({ kept: { readAt: "2026-01-03T09:05:00", older: true }, report: old }));
+  render(<Weekly user={report.user.name} api={{ load: never, kept }} />);
+  await screen.findByText("CANARY move");
+  expectInvestmentsDated();
+});
+
+const partly: [string, string[]][] = [
+  ["a transfers error", ["Transfers"]],
+  ["a failed category check", ["MoneyWiz checks"]],
+];
+
+it.each(partly)("never replaces a complete report after %s", async (_, incomplete) => {
+  const { status, report, load, view } = setup();
+  report.notes.today = ["CANARY complete note"];
+  const { rerender } = render(view());
+  await screen.findByText("CANARY complete note");
+  load.mockResolvedValue({ ...report, incomplete, notes: { ...report.notes, today: ["CANARY partial note"] } });
+  status.mockReturnValue({ ...run, revision: "second" });
+  rerender(view());
+  await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByText("CANARY complete note")).toBeTruthy();
+  expect(screen.queryByText("CANARY partial note")).toBeNull();
+  expect(document.body.textContent).toContain(`Could not read: ${incomplete[0]}.`);
+  expect(note()?.textContent).toContain("The latest check failed");
+});
+
+it.each(partly)("shows the complete kept copy on a new page after %s", async (_, incomplete) => {
+  const { report, load } = setup();
+  load.mockResolvedValue({ ...report, incomplete, notes: { ...report.notes, today: ["CANARY partial note"] } });
+  const copy = { ...report, notes: { ...report.notes, today: ["CANARY complete note"] } };
+  const kept = vi.fn(async () => ({
+    kept: { readAt: "2026-01-04T09:05:00", older: false, complete: true },
+    report: copy,
+  }));
+  render(<Weekly user={report.user.name} api={{ load, kept }} />);
+  await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByText("CANARY complete note")).toBeTruthy();
+  expect(screen.queryByText("CANARY partial note")).toBeNull();
+  expect(note()?.textContent).toMatch(/Read at 0?9:05/);
+});
+
+it("shows an incomplete report when no complete copy exists", async () => {
+  const { report, load } = setup();
+  load.mockResolvedValue({
+    ...report,
+    incomplete: ["Transfers"],
+    notes: { ...report.notes, today: ["CANARY partial note"] },
+  });
+  const kept = vi.fn(async () => ({
+    kept: { readAt: "2026-01-04T09:05:00", older: false, complete: false },
+    report,
+  }));
+  render(<Weekly user={report.user.name} api={{ load, kept }} />);
+  await screen.findByText("CANARY partial note");
+});

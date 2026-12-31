@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub mod cache;
 
@@ -486,14 +486,30 @@ pub(crate) struct Fresh {
     pub complete: bool,
 }
 
-type Gate = Arc<Mutex<Option<(Instant, String, Value, bool)>>>;
+/// The last read of one report in this process.
+struct Last {
+    at: Instant,
+    /// The same moment as text, for the page.
+    read_at: String,
+    key: String,
+    report: Value,
+    refreshed: bool,
+    complete: bool,
+}
+
+type Gate = Arc<Mutex<Option<Last>>>;
+
+/// An incomplete read is not tried again on its own before this: a failure that
+/// stays would else be read on every visit. Refresh always reads.
+const RETRY_AFTER: Duration = Duration::from_secs(300);
 
 /// The one way a slow report is answered.
 ///
 /// 1. The kept copy, when its inputs are unchanged and the owner did not press
 ///    Refresh. No engine read, no cache clear.
 /// 2. Else one read per person and report: a request that arrives while it
-///    runs takes its result.
+///    runs takes its result. An incomplete read of the same inputs answers for
+///    `RETRY_AFTER`, and never replaces a complete kept copy.
 ///
 /// `inputs` is the key of the inputs, `extra` what else the answer depends on.
 /// The second value is when a reused report was read.
@@ -522,12 +538,12 @@ pub(crate) fn answer(
     // No key (the inbox cannot be listed): never reuse.
     let key = inputs.as_ref().map(|i| format!("{i}|{extra}"));
     // A Refresh never takes the result of a read that was not a Refresh.
-    if let (Some((at, was, report, refreshed)), Some(key)) = (last.as_ref(), &key)
-        && *at >= arrived
-        && was == key
-        && (*refreshed || !refresh)
+    if let (Some(last), Some(key)) = (last.as_ref(), &key)
+        && last.at >= arrived
+        && &last.key == key
+        && (last.refreshed || !refresh)
     {
-        return Ok((report.clone(), None));
+        return Ok((last.report.clone(), None));
     }
     if !refresh
         && let Some(key) = &key
@@ -536,6 +552,14 @@ pub(crate) fn answer(
         && &kept.inputs == key
     {
         return Ok((kept.report, Some(kept.read_at)));
+    }
+    if !refresh
+        && let (Some(last), Some(key)) = (last.as_ref(), &key)
+        && !last.complete
+        && &last.key == key
+        && last.at.elapsed() < RETRY_AFTER
+    {
+        return Ok((last.report.clone(), Some(last.read_at.clone())));
     }
     let changed = {
         let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
@@ -550,7 +574,9 @@ pub(crate) fn answer(
     let fresh = read()?;
     if let Some(key) = key {
         // A kept file that cannot be written only costs the speed-up.
-        if fresh.keep {
+        let replaces = fresh.complete
+            || !cache::load(&user.home, &user.name, stem).is_some_and(|k| k.complete);
+        if fresh.keep && replaces {
             let _ = cache::keep(
                 &user.home,
                 &user.name,
@@ -560,7 +586,14 @@ pub(crate) fn answer(
                 &fresh.report,
             );
         }
-        *last = Some((Instant::now(), key, fresh.report.clone(), refresh));
+        *last = Some(Last {
+            at: Instant::now(),
+            read_at: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+            key,
+            report: fresh.report.clone(),
+            refreshed: refresh,
+            complete: fresh.complete,
+        });
     }
     Ok((fresh.report, None))
 }
@@ -595,7 +628,7 @@ pub fn weekly(
         &format!("owner={owner}"),
         refresh,
         || {
-            let report = read_weekly(user, today, week, token)?;
+            let mut report = read_weekly(user, today, week, token)?;
             let good = report["moneywiz"]["error"].is_null();
             // A report whose MoneyWiz read failed never replaces a good one.
             let keep = good
@@ -603,7 +636,12 @@ pub fn weekly(
                     && cache::load(&user.home, &user.name, &stem)
                         .is_none_or(|k| !k.report["moneywiz"]["error"].is_null()));
             let has_db = crate::web_fix::read_key(user, today).is_some();
-            let complete = read_completely(&report, has_db);
+            let failed = failed_parts(&report, has_db);
+            let complete = failed.is_empty();
+            if !complete {
+                // The page names these, and keeps a complete copy over this one.
+                report["incomplete"] = json!(failed);
+            }
             Ok(Fresh {
                 report,
                 keep,
@@ -617,14 +655,11 @@ pub fn weekly(
     Ok(report)
 }
 
-/// Whether every read behind a weekly report worked. A failed one can pass on
-/// the next try with no input changed, so such a report is read again on the
-/// next visit. A person without MoneyWiz has nothing there to retry. A check
-/// that is unknown for a stable reason (never run, no `since` day) is complete.
-fn read_completely(report: &Value, has_db: bool) -> bool {
-    if !report["transfers"]["error"].is_null() {
-        return false;
-    }
+/// The reads behind a weekly report that failed; empty when it is complete. A
+/// failed one can pass on a later try with no input changed. A person without
+/// MoneyWiz has nothing there to retry. A check that is unknown for a stable
+/// reason (never run, no `since` day) did not fail.
+fn failed_parts(report: &Value, has_db: bool) -> Vec<&'static str> {
     let failed_check = report["status"]["checks"]
         .as_array()
         .into_iter()
@@ -635,10 +670,15 @@ fn read_completely(report: &Value, has_db: bool) -> bool {
                 && (c["id"] == "category-decisions"
                     || (why.starts_with("moneywiz coverage: ") && !why.contains("`since`")))
         });
-    !has_db
-        || (report["moneywiz"]["error"].is_null()
-            && report["budgets"]["error"].is_null()
-            && !failed_check)
+    [
+        ("Transfers", !report["transfers"]["error"].is_null()),
+        ("MoneyWiz", has_db && !report["moneywiz"]["error"].is_null()),
+        ("Budgets", has_db && !report["budgets"]["error"].is_null()),
+        ("MoneyWiz checks", has_db && failed_check),
+    ]
+    .into_iter()
+    .filter_map(|(name, failed)| failed.then_some(name))
+    .collect()
 }
 
 fn read_weekly(
@@ -995,8 +1035,39 @@ pub fn strategy(user: &UserHome, today: NaiveDate) -> Result<Value, Fail> {
 
 #[cfg(test)]
 mod complete_tests {
-    use super::read_completely;
+    use super::{Fresh, answer, cache, failed_parts};
+    use crate::core::paths::UserHome;
     use serde_json::{Value, json};
+
+    #[test]
+    fn a_failed_category_check_never_replaces_a_complete_copy() {
+        let home = std::env::temp_dir().join(format!("cashcast-keep-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("data")).unwrap();
+        let user = UserHome {
+            name: "alex".into(),
+            home: home.clone(),
+        };
+        let read = |check: Value, inputs: &str| {
+            let report = report(check);
+            let complete = failed_parts(&report, true).is_empty();
+            answer(&user, "weekly-test", Some(inputs.into()), "", false, || {
+                Ok(Fresh {
+                    report,
+                    keep: true,
+                    complete,
+                })
+            })
+            .unwrap()
+        };
+        read(json!({"id": "category-decisions", "state": "pass"}), "one");
+        read(
+            json!({"id": "category-decisions", "state": "unknown", "why": "CANARY locked"}),
+            "two",
+        );
+        let kept = cache::load(&home, "alex", "weekly-test").unwrap();
+        std::fs::remove_dir_all(&home).unwrap();
+        assert_eq!(kept.report["status"]["checks"][0]["state"], "pass");
+    }
 
     fn report(check: Value) -> Value {
         json!({"transfers": {}, "moneywiz": {}, "budgets": {}, "status": {"checks": [check]}})
@@ -1005,13 +1076,13 @@ mod complete_tests {
     #[test]
     fn a_failed_check_is_read_again() {
         let ok = report(json!({"id": "moneywiz-coverage", "state": "pass", "why": ""}));
-        assert!(read_completely(&ok, true));
+        assert!(failed_parts(&ok, true).is_empty());
         for failed in [
             json!({"id": "category-decisions", "state": "unknown", "why": "CANARY locked"}),
             json!({"id": "moneywiz-coverage", "state": "unknown", "why": "moneywiz coverage: CANARY"}),
         ] {
-            assert!(!read_completely(&report(failed.clone()), true), "{failed}");
-            assert!(read_completely(&report(failed), false));
+            assert!(!failed_parts(&report(failed.clone()), true).is_empty(), "{failed}");
+            assert!(failed_parts(&report(failed), false).is_empty());
         }
         // Unknown for a stable reason: another read would say the same.
         for stable in [
@@ -1019,7 +1090,7 @@ mod complete_tests {
             json!({"id": "moneywiz-coverage", "state": "unknown",
                    "why": "moneywiz coverage: no `since` day under [moneywiz]"}),
         ] {
-            assert!(read_completely(&report(stable), true));
+            assert!(failed_parts(&report(stable), true).is_empty());
         }
     }
 }
