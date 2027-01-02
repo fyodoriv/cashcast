@@ -89,13 +89,20 @@ async function capture(browser, root, isBase) {
       }
       const install = await sync.screenshot({ animations: "disabled" });
 
-      const start = card("start");
       const command = isBase ? "bin/cashcast" : "bin/cashcast start";
-      await start.getByText("Terminal only:", { exact: false }).waitFor();
-      await start.getByText(command, { exact: true }).and(start.locator("code")).waitFor();
-      assert.equal(await start.getByRole("button").count(), 0, "Start should have no Run control");
-      const startup = await start.screenshot({ animations: "disabled" });
-      return { install, startup };
+      const captureTerminalCard = async (name, handoff) => {
+        const action = card(name);
+        const terminal = action.locator("p").filter({ hasText: "Terminal only:" });
+        await terminal.getByText(handoff, { exact: true }).and(terminal.locator("code")).waitFor();
+        assert.equal(await action.getByRole("button").count(), 0, `${name} should have no Run control`);
+        return action.screenshot({ animations: "disabled" });
+      };
+      const startup = await captureTerminalCard("start", command);
+      const stop = card("stop");
+      const summary = stop.locator(":scope > code");
+      await summary.and(stop.getByText(command, { exact: true })).waitFor();
+      const shutdown = await captureTerminalCard("stop", "bin/cashcast stop");
+      return { install, startup, shutdown };
     } finally {
       await context.close();
       assert.deepEqual(blocked, [], "Expected only read requests to the isolated fixture deployment");
@@ -135,9 +142,11 @@ try {
   await mkdir(output, { recursive: true });
   await pair(browser, "Sync install", before.install, after.install, join(output, "sync-install.png"));
   await pair(browser, "Start", before.startup, after.startup, join(output, "start.png"));
+  await pair(browser, "Stop", before.shutdown, after.shutdown, join(output, "stop.png"));
   console.log("Sync install: base Run sync visible; head Run sync absent with bin/cashcast --user NAME sync install.");
   console.log("Start: base bin/cashcast; head bin/cashcast start; both terminal-only with no Run control.");
-  console.log("Two paired screenshots; zero requests outside the read-only fixture deployments.");
+  console.log("Stop: base description names bin/cashcast; head names bin/cashcast start; both say bin/cashcast stop with no Run control.");
+  console.log("Three paired screenshots; zero requests outside the read-only fixture deployments.");
 } finally {
   await browser.close();
 }

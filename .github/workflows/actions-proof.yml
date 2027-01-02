@@ -43,7 +43,7 @@ jobs:
             (cd "$revision/web" && pnpm install --frozen-lockfile && pnpm build)
           done
           (cd after/fetchers && pnpm install --frozen-lockfile)
-      - name: Capture the Sync install and Start comparisons
+      - name: Capture the Sync install, Start and Stop comparisons
         run: |
           google-chrome --version
           node after/tests/browser/actions-proof.mjs before after "$RUNNER_TEMP/actions-proof" "$(command -v google-chrome)"
@@ -54,5 +54,6 @@ jobs:
           path: |
             ${{ runner.temp }}/actions-proof/sync-install.png
             ${{ runner.temp }}/actions-proof/start.png
+            ${{ runner.temp }}/actions-proof/stop.png
           if-no-files-found: error
           retention-days: 14
