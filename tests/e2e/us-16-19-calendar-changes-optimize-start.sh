@@ -80,7 +80,7 @@ us18_error_optimize_without_inputs_explains() {
 us19_happy_one_command_starts_and_reuses_the_web_app() {
   person
   ok config set web.port 0
-  _run
+  _run start
   if [ "$CODE" -ne 0 ] && [[ "$OUT" == *"Operation not permitted"* || "$OUT" == *"no permission"* ]]; then
     skip "this sandbox does not allow a local port"
   fi
