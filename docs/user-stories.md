@@ -267,6 +267,18 @@ Card details come next and stay visible while payment instructions are on hold.
   update path must stay automatic, report it for the owner to decide.
 - **Anchor**. [Issue #98 and the owner decision of December 20, 2026](https://github.com/fyodoriv/cashcast/issues/98).
 
+### January 2027 setup prerequisite (#98)
+
+- **Hypothesis**. The monthly review of the offline exchange rates will clear
+  the single stale knowledge file that blocked setup on January 1.
+- **Measurement**. Run `scripts/e2e.sh us-01` with a synthetic home and live
+  services off. Check the setup doctor's knowledge result.
+- **Success**. US-01 passes with zero stale files and zero knowledge problems.
+- **Pivot**. If any knowledge file is still stale or the doctor reports one
+  problem, identify the failing check before changing any other facts.
+- **Anchor**. [Monthly knowledge review](../knowledge/README.md) and the
+  [January 1 main-branch setup failure](https://github.com/fyodoriv/cashcast/actions/runs/53168011109/job/164643405142).
+
 ## US-22: Get fresh exports either way
 
 - **As** someone whose data goes stale every month, **I want** to choose each time between exporting the files myself and approving the agent to fetch them in the browser, **so that** refreshing takes one approval instead of a sign-in, a download and a file move per service.
