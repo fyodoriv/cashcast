@@ -523,7 +523,7 @@ describe("weekly top: Today and This week", () => {
   });
 });
 
-it("retires confirmed payments and all instructions when the tab returns a day later", async () => {
+it("keeps the payment list, dated and never as today’s, when the tab returns a day later", async () => {
   const d = readyReport();
   d.actions.payments = [
     { status: "Covered", subject: "CANARY scheduled", asOf: d.today, next: "Check the debit", evidence: "Checked" },
@@ -541,8 +541,12 @@ it("retires confirmed payments and all instructions when the tab returns a day l
   vi.setSystemTime(new Date("2026-01-05T09:00:00"));
   fireEvent.focus(window);
   await screen.findByText("Review date has passed.");
-  expect(document.body.textContent).not.toMatch(/CANARY|Do now/);
-  expect(document.querySelector(".report-block")).toBeNull();
+  expect(document.body.textContent).not.toMatch(/Do now/);
+  expect(screen.getByRole("region", { name: "Payments" }).textContent).toMatch(
+    /As read on .*Jan 4.*Check again first.*Listed at .*CANARY manual step/,
+  );
+  expect(screen.queryByRole("heading", { name: "Today" })).toBeNull();
+  expect(document.querySelector(".stale-note")?.textContent).toMatch(/Do not pay, transfer or invest/);
 });
 
 it.each([

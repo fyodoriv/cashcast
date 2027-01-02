@@ -1,6 +1,6 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LoadLine, reading, useRead } from "./LoadStatus";
-import { fetchPlan, fetchUsers } from "./api";
+import { fetchPlan, fetchPlanKept, fetchUsers } from "./api";
 import type { Plan, UserSummary } from "./types";
 import { useReviewRead } from "./useReviewRead";
 import { useSessionRun } from "./useSessionRun";
@@ -17,6 +17,7 @@ import { PlanAhead } from "./views/PlanAhead";
 import { HoldingsView, KnowledgeView, PrivacyView, ServicesView } from "./views/Reference";
 import { Relocation } from "./views/Relocation";
 import { SectionView } from "./views/SectionView";
+import { StaleNote, type StaleState, staleState } from "./views/StaleNote";
 import { Strategy } from "./views/Strategy";
 import { Weekly, useLocalDay } from "./views/Weekly";
 import { usePrintOpen } from "./views/reportParts";
@@ -184,42 +185,80 @@ function LiveForecast({ user }: { user: string }) {
   const run = useSessionRun(user);
   const failed = !!run?.failed.some((stage) => stage === "Forecast" || stage === "Session progress unavailable");
   const read = useReviewRead({ user, today, run, failed, view: "forecast" });
-  if (read.running) return <output>{run?.stage || "Checking forecast…"}</output>;
-  if (reading(read) || read.error)
+  const busy = read.running || reading(read);
+  const { current: plan, weekly, store } = read;
+  const passed = (id: string) => {
+    const matches = weekly?.status?.checks.filter((check) => check.id === id);
+    return matches?.length === 1 && matches[0].state === "pass";
+  };
+  const good =
+    !!plan &&
+    plan.user.name === user &&
+    !!weekly?.live &&
+    weekly.user.name === user &&
+    weekly.numbersAsOf === weekly.today &&
+    plan.today === weekly.today &&
+    passed("forecast-run");
+  const holdStrategy = run?.failed.some((stage) => stage.startsWith("Investment ")) || !passed("strategy-run");
+  if (good && read.readAt) store.passed = { user, plan, holdStrategy, readAt: read.readAt };
+  // Kept copies of different days pass no check together. They still show, marked as earlier,
+  // until a matching pair arrives.
+  const apart =
+    !!plan &&
+    !!read.readAt &&
+    !!weekly?.live &&
+    plan.today !== weekly.today &&
+    plan.user.name === user &&
+    weekly.user.name === user &&
+    passed("forecast-run");
+  // A newer read that fails its forecast check never removes the last forecast that passed.
+  const shown =
+    store.passed?.user === user
+      ? store.passed
+      : apart
+        ? { user, plan, holdStrategy: true, readAt: read.readAt }
+        : undefined;
+  const fresh = good && read.verified && plan.today === today;
+  const refused = !good && !apart && !!weekly && !busy;
+  const line = read.error && (
+    <LoadLine
+      read={{ ...read, data: shown, readAt: shown?.readAt, loading: false, refreshing: false }}
+      what="Reading the latest forecast"
+      failed="Forecast unavailable."
+      minHeight="0"
+    />
+  );
+  const alert = refused && (
+    <p role="alert">
+      {shown ? "The latest forecast check did not pass." : "Forecast unavailable."}{" "}
+      <a className="route-link" href="#/weekly">
+        Weekly checks
+      </a>
+    </p>
+  );
+  if (!shown) {
+    if (alert) return alert;
+    if (line) return line;
+    if (read.running) return <output>{run?.stage || "Checking forecast…"}</output>;
     return (
       <LoadLine
-        read={{ ...read, data: undefined }}
+        read={{ ...read, data: undefined, loading: true, refreshing: false }}
         what="Reading the latest forecast"
         failed="Forecast unavailable."
         minHeight="12rem"
       />
     );
-  const plan = read.data?.current;
-  const weekly = read.data?.weekly;
-  const passed = (id: string) => {
-    const matches = weekly?.status?.checks.filter((check) => check.id === id);
-    return matches?.length === 1 && matches[0].state === "pass";
-  };
-  if (
-    !plan ||
-    plan.user.name !== user ||
-    plan.today !== today ||
-    !weekly?.live ||
-    weekly.user.name !== user ||
-    weekly.today !== today ||
-    weekly.numbersAsOf !== today ||
-    !passed("forecast-run")
-  )
-    return (
-      <p role="alert">
-        Forecast unavailable.{" "}
-        <a className="route-link" href="#/weekly">
-          Weekly checks
-        </a>
-      </p>
-    );
-  const holdStrategy = run?.failed.some((stage) => stage.startsWith("Investment ")) || !passed("strategy-run");
-  return <ForecastWorkspace key={read.key} plan={plan} holdStrategy={holdStrategy} />;
+  }
+  return (
+    <>
+      {line}
+      {alert}
+      {!fresh && (
+        <StaleNote readAt={shown.readAt} state={staleState(!!run?.running, failed || !!read.error || refused, busy)} />
+      )}
+      <ForecastWorkspace key={read.key} plan={shown.plan} holdStrategy={shown.holdStrategy} />
+    </>
+  );
 }
 
 function forecastSection(id: string) {
@@ -241,6 +280,9 @@ function focusForecastSection(part: string) {
   return true;
 }
 
+/** These views read their own report and mark its age themselves. */
+const OWN_READ = new Set(["weekly", "review", "forecast"]);
+
 export function Shell({
   plan,
   users,
@@ -248,7 +290,10 @@ export function Shell({
   setUser,
   initialView,
   onChanged,
+  earlier,
 }: {
+  /** Set while `plan` is an earlier read, for the pages that show it. */
+  earlier?: { state: StaleState; readAt?: Date };
   plan: Plan;
   users: UserSummary[];
   user: string;
@@ -475,6 +520,7 @@ export function Shell({
           </button>
         )}
         <h1 className="visually-hidden">Cashcast: {current.label}</h1>
+        {earlier && !OWN_READ.has(current.id) && <StaleNote readAt={earlier.readAt} state={earlier.state} />}
         <MonthlySession plan={plan}>{current.render(plan, go, onChanged)}</MonthlySession>
         <footer className="muted">{plan.disclaimer}</footer>
       </main>
@@ -488,7 +534,25 @@ export default function App() {
   const usersRead = useRead("users", (signal) => fetchUsers(signal));
   const users = usersRead.data ?? [];
   // A new person drops the old plan, aborts its read and ignores a late answer.
-  const planRead = useRead(`plan|${user}`, (signal) => (user ? fetchPlan(user, signal) : Promise.resolve(undefined)));
+  // Only an owner action asks the engine to drop its caches.
+  const changed = useRef(false);
+  const planRead = useRead(`plan|${user}`, (signal) => {
+    if (!user) return Promise.resolve(undefined);
+    const refresh = changed.current || undefined;
+    changed.current = false;
+    return fetchPlan(user, signal, refresh);
+  });
+  // The engine's kept plan shows while the first read of this page load runs.
+  const keptRead = useRead(`plan-kept|${user}`, (signal) =>
+    user ? fetchPlanKept(user, signal) : Promise.resolve(null),
+  );
+  const kept = keptRead.data?.report.user.name === user ? keptRead.data : undefined;
+  // Memoized: a new object on every render would read as a new plan.
+  const keptPlan = useMemo(() => kept && { ...kept.report, readAt: kept.kept.readAt }, [kept]);
+  const reloadPlan = () => {
+    changed.current = true;
+    planRead.reload();
+  };
 
   useEffect(() => {
     if (!usersRead.data || user) return;
@@ -505,7 +569,20 @@ export default function App() {
         {error}
       </p>
     );
-  const plan = planRead.data;
+  const plan = planRead.data ?? keptPlan;
+  const planLine = {
+    ...planRead,
+    data: plan,
+    readAt: planRead.data?.readAt
+      ? new Date(planRead.data.readAt)
+      : (planRead.readAt ?? (kept ? new Date(kept.kept.readAt) : undefined)),
+    loading: false,
+    refreshing: reading(planRead),
+  };
+  const earlier =
+    plan && (!planRead.data || planRead.error)
+      ? { state: staleState(false, !!planRead.error, reading(planRead)), readAt: planLine.readAt }
+      : undefined;
   if (!plan) {
     if (!user) {
       return (
@@ -521,13 +598,14 @@ export default function App() {
   }
   return (
     <>
-      {planRead.error || planRead.refreshing ? (
-        <LoadLine read={planRead} what="Reading your plan" failed="Could not refresh your plan." minHeight="0" />
+      {planRead.error || reading(planRead) ? (
+        <LoadLine read={planLine} what="Reading your plan" failed="Could not refresh your plan." minHeight="0" />
       ) : null}
       <Shell
         key={user}
-        onChanged={planRead.reload}
+        onChanged={reloadPlan}
         plan={plan}
+        earlier={earlier}
         users={users}
         user={user}
         setUser={(name) => {

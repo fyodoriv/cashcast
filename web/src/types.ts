@@ -149,6 +149,8 @@ export interface NetTotal {
 }
 
 export interface Plan {
+  /** Set when the engine answered from its kept copy: when that copy was read. */
+  readAt?: string;
   user: { name: string; display: string; province: string };
   today: string;
   disclaimer: string;
@@ -927,6 +929,10 @@ export interface CardReview {
 }
 
 export interface Weekly {
+  /** The parts whose read failed. Absent when the report is complete. */
+  incomplete?: string[];
+  /** Set when the engine answered from its kept copy: when that copy was read. */
+  readAt?: string;
   cardReviews?: CardReview[];
   /** Aggregate review facts from this live plan. Absent on past and kept reports. */
   monthly?: {
@@ -991,11 +997,13 @@ export interface Weekly {
 }
 
 /** `GET /api/weekly-kept`: the last good report of a week, with when it was read. Never counted as read now. */
-export interface WeeklyKept {
+export interface Kept<T> {
   /** `readAt` is an ISO time with its zone offset; `older` is true when an input changed since. */
-  kept: { readAt: string; older: boolean };
-  report: Weekly;
+  /** `complete` is true when no read behind the report failed. */
+  kept: { readAt: string; older: boolean; complete?: boolean };
+  report: T;
 }
+export type WeeklyKept = Kept<Weekly>;
 
 /** `GET /api/weekly-text`: the parts that come from the profile alone, with no slow read. */
 export interface WeeklyText {
@@ -1010,6 +1018,8 @@ export interface WeeklyText {
 }
 
 export interface StrategyReport {
+  /** Set when the engine answered from its kept copy: when that copy was read. */
+  readAt?: string;
   headline?: Plan["headline"];
   user: { name: string; display: string; province: string };
   today: string;

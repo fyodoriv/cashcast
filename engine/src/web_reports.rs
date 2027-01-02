@@ -17,6 +17,10 @@ use crate::core::paths::UserHome;
 use crate::core::pyjson;
 use chrono::NaiveDate;
 use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 pub mod cache;
 
@@ -473,6 +477,131 @@ fn week_parts(
     Ok((weeks, asked, note, policy))
 }
 
+/// What a fresh read returns to `answer`.
+pub(crate) struct Fresh {
+    pub report: Value,
+    /// Replace the kept copy with this one.
+    pub keep: bool,
+    /// Every part was read: while inputs stay the same, do not read again.
+    pub complete: bool,
+}
+
+/// The last read of one report in this process.
+struct Last {
+    at: Instant,
+    /// The same moment as text, for the page.
+    read_at: String,
+    key: String,
+    report: Value,
+    refreshed: bool,
+    complete: bool,
+}
+
+type Gate = Arc<Mutex<Option<Last>>>;
+
+/// An incomplete read is not tried again on its own before this: a failure that
+/// stays would else be read on every visit. Refresh always reads.
+const RETRY_AFTER: Duration = Duration::from_secs(300);
+
+/// The one way a slow report is answered.
+///
+/// 1. The kept copy, when its inputs are unchanged and the owner did not press
+///    Refresh. No engine read, no cache clear.
+/// 2. Else one read per person and report: a request that arrives while it
+///    runs takes its result. An incomplete read of the same inputs answers for
+///    `RETRY_AFTER`, and never replaces a complete kept copy.
+///
+/// `inputs` is the key of the inputs, `extra` what else the answer depends on.
+/// The second value is when a reused report was read.
+///
+/// Lifecycle scope: both statics are process scope and hold, per person, the
+/// last inputs key and the last read of each report.
+pub(crate) fn answer(
+    user: &UserHome,
+    stem: &str,
+    inputs: Option<String>,
+    extra: &str,
+    refresh: bool,
+    read: impl FnOnce() -> Result<Fresh, Fail>,
+) -> Result<(Value, Option<String>), Fail> {
+    static GATES: LazyLock<Mutex<HashMap<(PathBuf, String), Gate>>> =
+        LazyLock::new(Default::default);
+    static SEEN: LazyLock<Mutex<HashMap<PathBuf, String>>> = LazyLock::new(Default::default);
+    let arrived = Instant::now();
+    let gate = GATES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry((user.home.clone(), stem.to_string()))
+        .or_default()
+        .clone();
+    let mut last = gate.lock().unwrap_or_else(|e| e.into_inner());
+    // No key (the inbox cannot be listed): never reuse.
+    let key = inputs.as_ref().map(|i| format!("{i}|{extra}"));
+    // A Refresh never takes the result of a read that was not a Refresh.
+    if let (Some(last), Some(key)) = (last.as_ref(), &key)
+        && last.at >= arrived
+        && &last.key == key
+        && (last.refreshed || !refresh)
+    {
+        return Ok((last.report.clone(), None));
+    }
+    if !refresh
+        && let Some(key) = &key
+        && let Some(kept) = cache::load(&user.home, &user.name, stem)
+        && kept.complete
+        && &kept.inputs == key
+    {
+        return Ok((kept.report, Some(kept.read_at)));
+    }
+    if !refresh
+        && let (Some(last), Some(key)) = (last.as_ref(), &key)
+        && !last.complete
+        && &last.key == key
+        && last.at.elapsed() < RETRY_AFTER
+    {
+        return Ok((last.report.clone(), Some(last.read_at.clone())));
+    }
+    let changed = {
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        let now = inputs.clone().unwrap_or_default();
+        seen.insert(user.home.clone(), now.clone())
+            .is_some_and(|was| was != now)
+    };
+    if refresh || changed {
+        cache::clear();
+        crate::shared_reads::forget();
+    }
+    let fresh = read()?;
+    if let Some(key) = key {
+        // A kept file that cannot be written only costs the speed-up.
+        let replaces = fresh.complete
+            || !cache::load(&user.home, &user.name, stem).is_some_and(|k| k.complete);
+        if fresh.keep && replaces {
+            let _ = cache::keep(
+                &user.home,
+                &user.name,
+                stem,
+                &key,
+                fresh.complete,
+                &fresh.report,
+            );
+        }
+        *last = Some(Last {
+            at: Instant::now(),
+            read_at: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+            key,
+            report: fresh.report.clone(),
+            refreshed: refresh,
+            complete: fresh.complete,
+        });
+    }
+    Ok((fresh.report, None))
+}
+
+/// The weekly fields that only a live answer carries: today's decision and
+/// balance checks. A kept copy shown before the check never has them.
+const LIVE_ONLY: [&str; 4] = ["automatic", "monthly", "cardReviews", "syncPreview"];
+
 /// `GET /api/weekly?user=&week=`: the weekly report of one week.
 pub fn weekly(
     user: &UserHome,
@@ -481,12 +610,83 @@ pub fn weekly(
     token: Option<&str>,
     refresh: bool,
 ) -> Result<Value, Fail> {
-    if refresh {
-        cache::clear();
-        crate::shared_reads::forget();
+    let asked = week_parts(user, today, week)?.1;
+    let live = asked == current_week(today);
+    let stem = if live {
+        cache::weekly_stem(&asked.to_string())
+    } else {
+        Some(format!("weekly-past-{asked}"))
     }
+    .ok_or((400, "week is a Sunday date such as 2026-10-18".to_string()))?;
     // The inputs as they are before the read: a change during it shows as older.
-    let inputs = crate::web_fix::weekly_inputs_key(user, today);
+    let inputs = crate::web::session::inputs_key(user, today);
+    let owner = token.is_some_and(crate::tasks::start::owner_token_ok);
+    let (mut report, read_at) = answer(
+        user,
+        &stem,
+        inputs,
+        &format!("owner={owner}"),
+        refresh,
+        || {
+            let mut report = read_weekly(user, today, week, token)?;
+            let good = report["moneywiz"]["error"].is_null();
+            // A report whose MoneyWiz read failed never replaces a good one.
+            let keep = good
+                || (crate::web_fix::read_key(user, today).is_none()
+                    && cache::load(&user.home, &user.name, &stem)
+                        .is_none_or(|k| !k.report["moneywiz"]["error"].is_null()));
+            let has_db = crate::web_fix::read_key(user, today).is_some();
+            let failed = failed_parts(&report, has_db);
+            let complete = failed.is_empty();
+            if !complete {
+                // The page names these, and keeps a complete copy over this one.
+                report["incomplete"] = json!(failed);
+            }
+            Ok(Fresh {
+                report,
+                keep,
+                complete,
+            })
+        },
+    )?;
+    if let Some(at) = read_at {
+        report["readAt"] = json!(at);
+    }
+    Ok(report)
+}
+
+/// The reads behind a weekly report that failed; empty when it is complete. A
+/// failed one can pass on a later try with no input changed. A person without
+/// MoneyWiz has nothing there to retry. A check that is unknown for a stable
+/// reason (never run, no `since` day) did not fail.
+fn failed_parts(report: &Value, has_db: bool) -> Vec<&'static str> {
+    let failed_check = report["status"]["checks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|c| {
+            let why = c["why"].as_str().unwrap_or("");
+            c["state"] == "unknown"
+                && (c["id"] == "category-decisions"
+                    || (why.starts_with("moneywiz coverage: ") && !why.contains("`since`")))
+        });
+    [
+        ("Transfers", !report["transfers"]["error"].is_null()),
+        ("MoneyWiz", has_db && !report["moneywiz"]["error"].is_null()),
+        ("Budgets", has_db && !report["budgets"]["error"].is_null()),
+        ("MoneyWiz checks", has_db && failed_check),
+    ]
+    .into_iter()
+    .filter_map(|(name, failed)| failed.then_some(name))
+    .collect()
+}
+
+fn read_weekly(
+    user: &UserHome,
+    today: NaiveDate,
+    week: Option<&str>,
+    token: Option<&str>,
+) -> Result<Value, Fail> {
     let live_week = current_week(today);
     let (weeks, asked, note, policy) = week_parts(user, today, week)?;
     let checks = (asked == live_week).then(|| crate::second_source::resolve(&user.home, today));
@@ -643,12 +843,6 @@ pub fn weekly(
         "budgets": budgets,
         "fiveDay": five_day(user, &policy, today),
     });
-    // The next open shows this report at once, while the next read runs.
-    // A kept file that cannot be written only costs that speed-up. A report
-    // whose MoneyWiz read failed is not "good": the last good one stays.
-    if report["moneywiz"]["error"].is_null() {
-        let _ = cache::keep_report(&user.home, &user.name, &asked.to_string(), &inputs, &report);
-    }
     // Only live reports carry today's decision and balance checks.
     report["automatic"] = automatic::summarize(user, today, &checks);
     report["monthly"] = plan["monthly"].clone();
@@ -661,18 +855,57 @@ pub fn weekly(
 
 /// `GET /api/weekly-kept?user=&week=`: the last good report of the week, read
 /// from the kept file only (fast), with when it was read and whether an input
-/// changed since. `numbersAsOf` is the day it was read, never today. 404 when
-/// nothing good is kept.
-pub fn weekly_kept(user: &UserHome, today: NaiveDate, week: Option<&str>) -> Result<Value, Fail> {
+/// changed since. Without `week`, the newest week kept stands in until this
+/// week is read. `numbersAsOf` is the day it was read, never today, and the
+/// live-only fields are left out. 404 when nothing good is kept.
+pub fn weekly_kept(
+    user: &UserHome,
+    today: NaiveDate,
+    week: Option<&str>,
+    token: Option<&str>,
+) -> Result<Value, Fail> {
     let asked = week_parts(user, today, week)?.1;
-    let inputs = crate::web_fix::weekly_inputs_key(user, today);
-    let kept = cache::load_report(&user.home, &user.name, &asked.to_string(), &inputs)
-        .ok_or((404, "no kept report".to_string()))?;
-    let mut out = kept.json();
-    if let Some(day) = kept.read_at.get(..10) {
-        out["report"]["numbersAsOf"] = json!(day);
+    let mut stems: Vec<String> = cache::weekly_stem(&asked.to_string()).into_iter().collect();
+    if week.is_none() {
+        let mut older: Vec<String> = std::fs::read_dir(user.data())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().into_string().ok()?;
+                let week = name.strip_prefix("weekly-last-")?.strip_suffix(".json")?;
+                (week < asked.to_string().as_str())
+                    .then(|| cache::weekly_stem(week))
+                    .flatten()
+            })
+            .collect();
+        older.sort();
+        stems.extend(older.into_iter().rev());
     }
-    Ok(out)
+    let mut kept = stems
+        .iter()
+        .find_map(|stem| {
+            cache::load(&user.home, &user.name, stem).filter(|k| k.report["live"] == true)
+        })
+        .ok_or((404, "no kept report".to_string()))?;
+    if let Some(report) = kept.report.as_object_mut() {
+        for field in LIVE_ONLY {
+            report.remove(field);
+        }
+    }
+    if let Some(day) = kept.read_at.get(..10) {
+        kept.report["numbersAsOf"] = json!(day);
+    }
+    let owner = token.is_some_and(crate::tasks::start::owner_token_ok);
+    let base = crate::web::session::inputs_key(user, today).unwrap_or_default();
+    Ok(kept.json(&format!("{base}|owner={owner}")))
+}
+
+/// The key a kept plan or strategy is compared with, to say whether an input
+/// changed since it was read.
+fn inputs_now(user: &UserHome, today: NaiveDate) -> String {
+    let base = crate::web::session::inputs_key(user, today).unwrap_or_default();
+    format!("{base}|")
 }
 
 /// `GET /api/weekly-text?user=&week=`: the parts that come from the profile
@@ -691,6 +924,67 @@ pub fn weekly_text(user: &UserHome, today: NaiveDate, week: Option<&str>) -> Res
         "holds": holds(&policy),
         "calendar": calendar(&policy),
     }))
+}
+
+/// `GET /api/strategy?user=`, from the kept copy while nothing changed.
+pub fn strategy_answer(user: &UserHome, today: NaiveDate, refresh: bool) -> Result<Value, Fail> {
+    let inputs = crate::web::session::inputs_key(user, today);
+    let (mut report, read_at) = answer(user, "strategy-last", inputs, "", refresh, || {
+        Ok(Fresh {
+            report: strategy(user, today)?,
+            keep: true,
+            complete: true,
+        })
+    })?;
+    if let Some(at) = read_at {
+        report["readAt"] = json!(at);
+    }
+    Ok(report)
+}
+
+/// `GET /api/plan?user=` as JSON text (its key order is kept), from the kept
+/// copy while nothing changed.
+pub fn plan_answer(user: &UserHome, today: NaiveDate, refresh: bool) -> Result<String, Fail> {
+    let inputs = crate::web::session::inputs_key(user, today);
+    let (report, read_at) = answer(user, "plan-last", inputs, "", refresh, || {
+        let plan = crate::web::plan_payload(user, today)
+            .map_err(|e| (500, format!("not ported yet: {}", e.0)))?;
+        Ok(Fresh {
+            report: Value::String(pyjson::dumps(&plan, None, false)),
+            keep: true,
+            complete: true,
+        })
+    })?;
+    let text = report
+        .as_str()
+        .filter(|t| t.starts_with('{'))
+        .ok_or((500, "bad report JSON".to_string()))?;
+    Ok(match read_at {
+        Some(at) => format!("{{\"readAt\":{},{}", json!(at), &text[1..]),
+        None => text.to_string(),
+    })
+}
+
+/// `GET /api/strategy-kept?user=`: the kept copy only, as JSON text.
+pub fn strategy_kept(user: &UserHome, today: NaiveDate) -> Result<String, Fail> {
+    let kept = cache::load(&user.home, &user.name, "strategy-last")
+        .ok_or((404, "no kept report".to_string()))?;
+    Ok(kept.json(&inputs_now(user, today)).to_string())
+}
+
+/// `GET /api/plan-kept?user=`: the kept copy only, as JSON text.
+pub fn plan_kept(user: &UserHome, today: NaiveDate) -> Result<String, Fail> {
+    let kept = cache::load(&user.home, &user.name, "plan-last")
+        .ok_or((404, "no kept report".to_string()))?;
+    let plan = kept
+        .report
+        .as_str()
+        .ok_or((404, "no kept report".to_string()))?;
+    let older = kept.inputs != inputs_now(user, today);
+    Ok(format!(
+        "{{\"kept\":{{\"readAt\":{},\"older\":{older}}},\"report\":{plan}}}",
+        json!(kept.read_at)
+    ))
 }
 
 /// `GET /api/strategy?user=`: the strategy sections and the saved investment plan.
@@ -737,4 +1031,66 @@ pub fn strategy(user: &UserHome, today: NaiveDate) -> Result<Value, Fail> {
         "fiveDay": five_day(user, &policy, today),
         "headline": plan["headline"],
     }))
+}
+
+#[cfg(test)]
+mod complete_tests {
+    use super::{Fresh, answer, cache, failed_parts};
+    use crate::core::paths::UserHome;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_failed_category_check_never_replaces_a_complete_copy() {
+        let home = std::env::temp_dir().join(format!("cashcast-keep-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("data")).unwrap();
+        let user = UserHome {
+            name: "alex".into(),
+            home: home.clone(),
+        };
+        let read = |check: Value, inputs: &str| {
+            let report = report(check);
+            let complete = failed_parts(&report, true).is_empty();
+            answer(&user, "weekly-test", Some(inputs.into()), "", false, || {
+                Ok(Fresh {
+                    report,
+                    keep: true,
+                    complete,
+                })
+            })
+            .unwrap()
+        };
+        read(json!({"id": "category-decisions", "state": "pass"}), "one");
+        read(
+            json!({"id": "category-decisions", "state": "unknown", "why": "CANARY locked"}),
+            "two",
+        );
+        let kept = cache::load(&home, "alex", "weekly-test").unwrap();
+        std::fs::remove_dir_all(&home).unwrap();
+        assert_eq!(kept.report["status"]["checks"][0]["state"], "pass");
+    }
+
+    fn report(check: Value) -> Value {
+        json!({"transfers": {}, "moneywiz": {}, "budgets": {}, "status": {"checks": [check]}})
+    }
+
+    #[test]
+    fn a_failed_check_is_read_again() {
+        let ok = report(json!({"id": "moneywiz-coverage", "state": "pass", "why": ""}));
+        assert!(failed_parts(&ok, true).is_empty());
+        for failed in [
+            json!({"id": "category-decisions", "state": "unknown", "why": "CANARY locked"}),
+            json!({"id": "moneywiz-coverage", "state": "unknown", "why": "moneywiz coverage: CANARY"}),
+        ] {
+            assert!(!failed_parts(&report(failed.clone()), true).is_empty(), "{failed}");
+            assert!(failed_parts(&report(failed), false).is_empty());
+        }
+        // Unknown for a stable reason: another read would say the same.
+        for stable in [
+            json!({"id": "forecast-run", "state": "unknown", "why": "never ran"}),
+            json!({"id": "moneywiz-coverage", "state": "unknown",
+                   "why": "moneywiz coverage: no `since` day under [moneywiz]"}),
+        ] {
+            assert!(failed_parts(&report(stable), true).is_empty());
+        }
+    }
 }

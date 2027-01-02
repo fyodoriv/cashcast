@@ -855,7 +855,7 @@ describe("weekly report view", () => {
     await syncLine();
     expect(screen.getByRole("button", { name: /Print or save as PDF/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
-    const busy = (await screen.findByText("Loading report…")).closest("li");
+    const busy = (await screen.findByText("Refreshing report…")).closest("li");
     expect(busy?.getAttribute("aria-busy")).toBe("true");
     expect(busy?.querySelector("button,a")).toBeNull();
     expect(screen.queryByRole("button", { name: /Refresh/ })).toBeNull();
@@ -1104,7 +1104,7 @@ describe("investing labels", () => {
 });
 
 describe("weekly progress before a read finishes", () => {
-  it("renders only the timeline for a slow read and never displays preview notes", async () => {
+  it("renders the timeline and the profile notes, and no report, for a slow read", async () => {
     const data = weeklyData([check("a", "pass")]);
     data.notes.today = ["CANARY early note"];
     const text = vi.fn(async () => data);
@@ -1113,8 +1113,9 @@ describe("weekly progress before a read finishes", () => {
     const timeline = screen.getByRole("region", { name: "Weekly progress" });
     expect(timeline.querySelectorAll('[aria-busy="true"]')).toHaveLength(1);
     expect(timeline.textContent).toMatch(/In progress.*Remaining.*On hold/);
-    expect(document.body.textContent).not.toMatch(/CANARY/);
-    expect(document.querySelector(".report-block")).toBeNull();
+    expect(await screen.findByText("CANARY early note")).toBeTruthy();
+    expect(document.getElementById("report-payments")).toBeNull();
+    expect(document.getElementById("report-forecast")).toBeNull();
   });
   it("shows the day on earlier reads and only the time on same-day reads", () => {
     const day = new Date(2026, 0, 4, 12);

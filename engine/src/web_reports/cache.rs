@@ -7,13 +7,15 @@
 //!    Each entry expires after its time to live. `clear` empties it (the
 //!    Refresh button). The CLI runs once and exits, so it never reuses an
 //!    entry.
-//! 2. Disk scope: the last good weekly report, one file per person and week
-//!    (`data/weekly-last-WEEK.json`, mode 0600, written to a temporary file
-//!    and renamed, so a reader never sees half). It survives a restart, so
-//!    the page can show it at once and read again behind it (stale while
-//!    revalidate, RFC 5861). A file is never deleted here: the next good
-//!    report replaces it. A file that does not parse, names another person
-//!    or another week, or holds no report is ignored.
+//! 2. Disk scope: the last good report of each view, one file per person
+//!    (`data/weekly-last-WEEK.json`, `weekly-past-WEEK.json`, `plan-last.json`,
+//!    `strategy-last.json`; mode 0600, written to a temporary file and renamed,
+//!    so a reader never sees half). It survives a restart, so the page can show
+//!    it at once (stale while revalidate, RFC 5861). While its inputs are
+//!    unchanged it also answers the next request, so nothing is read again.
+//!    A file is never deleted here: the next good report replaces it. A file
+//!    that does not parse, names another person or another report, or holds no
+//!    report is ignored.
 //!
 //! Delete this module if the reads become fast enough to run on every
 //! request.
@@ -55,54 +57,84 @@ pub fn clear() {
     }
 }
 
-// ---- the last good weekly report, on disk ----------------------------------
+// ---- the last good report of each view, on disk ---------------------------
+
+/// Disk scope, per person: `data/web-changed`, written after the web app
+/// changed something itself. It is one of the report inputs, so every kept
+/// report of that person reads as older. Never deleted.
+pub(crate) const CHANGED: &str = "web-changed";
+
+/// Forgets the reads of this process and marks the person's kept reports old.
+pub fn changed(user: &crate::core::paths::UserHome) {
+    clear();
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    // A marker that cannot be written only leaves Refresh to do the work.
+    let _ = std::fs::write(user.data().join(CHANGED), at.to_string());
+}
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-/// The kept file of one week of one person: `data/weekly-last-WEEK.json`.
+/// The file stem of the last good current-week report, `weekly-last-WEEK`.
 /// `week` is a date such as `2026-12-20`; anything else has no file.
-fn kept_path(home: &Path, week: &str) -> Option<PathBuf> {
+pub fn weekly_stem(week: &str) -> Option<String> {
     let ok = week.len() == 10 && week.chars().all(|c| c.is_ascii_digit() || c == '-');
-    ok.then(|| home.join("data").join(format!("weekly-last-{week}.json")))
+    ok.then(|| format!("weekly-last-{week}"))
 }
 
-/// What a kept report carries beside the report itself.
+fn kept_path(home: &Path, stem: &str) -> PathBuf {
+    home.join("data").join(format!("{stem}.json"))
+}
+
+/// One kept report file.
 pub struct KeptReport {
     /// When the report was read, as text with its zone offset.
     pub read_at: String,
-    /// True when an input changed since the read (`inputs_now` differs).
-    pub older: bool,
+    /// The key of the inputs it was read from (see `session::inputs_key`).
+    pub inputs: String,
+    /// False when a part of it failed: it is shown, but read again.
+    pub complete: bool,
     pub report: Value,
 }
 
 impl KeptReport {
-    /// The answer of `GET /api/weekly-kept`: `kept` says when it was read and
-    /// whether it is older data; `report` is the weekly report as it was read.
-    pub fn json(&self) -> Value {
-        json!({"kept": {"readAt": self.read_at, "older": self.older}, "report": self.report})
+    /// The answer of a `*-kept` route: `kept` says when it was read and whether
+    /// an input changed since (`older`) and whether every part was read
+    /// (`complete`); `report` is the report as it was read.
+    pub fn json(&self, inputs_now: &str) -> Value {
+        json!({
+            "kept": {
+                "readAt": self.read_at,
+                "older": self.inputs != inputs_now,
+                "complete": self.complete,
+            },
+            "report": self.report,
+        })
     }
 }
 
-/// Keeps `report` as the last good weekly report of this person and week.
-/// `inputs` names what the report was read from (see `status::inputs_key`):
-/// take it BEFORE the read, so a change during the read shows as older.
-/// `person` is the user name; it goes into the file so a copied file is
-/// never served to someone else.
-pub fn keep_report(
+/// Keeps `report` as the last good report `stem` of this person. `inputs` names
+/// what it was read from: take it BEFORE the read, so a change during the read
+/// shows as older. `person` is the user name; it goes into the file so a copied
+/// file is never served to someone else.
+pub fn keep(
     home: &Path,
     person: &str,
-    week: &str,
+    stem: &str,
     inputs: &str,
+    complete: bool,
     report: &Value,
 ) -> Result<(), String> {
-    let path = kept_path(home, week).ok_or("no week to keep")?;
+    let path = kept_path(home, stem);
     let text = json!({
-        "version": 1,
+        "version": 2,
         "person": person,
-        "week": week,
+        "name": stem,
         "readAt": chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
         "inputs": inputs,
+        "complete": complete,
         "report": report,
     })
     .to_string();
@@ -114,21 +146,18 @@ pub fn keep_report(
     })
 }
 
-/// The kept report of this person and week, if there is a good one.
-/// `inputs_now` is the key of the inputs as they are now.
-pub fn load_report(home: &Path, person: &str, week: &str, inputs_now: &str) -> Option<KeptReport> {
-    let text = std::fs::read_to_string(kept_path(home, week)?).ok()?;
+/// The kept report `stem` of this person, if there is a good one.
+pub fn load(home: &Path, person: &str, stem: &str) -> Option<KeptReport> {
+    let text = std::fs::read_to_string(kept_path(home, stem)).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
-    if v["version"] != 1 || v["person"].as_str() != Some(person) || v["week"].as_str() != Some(week)
+    if v["version"] != 2 || v["person"].as_str() != Some(person) || v["name"].as_str() != Some(stem)
     {
         return None;
     }
-    let report = v
-        .get("report")
-        .filter(|r| r.is_object() && r["live"] == true)?;
     Some(KeptReport {
         read_at: v["readAt"].as_str()?.to_string(),
-        older: v["inputs"].as_str() != Some(inputs_now),
-        report: report.clone(),
+        inputs: v["inputs"].as_str()?.to_string(),
+        complete: v["complete"].as_bool()?,
+        report: v.get("report").filter(|r| !r.is_null())?.clone(),
     })
 }

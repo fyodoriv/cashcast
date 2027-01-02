@@ -1,23 +1,30 @@
 import { createContext, useContext, useRef } from "react";
 import { useRead } from "./LoadStatus";
-import { fetchPlan, fetchWeekly } from "./api";
-import type { Plan, Weekly } from "./types";
+import { fetchPlan, fetchPlanKept, fetchWeekly, fetchWeeklyKept } from "./api";
+import type { Plan, Weekly, WeeklyKept } from "./types";
 import type { SessionRun } from "./useSessionRun";
 
 interface Snapshot {
-  key: string;
+  version: string;
   readAt: Date;
   weekly: Weekly;
   current?: Plan;
 }
 
-// One completed live read per mounted shell plan. Never write financial data
-// to browser storage. A replaced plan drops the entry, including on user change.
+// The last reads of one mounted shell, by person and week. The shell is keyed by person, so
+// a user switch drops them. Never write financial data to browser storage: what survives a
+// reload is the engine's own kept copy in the person's private data folder.
 export interface ReviewStore {
   version: number;
-  entry?: Snapshot;
+  entries: Map<string, Snapshot>;
+  /** The last forecast that passed its checks, kept while a newer one does not. */
+  passed?: { user: string; plan: Plan; holdStrategy: boolean; readAt: Date };
 }
+export const reviewStore = (version = 0): ReviewStore => ({ version, entries: new Map() });
 export const ReviewCache = createContext<ReviewStore | null>(null);
+
+/** The parts whose read failed. The engine names them: a `moneywiz.error` alone can mean no MoneyWiz. */
+export const failedParts = (w: Weekly) => w.incomplete ?? [];
 
 interface ReviewSource {
   user: string;
@@ -27,57 +34,101 @@ interface ReviewSource {
   failed: boolean;
   view: "weekly" | "monthly" | "forecast";
   load?: typeof fetchWeekly;
+  loadKept?: (user: string, week?: string, signal?: AbortSignal) => Promise<WeeklyKept | null>;
 }
 
-export function useReviewRead({ user, today, week, run, failed, view, load = fetchWeekly }: ReviewSource) {
+/**
+ * The weekly report (and the plan) for a review view. What was read before stays on screen
+ * while a run, a new revision or a failure happens: only a newer read replaces it. Before
+ * the first read of this page load, the engine's kept copy shows.
+ */
+export function useReviewRead({ user, today, week, run, failed, view, load, loadKept }: ReviewSource) {
   const needsPlan = view !== "weekly";
   const shared = useContext(ReviewCache);
-  const local = useRef<ReviewStore>({ version: 0 });
+  const local = useRef<ReviewStore>(reviewStore());
   const store = shared ?? local.current;
   const force = useRef(false);
   const running = run === null || !!run?.running;
-  const key = JSON.stringify([store.version, user, today, week, running, failed, run?.generation, run?.revision]);
-  const reusable = !week && !running && !failed && !!run?.revision;
+  const key = JSON.stringify([user, week]);
+  const version = JSON.stringify([store.version, today, running, failed, run?.generation, run?.revision]);
   const read = useRead(
     key,
     async (signal): Promise<Snapshot | undefined> => {
-      // The first session poll validates the revision. Until then, do not
-      // expose or discard an entry from an earlier visit to this route.
-      if (run === null) return;
-      const prior = reusable && !force.current && store.entry?.key === key ? store.entry : undefined;
-      if (!prior) store.entry = undefined;
-      if (running || (needsPlan && failed)) return;
-      if (prior && (!needsPlan || prior.current)) return prior;
-      const refresh = force.current || (!week && !!(run?.generation || run?.revision));
+      const prior = store.entries.get(key);
+      // Nothing new is read before the first session poll or during a run.
+      if (running || (needsPlan && failed)) return prior;
+      const same = !force.current && !!run?.revision && prior?.version === version ? prior : undefined;
+      if (same && (!needsPlan || same.current)) return same;
+      const refresh = force.current || undefined;
       force.current = false;
+      // After a failed read the earlier report stays, but no view takes it as current.
+      const failedRead = (e: unknown): never => {
+        if (prior && !signal.aborted) store.entries.set(key, { ...prior, version: "" });
+        throw e;
+      };
       const [weekly, current] = await Promise.all([
-        prior?.weekly ?? load(user, week, refresh || undefined, signal),
-        prior?.current ?? (needsPlan ? fetchPlan(user, signal) : undefined),
-      ]);
-      const result = { key, weekly, current, readAt: prior?.weekly ? prior.readAt : new Date() };
-      if (
-        reusable &&
-        !signal.aborted &&
-        weekly?.live &&
-        weekly.user.name === user &&
-        weekly.today === today &&
-        weekly.numbersAsOf === today &&
-        (!needsPlan || (current?.user.name === user && current.today === today))
-      ) {
-        store.entry = result;
+        // A view that only lacks the plan does not read the weekly report a second time.
+        same?.weekly ?? (load ?? fetchWeekly)(user, week, refresh, signal),
+        needsPlan ? fetchPlan(user, signal, refresh) : undefined,
+      ]).catch(failedRead);
+      if (weekly.user.name !== user || (current && current.user.name !== user))
+        failedRead(new Error("The report does not match the selected person."));
+      // A report with a failed part never replaces a complete one: on screen, or the engine's
+      // kept copy after a reload. With no complete copy the incomplete one shows.
+      const lacking = failedParts(weekly);
+      if (lacking.length) {
+        let good = prior && !failedParts(prior.weekly).length ? prior : undefined;
+        if (!good && !week) {
+          const copy = await (loadKept ?? fetchWeeklyKept)(user, undefined, signal).catch(() => null);
+          if (copy?.kept.complete && copy.report.user.name === user)
+            good = {
+              version: "",
+              weekly: copy.report,
+              current: current ?? prior?.current,
+              readAt: new Date(copy.kept.readAt),
+            };
+        }
+        if (good) {
+          if (!signal.aborted) store.entries.set(key, { ...good, version: "" });
+          const broken = lacking.includes("MoneyWiz") && weekly.moneywiz?.error;
+          throw new Error(broken ? `MoneyWiz could not be read: ${broken}` : `Could not read: ${lacking.join(", ")}.`);
+        }
       }
-      return result;
+      const readAt = same?.readAt ?? (weekly.readAt ? new Date(weekly.readAt) : new Date());
+      const next = { version, weekly, current, readAt };
+      if (!signal.aborted) store.entries.set(key, next);
+      return next;
     },
-    { route: "/api/weekly" },
+    { route: "/api/weekly", version },
   );
+  const entry = store.entries.get(key);
+  // An archive week has no kept live copy: an old copy of it would read as that week's record.
+  const keptRead = useRead(`kept|${key}`, async (signal) => {
+    if (week || store.entries.has(key)) return null;
+    const [weekly, plan] = await Promise.all([
+      (loadKept ?? fetchWeeklyKept)(user, undefined, signal),
+      needsPlan ? fetchPlanKept(user, signal) : null,
+    ]);
+    return { weekly, plan };
+  });
+  const kept = entry ? undefined : keptRead.data?.weekly;
+  const keptWeekly = kept?.report.user.name === user ? kept : undefined;
+  const keptPlan = entry ? undefined : keptRead.data?.plan;
   return {
     ...read,
     key,
     running,
-    cached: reusable && store.entry?.key === key && !!store.entry.weekly,
+    weekly: entry?.weekly ?? keptWeekly?.report,
+    current: entry?.current ?? (keptPlan?.report.user.name === user ? keptPlan.report : undefined),
+    readAt: entry ? entry.readAt : keptWeekly ? new Date(keptWeekly.kept.readAt) : undefined,
+    /** True only for a read of the present inputs: kept or earlier data never is. */
+    verified: entry?.version === version && !running && !failed && !read.error,
+    store,
     reload: () => {
-      store.entry = undefined;
       force.current = true;
+      // The owner asked for a newer read: the one on screen is earlier data until it arrives.
+      const shown = store.entries.get(key);
+      if (shown) store.entries.set(key, { ...shown, version: "" });
       read.reload();
     },
   };

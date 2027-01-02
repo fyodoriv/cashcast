@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LoadLine, reading, stepText } from "../LoadStatus";
 import { TableWrap } from "../TableWrap";
-import { fetchWeekly, fetchWeeklyText } from "../api";
+import { fetchWeekly, fetchWeeklyKept, fetchWeeklyText } from "../api";
 import { dateLabel, dayLabel, friendlyDates } from "../format";
 import type { PaymentDecision, SyncStatus, Weekly as WeeklyData, WeeklyText } from "../types";
-import { useReviewRead } from "../useReviewRead";
+import { failedParts, useReviewRead } from "../useReviewRead";
 import { type SessionRun, useSessionRun } from "../useSessionRun";
 import { AccountChecks } from "./AccountChecks";
 import { type SessionStep, SessionTimeline } from "./SessionTimeline";
+import { LackingNote, StaleNote, type StaleState, staleState } from "./StaleNote";
 import { AutomaticChecks } from "./WeeklyAnswers";
 import { WeeklyToday } from "./WeeklyToday";
 import { bankHistory, knownReview, monthlyProgress } from "./monthlyProgress";
@@ -23,6 +24,7 @@ import {
   TransfersSection,
 } from "./weekly/data";
 import { InvestmentWarnings, VerifiedAccounts, verified } from "./weekly/data/InvestingSection";
+import { KeptAt } from "./weekly/data/parts";
 import { ActionsList, ShortList, withoutActions } from "./weekly/top/ActionsList";
 import { StatusTop } from "./weekly/top/StatusTop";
 
@@ -30,9 +32,12 @@ export interface WeeklyApi {
   load: (user: string, week?: string, refresh?: boolean, signal?: AbortSignal) => Promise<WeeklyData>;
   /** Use only the list of weeks to keep the archive picker available during a read. */
   text?: (user: string, week?: string) => Promise<WeeklyText>;
+  /** The engine's kept copy of the last good report, shown before the first read ends. */
+  kept?: typeof fetchWeeklyKept;
 }
 
-const realApi: WeeklyApi = { load: fetchWeekly, text: fetchWeeklyText };
+const realApi: WeeklyApi = { load: fetchWeekly, text: fetchWeeklyText, kept: fetchWeeklyKept };
+const noKept = async () => null;
 
 /**
  * "14:02" in the reader's zone, from an ISO time. A read from another day also
@@ -164,29 +169,41 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
     view: "weekly",
     failed: !!sessionFailures(run).length,
     load: api.load,
+    loadKept: api.kept ?? noKept,
   });
-  const { running, key } = read;
+  const { running, readAt } = read;
   const busy = running || reading(read);
-  const data = busy || read.error || read.data?.weekly?.user.name !== user ? undefined : read.data.weekly;
+  const data = read.weekly;
   const [history, setHistory] = useState<{ user: string; weeks: string[] }>();
+  const [parts, setParts] = useState<{ user: string; week?: string; notes: WeeklyText["notes"] }>();
   const weeks = data?.weeks ?? (history?.user === user ? history.weeks : []);
   usePrintOpen();
   useLayoutEffect(() => {
     if (data) setHistory({ user, weeks: data.weeks });
   }, [user, data]);
+  // The text parts need no slow read: they show while a first-ever report loads.
+  const unread = !data;
   useEffect(() => {
-    if (running || read.cached || history?.user === user || !api.text) return;
+    if (!unread || !api.text) return;
     let live = true;
     api
       .text(user, week)
-      .then(({ weeks }) => {
-        if (live) setHistory({ user, weeks });
+      .then(({ weeks, notes }) => {
+        if (!live) return;
+        setHistory({ user, weeks });
+        if (notes) setParts({ user, week, notes });
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [api, user, week, running, read.cached, history?.user]);
+  }, [api, user, week, unread]);
+  const notes = !data && parts?.user === user && parts.week === week ? parts.notes : undefined;
+  // A report of another day is earlier data, also when it was read a moment ago.
+  const stale =
+    data?.live && (!read.verified || data.today !== today)
+      ? staleState(!!run?.running, !!read.error || !!sessionFailures(run).length, busy)
+      : undefined;
 
   return (
     <section className="report">
@@ -215,6 +232,16 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
           {data && <ReportButton onClick={() => window.print()}>Print or save as PDF</ReportButton>}
         </div>
       </div>
+      {read.error && (
+        <LoadLine
+          read={{ ...read, data, loading: false, refreshing: false }}
+          what="Reading this week’s report"
+          failed="Could not read this week’s report."
+          minHeight="0"
+        />
+      )}
+      {stale && <StaleNote readAt={readAt} state={stale} />}
+      {data?.live && <LackingNote parts={failedParts(data)} />}
       {data && !data.live ? (
         <>
           <p className="lead">
@@ -225,23 +252,21 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
         </>
       ) : (
         <WeeklyProgress
-          key={key}
-          knownMonthly={!read.data?.current || knownReview(read.data.current)}
+          key={read.key}
+          knownMonthly={!read.current || knownReview(read.current)}
           data={data}
+          stale={stale}
           run={run}
           busy={busy}
           step={read.phase >= 2 && read.step ? stepText(read.step) : undefined}
           today={today}
-          readAt={read.data?.readAt}
+          readAt={readAt}
         />
       )}
-      {read.error && (
-        <LoadLine
-          read={{ ...read, data: undefined }}
-          what="Reading this week’s report"
-          failed="Could not read this week’s report."
-          minHeight="0"
-        />
+      {notes && (
+        <Block id="notes" title="Your notes for this week">
+          <Lines items={[...notes.today, ...notes.restOfWeek]} empty={EMPTY.today} />
+        </Block>
       )}
     </section>
   );
@@ -249,6 +274,7 @@ export function Weekly({ user, api = realApi }: { user: string; api?: WeeklyApi 
 
 function WeeklyProgress({
   data,
+  stale,
   knownMonthly,
   run,
   busy,
@@ -257,6 +283,8 @@ function WeeklyProgress({
   readAt,
 }: {
   data?: WeeklyData;
+  /** Set when the data is not a read of the present inputs. */
+  stale?: StaleState;
   knownMonthly: boolean;
   run?: SessionRun | null;
   busy: boolean;
@@ -264,19 +292,21 @@ function WeeklyProgress({
   today: string;
   readAt?: Date;
 }) {
-  const fresh = data && data.today === today && data.numbersAsOf === today;
-  const current = fresh ? data : undefined;
+  // `current` is the report as of its own read; `fresh` says that read is from today.
+  const current = data && data.numbersAsOf === data.today ? data : undefined;
+  const fresh = !!current && current.today === today;
   const failures = sessionFailures(run);
+  const lacking = current ? failedParts(current) : [];
   const openChecks = current?.status?.checks.filter((check) => check.state !== "pass") ?? [];
   const sync = current?.status?.checks.find((c) => c.id === "reminders-sync");
   const syncPending = sync ? sync.state !== "pass" : run?.failed.includes(syncStage);
-  const ready =
-    !!current &&
-    !failures.length &&
-    !syncPending &&
-    paymentReady(current) &&
-    !current.actions.stale &&
-    current.actions.asOf === today;
+  // The payment list of a read stays on screen; `ready` says it can be acted on now.
+  const listed = !!current && paymentReady(current) && !current.actions.stale && current.actions.asOf === current.today;
+  const ready = listed && fresh && !failures.length && !syncPending;
+  const now = ready && !stale;
+  const waiting = busy && !current;
+  // An earlier read stays on screen, but no step counts it as done.
+  const sure = !stale;
   const summary = current?.status?.overall;
   const checksDone = !!summary?.finished && !!current?.status?.checks.length && !openChecks.length && !syncPending;
   const coverage = bankHistory(current);
@@ -313,8 +343,8 @@ function WeeklyProgress({
   const detail = run?.running
     ? run.stage || "Reading records…"
     : busy
-      ? step || "Loading report…"
-      : !current
+      ? step || (data ? "Refreshing report…" : "Loading report…")
+      : !fresh
         ? data
           ? "Review date has passed."
           : "Report unavailable."
@@ -323,27 +353,34 @@ function WeeklyProgress({
           : "Account checks unavailable.";
   const failedCheck = (id: string) => current?.status?.checks.some((c) => c.id === id && c.state !== "pass");
   const forecast =
+    fresh &&
     !!current?.forecast.rows.length &&
     !!current.forecast.low &&
     !failures.includes("Forecast") &&
     !failedCheck("forecast-run");
-  const evidence =
+  // What the report's own read proved, by its own date: an earlier read keeps it, with its time.
+  const proven =
     !!current?.fiveDay.rows.length &&
     current.fiveDay.allVerified &&
-    current.fiveDay.rows.every((row) => verified(row, today)) &&
+    current.fiveDay.rows.every((row) => verified(row, current.today)) &&
     !current.holds.length &&
-    !failedCheck("strategy-run") &&
+    !failedCheck("strategy-run");
+  const earlier = stale || !fresh ? readAt : undefined;
+  const evidence =
+    proven &&
+    fresh &&
+    current.fiveDay.rows.every((row) => verified(row, today)) &&
     !failures.some(
       (label) => label === "Investment holdings" || label === "Investment options" || label === "Investment strategy",
     );
   const steps: SessionStep[] = [
     {
       label: "Report data",
-      state: busy ? "running" : current && !failures.length ? "done" : "blocked",
+      state: busy ? "running" : fresh && !stale && !failures.length && !lacking.length ? "done" : "blocked",
       hint:
         run?.running && run.done.length
           ? `${run.done.length} ${run.done.length === 1 ? "step" : "steps"} complete`
-          : failures.length
+          : failures.length || lacking.length
             ? "Some reads failed"
             : current && readAt
               ? `Read at ${clock(readAt.toISOString())}`
@@ -352,38 +389,38 @@ function WeeklyProgress({
     },
     {
       label: "Account checks",
-      state: busy ? "remaining" : checksDone ? "done" : hasDecisions ? "input" : "blocked",
+      state: waiting ? "remaining" : sure && fresh && checksDone ? "done" : hasDecisions ? "input" : "blocked",
       onOpen: current?.status ? () => setPanel("checks") : undefined,
       hint: current && syncPending ? "Automatic sync unverified" : undefined,
     },
     {
       label: "Questions",
-      state: busy ? "remaining" : hasDecisions ? "input" : questionsKnown ? "done" : "blocked",
+      state: waiting ? "remaining" : hasDecisions ? "input" : sure && questionsKnown ? "done" : "blocked",
       onOpen: current ? () => setPanel("questions") : undefined,
     },
     {
       label: "Payment checks",
-      state: busy ? "remaining" : ready ? "done" : "blocked",
+      state: waiting ? "remaining" : sure && ready ? "done" : "blocked",
       onOpen: current ? openAutomatic : undefined,
       hint: holds ? `${holds} automatic check${holds === 1 ? "" : "s"} on hold` : undefined,
     },
     {
       label: "Cash forecast",
-      state: busy ? "remaining" : forecast ? "done" : "blocked",
+      state: waiting ? "remaining" : sure && forecast ? "done" : "blocked",
       href: forecast ? "#/forecast" : undefined,
     },
     {
       label: "Investment strategy",
-      state: busy ? "remaining" : evidence ? "done" : "blocked",
+      state: waiting ? "remaining" : sure && evidence ? "done" : "blocked",
       href: evidence ? "#/forecast?section=strategy" : undefined,
       onOpen: current && !evidence ? () => setPanel("evidence") : undefined,
       hint: current && !evidence ? "Account dates and holds" : undefined,
     },
     {
       label: "Monthly review",
-      state: busy
+      state: waiting
         ? "remaining"
-        : !current || !ready || !coverage.complete || !knownMonthly
+        : !current || !sure || !ready || !coverage.complete || !knownMonthly
           ? "blocked"
           : monthly?.complete
             ? "done"
@@ -396,18 +433,18 @@ function WeeklyProgress({
     {
       label: "After the review",
       state: ready ? "remaining" : "blocked",
-      onOpen: ready ? () => jumpToSection("today") : undefined,
+      onOpen: now ? () => jumpToSection("today") : undefined,
     },
   ];
   return (
     <>
-      {!busy && !failures.length && current?.cardReviews?.length ? (
+      {current?.cardReviews?.length ? (
         <WeeklyToday
           cards={current.cardReviews}
           today={today}
           categories={categories}
           pairs={pairs}
-          ready={ready}
+          ready={now}
           onChecks={openAutomatic}
         />
       ) : null}
@@ -438,7 +475,9 @@ function WeeklyProgress({
             <>
               <h3>Investment checks</h3>
               <InvestmentWarnings data={current} />
-              <VerifiedAccounts data={current} />
+              <KeptAt.Provider value={earlier ? clock(earlier.toISOString()) : null}>
+                <VerifiedAccounts data={current} />
+              </KeptAt.Provider>
             </>
           ) : panel === "checks" && current.status ? (
             <AccountChecks status={current.status} onAutomatic={openAutomatic} />
@@ -456,7 +495,9 @@ function WeeklyProgress({
           )}
         </section>
       )}
-      {ready && current && <Body data={current} investmentReady={evidence} />}
+      {listed && current && (
+        <Body data={current} today={today} keptAt={earlier} investmentReady={earlier ? proven : evidence} />
+      )}
     </>
   );
 }
@@ -557,15 +598,18 @@ export function useLocalDay() {
   return today;
 }
 
-function PaymentDecisions({ report }: { report: WeeklyData }) {
+function PaymentDecisions({ report, keptAt }: { report: WeeklyData; keptAt?: Date }) {
   const rows = report.actions.payments ?? [];
   const ready = rows.filter((r) => r.status === "Pay" || r.status === "Transfer");
   const covered = rows.filter((r) => r.status === "No action" || r.status === "Covered");
   return (
     <Block id="payments" title="Payments">
       <div className="money-now">
-        <p className="muted">{dateLabel(report.today)} · Only you can send money.</p>
-        <PaymentGroup label="Do now" rows={ready} />
+        <p className="muted">
+          {keptAt ? `As read on ${dateLabel(report.today)}. Check again first.` : dateLabel(report.today)} · Only you
+          can send money.
+        </p>
+        <PaymentGroup label={keptAt ? `Listed at ${clock(keptAt.toISOString())}` : "Do now"} rows={ready} />
         <PaymentGroup label="No manual step" rows={covered} />
       </div>
     </Block>
@@ -575,46 +619,56 @@ function PaymentDecisions({ report }: { report: WeeklyData }) {
 const isToday = (when: string) => /today/i.test(when);
 const notToday = (when: string) => !isToday(when);
 
-function Body({ data, investmentReady }: { data: WeeklyData; investmentReady: boolean }) {
+function Body({
+  data,
+  today: day,
+  keptAt,
+  investmentReady,
+}: { data: WeeklyData; today: string; keptAt?: Date; investmentReady: boolean }) {
   const { notes, actions } = data;
   const today = withoutActions(notes.today, actions, isToday);
   const rest = withoutActions(notes.restOfWeek, actions, notToday);
   return (
-    <>
-      <SectionNav items={SECTIONS} />
-      <PaymentDecisions report={data} />
-      {data.status && <StatusBlock status={data.status} readOn={data.numbersAsOf} today={data.today} />}
-      <Block id="today" title="Today">
-        <InvestmentWarnings data={data} />
-        {investmentReady && <ActionsList block={actions} only={isToday} />}
-        {(today.length > 0 || !actions.rows.some((row) => isToday(row.when))) && (
-          <Lines items={today} empty={EMPTY.today} />
+    // Every section of an earlier read names the time of its numbers.
+    <KeptAt.Provider value={keptAt ? clock(keptAt.toISOString()) : null}>
+      <>
+        <SectionNav items={SECTIONS} />
+        <PaymentDecisions report={data} keptAt={keptAt} />
+        {data.status && (
+          <StatusBlock status={data.status} readOn={data.numbersAsOf} today={day} keptAt={keptAt?.toISOString()} />
         )}
-      </Block>
-      <OpenItemsSection data={data} />
-      <TransfersSection data={data} />
-      <Block id="rest" title="Rest of this week">
-        {investmentReady && actions.rows.some((row) => notToday(row.when)) && (
-          <ActionsList block={actions} only={notToday} />
-        )}
-        {(rest.length > 0 || !actions.rows.some((row) => notToday(row.when))) && (
-          <Lines items={rest} empty={EMPTY.rest} />
-        )}
-      </Block>
-      <ForecastSection data={data} />
-      <InvestingSection data={data} />
-      <MoneyWizSection data={data} />
-      <BudgetsSection data={data} />
-      <CardsSection data={data} />
-      <div className="wt-pair">
-        <Block id="changed" title="What changed since last week">
-          <ShortList items={notes.changed} empty={EMPTY.changed} />
+        <Block id="today" title={keptAt ? `As read on ${dateLabel(data.today)}` : "Today"}>
+          <InvestmentWarnings data={data} />
+          {investmentReady && <ActionsList block={actions} only={isToday} />}
+          {(today.length > 0 || !actions.rows.some((row) => isToday(row.when))) && (
+            <Lines items={today} empty={EMPTY.today} />
+          )}
         </Block>
-        <Block id="improvements" title="Improvements made this week">
-          <ShortList items={notes.improvements} empty={EMPTY.improvements} />
+        <OpenItemsSection data={data} />
+        <TransfersSection data={data} />
+        <Block id="rest" title="Rest of this week">
+          {investmentReady && actions.rows.some((row) => notToday(row.when)) && (
+            <ActionsList block={actions} only={notToday} />
+          )}
+          {(rest.length > 0 || !actions.rows.some((row) => notToday(row.when))) && (
+            <Lines items={rest} empty={EMPTY.rest} />
+          )}
         </Block>
-      </div>
-      <CheckedSection data={data} />
-    </>
+        <ForecastSection data={data} />
+        <InvestingSection data={data} />
+        <MoneyWizSection data={data} />
+        <BudgetsSection data={data} />
+        <CardsSection data={data} />
+        <div className="wt-pair">
+          <Block id="changed" title="What changed since last week">
+            <ShortList items={notes.changed} empty={EMPTY.changed} />
+          </Block>
+          <Block id="improvements" title="Improvements made this week">
+            <ShortList items={notes.improvements} empty={EMPTY.improvements} />
+          </Block>
+        </div>
+        <CheckedSection data={data} />
+      </>
+    </KeptAt.Provider>
   );
 }

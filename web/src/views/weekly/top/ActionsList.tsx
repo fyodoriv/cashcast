@@ -1,5 +1,7 @@
+import { useContext } from "react";
 import { dayLabel, friendlyDates } from "../../../format";
 import type { ActionsBlock } from "../../../types";
+import { KeptAt } from "../data/parts";
 
 export function Reasons({ why, planB }: { why: string; planB: string }) {
   if (!why && !planB) return null;
@@ -23,9 +25,10 @@ export function Reasons({ why, planB }: { why: string; planB: string }) {
 
 /** Show the stale warning even when all actions are later this week. */
 export function ActionsList({ block, only }: { block: ActionsBlock; only?: (when: string) => boolean }) {
+  const keptAt = useContext(KeptAt);
   const rows = only ? block.rows.filter((r) => only(r.when)) : block.rows;
   const list = (
-    <ol className="wt-actions" aria-label="Proposed actions">
+    <ol className="wt-actions" aria-label={keptAt ? `Actions listed at ${keptAt}` : "Proposed actions"}>
       {rows.map((r) => (
         <li key={`${r.when}-${r.action}`} className="wt-action">
           <div className="wt-action-line">
@@ -43,6 +46,11 @@ export function ActionsList({ block, only }: { block: ActionsBlock; only?: (when
         <p className="banner" role="note">
           {block.asOf ? `These actions were set ${dayLabel(block.asOf)}, not today.` : "These actions have no date."}{" "}
           Ask Claude to refresh them before you act.
+        </p>
+      )}
+      {keptAt && rows.length > 0 && (
+        <p className="banner" role="note">
+          Listed at {keptAt}. Check again first.
         </p>
       )}
       {rows.length > 0 ? (

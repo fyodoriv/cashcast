@@ -10,6 +10,7 @@ import type {
   FixStageRequest,
   FixStageResult,
   Groceries,
+  Kept,
   MoneyWizCategories,
   OpenTransfers,
   Plan,
@@ -88,8 +89,11 @@ export async function fetchProgress(route: string, signal?: AbortSignal): Promis
 }
 
 export const fetchUsers = (signal?: AbortSignal) => get<UserSummary[]>("/api/users", signal);
-export const fetchPlan = (user: string, signal?: AbortSignal) =>
-  get<Plan>(`/api/plan?user=${encodeURIComponent(user)}`, signal);
+export const fetchPlan = (user: string, signal?: AbortSignal, refresh?: boolean) =>
+  get<Plan>(`/api/plan?user=${encodeURIComponent(user)}${refresh ? "&refresh=1" : ""}`, signal);
+/** The last good plan, or null when none is kept. */
+export const fetchPlanKept = (user: string, signal?: AbortSignal) =>
+  get<Kept<Plan>>(`/api/plan-kept?user=${encodeURIComponent(user)}`, signal).catch(() => null);
 
 const q = (user: string) => `user=${encodeURIComponent(user)}`;
 export const fetchDocs = (user: string, search = "", signal?: AbortSignal) =>
@@ -174,10 +178,13 @@ export const fetchWeeklyStatus = (user: string) =>
   get<{ status: SyncStatus }>(`/api/weekly-status?${q(user)}`).then((r) => r.status);
 const weekQuery = (week?: string) => (week ? `&week=${encodeURIComponent(week)}` : "");
 /** The last good report, or null when none is kept (a 404 is not an error here). */
-export const fetchWeeklyKept = (user: string, week?: string) =>
-  get<WeeklyKept>(`/api/weekly-kept?${q(user)}${weekQuery(week)}`).catch(() => null);
+export const fetchWeeklyKept = (user: string, week?: string, signal?: AbortSignal) =>
+  get<WeeklyKept>(`/api/weekly-kept?${q(user)}${weekQuery(week)}`, signal).catch(() => null);
 /** The profile's text parts alone: they need no slow read. */
 export const fetchWeeklyText = (user: string, week?: string) =>
   get<WeeklyText>(`/api/weekly-text?${q(user)}${weekQuery(week)}`);
-export const fetchStrategy = (user: string, signal?: AbortSignal) =>
-  get<StrategyReport>(`/api/strategy?${q(user)}`, signal);
+export const fetchStrategy = (user: string, signal?: AbortSignal, refresh?: boolean) =>
+  get<StrategyReport>(`/api/strategy?${q(user)}${refresh ? "&refresh=1" : ""}`, signal);
+/** The last good strategy report, or null when none is kept. */
+export const fetchStrategyKept = (user: string, signal?: AbortSignal) =>
+  get<Kept<StrategyReport>>(`/api/strategy-kept?${q(user)}`, signal).catch(() => null);

@@ -100,7 +100,7 @@ it("does not ask about a stale decision or claim a missing check passed", async 
   expect(document.body.textContent).not.toMatch(/CANARY|redeem balances|considering a transfer/i);
 });
 
-it("retires completed results when a new run begins and reloads them after it ends", async () => {
+it("keeps the last results through a new run and a failed read, marked as earlier", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 0, 4, 12));
   const report = weeklyData([check("card-sign", "Downloads", "pass")]);
@@ -121,13 +121,19 @@ it("retires completed results when a new run begins and reloads them after it en
   view.rerender(page());
   expect(screen.getByText(/Checking Forecast/)).toBeTruthy();
   expect(screen.getByText(/Completed · Bank balances/)).toBeTruthy();
-  expect(document.body.textContent).not.toMatch(/CANARY/);
+  const note = () => document.querySelector(".stale-note")?.textContent;
+  expect(screen.getByText(/CANARY signal/)).toBeTruthy();
+  expect(note()).toMatch(/Read at .*A check is running\. Do not pay, transfer or invest/);
+  expect(screen.queryByText(/CANARY manual step/)).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(1);
   vi.mocked(session.useSessionRun).mockReturnValue({ ...run, running: false, done: [...run.done, run.stage] });
   view.rerender(page());
-  await screen.findByText("Current records unavailable.");
+  await screen.findByText("Records from an earlier read.");
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(document.body.textContent).not.toMatch(/CANARY/);
+  expect(screen.getByText(/CANARY signal/)).toBeTruthy();
+  expect(screen.getByText("Could not read the monthly review.", { exact: false })).toBeTruthy();
+  expect(note()).toMatch(/Do not pay, transfer or invest/);
+  expect(screen.queryByText(/CANARY manual step/)).toBeNull();
   fetch.mockResolvedValueOnce({ ...report, actions: { ...report.actions, stale: true } });
   fireEvent.click(screen.getByRole("button", { name: "Refresh checks" }));
   await screen.findByText(/Payment checks are incomplete/);

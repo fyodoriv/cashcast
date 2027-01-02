@@ -1,5 +1,6 @@
 import { Markdown } from "../markdown";
 import type { Plan } from "../types";
+import { clock } from "./Weekly";
 import { sessionMarkdown } from "./sessionMarkdown";
 
 export function SectionText({ plan, id, lift = 0 }: { plan: Plan; id: string; lift?: number }) {
@@ -30,6 +31,7 @@ export function SectionView({ plan, title, ids }: { plan: Plan; title: string; i
     <section>
       <div className="page-head">
         <h2>{title}</h2>
+        {plan.readAt && <p className="muted">Read at {clock(plan.readAt)}</p>}
         {related && (
           <>
             <p className="lead">{related[0]}</p>
