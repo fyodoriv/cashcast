@@ -299,6 +299,16 @@ describe("the Actions view runs the same catalog as the CLI", () => {
     expect(screen.getByText(/it is the web app itself/)).toBeTruthy();
   });
 
+  it("hands scheduled sync installation off to the owner in a terminal", async () => {
+    const run = vi.fn<ActionsApi["run"]>();
+    render(<Actions user="alex" api={{ list: async () => catalog, run }} />);
+    const card = (await screen.findByText("Run sync")).closest("li") as HTMLElement;
+    fireEvent.change(within(card).getByLabelText("action"), { target: { value: "install" } });
+    expect(within(card).getByText("bin/cashcast --user NAME sync install")).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: "Run sync" })).toBeNull();
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("runs an action and asks to confirm the hard-to-undo ones", async () => {
     const calls: unknown[][] = [];
     const api: ActionsApi = {

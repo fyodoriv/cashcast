@@ -501,9 +501,10 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     let input = Json::Obj(fields);
     let text = pyjson::dumps(&input, Some(1), false);
     let data = sit.home.join("data");
-    let path = data.join("net-total-input.json");
-    std::fs::create_dir_all(&data).map_err(|e| Unported(format!("data: {e}")))?;
-    crate::write_private(&path, &text).map_err(Unported)?;
+    if ctx.persist {
+        std::fs::create_dir_all(&data).map_err(|e| Unported(format!("data: {e}")))?;
+        crate::write_private(&data.join("net-total-input.json"), &text).map_err(Unported)?;
+    }
     let profile = std::fs::read_to_string(sit.home.join("profile.toml"));
     let history_path = data.join("net-total-history.json");
     let history = std::fs::read_to_string(&history_path).ok();
@@ -516,7 +517,9 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     };
     let report = match result {
         Ok((out, hist)) => {
-            crate::write_private(&history_path, &hist).map_err(Unported)?;
+            if ctx.persist {
+                crate::write_private(&history_path, &hist).map_err(Unported)?;
+            }
             pyjson::loads(&out).ok_or_else(|| Unported("net-total output is not JSON".into()))?
         }
         Err(e) => {

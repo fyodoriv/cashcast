@@ -154,9 +154,9 @@ Give one dated decision per account with the latest balance, action, reason
 and next trigger. Cover savings, investments and zero balances too. A credit
 balance needs no paydown. Check card signs before recommending transfers.
 
-0. Engine: when the checkout is on `main` with a clean tree, `git pull --ff-only`
-   (`bin/cashcast` rebuilds the engine). Otherwise use the clean sync worktree
-   (`~/.local/state/cashcast/sync`, see the MoneyWiz playbook) and say why.
+0. Engine: use the current clean `main` checkout or the clean sync worktree
+   described in the MoneyWiz playbook. Update only when the owner explicitly
+   requests `bin/cashcast update`.
 0a. Read the owner's private `[weekly]` list `inactive_accounts` in
    `cashcast.toml` before planning sign-ins. It is a list of exact MoneyWiz
    names for the agent. List these separately as inactive, preserve their
@@ -251,7 +251,7 @@ While each site is open in step 1, collect statement and payment evidence
    `coverage`, `backtest` and `cards missed`.
 1. For remaining services outside the attended batch only: call `tabs_context_mcp`. Only when it says Claude in Chrome is
    not connected, ask the owner in one line to click the Claude icon in Chrome's
-   toolbar and sign in (a scheduled run puts this ask in its start push). Never
+   toolbar and sign in. Never
    ask when it is connected (owner rule, 2026-11-22).
    Sign-ins: use `request_credentials` only for remaining browser services in
    `bin/cashcast fetch plan --all`, at most 4 logins per call (8 in one call
@@ -858,7 +858,7 @@ or `bin/cashcast numbers` in Terminal.
 
 ## Step 9: Wrap up
 
-- **The main view:** ask the user to run `bin/cashcast` in Terminal (it
+- **The main view:** ask the user to run `bin/cashcast start` in Terminal (it
   starts the web app in the background) and open the printed link. Plan
   ahead, the forecast, every strategy view and the Actions view live there,
   on this computer only.

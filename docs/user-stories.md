@@ -212,7 +212,7 @@ Card details come next and stay visible while payment instructions are on hold.
 
 ## US-19: Start everything with one command
 
-- **As** the owner or an agent, **I want** `cashcast` alone to set up, start the web app, refresh, and say what it needs from me, **so that** I never look up a sequence of commands.
+- **As** the owner or an agent, **I want** `cashcast start` to start the web app, refresh, and say what it needs from me, **so that** I can open my plan in one command.
 - **Metric**: commands typed until the first useful screen. **Target**: 1.
 
 | Case | Test | Log event |
@@ -224,7 +224,7 @@ Card details come next and stay visible while payment instructions are on hold.
 
 - **As** someone with a group RRSP (Sun Life payroll and employer match), **I want** this year's contributions checked against my deduction limit, with a projection from my payroll pace, **so that** I never pay the 1% a month over-contribution tax.
 - **Metric**: windows that end above the limit plus the $2,000 buffer. **Target**: 0, with a reminder at least two weeks before the projected crossing.
-- **No routine check**: the hourly `sync all` parses new exports first and reruns the check. A task appears only when you must act: the limit is missing, you are over or on pace to go over, or the newest contribution is over two months old ("Download the Sun Life RRSP transaction history").
+- **No separate check**: the manual `sync all` parses new exports first and reruns the check. A task appears only when you must act: the limit is missing, you are over or on pace to go over, or the newest contribution is over two months old ("Download the Sun Life RRSP transaction history").
 
 | Case | Test | Log event |
 |---|---|---|
@@ -233,7 +233,7 @@ Card details come next and stay visible while payment instructions are on hold.
 
 ## US-21: Keep Reminders, Calendar and Notion in step
 
-- **As** someone who checks money tasks in Reminders, Calendar and Notion, **I want** one hourly sync that keeps all three the same, **so that** a task I tick in one place is done everywhere and I never act on a stale copy.
+- **As** someone who checks money tasks in Reminders, Calendar and Notion, **I want** to run one sync when I choose, **so that** a task I tick in one place is done everywhere.
 - **Metric**: targets out of step after one `sync all` (`sync status`). **Target**: 0.
 - **Hypothesis** (US-21, Apple sync): recording each approved Apple write will
   let the weekly review recognize two successful writes without syncing another service.
@@ -250,6 +250,34 @@ Card details come next and stay visible while payment instructions are on hold.
 | error | `tests/e2e/us-21-sync.sh` (Notion without its consent) and the tests in `engine/src/tasks/sync.rs` (one target fails, the others still run) | `sync` |
 | weekly session | the tests in `engine/src/tasks/weekly.rs` (weekly and monthly tasks fold into one Sunday reminder listing them by date; yearly and one-time tasks stay; a ticked session moves to next week; a missed week rolls to the next Sunday, whose title counts the overdue tasks) | `sync` |
 | own tasks | `engine/tests/app_strategy_sections.rs` (`[[tasks]]` in profile.toml join the plan; a cashcast id only moves that task's date; an id ending in `*` sets title and notes on every month's copy; done stays done) and `engine/tests/app_strategy_sections.rs` (no task asks for a daily duty) | `sync` |
+
+### Manual-only Cashcast (#98)
+
+- **Hypothesis**. Requiring explicit start, update and live facts commands will
+  prevent implicit work. Reading launchd separately from the definition file
+  will show the actual scheduler state.
+- **Measurement**. Run `bash tests/repo/auto-update.sh`,
+  `bash tests/repo/launcher.sh`, and `scripts/e2e.sh us-21` with synthetic
+  homes, a local Git origin and fake scheduler and app commands.
+- **Success**. Zero LaunchAgents changes from setup, doctor, update, start and
+  read-only commands. Zero implicit Git updates, live facts refreshes or sync
+  calls. Correct status in all four cases (definition present, disabled, loaded
+  and running), plus absent and unreadable states.
+- **Pivot**. One unexpected write or one false status blocks release. If an
+  update path must stay automatic, report it for the owner to decide.
+- **Anchor**. [Issue #98 and the owner decision of December 20, 2026](https://github.com/fyodoriv/cashcast/issues/98).
+
+### January 2027 setup prerequisite (#98)
+
+- **Hypothesis**. The monthly review of the offline exchange rates will clear
+  the single stale knowledge file that blocked setup on January 1.
+- **Measurement**. Run `scripts/e2e.sh us-01` with a synthetic home and live
+  services off. Check the setup doctor's knowledge result.
+- **Success**. US-01 passes with zero stale files and zero knowledge problems.
+- **Pivot**. If any knowledge file is still stale or the doctor reports one
+  problem, identify the failing check before changing any other facts.
+- **Anchor**. [Monthly knowledge review](../knowledge/README.md) and the
+  [January 1 main-branch setup failure](https://github.com/fyodoriv/cashcast/actions/runs/53168011109/job/164643405142).
 
 ## US-22: Get fresh exports either way
 

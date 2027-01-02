@@ -68,7 +68,11 @@ PRIV="$WORK/private"
 REAL_HOME="$PARITY_REAL_HOME"
 unset PARITY_REAL_HOME
 export HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/home/.config" XDG_DATA_HOME="$WORK/home/.local/share" XDG_CACHE_HOME="$WORK/home/.cache"
-mkdir -p "$HOME"
+mkdir -p "$HOME" "$WORK/bin"
+# Scheduler state belongs to the real login session, not the scratch HOME.
+printf '#!/bin/sh\nexit 1\n' > "$WORK/bin/launchctl"
+chmod +x "$WORK/bin/launchctl"
+export PATH="$WORK/bin:$PATH"
 # No MoneyWiz app either: the probe would read the installed bundle, which CI lacks.
 export CASHCAST_MONEYWIZ_APP="$WORK/no-app/MoneyWiz.app"
 # Nothing may open, quit or write the real app, even with local:moneywiz

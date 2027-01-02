@@ -8,7 +8,7 @@ Run from the repo root.
 
 | Task | Command |
 |---|---|
-| Start the app (auto-updates a clean checkout; `tests/repo/auto-update.sh`) | `bin/cashcast` · then `config`, `actions` · `bin/cashcast update` |
+| Start or update the app (`tests/repo/auto-update.sh`) | `bin/cashcast start` · then `config`, `actions` · `bin/cashcast update` |
 | One-line setup (idempotent; installs missing tools via `scripts/install-tools.sh`) | `scripts/setup.sh` |
 | A new person's Mac: README one-liner in a fresh HOME, then first use. Run it on a Mac before merging a change to the install or first use. CI runs `fresh-mac` nightly, after pushes to `main`, and on request. | `scripts/fresh-mac.sh` (`FRESH_MAC_KEEP_RUST=1` keeps your toolchain) |
 | Public readiness (leaks, private paths, workflows, licence; `--history` for every commit) | `scripts/public-readiness.sh` (gate step `readiness`; rules in `SECURITY.md`) |
@@ -31,6 +31,21 @@ Run from the repo root.
 | README Proof numbers (saves `docs/proof/metrics.json`, rewrites the section; `engine/tests/proof.rs` fails when stale) | `engine/target/release/cashcast-engine proof measure --events <main checkout>/.metrics/events.jsonl` · `field --private <main checkout>/private` (this machine's real-use totals, local only) · `render` |
 | Judge evals (Ollama) | `CHECK_EVALS=1 scripts/check.sh` · `evals/run.sh --agreement` |
 | Standards score | `bash ~/.claude/skills/new-project/scripts/check-setup.sh . --profile assistant --strict` |
+
+## Background services handoff
+
+Use `bin/cashcast sync status` as the read-only probe. The job lines report
+the selected profile and the retired `ca.cashcast.sync.default` job. A
+definition on disk, a disabled override, a loaded job and a running process
+are separate states. A failed scheduler query reports unknown. Status computes
+task drift in memory and leaves the planning files alone. Exit 1 with
+`Sync: out of step` means task drift or no enabled destinations. Use the job
+lines to determine the scheduler state.
+
+The owner starts Cashcast explicitly. Keep the retired default job out of
+setup, repair, update and start. For task sync the owner runs `sync all`
+manually. The named-profile `sync install` command requires the owner's
+interactive terminal.
 
 ## Where to change what
 

@@ -82,6 +82,9 @@ Use the [routing table](docs/agent-reference.md#where-to-change-what) to find th
     clearly work better, offer once to report it using the `report-upstream` skill. See
     [Report problems and ideas](CONTRIBUTING.md#report-problems-and-ideas). Post only after a yes.
 
+Use [manual start and sync](docs/agent-reference.md) only at the owner’s request.
+Never install or re-enable the retired default LaunchAgent.
+
 ## Attended refreshes
 
 For a weekly or monthly session, follow `commands/cashcast-weekly.md` or

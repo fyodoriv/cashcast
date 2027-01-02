@@ -166,6 +166,11 @@ fn terminal_only_confirm_and_validation() {
     };
     err("/api/actions/web", "{}", "terminal only");
     err(
+        "/api/actions/sync?user=alex",
+        r#"{"values": {"action": "install"}, "confirm": true}"#,
+        "bin/cashcast --user NAME sync install",
+    );
+    err(
         "/api/actions/consent",
         r#"{"values": {"action": "grant", "scope": "agent:strategy"}}"#,
         "terminal only",

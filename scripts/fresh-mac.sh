@@ -65,7 +65,7 @@ Date,Description,Amount
 CSV
 import_runs() { "$cli" import >"$HOME/import.log" 2>&1 && ! grep -q CANARY "$HOME/import.log"; }
 step "first import (no data printed)" import_runs
-step "start the app" env CASHCAST_AGENT=1 "$cli"
+step "start the app" env CASHCAST_AGENT=1 "$cli" start
 "$cli" stop >/dev/null 2>&1 || true
 step "the doctor passes" "$app/scripts/doctor.sh"
 on_path() { [ "$(PATH="$HOME/.local/bin:$PATH" command -v cashcast)" = "$HOME/.local/bin/cashcast" ] && PATH="$HOME/.local/bin:$PATH" cashcast help >/dev/null; }

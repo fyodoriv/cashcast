@@ -1,0 +1,59 @@
+name: Cashcast Actions browser proof
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+    paths:
+      - '.github/workflows/actions-proof.yml'
+      - 'tests/browser/actions-proof.mjs'
+      - 'web/**'
+
+permissions:
+  contents: read
+
+jobs:
+  compare-actions:
+    # The assertions compare the old behavior with the #98 handoff.
+    if: github.event.number == 356 && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: before
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: after
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 9.12.0
+          package_json_file: after/fetchers/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Build the production UI at base and head
+        run: |
+          for revision in before after; do
+            git -C "$revision" rev-parse HEAD
+            (cd "$revision/web" && pnpm install --frozen-lockfile && pnpm build)
+          done
+          (cd after/fetchers && pnpm install --frozen-lockfile)
+      - name: Capture the Sync install, Start and Stop comparisons
+        run: |
+          google-chrome --version
+          node after/tests/browser/actions-proof.mjs before after "$RUNNER_TEMP/actions-proof" "$(command -v google-chrome)"
+      - name: Upload only the paired screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cashcast-actions-before-after
+          path: |
+            ${{ runner.temp }}/actions-proof/sync-install.png
+            ${{ runner.temp }}/actions-proof/start.png
+            ${{ runner.temp }}/actions-proof/stop.png
+          if-no-files-found: error
+          retention-days: 14

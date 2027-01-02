@@ -59,7 +59,7 @@ out="$(PATH="$b/fakebin:$PATH" CASHCAST_HOME="$tmp/data" "$b/bin/cashcast" statu
 [ "$out" = old-engine ] || { echo "FAIL launcher: rebuilt a linked engine/target ($out)"; exit 1; }
 echo "ok launcher leaves a linked engine/target alone"
 
-# The web app: `cashcast web` (and the bare start) rebuild web/dist when the
+# The web app: `cashcast web` (and explicit `cashcast start`) rebuild web/dist when the
 # web sources or lockfile are newer than the build, or it is missing. A
 # failed build keeps the old one. Other commands never build the web app.
 w="$tmp/w"
@@ -82,7 +82,7 @@ echo new-dist > "$out/index.html"
 PNPM
 chmod +x "$w/fakebin/pnpm"
 touch -t 202601010000 "$w/web/src/main.tsx" "$w/web/package.json"
-run_w() { PATH="$w/fakebin:$PATH" CASHCAST_HOME="$tmp/data" CASHCAST_AUTO_UPDATE=0 "$w/bin/cashcast" "$@" >/dev/null 2>&1 || true; }
+run_w() { PATH="$w/fakebin:$PATH" CASHCAST_HOME="$tmp/data" "$w/bin/cashcast" "$@" >/dev/null 2>&1 || true; }
 run_w web
 [ "$(cat "$w/web/dist/index.html")" = old-dist ] || { echo "FAIL launcher: rebuilt an up-to-date web app"; exit 1; }
 echo "ok launcher keeps an up-to-date web app"
@@ -102,6 +102,8 @@ echo "ok launcher rebuilds a stale web app"
 
 rm -rf "$w/web/dist"
 run_w
+[ ! -e "$w/web/dist" ] || { echo "FAIL launcher: bare usage built the web app"; exit 1; }
+run_w start
 [ "$(cat "$w/web/dist/index.html" 2>/dev/null)" = new-dist ] || { echo "FAIL launcher: the start did not build a missing web app"; exit 1; }
 echo "ok launcher builds a missing web app on start"
 

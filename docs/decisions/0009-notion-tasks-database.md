@@ -42,8 +42,10 @@ Asked how far that should go, the owner picked "push tasks only" over
 - The database needs the properties `Name` (title), `Due` (date), `Done`
   (checkbox), `Kind` (select) and `cashcast id` (text). The sync refuses a
   database without them and names the missing one.
-- `sync install` runs the sync every hour, so a tick anywhere reaches the
-  other two within the hour. `sync status` shows any drift.
+- Run `sync all` manually. `sync status` shows drift and reads the LaunchAgent
+  state. The default job is retired under the [manual-only decision](https://github.com/fyodoriv/cashcast/issues/98).
+  Only the owner can opt into an hourly job for a named profile with explicit
+  `sync install` in Terminal.
 - Task titles are written for people, so a new title that names an amount
   is scrubbed, not blocked. Titles can still name a service or a card, and
   Notion's cloud sees those.

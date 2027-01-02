@@ -10,9 +10,9 @@ use super::pyjson::Json;
 pub const SUMMARY: [(&str, &str); 49] = [
     (
         "start",
-        "set up, start the web app, refresh, and print what matters now (also: no command)",
+        "set up, start the web app, refresh, and print what matters now",
     ),
-    ("stop", "stop the web app that `bin/cashcast` started"),
+    ("stop", "stop the web app that `bin/cashcast start` started"),
     (
         "weekly",
         "the Sunday session in one run: fresh data, MoneyWiz, forecast, transfers, cards, charges, investing, tasks, and this week's moves",
@@ -138,7 +138,7 @@ pub const SUMMARY: [(&str, &str); 49] = [
     ),
     (
         "sync",
-        "keep Reminders, Calendar and Notion in step (all, status, install hourly), or write the forecast to a Google Sheet",
+        "sync Reminders, Calendar and Notion manually, check status, or write the forecast to a Google Sheet",
     ),
     (
         "moneywiz",
@@ -153,11 +153,11 @@ pub const SUMMARY: [(&str, &str); 49] = [
 ];
 
 /// Whole commands, or one choice of a command ("consent.grant"), that need a terminal.
-const TERMINAL_ONLY: [(&str, &str); 5] = [
+const TERMINAL_ONLY: [(&str, &str); 6] = [
     ("web", "it is the web app itself"),
     (
         "start",
-        "it starts the web app you are using; run `bin/cashcast` in a terminal",
+        "it starts the web app you are using; run `bin/cashcast start` in a terminal",
     ),
     (
         "stop",
@@ -170,6 +170,10 @@ const TERMINAL_ONLY: [(&str, &str); 5] = [
     (
         "api.etrade-auth",
         "the E*TRADE code goes to a prompt in your own terminal",
+    ),
+    (
+        "sync.install",
+        "only the owner can install scheduled sync for a named profile. Run `bin/cashcast --user NAME sync install`",
     ),
 ];
 
@@ -267,7 +271,7 @@ const AGENT_NOTES: [(&str, &str); 12] = [
     ),
     (
         "sync",
-        "agents: run `sync status`; the owner runs `sync all` and `sync install` in Terminal (the sandbox blocks osascript and launchctl)",
+        "agents can read `sync status`. The owner runs `sync all` in Terminal. The default LaunchAgent is retired.",
     ),
 ];
 

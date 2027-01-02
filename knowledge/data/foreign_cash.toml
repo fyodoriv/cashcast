@@ -19,8 +19,8 @@ investments_max_age_days = 31
 
 [meta]
 title = "Foreign cash: exchange rates, conversion, T1135 and interest"
-as_of = 2026-11-14
-review_by = 2026-12-31
+as_of = 2026-12-31
+review_by = 2027-01-31
 sources = [
   "https://www.bankofcanada.ca/valet/observations/FXUSDCAD,FXEURCAD/json?recent=3",
   "https://www.questrade.com/learning/Norberts-Gambit-Currency-conversion",
@@ -49,16 +49,16 @@ etrade = "investments"
 
 [[rates]]
 id = "USD"
-cad_per_unit = 1.4257
-date = 2026-11-13
-source = "https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?recent=1"
+cad_per_unit = 1.4434
+date = 2026-12-31
+source = "https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?start_date=2026-12-31&end_date=2026-12-31"
 confidence = "verified"
 
 [[rates]]
 id = "EUR"
-cad_per_unit = 1.5734
-date = 2026-11-13
-source = "https://www.bankofcanada.ca/valet/observations/FXEURCAD/json?recent=1"
+cad_per_unit = 1.5261
+date = 2026-12-31
+source = "https://www.bankofcanada.ca/valet/observations/FXEURCAD/json?start_date=2026-12-31&end_date=2026-12-31"
 confidence = "verified"
 
 # ------------------------------------------------------------ interest on cash

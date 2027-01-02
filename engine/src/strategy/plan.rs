@@ -14,11 +14,21 @@ use chrono::{Datelike, Duration, NaiveDate};
 
 /// Every section, in registry order, and the events to log once they all ran.
 pub fn run(user: &UserHome, today: NaiveDate) -> Result<(Ctx, Vec<Event>), Unported> {
+    build(user, today, true)
+}
+
+/// Computes tasks and section results without saving planning files.
+pub fn preview(user: &UserHome, today: NaiveDate) -> Result<(Ctx, Vec<Event>), Unported> {
+    build(user, today, false)
+}
+
+fn build(user: &UserHome, today: NaiveDate, persist: bool) -> Result<(Ctx, Vec<Event>), Unported> {
     let sit = Situation::load(&user.home, &user.name, today)?;
     let mut ctx = Ctx {
         sit,
         results: Vec::new(),
         events: Vec::new(),
+        persist,
     };
     let mut log: Vec<Event> = Vec::new();
     for (id, build) in PORTED {

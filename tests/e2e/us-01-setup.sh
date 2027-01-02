@@ -6,6 +6,15 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/e2e-setup.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
+export HOME="$scratch/scratch-home"
+export CASHCAST_PRIVATE="$scratch/private"
+unset CASHCAST_HOME CASHCAST_USER
+export PATH="$scratch/fakebin:$PATH"
+mkdir -p "$HOME/Library/LaunchAgents" "$scratch/fakebin"
+printf 'retired definition fixture\n' > "$HOME/Library/LaunchAgents/ca.cashcast.sync.default.plist"
+cp -R "$HOME/Library/LaunchAgents" "$scratch/agents-before"
+printf '#!/bin/sh\ntouch "%s/unexpected-launchctl"\nexit 99\n' "$scratch" > "$scratch/fakebin/launchctl"
+chmod +x "$scratch/fakebin/launchctl"
 
 tar -C "$root" --exclude=.git --exclude=node_modules --exclude=.venv --exclude=target \
   --exclude=private --exclude=.env --exclude=.metrics -cf - . | tar -C "$scratch" -xf -
@@ -19,14 +28,23 @@ if [ "$skip" = 1 ]; then
   mkdir -p "$scratch/engine/target/release"
   cp "$root/engine/target/release/cashcast-engine" "$scratch/engine/target/release/"
 fi
-out="$(cd "$scratch" && SETUP_SKIP_DEPS=$skip SETUP_SKIP_LINK=1 scripts/setup.sh 2>&1)" || true  # the grep below reports a failure with the output
+out="$(cd "$scratch" && SETUP_SKIP_TOOLS=$skip SETUP_SKIP_DEPS=$skip SETUP_SKIP_LINK=1 scripts/setup.sh 2>&1)" || true  # the grep below reports a failure with the output
 echo "$out" | grep -q "doctor: all checks passed" || { echo "$out"; echo "FAIL: setup did not end healthy"; exit 1; }
 [ -d "$scratch/.metrics" ] || { echo "FAIL: setup did not create .metrics/"; exit 1; }
-echo "ok US-01 setup"
+diff -r "$scratch/agents-before" "$HOME/Library/LaunchAgents"
+echo "ok US-01 setup leaves LaunchAgents unchanged"
+rm "$HOME/Library/LaunchAgents/ca.cashcast.sync.default.plist"
 
 # US-01 (error): a broken connector spec makes the doctor fail with a fix line.
 rm "$scratch/connectors/playbooks/wise.md"
 bad="$(cd "$scratch" && scripts/doctor.sh 2>&1 || true)"
 echo "$bad" | grep -q "Connectors with problems: wise" || { echo "$bad"; echo "FAIL: doctor missed the broken connector"; exit 1; }
 echo "$bad" | grep -q "FAIL  app health -> fix:" || { echo "$bad"; echo "FAIL: doctor printed no fix"; exit 1; }
-echo "ok US-01 doctor error case"
+[ -z "$(ls -A "$HOME/Library/LaunchAgents")" ]
+[ ! -e "$scratch/unexpected-launchctl" ]
+cp "$root/connectors/playbooks/wise.md" "$scratch/connectors/playbooks/wise.md"
+fixed="$(cd "$scratch" && SETUP_SKIP_TOOLS=1 SETUP_SKIP_DEPS=1 SETUP_SKIP_LINK=1 scripts/setup.sh 2>&1)"
+echo "$fixed" | grep -q "doctor: all checks passed"
+[ -z "$(ls -A "$HOME/Library/LaunchAgents")" ]
+[ ! -e "$scratch/unexpected-launchctl" ]
+echo "ok US-01 repair leaves the retired job absent"

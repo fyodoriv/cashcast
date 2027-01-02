@@ -10,7 +10,7 @@
 - fetch.scripts = none  (default): banks whose exports `fetch run` downloads with a script, no AI on the page: none, all, or a list such as cibc,td
 - fetch.browser = own  (default): which Chrome `fetch run` drives: own (a window cashcast starts) or owner (your running Chrome; each bank opens in a new tab, no other tab is touched; needs remote debugging switched on at chrome://inspect/#remote-debugging; decision 0022)
 - telemetry.enabled = True  (default): send anonymous usage counts with consent net:usage-counts and a key (`telemetry`)
-- live.refresh = True  (default): refresh Bank of Canada rates and inflation once a day (`knowledge refresh`; no personal data)
+- live.refresh = True  (default): refresh Bank of Canada rates and inflation on explicit start
 - reminders.weekly = sunday  (default): weekday of the one weekly session reminder that holds every weekly and monthly task (`off`: each task syncs on its own)
 - weekly.standalone_file = False  (default): also write the old standalone Sunday HTML file (off: the Weekly view of the web app replaces it; files already written stay on disk)
 exit 0

@@ -134,6 +134,8 @@ pub struct Ctx {
     pub sit: Situation,
     pub results: Vec<Section>,
     pub events: Vec<Event>,
+    // Applies to this strategy run's section builders.
+    persist: bool,
 }
 
 impl Ctx {
@@ -191,6 +193,7 @@ pub fn sections_main(args: &[String]) -> i32 {
         sit,
         results: Vec::new(),
         events: Vec::new(),
+        persist: true,
     };
     for (_, build) in PORTED {
         match build(&mut ctx) {

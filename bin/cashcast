@@ -45,8 +45,12 @@ web_build() {
 # The command word after the front options (--user NAME, --today DAY).
 command_word() {
   while [ $# -gt 0 ]; do
-    # A value-less last option: `shift 2` would fail and loop forever.
-    case "$1" in --user | --today) [ $# -ge 2 ] || return 0; shift 2 ;; --user=* | --today=*) shift ;; *) echo "$1"; return ;; esac
+    # Let the engine report a front option with a missing value.
+    case "$1" in
+      --user | --today) [ $# -ge 2 ] || { echo "$1"; return; }; shift 2 ;;
+      --user=* | --today=*) shift ;;
+      *) echo "$1"; return ;;
+    esac
   done
 }
 
@@ -74,18 +78,9 @@ doctor() {
 }
 
 update() {
-  # Fast-forward a clean checkout to its upstream (origin/main), like careerbrew's
-  # `day start --update-only`. Leaves alone: local changes, local commits, a
-  # detached HEAD, no upstream, CI, CASHCAST_AUTO_UPDATE=0. At most once an hour
-  # unless forced. Prints one line; never fails the command it runs before.
-  local force="${1:-}" stamp="${CASHCAST_PRIVATE:-$DATA}/.update-checked" up before after
+  # Fast-forward a clean checkout to its upstream on explicit request.
+  local up before after
   [ -d "$ROOT/.git" ] || [ -f "$ROOT/.git" ] || return 0
-  if [ -z "$force" ]; then
-    [ "${CASHCAST_AUTO_UPDATE:-1}" != 0 ] || return 0
-    case "${CI:-}" in "" | 0 | false) ;; *) return 0 ;; esac
-    [ -z "$(find "$stamp" -mmin -60 2>/dev/null)" ] || return 0
-  fi
-  mkdir -p "$(dirname "$stamp")" 2>/dev/null && touch "$stamp" 2>/dev/null || true
   up="$(git -C "$ROOT" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null)" \
     || return 0 # a feature branch: nothing to update
   if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
@@ -103,14 +98,19 @@ update() {
   after="$(git -C "$ROOT" rev-parse HEAD)"
   if [ "$before" != "$after" ]; then
     echo "✓ Updated cashcast to $(git -C "$ROOT" rev-parse --short HEAD) ($(git -C "$ROOT" rev-list --count "$before..$after") new commit(s)). Agents: re-read AGENTS.md." >&2
-  elif [ -n "$force" ]; then
+  else
     echo "✓ cashcast is up to date ($(git -C "$ROOT" rev-parse --short HEAD))." >&2
   fi
 }
 
+command="$(command_word "$@")"
+if [ -z "$command" ]; then
+  echo 'Run "cashcast start" to start Cashcast or "cashcast help" for commands.'
+  exit 0
+fi
+
 case "${1:-}" in
-  "") update ;;
-  update) update force; exit 0 ;;
+  update) update; exit 0 ;;
 esac
 
 case "${1:-help}" in
@@ -134,7 +134,7 @@ case "${1:-help}" in
         echo "✗ The engine did not build; using the previous one. Run: bin/cashcast doctor" >&2
       fi
     fi
-    case "$(command_word "$@")" in "" | web | start) web_build ;; esac
+    case "$command" in web | start) web_build ;; esac
     CASHCAST_ROOT="$ROOT" exec "$ENGINE" cli "$@"
     ;;
 esac
