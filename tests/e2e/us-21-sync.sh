@@ -95,6 +95,16 @@ us21_status_reports_independent_scheduler_states_without_writes() {
 
   diff -r "$T/agents-before" "$agents"
   diff -r "$T/private-before" "$PRIVATE"
+
+  local data
+  data="$(home alex)/data"
+  mkdir -p "$data"
+  printf '{}\n' > "$data/invest-plan-input.json"
+  printf '{}\n' > "$data/net-total-input.json"
+  printf '[]\n' > "$data/net-total-history.json"
+  cp -Rp "$PRIVATE" "$T/private-existing-before"
+  try sync status; code_is 1
+  diff -r "$T/private-existing-before" "$PRIVATE"
   [ ! -e "$T_UNEXPECTED" ] || fail "status attempted an unexpected command"
 }
 

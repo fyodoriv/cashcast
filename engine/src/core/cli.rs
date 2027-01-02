@@ -2155,7 +2155,13 @@ fn tasks(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> {
         return Ok(0);
     }
     users::load_profile(user)?; // Python's situation reads it first: ProfileError, exit 3
-    let (ctx, log) = plan::run(user, day).map_err(back)?;
+    let read_only = matches!(cmd, Cmd::Preview("sync"));
+    let (ctx, log) = if read_only {
+        plan::preview(user, day)
+    } else {
+        plan::run(user, day)
+    }
+    .map_err(back)?;
     let on = ctx.sit.today;
     let finished = changes::done(user).map_err(back)?;
     let mut open = Vec::new();
@@ -2166,7 +2172,7 @@ fn tasks(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> {
     }
     let pending = changes::pending(user, &open, on).map_err(back)?;
     let synced = weekly_fold(open.clone(), on, &finished)?;
-    if !matches!(cmd, Cmd::Preview("sync")) {
+    if !read_only {
         plan::finish(user, &ctx, &log).map_err(back)?;
     }
     let text = match cmd {

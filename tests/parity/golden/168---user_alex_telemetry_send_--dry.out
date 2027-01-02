@@ -5487,7 +5487,7 @@
      "app_version": "0.2.0",
      "command": "sync",
      "ms": <DUR>,
-     "result": "failed"
+     "result": "ok"
     },
     "timestamp": "<TIME>"
    },
@@ -5659,7 +5659,7 @@
    }
   ]
  },
- "events_pending": 880
+ "events_pending": 861
 }
 exit 0
 == users/alex/data/api-balances.json

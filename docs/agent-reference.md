@@ -37,7 +37,8 @@ Run from the repo root.
 Use `bin/cashcast sync status` as the read-only probe. The job lines report
 the selected profile and the retired `ca.cashcast.sync.default` job. A
 definition on disk, a disabled override, a loaded job and a running process
-are separate states. A failed scheduler query reports unknown. Exit 1 with
+are separate states. A failed scheduler query reports unknown. Status computes
+task drift in memory and leaves the planning files alone. Exit 1 with
 `Sync: out of step` means task drift or no enabled destinations. Use the job
 lines to determine the scheduler state.
 

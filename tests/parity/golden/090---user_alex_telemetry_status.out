@@ -1,5 +1,5 @@
 telemetry: off (off (turn on: bin/cashcast telemetry on))
-pending: 536 event(s)
+pending: 517 event(s)
 last send: never
 exit 0
 == users/alex/data/api-balances.json

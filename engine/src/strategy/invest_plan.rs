@@ -608,15 +608,17 @@ pub fn build(ctx: &mut Ctx) -> Result<Section, Unported> {
     let mut sec = Section::new("invest_plan", "Investment moves: ranked, with evidence");
     let input = pyjson::dumps(&gather(ctx)?, Some(1), false);
     let sit = &ctx.sit;
-    let data = sit.home.join("data");
-    let path = data.join("invest-plan-input.json");
-    let write = std::fs::create_dir_all(&data)
-        .and_then(|_| std::fs::write(&path, &input))
-        .and_then(|_| {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
-        });
-    write.map_err(|e| Unported(format!("invest-plan-input.json: {e}")))?;
+    if ctx.persist {
+        let data = sit.home.join("data");
+        let path = data.join("invest-plan-input.json");
+        let write = std::fs::create_dir_all(&data)
+            .and_then(|_| std::fs::write(&path, &input))
+            .and_then(|_| {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+            });
+        write.map_err(|e| Unported(format!("invest-plan-input.json: {e}")))?;
+    }
     let Some(result) = crate::invest_plan::run(&input)
         .ok()
         .and_then(|out| pyjson::loads(&out))
