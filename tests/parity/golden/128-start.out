@@ -1,4 +1,3 @@
-… Building the web app: it is missing or its sources changed.
 cashcast: your private money assistant. Everything below stays on this computer.
 
 Web app: autostart is off (bin/cashcast config set web.autostart true). Run: bin/cashcast web
