@@ -34,7 +34,7 @@ us40_happy_downloads_and_keeps_balances_that_match() {
   # The downloads' closing balances equal the ones on the page.
   sed -i.bak 's/<BALAMT>12.34/<BALAMT>1000.00/' "$T/pages/www.cibconline.cibc.com/export-a1.qfx"
   sed -i.bak 's/<BALAMT>12.34/<BALAMT>-50.25/' "$T/pages/www.cibconline.cibc.com/export-a2.qfx"
-  ok fetch run
+  ok fetch run --today 2026-12-31
   has "cibc: done" "2 of 2 bank and card balances match the download" "1 of 1 done"
   ls "$(home alex)/inbox" | grep -q '^cibc-.*-2026-' || fail "no cibc file in the inbox"
   jq -e '.cibc.accounts | map(.profile) | index("alpha-chequing")' "$(home alex)/data/site-balances.json" > /dev/null \
