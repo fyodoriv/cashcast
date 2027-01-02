@@ -251,6 +251,22 @@ Card details come next and stay visible while payment instructions are on hold.
 | weekly session | the tests in `engine/src/tasks/weekly.rs` (weekly and monthly tasks fold into one Sunday reminder listing them by date; yearly and one-time tasks stay; a ticked session moves to next week; a missed week rolls to the next Sunday, whose title counts the overdue tasks) | `sync` |
 | own tasks | `engine/tests/app_strategy_sections.rs` (`[[tasks]]` in profile.toml join the plan; a cashcast id only moves that task's date; an id ending in `*` sets title and notes on every month's copy; done stays done) and `engine/tests/app_strategy_sections.rs` (no task asks for a daily duty) | `sync` |
 
+### Manual-only Cashcast (#98)
+
+- **Hypothesis**. Requiring explicit start, update and live facts commands will
+  prevent implicit work. Reading launchd separately from the definition file
+  will show the actual scheduler state.
+- **Measurement**. Run `bash tests/repo/auto-update.sh`,
+  `bash tests/repo/launcher.sh`, and `scripts/e2e.sh us-21` with synthetic
+  homes, a local Git origin and fake scheduler and app commands.
+- **Success**. Zero LaunchAgents changes from setup, doctor, update, start and
+  read-only commands. Zero implicit Git updates, live facts refreshes or sync
+  calls. Correct status in all four cases (definition present, disabled, loaded
+  and running), plus absent and unreadable states.
+- **Pivot**. One unexpected write or one false status blocks release. If an
+  update path must stay automatic, report it for the owner to decide.
+- **Anchor**. [Issue #98 and the owner decision of December 20, 2026](https://github.com/fyodoriv/cashcast/issues/98).
+
 ## US-22: Get fresh exports either way
 
 - **As** someone whose data goes stale every month, **I want** to choose each time between exporting the files myself and approving the agent to fetch them in the browser, **so that** refreshing takes one approval instead of a sign-in, a download and a file move per service.
