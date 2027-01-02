@@ -153,7 +153,7 @@ pub const SUMMARY: [(&str, &str); 49] = [
 ];
 
 /// Whole commands, or one choice of a command ("consent.grant"), that need a terminal.
-const TERMINAL_ONLY: [(&str, &str); 5] = [
+const TERMINAL_ONLY: [(&str, &str); 6] = [
     ("web", "it is the web app itself"),
     (
         "start",
@@ -170,6 +170,10 @@ const TERMINAL_ONLY: [(&str, &str); 5] = [
     (
         "api.etrade-auth",
         "the E*TRADE code goes to a prompt in your own terminal",
+    ),
+    (
+        "sync.install",
+        "only the owner can install scheduled sync for a named profile. Run `bin/cashcast --user NAME sync install`",
     ),
 ];
 

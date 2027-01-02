@@ -1465,7 +1465,9 @@
   ],
   "ui": true,
   "terminal_only": null,
-  "terminal_only_choices": {},
+  "terminal_only_choices": {
+   "install": "only the owner can install scheduled sync for a named profile. Run `bin/cashcast --user NAME sync install`"
+  },
   "confirm": null,
   "confirm_choices": {
    "all": "writes your tasks to Reminders, Calendar and Notion, and records the ones you ticked done",

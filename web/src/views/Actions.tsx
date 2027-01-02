@@ -121,7 +121,8 @@ function ActionCard({ action, user, api }: { action: Action; user: string; api: 
         ))}
         {terminalChoice ? (
           <p className="muted">
-            {choice} runs in a terminal only: {ticks(terminalChoice)}. Run <code>{`${action.command} ${choice}`}</code>
+            {choice} runs in a terminal only: {ticks(terminalChoice)}.
+            {!terminalChoice.includes("`") && <> Run <code>{`${action.command} ${choice}`}</code></>}
           </p>
         ) : (
           <>

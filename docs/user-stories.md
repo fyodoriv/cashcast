@@ -212,7 +212,7 @@ Card details come next and stay visible while payment instructions are on hold.
 
 ## US-19: Start everything with one command
 
-- **As** the owner or an agent, **I want** `cashcast` alone to set up, start the web app, refresh, and say what it needs from me, **so that** I never look up a sequence of commands.
+- **As** the owner or an agent, **I want** `cashcast start` to start the web app, refresh, and say what it needs from me, **so that** I can open my plan in one command.
 - **Metric**: commands typed until the first useful screen. **Target**: 1.
 
 | Case | Test | Log event |
@@ -224,7 +224,7 @@ Card details come next and stay visible while payment instructions are on hold.
 
 - **As** someone with a group RRSP (Sun Life payroll and employer match), **I want** this year's contributions checked against my deduction limit, with a projection from my payroll pace, **so that** I never pay the 1% a month over-contribution tax.
 - **Metric**: windows that end above the limit plus the $2,000 buffer. **Target**: 0, with a reminder at least two weeks before the projected crossing.
-- **No routine check**: the hourly `sync all` parses new exports first and reruns the check. A task appears only when you must act: the limit is missing, you are over or on pace to go over, or the newest contribution is over two months old ("Download the Sun Life RRSP transaction history").
+- **No separate check**: the manual `sync all` parses new exports first and reruns the check. A task appears only when you must act: the limit is missing, you are over or on pace to go over, or the newest contribution is over two months old ("Download the Sun Life RRSP transaction history").
 
 | Case | Test | Log event |
 |---|---|---|
@@ -233,7 +233,7 @@ Card details come next and stay visible while payment instructions are on hold.
 
 ## US-21: Keep Reminders, Calendar and Notion in step
 
-- **As** someone who checks money tasks in Reminders, Calendar and Notion, **I want** one hourly sync that keeps all three the same, **so that** a task I tick in one place is done everywhere and I never act on a stale copy.
+- **As** someone who checks money tasks in Reminders, Calendar and Notion, **I want** to run one sync when I choose, **so that** a task I tick in one place is done everywhere.
 - **Metric**: targets out of step after one `sync all` (`sync status`). **Target**: 0.
 - **Hypothesis** (US-21, Apple sync): recording each approved Apple write will
   let the weekly review recognize two successful writes without syncing another service.

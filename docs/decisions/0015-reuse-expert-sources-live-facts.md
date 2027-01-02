@@ -35,9 +35,9 @@ reinvented. We compared the options (research on 2026-11-08):
    fixed Valet series (policy rate, CPI over 12 months, prime, 1- and 5-year
    GIC, 10-year Government of Canada bond, USD/CAD). It compares them with the
    planning facts they check and flags a gap over 1.5 points for review.
-3. It runs on its own once a day from `cashcast` and `sync all` (the hourly
-   launchd job); replies are cached per day. Setting `live.refresh` turns it
-   off; `CASHCAST_LIVE=off` keeps tests offline.
+3. Run `cashcast knowledge refresh` to request a refresh. Explicit
+   `cashcast start` can also refresh once per day when `live.refresh` is on.
+   Replies are cached per day. `CASHCAST_LIVE=off` keeps tests offline.
 4. Safety: request URLs are constants with series IDs only, GET with no body,
    no key, no user data, so no consent scope is needed (privacy exits table).
    A reply that does not parse or is outside a sane range is shown as

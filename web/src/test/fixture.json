@@ -1473,7 +1473,9 @@
    "help": "sync Reminders, Calendar and Notion manually, check status, or write the forecast to a Google Sheet",
    "name": "sync",
    "terminal_only": null,
-   "terminal_only_choices": {},
+   "terminal_only_choices": {
+    "install": "only the owner can install scheduled sync for a named profile. Run `bin/cashcast --user NAME sync install`"
+   },
    "ui": true
   },
   {
