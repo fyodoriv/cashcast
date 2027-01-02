@@ -10,14 +10,14 @@ the Sunday reminder), start with `commands/cashcast-weekly.md`. For a monthly se
 Both routes run the full interactive review in the Cashcast UI. Skip the
 generic start below.
 
-Otherwise run `bin/cashcast` from the cashcast repo. It sets up what is missing, starts the local web app in the
+Otherwise run `bin/cashcast start` from the cashcast repo. It sets up what is missing, starts the local web app in the
 background (or reuses the running one), reads new exports from the inbox, and prints what is coming up,
 what it needs from the person, and the next action.
 
 Then, answer first:
 
 1. The web app line. In an agent the link is not printed (it holds an access token): tell the person to run
-   `bin/cashcast` in their own terminal to open it.
+   `bin/cashcast start` in their own terminal to open it.
 2. Each "Needed from you" item, in plain words, with the exact command. Consent is granted only by the person,
    in a terminal (`bin/cashcast consent grant SCOPE`); never grant it yourself.
 3. The next action. For a first run or a full session, follow `.claude/skills/cashcast/SKILL.md` from Step 0.
@@ -55,9 +55,8 @@ Paperwork, the citizenship application and test practice moved to a separate app
 
 To change a default the person asks for, use `bin/cashcast config set KEY VALUE` (see `bin/cashcast config`).
 
-Updates: `bin/cashcast` fast-forwards a clean checkout to the latest version first. When it prints
-"Updated cashcast", re-read `AGENTS.md` and `.claude/skills/cashcast/SKILL.md` before you go on.
-`bin/cashcast update` checks right away.
+Run `bin/cashcast update` to fast-forward a clean checkout when the owner requests an update.
+When it prints "Updated cashcast", re-read `AGENTS.md` and `.claude/skills/cashcast/SKILL.md`.
 
 Problems and ideas: when cashcast fails, surprises you, or could clearly work better, offer once to report it
 upstream (`CONTRIBUTING.md`, "Report problems and ideas"; the `report-upstream` skill). Run

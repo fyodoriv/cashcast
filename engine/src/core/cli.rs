@@ -30,7 +30,7 @@ const NO_USER: [&str; 9] = [
 /// `cli.HELP`, word for word.
 const HELP: &str = r#"usage: bin/cashcast [--user NAME] [COMMAND]
 
-Start (no command does this): set up, start the web app, refresh, print what matters now
+Start with an explicit command: set up, start the web app, refresh, print what matters now
   start | stop | actions [--json] | config [show | set KEY VALUE] | help
   weekly [--dry-run] [--balance ID=AMOUNT ...]   the Sunday session in one run: every check, the forecast, this week's moves
 
@@ -75,7 +75,7 @@ Reminders, services, knowledge:
   connectors list | connectors show SERVICE | action SERVICE ACTION
   api balances SERVICE | api download SERVICE | api etrade-auth | api record SERVICE --set NAME=AMOUNT | api record SERVICE --unset NAME
   fetch plan [--all] | fetch collect [--minutes N]
-  sync all | sync status | sync install | sync uninstall   Reminders, Calendar and Notion tasks in step (hourly once installed)
+  sync all | sync status | sync install | sync uninstall   task sync and status (manual by default)
   sync sheets SHEET_ID [RANGE]
   knowledge check | knowledge list | knowledge propose FILE   (review a fact update before a PR)
   knowledge refresh   (live Bank of Canada rates and inflation vs the planning facts)
@@ -705,7 +705,10 @@ pub fn run(argv: &[String]) -> i32 {
         println!("{HELP}");
         return 2;
     }
-    let command = ns.str("command").unwrap_or_else(|| "start".into());
+    let Some(command) = ns.str("command") else {
+        println!("{HELP}");
+        return 0;
+    };
     JSON_NET_WORTH.store(
         ns.flag("json_net_worth"),
         std::sync::atomic::Ordering::Relaxed,
@@ -770,6 +773,7 @@ pub fn run(argv: &[String]) -> i32 {
         }
         Some(Err(_)) => today(),
     };
+    let read_only = matches!(&cmd, Cmd::Preview("sync"));
     let start = std::time::Instant::now();
     let code = match execute(&cmd, &user, day) {
         Ok(code) => code,
@@ -784,12 +788,16 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
         Err(e) if e.kind == "apierror" => {
-            events::error(&user, name, e.kind);
+            if !read_only {
+                events::error(&user, name, e.kind);
+            }
             eprintln!("error: {}", e.message);
             return 4;
         }
         Err(e) if e.kind == "permissionerror" => {
-            events::error(&user, name, e.kind);
+            if !read_only {
+                events::error(&user, name, e.kind);
+            }
             eprintln!(
                 "error: no permission for {}. If an AI agent's sandbox blocked it, run the same command in Terminal.",
                 e.message
@@ -797,7 +805,7 @@ pub fn run(argv: &[String]) -> i32 {
             return 5;
         }
         Err(e) => {
-            if !no_user || user.home.exists() {
+            if !read_only && (!no_user || user.home.exists()) {
                 events::error(&user, name, e.kind);
             }
             let msg = if e.kind == "keyerror" {
@@ -809,7 +817,7 @@ pub fn run(argv: &[String]) -> i32 {
             return 3;
         }
     };
-    if user.home.exists() && !no_user && name != "init" {
+    if !read_only && user.home.exists() && !no_user && name != "init" {
         let result = if code == 0 { "ok" } else { "failed" };
         events::log(
             &user,
@@ -2034,6 +2042,13 @@ fn sync(
     let back = |e: crate::strategy::situation::Unported| AppError::new("crash", e.0);
     match action {
         "install" => {
+            use std::io::IsTerminal;
+            if !std::io::stdin().is_terminal() || consent::agent_context() {
+                return Err(AppError::new(
+                    "runtimeerror",
+                    "sync install requires the owner to run it in an interactive Terminal",
+                ));
+            }
             let pause = || std::thread::sleep(std::time::Duration::from_secs(1));
             println!("{}", sync::install(user, None, &sync::launchctl, &pause)?);
             return Ok(0);
@@ -2108,7 +2123,6 @@ fn sync(
         &now,
         allow_removals,
     )?;
-    let live = crate::live_facts::auto(on);
     println!(
         "{}",
         [
@@ -2117,7 +2131,6 @@ fn sync(
         ]
         .into_iter()
         .chain(rep.lines)
-        .chain(live)
         .collect::<Vec<_>>()
         .join("\n")
     );
@@ -2153,7 +2166,9 @@ fn tasks(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> {
     }
     let pending = changes::pending(user, &open, on).map_err(back)?;
     let synced = weekly_fold(open.clone(), on, &finished)?;
-    plan::finish(user, &ctx, &log).map_err(back)?;
+    if !matches!(cmd, Cmd::Preview("sync")) {
+        plan::finish(user, &ctx, &log).map_err(back)?;
+    }
     let text = match cmd {
         Cmd::Preview(which @ ("reminders" | "reminders-sync")) => {
             let recent: Vec<_> = synced
@@ -2194,8 +2209,9 @@ fn tasks(cmd: &Cmd, user: &UserHome, day: NaiveDate) -> Result<i32, AppError> {
             return Ok(0);
         }
         Cmd::Preview("sync") => {
-            let (ok, lines) =
+            let (ok, mut lines) =
                 crate::tasks::sync::status(user, &ctx.sit.profile, &synced, on, today())?;
+            lines.extend(crate::tasks::sync::job_status(user));
             println!(
                 "{}",
                 [

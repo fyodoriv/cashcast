@@ -131,7 +131,7 @@ pub const SETTINGS: [Setting; 15] = [
         key: "live.refresh",
         kind: Kind::Bool,
         default: || Value::Bool(true),
-        help: "refresh Bank of Canada rates and inflation once a day (`knowledge refresh`; no personal data)",
+        help: "refresh Bank of Canada rates and inflation on explicit start",
     },
     Setting {
         key: "reminders.weekly",

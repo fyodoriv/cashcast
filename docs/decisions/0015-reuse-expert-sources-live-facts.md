@@ -1,5 +1,7 @@
 # 15. Investment advice reuses expert sources; live facts come from the Bank of Canada
 
+Update for [#98](https://github.com/fyodoriv/cashcast/issues/98). The daily refresh now runs only on explicit `cashcast start`. Use `knowledge refresh` to request it directly.
+
 - **Status**: accepted
 - **Date**: 2026-11-08
 

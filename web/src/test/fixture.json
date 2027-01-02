@@ -6,9 +6,9 @@
    "command": "bin/cashcast start",
    "confirm": null,
    "confirm_choices": {},
-   "help": "set up, start the web app, refresh, and print what matters now (also: no command)",
+   "help": "set up, start the web app, refresh, and print what matters now",
    "name": "start",
-   "terminal_only": "it starts the web app you are using; run `bin/cashcast` in a terminal",
+   "terminal_only": "it starts the web app you are using; run `bin/cashcast start` in a terminal",
    "terminal_only_choices": {},
    "ui": false
   },
@@ -18,7 +18,7 @@
    "command": "bin/cashcast stop",
    "confirm": null,
    "confirm_choices": {},
-   "help": "stop the web app that `bin/cashcast` started",
+   "help": "stop the web app that `bin/cashcast start` started",
    "name": "stop",
    "terminal_only": "it stops the web app you are using; run `bin/cashcast stop` in a terminal",
    "terminal_only_choices": {},
@@ -1417,7 +1417,7 @@
    "ui": true
   },
   {
-   "agent_note": "agents: run `sync status`; the owner runs `sync all` and `sync install` in Terminal (the sandbox blocks osascript and launchctl)",
+   "agent_note": "agents can read `sync status`. The owner runs `sync all` in Terminal. The default LaunchAgent is retired.",
    "args": [
     {
      "choices": [
@@ -1470,7 +1470,7 @@
     "sheets": "writes the forecast to your Google Sheet",
     "uninstall": "removes the hourly sync"
    },
-   "help": "keep Reminders, Calendar and Notion in step (all, status, install hourly), or write the forecast to a Google Sheet",
+   "help": "sync Reminders, Calendar and Notion manually, check status, or write the forecast to a Google Sheet",
    "name": "sync",
    "terminal_only": null,
    "terminal_only_choices": {},

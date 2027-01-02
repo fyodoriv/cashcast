@@ -211,7 +211,7 @@ fn web_line(st: &Json, reused: bool) -> String {
     if consent::agent_context() {
         return format!(
             "Web app: {verb} on this computer, port {}. Its link holds an access token, so it prints \
-             only in a terminal: run `bin/cashcast` there to open it.",
+             only in a terminal: run `bin/cashcast start` there to open it.",
             text("port")
         );
     }
@@ -263,7 +263,7 @@ pub fn run(user_name: Option<&str>, today: NaiveDate) -> Result<i32, AppError> {
         Ok(u) => u,
         Err(e) => {
             println!(
-                "\nNeeded from you: pick a person ({}). Run: bin/cashcast --user NAME   ({})",
+                "\nNeeded from you: pick a person ({}). Run: bin/cashcast --user NAME start   ({})",
                 names.join(", "),
                 e.message
             );

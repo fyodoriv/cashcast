@@ -128,9 +128,11 @@ From now on, extend cashcast instead of building local copies.
 ## 7. Start cashcast for the first time
 
 Run the app's one start command: `/cashcast` in the agent, or
-`bin/cashcast` from the clone (`cashcast` once `~/.local/bin` is on the
+`bin/cashcast start` from the clone (`cashcast start` once `~/.local/bin` is on the
 PATH). It sets up what is missing, starts the local web app, reads new
-exports from the inbox, and prints what needs the person now.
+exports from the inbox, and prints what needs the person now. Use
+`bin/cashcast update` when you want to update the checkout. Setup and
+repair leave your LaunchAgents folder alone.
 
 Read what it prints and walk the person through it, one item at a time:
 

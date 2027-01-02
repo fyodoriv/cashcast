@@ -91,7 +91,7 @@ us19_happy_one_command_starts_and_reuses_the_web_app() {
   [ "$(jq .port "$state")" -gt 0 ] || fail "no port in web.json"
   eq "$(mode "$state")" 600
   ! grep -q '#t=' "$PRIVATE/out/web.log" || fail "the log holds the token"
-  ok; has "Web app: already running"
+  ok start; has "Web app: already running"
   ok stop; has "Stopped the web app"
   [ ! -e "$state" ] || fail "web.json is still there"
 }
@@ -105,7 +105,7 @@ us19_config_round_trips_a_setting_and_rejects_bad_values() {
 
 us19_error_no_people_yet_says_what_to_do() {
   ok config set web.autostart false
-  ok; has "autostart is off" "users add NAME --province XX"
+  ok start; has "autostart is off" "users add NAME --province XX"
 }
 
 us19_agents_read_the_action_catalog() {

@@ -77,4 +77,4 @@ fi
 step "Health check"
 scripts/doctor.sh
 
-printf '\nReady. Next: run `cashcast` (or bin/cashcast). In an agent: /cashcast.\n'
+printf '\nReady. Next: run `cashcast start` (or bin/cashcast start). In an agent: /cashcast.\n'

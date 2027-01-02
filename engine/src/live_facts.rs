@@ -447,7 +447,7 @@ pub fn save(facts: &[LiveFact]) -> Result<std::path::PathBuf, AppError> {
     Ok(path)
 }
 
-/// The automatic refresh run by the start screen and `sync all`: one line, never
+/// The planning-facts refresh run by explicit `cashcast start`: one line, never
 /// an error. Off with setting `live.refresh = false` or `CASHCAST_LIVE=off`
 /// (the test harnesses set it, so tests never touch the network).
 pub fn auto(today: NaiveDate) -> Option<String> {

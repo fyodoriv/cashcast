@@ -1,6 +1,6 @@
 usage: bin/cashcast [--user NAME] [COMMAND]
 
-Start (no command does this): set up, start the web app, refresh, print what matters now
+Start with an explicit command: set up, start the web app, refresh, print what matters now
   start | stop | actions [--json] | config [show | set KEY VALUE] | help
   weekly [--dry-run] [--balance ID=AMOUNT ...]   the Sunday session in one run: every check, the forecast, this week's moves
 
@@ -45,7 +45,7 @@ Reminders, services, knowledge:
   connectors list | connectors show SERVICE | action SERVICE ACTION
   api balances SERVICE | api download SERVICE | api etrade-auth | api record SERVICE --set NAME=AMOUNT | api record SERVICE --unset NAME
   fetch plan [--all] | fetch collect [--minutes N]
-  sync all | sync status | sync install | sync uninstall   Reminders, Calendar and Notion tasks in step (hourly once installed)
+  sync all | sync status | sync install | sync uninstall   task sync and status (manual by default)
   sync sheets SHEET_ID [RANGE]
   knowledge check | knowledge list | knowledge propose FILE   (review a fact update before a PR)
   knowledge refresh   (live Bank of Canada rates and inflation vs the planning facts)
@@ -5099,25 +5099,6 @@ Next review: **Mon, Nov 2**.
 {"event": "section_built", "section": "alternatives"}
 {"event": "section_built", "section": "review"}
 {"event": "section_built", "section": "net_total"}
-{"command": "sync", "event": "command", "result": "failed"}
-{"cards": 3, "event": "cashback_scored", "ratio": 1.25}
-{"event": "section_built", "section": "cashback"}
-{"event": "section_built", "section": "banking"}
-{"event": "section_built", "section": "credit"}
-{"event": "section_built", "section": "tax"}
-{"event": "section_built", "section": "reserve"}
-{"event": "section_built", "section": "foreign"}
-{"event": "section_built", "section": "interest"}
-{"event": "section_built", "section": "crypto"}
-{"event": "section_built", "section": "invest"}
-{"event": "section_built", "section": "invest_plan"}
-{"event": "section_built", "section": "forecast"}
-{"event": "section_built", "section": "payments"}
-{"event": "section_built", "section": "spending"}
-{"event": "section_built", "section": "budget"}
-{"event": "section_built", "section": "alternatives"}
-{"event": "section_built", "section": "review"}
-{"event": "section_built", "section": "net_total"}
 {"command": "sync", "event": "command", "result": "ok"}
 {"cards": 3, "event": "cashback_scored", "ratio": 1.25}
 {"event": "section_built", "section": "cashback"}
@@ -6513,24 +6494,6 @@ Next review: **Mon, Nov 2**.
 {"event": "section_built", "section": "net_total"}
 {"command": "calendar", "event": "report_withheld", "scope": "agent:strategy"}
 {"command": "calendar", "event": "command", "result": "ok"}
-{"event": "section_built", "section": "cashback"}
-{"event": "section_built", "section": "banking"}
-{"event": "section_built", "section": "credit"}
-{"event": "section_built", "section": "tax"}
-{"event": "section_built", "section": "reserve"}
-{"event": "section_built", "section": "foreign"}
-{"event": "section_built", "section": "interest"}
-{"event": "section_built", "section": "crypto"}
-{"event": "section_built", "section": "invest"}
-{"event": "section_built", "section": "invest_plan"}
-{"event": "section_built", "section": "forecast"}
-{"event": "section_built", "section": "payments"}
-{"event": "section_built", "section": "spending"}
-{"event": "section_built", "section": "budget"}
-{"event": "section_built", "section": "alternatives"}
-{"event": "section_built", "section": "review"}
-{"event": "section_built", "section": "net_total"}
-{"command": "sync", "event": "command", "result": "failed"}
 {"event": "section_built", "section": "cashback"}
 {"event": "section_built", "section": "banking"}
 {"event": "section_built", "section": "credit"}

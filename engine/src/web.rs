@@ -1532,7 +1532,7 @@ pub fn serve(port: u16, show_categories: bool, weekly_orca: Option<&str>) -> Res
     } else if consent::agent_context() {
         // The link holds the token: an agent or a log file never gets it.
         println!(
-            "cashcast web app: running on port {port}. Its link holds an access token, so it prints only in a terminal: run `bin/cashcast` there. Press Ctrl+C to stop."
+            "cashcast web app: running on port {port}. Its link holds an access token, so it prints only in a terminal: run `bin/cashcast start` there. Press Ctrl+C to stop."
         );
     } else {
         println!("cashcast web app: {url}\nOnly this computer can open it. Press Ctrl+C to stop.");

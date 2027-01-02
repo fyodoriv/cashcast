@@ -2,10 +2,10 @@
  {
   "name": "start",
   "command": "bin/cashcast start",
-  "help": "set up, start the web app, refresh, and print what matters now (also: no command)",
+  "help": "set up, start the web app, refresh, and print what matters now",
   "args": [],
   "ui": false,
-  "terminal_only": "it starts the web app you are using; run `bin/cashcast` in a terminal",
+  "terminal_only": "it starts the web app you are using; run `bin/cashcast start` in a terminal",
   "terminal_only_choices": {},
   "confirm": null,
   "confirm_choices": {},
@@ -14,7 +14,7 @@
  {
   "name": "stop",
   "command": "bin/cashcast stop",
-  "help": "stop the web app that `bin/cashcast` started",
+  "help": "stop the web app that `bin/cashcast start` started",
   "args": [],
   "ui": false,
   "terminal_only": "it stops the web app you are using; run `bin/cashcast stop` in a terminal",
@@ -1418,7 +1418,7 @@
  {
   "name": "sync",
   "command": "bin/cashcast sync",
-  "help": "keep Reminders, Calendar and Notion in step (all, status, install hourly), or write the forecast to a Google Sheet",
+  "help": "sync Reminders, Calendar and Notion manually, check status, or write the forecast to a Google Sheet",
   "args": [
    {
     "name": "action",
@@ -1473,7 +1473,7 @@
    "uninstall": "removes the hourly sync",
    "sheets": "writes the forecast to your Google Sheet"
   },
-  "agent_note": "agents: run `sync status`; the owner runs `sync all` and `sync install` in Terminal (the sandbox blocks osascript and launchctl)"
+  "agent_note": "agents can read `sync status`. The owner runs `sync all` in Terminal. The default LaunchAgent is retired."
  },
  {
   "name": "moneywiz",

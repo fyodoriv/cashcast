@@ -50,11 +50,11 @@ us31_error_bad_margin_and_withheld_without_consent() {
 us31_start_prints_the_net_total_before_the_tasks() {
   setup_person
   ok config set web.autostart false
-  ok; has 'Net total: $' "Higher is better" "Needed from you:"
+  ok start; has 'Net total: $' "Higher is better" "Needed from you:"
   local before_total="${OUT%%"Net total: \$"*}" before_needed="${OUT%%"Needed from you:"*}"
   [ "${#before_total}" -lt "${#before_needed}" ] || fail "the net total is not before the tasks"
   ok config set start.net_total false
-  ok; lacks 'Net total: $'
+  ok start; lacks 'Net total: $'
 }
 
 run_test us31_happy_net_total_ranks_options_and_refuses_burnout

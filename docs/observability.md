@@ -46,7 +46,7 @@ Rules for app events:
 | `task_verdict` | `tasks verdict` recorded an agent check | `result` (`pass`, `fail`), `source` (`local`, `browser`) |
 | `optimize` | `bin/cashcast optimize` ran | `trades`, `sells` |
 | `invest_plan` | `bin/cashcast invest-plan` ran | `moves`, `do_nothing_wins` |
-| `start` | `bin/cashcast` (no command) ran | `overdue`, `changes` |
+| `start` | `bin/cashcast start` ran | `overdue`, `changes` |
 | `web_started` | `bin/cashcast web` starts | none |
 | `notion_import` | `notion import` copies a Notion export into `docs/` | `pages`, `tables`, `files`, `skipped` |
 | `moneywiz_sync` | `moneywiz sync` hands rows to MoneyWiz | `result`, `sent` |

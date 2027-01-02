@@ -4,7 +4,8 @@
 - calendar: off (run in Terminal: bin/cashcast consent grant local:calendar)
 - notion: off (add [notion] tasks_database = "<database id>" to cashcast.toml (docs/decisions/0009))
 - Nothing is on yet: turn on at least one target above.
-- hourly sync: not installed (run in Terminal: bin/cashcast sync install)
+- ca.cashcast.sync.sam: definition: absent, disabled: unknown, loaded: unknown, running: unknown
+- ca.cashcast.sync.default (retired): definition: absent, disabled: unknown, loaded: unknown, running: unknown
 
 To catch up run in Terminal: bin/cashcast sync all
 exit 1
@@ -5017,25 +5018,6 @@ Next review: **Mon, Nov 2**.
 {"event": "section_built", "section": "alternatives"}
 {"event": "section_built", "section": "review"}
 {"event": "section_built", "section": "net_total"}
-{"command": "sync", "event": "command", "result": "failed"}
-{"cards": 3, "event": "cashback_scored", "ratio": 1.25}
-{"event": "section_built", "section": "cashback"}
-{"event": "section_built", "section": "banking"}
-{"event": "section_built", "section": "credit"}
-{"event": "section_built", "section": "tax"}
-{"event": "section_built", "section": "reserve"}
-{"event": "section_built", "section": "foreign"}
-{"event": "section_built", "section": "interest"}
-{"event": "section_built", "section": "crypto"}
-{"event": "section_built", "section": "invest"}
-{"event": "section_built", "section": "invest_plan"}
-{"event": "section_built", "section": "forecast"}
-{"event": "section_built", "section": "payments"}
-{"event": "section_built", "section": "spending"}
-{"event": "section_built", "section": "budget"}
-{"event": "section_built", "section": "alternatives"}
-{"event": "section_built", "section": "review"}
-{"event": "section_built", "section": "net_total"}
 {"command": "sync", "event": "command", "result": "ok"}
 {"cards": 3, "event": "cashback_scored", "ratio": 1.25}
 {"event": "section_built", "section": "cashback"}
@@ -6331,21 +6313,3 @@ Next review: **Mon, Nov 2**.
 {"event": "section_built", "section": "net_total"}
 {"command": "calendar", "event": "report_withheld", "scope": "agent:strategy"}
 {"command": "calendar", "event": "command", "result": "ok"}
-{"event": "section_built", "section": "cashback"}
-{"event": "section_built", "section": "banking"}
-{"event": "section_built", "section": "credit"}
-{"event": "section_built", "section": "tax"}
-{"event": "section_built", "section": "reserve"}
-{"event": "section_built", "section": "foreign"}
-{"event": "section_built", "section": "interest"}
-{"event": "section_built", "section": "crypto"}
-{"event": "section_built", "section": "invest"}
-{"event": "section_built", "section": "invest_plan"}
-{"event": "section_built", "section": "forecast"}
-{"event": "section_built", "section": "payments"}
-{"event": "section_built", "section": "spending"}
-{"event": "section_built", "section": "budget"}
-{"event": "section_built", "section": "alternatives"}
-{"event": "section_built", "section": "review"}
-{"event": "section_built", "section": "net_total"}
-{"command": "sync", "event": "command", "result": "failed"}

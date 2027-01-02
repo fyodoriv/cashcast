@@ -1,8 +1,9 @@
 //! Keeps Apple Reminders, Apple Calendar and the Notion tasks database in
 //! step, as `src/cashcast/sync.py`: `sync all` (one pass over every target
 //! that is on, run again when one reports new ticks), `sync status` (drift
-//! without touching any app), and `sync install` / `uninstall` (the hourly
-//! LaunchAgent). `data/sync-state.json` holds each target's last run.
+//! without touching any app). Sync is manual by default. The owner can opt in
+//! to an hourly LaunchAgent for a named profile. `data/sync-state.json` holds
+//! each target's last run.
 
 use super::{apple, changes, notion};
 use crate::core::paths::{self, AppError, UserHome};
@@ -188,15 +189,6 @@ pub fn status(
         ok = false;
         lines.push("- Nothing is on yet: turn on at least one target above.".into());
     }
-    let agent = agent_path(user, None);
-    lines.push(format!(
-        "- hourly sync: {}",
-        if agent.exists() {
-            "installed"
-        } else {
-            "not installed (run in Terminal: bin/cashcast sync install)"
-        }
-    ));
     Ok((ok, lines))
 }
 
@@ -673,6 +665,99 @@ fn uid() -> u32 {
     getuid()
 }
 
+/// Read the job definition and launchd state independently. A file can remain
+/// after a job unloads, and a job can remain loaded after its file is removed.
+pub fn job_status(user: &UserHome) -> Vec<String> {
+    let default = UserHome::new(paths::LEGACY, paths::private_root());
+    let mut lines = vec![launchd_state(user)];
+    if user.name != paths::LEGACY {
+        lines.push(launchd_state(&default));
+    }
+    lines
+}
+
+fn launchd_state(user: &UserHome) -> String {
+    use std::io::ErrorKind;
+    use std::process::Command;
+
+    let definition = match std::fs::symlink_metadata(agent_path(user, None)) {
+        Ok(_) => "present",
+        Err(e) if e.kind() == ErrorKind::NotFound => "absent",
+        Err(_) => "unknown",
+    };
+    let domain = format!("gui/{}", uid());
+    let job = label(user);
+    let disabled = Command::new("launchctl")
+        .args(["print-disabled", &domain])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map_or("unknown", |o| {
+            disabled_override(&String::from_utf8_lossy(&o.stdout), &job)
+        });
+
+    let service = format!("{domain}/{job}");
+    let (loaded, running) = match Command::new("launchctl").args(["print", &service]).output() {
+        Ok(o) if o.status.success() => {
+            let text = String::from_utf8_lossy(&o.stdout);
+            let header = format!("{service} = {{");
+            if text.lines().next().map(str::trim) == Some(header.as_str()) {
+                let state = text
+                    .lines()
+                    .find_map(|line| line.trim().strip_prefix("state = "));
+                // Only a state we recognize establishes whether it is running.
+                let running = match state {
+                    Some("running") => "yes",
+                    Some("not running" | "waiting" | "spawn scheduled") => "no",
+                    _ => "unknown",
+                };
+                ("yes", running)
+            } else {
+                ("unknown", "unknown")
+            }
+        }
+        Ok(o)
+            if o.status.code() == Some(113)
+                && String::from_utf8_lossy(&o.stderr)
+                    .contains(&format!("Could not find service \"{job}\"")) =>
+        {
+            ("no", "no")
+        }
+        _ => ("unknown", "unknown"),
+    };
+    let retired = if user.name == paths::LEGACY {
+        " (retired)"
+    } else {
+        ""
+    };
+    format!(
+        "- {job}{retired}: definition: {definition}, disabled: {disabled}, loaded: {loaded}, running: {running}"
+    )
+}
+
+fn disabled_override(text: &str, job: &str) -> &'static str {
+    let mut lines = text.lines().map(str::trim);
+    if lines.next() != Some("disabled services = {") {
+        return "unknown";
+    }
+    let label = format!("\"{job}\"");
+    for line in lines {
+        if line == "}" {
+            return "no override";
+        }
+        if let Some((key, value)) = line.split_once("=>")
+            && key.trim() == label
+        {
+            return match value.trim() {
+                "disabled" | "true" => "yes",
+                "enabled" | "false" => "no",
+                _ => "unknown",
+            };
+        }
+    }
+    "unknown"
+}
+
 /// Writes the LaunchAgent and loads it. Re-running replaces it.
 pub fn install(
     user: &UserHome,
@@ -680,6 +765,12 @@ pub fn install(
     runner: Runner,
     sleep: &dyn Fn(),
 ) -> Result<String, AppError> {
+    if user.name == paths::LEGACY {
+        return Err(AppError::new(
+            "runtimeerror",
+            "The default Cashcast sync job is retired. Run sync all manually.",
+        ));
+    }
     let io = |e: std::io::Error| AppError::new("oserror", e.to_string());
     let path = agent_path(user, agents_dir);
     std::fs::create_dir_all(path.parent().expect("a folder")).map_err(io)?;
@@ -1262,6 +1353,27 @@ process.stdout.write(JSON.stringify(out.result));
                 .any(|l| l.starts_with("- notion: FAILED: the Notion tasks database does not fit"))
         );
         http::set_transport(None);
+    }
+
+    #[test]
+    fn install_refuses_the_retired_default_before_writes_or_launchctl() {
+        let u = person(paths::LEGACY, &[]);
+        let dir = u.home.join("agents");
+        let runner = |_: &[String]| panic!("retired job must never reach launchctl");
+
+        let err = install(&u, Some(&dir), &runner, &|| {}).unwrap_err();
+        assert!(err.message.contains("default Cashcast sync job is retired"));
+        assert!(!dir.exists());
+        std::fs::create_dir(&dir).unwrap();
+        let definition = dir.join("ca.cashcast.sync.default.plist");
+        std::fs::write(&definition, "retired definition fixture").unwrap();
+
+        let err = install(&u, Some(&dir), &runner, &|| {}).unwrap_err();
+        assert!(err.message.contains("default Cashcast sync job is retired"));
+        assert_eq!(
+            std::fs::read_to_string(definition).unwrap(),
+            "retired definition fixture"
+        );
     }
 
     #[test]
