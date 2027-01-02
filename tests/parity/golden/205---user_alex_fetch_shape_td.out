@@ -520,267 +520,267 @@ exit 0
   "months": [
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 81265.2,
+    "doNothing": 81306.81,
     "growth": 4.85,
-    "high": 81265.2,
-    "investments": 65688.89,
-    "low": 74861.44,
+    "high": 81306.81,
+    "investments": 65710.91,
+    "low": 74899.18,
     "month": "2026-10",
-    "netWorth": 81265.2,
+    "netWorth": 81306.81,
     "payroll": 0.0,
-    "realNetWorth": 81206.2,
-    "toInvest": 63157.28,
+    "realNetWorth": 81247.78,
+    "toInvest": 63179.13,
     "toInvestNote": "Capped at what you can invest today, so a later dip stays covered."
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 84826.81,
-    "growth": 301.16,
-    "high": 85116.36,
-    "investments": 69540.05,
-    "low": 69834.54,
+    "doNothing": 84868.42,
+    "growth": 301.26,
+    "high": 85158.07,
+    "investments": 69562.17,
+    "low": 69870.84,
     "month": "2026-11",
-    "netWorth": 85116.36,
+    "netWorth": 85158.07,
     "payroll": 0.0,
-    "realNetWorth": 84907.39,
+    "realNetWorth": 84949.0,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 88388.47,
-    "growth": 318.81,
-    "high": 88985.17,
-    "investments": 73408.86,
-    "low": 66776.94,
+    "doNothing": 88430.08,
+    "growth": 318.91,
+    "high": 89026.98,
+    "investments": 73431.08,
+    "low": 66816.21,
     "month": "2026-12",
-    "netWorth": 88985.17,
+    "netWorth": 89026.98,
     "payroll": 0.0,
-    "realNetWorth": 88613.1,
+    "realNetWorth": 88654.73,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 91950.18,
-    "growth": 336.55,
-    "high": 92871.72,
-    "investments": 77295.41,
-    "low": 63978.54,
+    "doNothing": 91991.79,
+    "growth": 336.65,
+    "high": 92913.63,
+    "investments": 77317.73,
+    "low": 64012.73,
     "month": "2027-01",
-    "netWorth": 92871.72,
+    "netWorth": 92913.63,
     "payroll": 0.0,
-    "realNetWorth": 92323.37,
+    "realNetWorth": 92365.03,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 95511.95,
-    "growth": 354.37,
-    "high": 96776.09,
-    "investments": 81199.78,
-    "low": 61187.8,
+    "doNothing": 95553.56,
+    "growth": 354.47,
+    "high": 96818.1,
+    "investments": 81222.2,
+    "low": 61223.27,
     "month": "2027-02",
-    "netWorth": 96776.09,
+    "netWorth": 96818.1,
     "payroll": 0.0,
-    "realNetWorth": 96038.21,
+    "realNetWorth": 96079.9,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 99073.77,
-    "growth": 372.27,
-    "high": 100698.36,
-    "investments": 85122.05,
-    "low": 58809.74,
+    "doNothing": 99115.38,
+    "growth": 372.37,
+    "high": 100740.47,
+    "investments": 85144.57,
+    "low": 58854.32,
     "month": "2027-03",
-    "netWorth": 100698.36,
+    "netWorth": 100740.47,
     "payroll": 0.0,
-    "realNetWorth": 99757.66,
+    "realNetWorth": 99799.38,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 105635.64,
-    "growth": 390.25,
-    "high": 107638.61,
-    "investments": 92062.3,
-    "low": 62248.25,
+    "doNothing": 105677.26,
+    "growth": 390.35,
+    "high": 107680.82,
+    "investments": 92084.92,
+    "low": 62297.39,
     "month": "2027-04",
-    "netWorth": 107638.61,
+    "netWorth": 107680.82,
     "payroll": 0.0,
-    "realNetWorth": 106448.56,
+    "realNetWorth": 106490.3,
     "toInvest": 6550.0,
     "toInvestNote": null
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 109197.57,
-    "growth": 422.07,
-    "high": 111610.68,
-    "investments": 96034.37,
-    "low": 62929.55,
+    "doNothing": 109239.19,
+    "growth": 422.17,
+    "high": 111652.99,
+    "investments": 96057.09,
+    "low": 62970.99,
     "month": "2027-05",
-    "netWorth": 111610.68,
+    "netWorth": 111652.99,
     "payroll": 0.0,
-    "realNetWorth": 110185.72,
+    "realNetWorth": 110227.49,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 112759.55,
-    "growth": 440.28,
-    "high": 115600.96,
-    "investments": 100024.65,
-    "low": 63729.5,
+    "doNothing": 112801.17,
+    "growth": 440.38,
+    "high": 115643.37,
+    "investments": 100047.47,
+    "low": 63763.48,
     "month": "2027-06",
-    "netWorth": 115600.96,
+    "netWorth": 115643.37,
     "payroll": 0.0,
-    "realNetWorth": 113927.58,
+    "realNetWorth": 113969.37,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 116321.59,
-    "growth": 458.57,
-    "high": 119609.53,
-    "investments": 104033.22,
-    "low": 64748.57,
+    "doNothing": 116363.21,
+    "growth": 458.67,
+    "high": 119652.04,
+    "investments": 104056.14,
+    "low": 64784.39,
     "month": "2027-07",
-    "netWorth": 119609.53,
+    "netWorth": 119652.04,
     "payroll": 0.0,
-    "realNetWorth": 117674.15,
+    "realNetWorth": 117715.97,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 119883.68,
-    "growth": 476.95,
-    "high": 123636.48,
-    "investments": 108060.17,
-    "low": 65647.01,
+    "doNothing": 119925.3,
+    "growth": 477.05,
+    "high": 123679.09,
+    "investments": 108083.19,
+    "low": 65688.27,
     "month": "2027-08",
-    "netWorth": 123636.48,
+    "netWorth": 123679.09,
     "payroll": 0.0,
-    "realNetWorth": 121425.46,
+    "realNetWorth": 121467.31,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 123445.83,
-    "growth": 495.41,
-    "high": 127681.89,
-    "investments": 112105.58,
-    "low": 66921.97,
+    "doNothing": 123487.45,
+    "growth": 495.52,
+    "high": 127724.61,
+    "investments": 112128.71,
+    "low": 66964.82,
     "month": "2027-09",
-    "netWorth": 127681.89,
+    "netWorth": 127724.61,
     "payroll": 0.0,
-    "realNetWorth": 125181.54,
+    "realNetWorth": 125223.42,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 130008.04,
-    "growth": 513.96,
-    "high": 134745.85,
-    "investments": 119169.54,
-    "low": 71345.22,
+    "doNothing": 130049.66,
+    "growth": 514.06,
+    "high": 134788.67,
+    "investments": 119192.77,
+    "low": 71386.78,
     "month": "2027-10",
-    "netWorth": 134745.85,
+    "netWorth": 134788.67,
     "payroll": 0.0,
-    "realNetWorth": 131878.57,
+    "realNetWorth": 131920.48,
     "toInvest": 6550.0,
     "toInvestNote": null
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 133570.3,
-    "growth": 546.34,
-    "high": 138842.19,
-    "investments": 123265.88,
-    "low": 72937.99,
+    "doNothing": 133611.92,
+    "growth": 546.45,
+    "high": 138885.12,
+    "investments": 123289.22,
+    "low": 72985.25,
     "month": "2027-11",
-    "netWorth": 138842.19,
+    "netWorth": 138885.12,
     "payroll": 0.0,
-    "realNetWorth": 135652.61,
+    "realNetWorth": 135694.55,
     "toInvest": 3550.0,
     "toInvestNote": null
    },
    {
     "cash": 13998.06,
-    "crypto": 1578.25,
+    "crypto": 1597.84,
     "debts": 0.0,
     "debtsNote": null,
-    "doNothing": 137132.62,
-    "growth": 565.12,
-    "high": 142957.31,
-    "investments": 127381.0,
-    "low": 74226.13,
+    "doNothing": 137174.24,
+    "growth": 565.23,
+    "high": 143000.65,
+    "investments": 127404.45,
+    "low": 74251.22,
     "month": "2027-12",
-    "netWorth": 142957.31,
+    "netWorth": 143000.35,
     "payroll": 0.0,
-    "realNetWorth": 139431.51,
+    "realNetWorth": 139473.48,
     "toInvest": 3550.0,
     "toInvestNote": null
    }
   ],
   "start": {
-   "cash": 73447.28,
-   "crypto": 1578.25,
+   "cash": 73469.13,
+   "crypto": 1597.84,
    "debts": 0.0,
    "debtsNote": null,
-   "investments": 2526.76,
-   "netWorth": 77552.29
+   "investments": 2526.93,
+   "netWorth": 77593.9
   }
  },
  "rent_category": null,
@@ -1119,7 +1119,7 @@ exit 0
  "target_equity": 0.8,
  "target_source": "your risk level (growth, a rule of thumb from `risk-equity-shares`)",
  "simplicity": 50.0,
- "cash": 73447.28,
+ "cash": 73469.13,
  "reserve": 10290.0,
  "cash_rate": 0.02,
  "room": [
@@ -1142,8 +1142,8 @@ exit 0
  "buckets": {
   "RRSP": 2500.5,
   "TFSA": 12.0,
-  "Non-registered": 14.26,
-  "Crypto": 1578.25
+  "Non-registered": 14.43,
+  "Crypto": 1597.84
  },
  "positions": [],
  "employer": {
@@ -1559,11 +1559,11 @@ exit 0
 [
   {
     "date": "2026-10-18",
-    "total": 77552.29,
+    "total": 77593.9,
     "by_kind": {
-      "cash": 73447.28,
-      "crypto": 1578.25,
-      "investment": 2526.76
+      "cash": 73469.13,
+      "crypto": 1597.84,
+      "investment": 2526.93
     },
     "parts": [
       {
@@ -1581,7 +1581,7 @@ exit 0
       {
         "label": "Kraken BTC",
         "kind": "crypto",
-        "cad": 1578.25,
+        "cad": 1597.84,
         "as_of": "2026-10-16",
         "basis": "priced in USD"
       },
@@ -1594,7 +1594,7 @@ exit 0
       {
         "label": "Wealthsimple Non-registered",
         "kind": "investment",
-        "cad": 14.26,
+        "cad": 14.43,
         "as_of": "<NOW>"
       },
       {
@@ -1618,7 +1618,7 @@ exit 0
       {
         "label": "Wise USD",
         "kind": "cash",
-        "cad": 1760.03,
+        "cad": 1781.88,
         "as_of": "2026-10-17"
       }
     ]
@@ -1645,14 +1645,14 @@ exit 0
   {
    "label": "Wise USD",
    "kind": "cash",
-   "cad": 1760.03,
+   "cad": 1781.88,
    "as_of": "2026-10-17",
    "source": "api"
   },
   {
    "label": "Kraken BTC",
    "kind": "crypto",
-   "cad": 1578.25,
+   "cad": 1597.84,
    "as_of": "2026-10-16",
    "source": "api",
    "basis": "priced in USD"
@@ -1681,7 +1681,7 @@ exit 0
   {
    "label": "Wealthsimple Non-registered",
    "kind": "investment",
-   "cad": 14.26,
+   "cad": 14.43,
    "as_of": "<NOW>",
    "source": "browser"
   },
@@ -1707,8 +1707,8 @@ exit 0
   {
    "section": "invest_plan",
    "id": "invest-plan:cash-drag",
-   "title": "Keep the $63,157 above your reserve safe, at the best rate (needed in about 10 months) (range $60 to $119 a year; long-run, not a forecast)",
-   "effect_year": 89.35,
+   "title": "Keep the $63,179 above your reserve safe, at the best rate (needed in about 10 months) (range $60 to $119 a year; long-run, not a forecast)",
+   "effect_year": 89.38,
    "cost_once": 0.0,
    "tags": [
     "invest"
@@ -2668,7 +2668,7 @@ Inputs!A6 "  Wise CAD"
 Inputs!B6 75.25
 Inputs!C6 "Cash account balance at the start"
 Inputs!A7 "  Wise USD"
-Inputs!B7 1760.03
+Inputs!B7 1781.88
 Inputs!C7 "Cash account balance at the start"
 Inputs!A8 "  Kraken CAD"
 Inputs!B8 12
@@ -4166,7 +4166,7 @@ No page outline saved for td: its last run did not stop on a page.
 - This month counts only what is still ahead: 2 cheques, 29 days of spending.
 
 Month     Cheques       Income     Expenses         Net        Start   To invest          End
-Oct 2026       2     6,000.00     2,291.94    3,708.06    73,447.28   66,865.34    10,290.00
+Oct 2026       2     6,000.00     2,291.94    3,708.06    73,469.13   66,887.19    10,290.00
 Nov 2026       2     6,000.00     2,450.00    3,550.00    10,290.00    3,550.00    10,290.00
 Dec 2026       2     6,000.00     2,450.00    3,550.00    10,290.00    3,550.00    10,290.00
 Jan 2027       2     6,000.00     2,450.00    3,550.00    10,290.00    3,550.00    10,290.00
@@ -4182,7 +4182,7 @@ Oct 2027       3     9,000.00     2,450.00    6,550.00    10,290.00    6,550.00 
 Nov 2027       2     6,000.00     2,450.00    3,550.00    10,290.00    3,550.00    10,290.00
 Dec 2027       2     6,000.00     2,450.00    3,550.00    10,290.00    3,550.00    10,290.00
 
-Totals: income 96,000.00; expenses 36,591.94; taxes 0.00; forecast to invest by Dec 2027 122,565.34.
+Totals: income 96,000.00; expenses 36,591.94; taxes 0.00; forecast to invest by Dec 2027 122,587.19.
 Lowest month-end cash: 10,290.00 in Oct 2026. Cash floor: 7,400.00.
 Spending, last 12 months: 2,450.00 per month on average. Baseline set: 0.00.
 
@@ -4191,28 +4191,28 @@ Spending, last 12 months: 2,450.00 per month on average. Baseline set: 0.00.
 - Spending (excl. rent): +3,659 | -3,659; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
 - Net pay per cheque: -9,600 | +9,600; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
 - Extra income: +0 | +0; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
-- Opening cash: -7,345 | +7,345; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
+- Opening cash: -7,347 | +7,347; lowest 10,290.00 (Oct 2026) | 10,290.00 (Oct 2026)
 
 ## Net worth by month
 
 Month             Cash  To invest    Payroll     Growth   Investments     Crypto      Debts     Net worth                80 % range
-Oct 2026    13,998.06  63,157.28       0.00       4.85     65,688.89   1,578.25       0.00     81,265.20    74,861.44 to 81,265.20
-Nov 2026    13,998.06   3,550.00       0.00     301.16     69,540.05   1,578.25       0.00     85,116.36    69,834.54 to 85,116.36
-Dec 2026    13,998.06   3,550.00       0.00     318.81     73,408.86   1,578.25       0.00     88,985.17    66,776.94 to 88,985.17
-Jan 2027    13,998.06   3,550.00       0.00     336.55     77,295.41   1,578.25       0.00     92,871.72    63,978.54 to 92,871.72
-Feb 2027    13,998.06   3,550.00       0.00     354.37     81,199.78   1,578.25       0.00     96,776.09    61,187.80 to 96,776.09
-Mar 2027    13,998.06   3,550.00       0.00     372.27     85,122.05   1,578.25       0.00    100,698.36   58,809.74 to 100,698.36
-Apr 2027    13,998.06   6,550.00       0.00     390.25     92,062.30   1,578.25       0.00    107,638.61   62,248.25 to 107,638.61
-May 2027    13,998.06   3,550.00       0.00     422.07     96,034.37   1,578.25       0.00    111,610.68   62,929.55 to 111,610.68
-Jun 2027    13,998.06   3,550.00       0.00     440.28    100,024.65   1,578.25       0.00    115,600.96   63,729.50 to 115,600.96
-Jul 2027    13,998.06   3,550.00       0.00     458.57    104,033.22   1,578.25       0.00    119,609.53   64,748.57 to 119,609.53
-Aug 2027    13,998.06   3,550.00       0.00     476.95    108,060.17   1,578.25       0.00    123,636.48   65,647.01 to 123,636.48
-Sep 2027    13,998.06   3,550.00       0.00     495.41    112,105.58   1,578.25       0.00    127,681.89   66,921.97 to 127,681.89
-Oct 2027    13,998.06   6,550.00       0.00     513.96    119,169.54   1,578.25       0.00    134,745.85   71,345.22 to 134,745.85
-Nov 2027    13,998.06   3,550.00       0.00     546.34    123,265.88   1,578.25       0.00    138,842.19   72,937.99 to 138,842.19
-Dec 2027    13,998.06   3,550.00       0.00     565.12    127,381.00   1,578.25       0.00    142,957.31   74,226.13 to 142,957.31
+Oct 2026    13,998.06  63,179.13       0.00       4.85     65,710.91   1,597.84       0.00     81,306.81    74,899.18 to 81,306.81
+Nov 2026    13,998.06   3,550.00       0.00     301.26     69,562.17   1,597.84       0.00     85,158.07    69,870.84 to 85,158.07
+Dec 2026    13,998.06   3,550.00       0.00     318.91     73,431.08   1,597.84       0.00     89,026.98    66,816.21 to 89,026.98
+Jan 2027    13,998.06   3,550.00       0.00     336.65     77,317.73   1,597.84       0.00     92,913.63    64,012.73 to 92,913.63
+Feb 2027    13,998.06   3,550.00       0.00     354.47     81,222.20   1,597.84       0.00     96,818.10    61,223.27 to 96,818.10
+Mar 2027    13,998.06   3,550.00       0.00     372.37     85,144.57   1,597.84       0.00    100,740.47   58,854.32 to 100,740.47
+Apr 2027    13,998.06   6,550.00       0.00     390.35     92,084.92   1,597.84       0.00    107,680.82   62,297.39 to 107,680.82
+May 2027    13,998.06   3,550.00       0.00     422.17     96,057.09   1,597.84       0.00    111,652.99   62,970.99 to 111,652.99
+Jun 2027    13,998.06   3,550.00       0.00     440.38    100,047.47   1,597.84       0.00    115,643.37   63,763.48 to 115,643.37
+Jul 2027    13,998.06   3,550.00       0.00     458.67    104,056.14   1,597.84       0.00    119,652.04   64,784.39 to 119,652.04
+Aug 2027    13,998.06   3,550.00       0.00     477.05    108,083.19   1,597.84       0.00    123,679.09   65,688.27 to 123,679.09
+Sep 2027    13,998.06   3,550.00       0.00     495.52    112,128.71   1,597.84       0.00    127,724.61   66,964.82 to 127,724.61
+Oct 2027    13,998.06   6,550.00       0.00     514.06    119,192.77   1,597.84       0.00    134,788.67   71,386.78 to 134,788.67
+Nov 2027    13,998.06   3,550.00       0.00     546.45    123,289.22   1,597.84       0.00    138,885.12   72,985.25 to 138,885.12
+Dec 2027    13,998.06   3,550.00       0.00     565.23    127,404.45   1,597.84       0.00    143,000.35   74,251.22 to 143,000.65
 
-Start: 77,552.29. In Dec 2027: 142,957.31, or 139,431.51 in today's dollars. New money kept as cash, before cash interest gives 137,132.62.
+Start: 77,593.90. In Dec 2027: 143,000.35, or 139,473.48 in today's dollars. New money kept as cash, before cash interest gives 137,174.24.
 Investing moves money from cash to investments; it adds nothing to net worth by itself. This is a projection, not a promise. The range comes from past forecast misses and market swings. It is not a guarantee.
 - Note: Not counted in your net total yet: Kraken ZZCANARY: no CAD price.
 - Note: Your oldest balance is 16 days old (2026-10-02). Record fresh balances.
@@ -4309,7 +4309,7 @@ Next review: **Mon, Nov 2**.
 
 Made on 2026-10-18. *Education and arithmetic on your own data, not personal financial advice. This assistant is not a licensed financial advisor. Check facts marked 'estimate' before you act.*
 
-## Net total: $77,552
+## Net total: $77,594
 
 Everything you have minus everything you owe. Higher is better. Every option below is ranked by what it adds to this number, inside your boundaries.
 
@@ -4317,10 +4317,10 @@ Everything you have minus everything you owe. Higher is better. Every option bel
 
 | Part | CAD |
 |---|---|
-| Cash | $73,447 |
+| Cash | $73,469 |
 | Investments | $2,527 |
-| Crypto | $1,578 |
-| **Net total** | **$77,552** |
+| Crypto | $1,598 |
+| **Net total** | **$77,594** |
 
 <details><summary>Each source</summary>
 
@@ -4328,13 +4328,13 @@ Everything you have minus everything you owe. Higher is better. Every option bel
 |---|---|---|---|
 | Bank accounts | cash | $71,600 | 2026-10-02 |
 | Etrade TFSA | investment | $5 | <NOW> |
-| Kraken BTC | crypto | $1,578 | 2026-10-16 |
+| Kraken BTC | crypto | $1,598 | 2026-10-16 |
 | Kraken CAD | cash | $12 | 2026-10-16 |
 | Wealthsimple Non-registered | investment | $14 | <NOW> |
 | Wealthsimple RRSP | investment | $2,501 | <NOW> |
 | Wealthsimple TFSA | investment | $7 | <NOW> |
 | Wise CAD | cash | $75 | 2026-10-17 |
-| Wise USD | cash | $1,760 | 2026-10-17 |
+| Wise USD | cash | $1,782 | 2026-10-17 |
 
 </details>
 - Not counted yet: Kraken ZZCANARY: no CAD price.
@@ -4355,7 +4355,7 @@ Each option's net total is a long-run planning estimate, not a forecast; investi
 | # | Option | Net total a year | From |
 |---|---|---|---|
 | 1 | Pay each spending category with the card the cash-back section names | +$194 | cashback |
-| 2 | Keep the $63,157 above your reserve safe, at the best rate (needed in about 10 months) (range $60 to $119 a year; long-run, not a forecast) | +$89 | invest_plan |
+| 2 | Keep the $63,179 above your reserve safe, at the best rate (needed in about 10 months) (range $60 to $119 a year; long-run, not a forecast) | +$89 | invest_plan |
 
 ## Tax: rates and moves
 
@@ -4397,9 +4397,9 @@ Next review: **Mon, Nov 2**.
 ## Dated checklist
 
 - [ ] 2026-10-16: Review Test Costly utilization (optional) — you do this (moves money)
-- [ ] 2026-10-18: Move $63,157 above your reserve to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA, in savings you can withdraw in time inside it — you do this (moves money)
+- [ ] 2026-10-18: Move $63,179 above your reserve to a higher-rate safe account you can withdraw in time; if it is for a first home, put up to $8,000 of it in your FHSA, in savings you can withdraw in time inside it — you do this (moves money)
 - [ ] 2026-10-18: Review 3 recurring payments (about $7,800.00 a year) and cancel the ones you no longer use
-- [ ] 2026-10-18: Invest $63,157.28 of cash above the reserve — you do this (moves money)
+- [ ] 2026-10-18: Invest $63,179.13 of cash above the reserve — you do this (moves money)
 - [ ] 2026-10-20: Pay the canary card — you do this (moves money)
 - [ ] 2026-10-23: Review Test Flat 2% utilization (optional) — you do this (moves money)
 - [ ] 2026-10-23: Review Test Grocery 4% utilization (optional) — you do this (moves money)
